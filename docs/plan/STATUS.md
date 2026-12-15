@@ -5,9 +5,8 @@ Updated by every session. Newest notes at the top of each section.
 ## Phases
 
 - [x] P01 Foundation and API verification
-- [ ] P02 Collector, archive, price metrics, first deploy — code merged (PRs 3, 4), collector
-  live on the VPS since 2026-12-15 13:26 UTC, retention set, fast polling (PR 5), C3
-  passed; open: gap check a few hours later
+- [x] P02 Collector, archive, price metrics, first deploy (PRs 3, 4, 5, 6); collector live
+  on the VPS since 2026-12-15 13:26 UTC
 - [ ] P03 Item metadata and vendor data
 - [ ] P04 Listing lifecycle and inferred sales
 - [ ] P05 API, login, web shell, HTTPS
@@ -126,7 +125,7 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
-- **2026-12-15, P02 (code done; VPS steps open).**
+- **2026-12-15, P02 (done).**
   **Update 2026-12-15 13:50 UTC:** VPS reinstalled (Debian 13 BIOS image), bootstrap run,
   collector live, `fah status` clean, retention set (see "Data collection"). The first
   bootstrap run failed on the dpkg lock held by unattended-upgrades (fixed in PR 4: every
@@ -140,13 +139,10 @@ what the next session must know, open problems.
   cycle writes a `poll` row to `job_run` (about 3 to 5 extra rows an hour).
   Seen on the VPS at 17:00-17:05 UTC: 20-s steps from 17:02:31, all six 17:03 snapshots
   stored by 17:04:18, back to 3 minutes after.
-  **Resume:** tasks 1 to 10 are done and merged with this PR. Left: task 11 (user runs
-  `deploy/bootstrap.sh` on the VPS, reports `fah status` and `df -h /`; then set
-  `HOURLY_RETENTION_DAYS` and `RAW_RETENTION_DAYS` in `deploy/.env` so projected use stays
-  under 60% of the disk, and record the collector start time; the user must merge the PR
-  first, because `bootstrap.sh` clones `main`) and task 12 (in-game check
-  C3). Acceptance items still open: `fah status` on the VPS with six streams, a few
-  hours without gaps, C3. Start with "Continue phase P02" once the user has the output.
+  **Closed 2026-12-15 17:18 UTC:** `fah status` on the VPS shows five consecutive hourly
+  snapshots per stream (13:03 to 17:03 UTC, 30 in all), no errors, disk 10.4% used,
+  database 122 MB. C3 passed (exact match at 17:03, FACTS.md section 3). All acceptance
+  criteria met.
   Things the next sessions must know:
   - Modules: `fah.pipeline.normalize` (spec 03 s1, raises `SchemaDriftError`),
     `fah.pipeline.metrics` (`book_levels`, `sku_metrics`, `buy_cost`, `buy_up_to`),
