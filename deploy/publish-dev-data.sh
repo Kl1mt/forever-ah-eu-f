@@ -28,7 +28,9 @@ fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 git -C "$WORK" init -q -b dev-data
-cp -a "$SRC"/. "$WORK"/
+# -R, not -a: the export belongs to the fah user, and git (run as root) refuses a
+# repository whose folder another user owns ("dubious ownership").
+cp -R "$SRC"/. "$WORK"/
 cat > "$WORK/README.md" <<'TXT'
 # Dev dataset
 
