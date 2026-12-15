@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,6 +22,16 @@ log = logging.getLogger(__name__)
 
 NAMESPACE = "dynamic-forever"
 STALE_AFTER = timedelta(minutes=100)
+
+# Poll timing (spec 01 section 2). Blizzard rebuilds each house once an hour (FACTS.md,
+# D4), so the next snapshot of a stream is expected one hour after its newest one. From
+# FAST_LEAD before that until FAST_TAIL after it the worker polls every FAST_INTERVAL;
+# otherwise every SLOW_INTERVAL, which also catches a snapshot published off schedule.
+SLOW_INTERVAL = timedelta(seconds=180)
+FAST_INTERVAL = timedelta(seconds=20)
+FAST_LEAD = timedelta(seconds=60)
+FAST_TAIL = timedelta(minutes=10)
+SNAPSHOT_PERIOD = timedelta(hours=1)
 
 
 class Client(Protocol):
@@ -148,6 +158,31 @@ def collector_stale(conn: psycopg.Connection, now: datetime | None = None) -> St
         return StaleState(True, None, None)
     age = now - newest
     return StaleState(age > STALE_AFTER, newest, round(age.total_seconds() / 60, 1))
+
+
+def next_poll_at(started: datetime, newest: Sequence[datetime | None]) -> datetime:
+    """When the next poll cycle should start, given when this one started and the
+    newest snapshot time of each stream (None: no snapshot yet)."""
+    at = started + SLOW_INTERVAL
+    for ts in newest:
+        if ts is None:
+            continue
+        expected = ts + SNAPSHOT_PERIOD
+        fast = max(started + FAST_INTERVAL, expected - FAST_LEAD)
+        if fast <= expected + FAST_TAIL:
+            at = min(at, fast)
+    return at
+
+
+def newest_snapshots(conn: psycopg.Connection, houses: tuple[int, ...]) -> list[datetime | None]:
+    """Newest stored snapshot time of every stream, in `streams(houses)` order."""
+    rows = conn.execute(
+        "SELECT house_id, kind, max(ts) FROM snapshot WHERE house_id = ANY(%s)"
+        " GROUP BY house_id, kind",
+        (list(houses),),
+    ).fetchall()
+    found = {(h, k): ts for h, k, ts in rows}
+    return [found.get(s) for s in streams(houses)]
 
 
 def poll_all(

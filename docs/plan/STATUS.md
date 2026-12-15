@@ -132,6 +132,12 @@ what the next session must know, open problems.
   bootstrap run failed on the dpkg lock held by unattended-upgrades (fixed in PR 4: every
   `apt-get` waits up to 15 minutes). Still open: the user reports `fah status` after a few
   hours (expect consecutive snapshots, no gaps) and does C3.
+  **Update 2026-12-15 16:15 UTC:** snapshot cadence measured (FACTS.md, D4): hourly at
+  :03, nothing in between. The worker now polls every 20 s from a minute before a stream's
+  next snapshot is due (newest ts + 1 h) until it arrives or 10 minutes pass, and every 3
+  minutes otherwise (`poller.next_poll_at`, spec 01 section 2). New data reaches the
+  database about 30 s after Blizzard publishes it instead of up to 3 minutes. Each fast
+  cycle writes a `poll` row to `job_run` (about 3 to 5 extra rows an hour).
   **Resume:** tasks 1 to 10 are done and merged with this PR. Left: task 11 (user runs
   `deploy/bootstrap.sh` on the VPS, reports `fah status` and `df -h /`; then set
   `HOURLY_RETENTION_DAYS` and `RAW_RETENTION_DAYS` in `deploy/.env` so projected use stays
@@ -217,3 +223,6 @@ what the next session must know, open problems.
   locale).
 - P01: `schema_migrations` has `name` and `checksum` columns besides `version` and
   `applied_at` (spec 02 updated).
+- P02: the poll interval is no longer a fixed 3 minutes; it drops to 20 s around the
+  expected hourly snapshot (user request after the D4 measurement; specs 01 and 10
+  updated).

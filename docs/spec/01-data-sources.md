@@ -36,13 +36,36 @@ A **stream** is one (house, kind) pair, kind being `auctions` or `commodities`. 
 follows six streams: houses 111, 114, 117 times two kinds. Each stream has its own
 `Last-Modified` and is processed on its own.
 
-Poller loop, every 3 minutes, for each stream:
+Poller loop, for each stream (timing below):
 
 1. `GET` with `If-Modified-Since: <last snapshot ts of this stream>`.
 2. `304`: nothing to do.
 3. `200`: read `Last-Modified` as the snapshot time `ts`. If `ts` equals the stored one,
    ignore the body. Otherwise hand the body to the pipeline (spec 03 and 04).
 4. Any other status: log, count the failure, try again next cycle.
+
+**Poll timing.** Blizzard rebuilds every house once an hour (FACTS.md, D4: at :03 on
+2026-12-15, downloadable 2 to 25 s later), so a stream's next snapshot is expected at
+`expected = newest ts + 1 h`. A cycle that started at `started` schedules the next one at
+the earliest of:
+
+- `started + 3 min` (the slow interval; it also catches a snapshot published off schedule),
+- for each stream with a snapshot, `max(started + 20 s, expected − 60 s)`, if that is not
+  later than `expected + 10 min`.
+
+So the worker polls every 20 s from a minute before a snapshot is due until it arrives (or
+10 minutes pass), and every 3 minutes otherwise. Worked examples (`newest` per stream,
+UTC, `tests/test_poll_timing.py`):
+
+| started | newest | next cycle | why |
+|---|---|---|---|
+| 14:10:00 | 14:03:29 | 14:13:00 | quiet part of the hour |
+| 15:00:00 | 14:03:29 | 15:02:29 | window opens before the 3-min step |
+| 14:02:29 | 13:03:29 | 14:02:49 | inside the window |
+| 14:13:20 | 13:03:29 | 14:16:20 | 10 min late: window closed |
+| 14:04:09 | 14:03:29 | 14:07:09 | snapshot arrived |
+| 14:03:50 | 14:03:29, 13:03:43 | 14:04:10 | one stream still due |
+| 14:03:50 | none, 09:03:29 | 14:06:50 | no snapshot / stuck stream |
 
 If no stream has produced a new snapshot for 100 minutes, raise the `collector_stale`
 condition (spec 10 alerts on it). Blizzard serves only the latest snapshot, so an hour the
