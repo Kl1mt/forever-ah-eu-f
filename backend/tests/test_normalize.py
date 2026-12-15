@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+from typing import Any
+
+import orjson
+import pytest
+
+from fah.pipeline.normalize import NORM_SCHEMA, SchemaDriftError, bonus_key, normalize
+from tests.conftest import FIXTURES
+
+
+def _auc(**kw: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": 1,
+        "item": {"id": 100},
+        "buyout": 500,
+        "quantity": 1,
+        "time_left": "LONG",
+    }
+    row.update(kw)
+    return row
+
+
+def _com(**kw: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": 1,
+        "item": {"id": 200},
+        "quantity": 20,
+        "unit_price": 40,
+        "time_left": "SHORT",
+    }
+    row.update(kw)
+    return row
+
+
+def test_fixture_auctions() -> None:
+    body = (FIXTURES / "auctions_111.json").read_bytes()
+    frame, stats = normalize(body, "auctions")
+    assert frame.schema == NORM_SCHEMA
+    assert stats.n_raw == 300 and frame.height == 300
+    assert stats.duplicate_ids == 0
+    assert stats.unknown_keys == {}
+    assert frame["unit_price"].null_count() == 0
+    assert set(frame["time_left"].unique()) <= {0, 1, 2, 3}
+    first = frame.filter(frame["auction_id"] == 628081321).row(0, named=True)
+    assert first["bonus_key"] == "12735"
+    assert orjson.loads(first["extra"]) == {
+        "context": 1,
+        "modifiers": [{"type": 28, "value": 4550}],
+    }
+    # sorted by item, bonus key, price
+    assert frame.equals(frame.sort(["item_id", "bonus_key", "unit_price"], nulls_last=True))
+
+
+def test_fixture_commodities() -> None:
+    body = (FIXTURES / "commodities_111.json").read_bytes()
+    frame, stats = normalize(body, "commodities")
+    assert frame.height == 300 and stats.unknown_keys == {}
+    assert (frame["bonus_key"] == "").all()
+    assert frame["bid"].null_count() == 300
+    row = frame.filter(frame["auction_id"] == 628081759).row(0, named=True)
+    assert (row["item_id"], row["qty"], row["unit_price"], row["time_left"]) == (11176, 6, 2235, 0)
+    assert row["extra"] is None
+
+
+def test_no_buyout_and_bid_only() -> None:
+    rows = [
+        _auc(id=1, buyout=0, bid=300),  # buyout 0 means none
+        _auc(id=2, bid=250, buyout=None),  # bid only
+        _auc(id=3, buyout=None),  # neither: dropped
+        _auc(id=4, buyout=0),  # neither (0 buyout, no bid): dropped
+    ]
+    for r in rows:
+        if r["buyout"] is None:
+            del r["buyout"]
+    frame, stats = normalize({"auctions": rows}, "auctions")
+    assert frame["auction_id"].to_list() == [1, 2]
+    assert frame["unit_price"].to_list() == [None, None]
+    assert frame["bid"].to_list() == [300, 250]
+    assert stats.dropped_no_price == 2
+
+
+def test_bonus_lists_sorted() -> None:
+    assert bonus_key([12722, 101]) == "101.12722"
+    assert bonus_key([]) == ""
+    assert bonus_key(None) == ""
+    frame, _ = normalize(
+        {"auctions": [_auc(item={"id": 5, "bonus_lists": [9, 3, 70]})]}, "auctions"
+    )
+    assert frame["bonus_key"].to_list() == ["3.9.70"]
+
+
+def test_qty_gt1_auction() -> None:
+    frame, stats = normalize({"auctions": [_auc(quantity=3, buyout=1000)]}, "auctions")
+    assert frame["unit_price"].to_list() == [333]  # floor
+    assert stats.qty_gt1_auctions == 1
+
+
+def test_unknown_keys_kept_in_extra() -> None:
+    row = _com(new_field="x", item={"id": 200, "shiny": True, "bonus_lists": [1]})
+    frame, stats = normalize({"auctions": [row]}, "commodities")
+    assert stats.unknown_keys == {"new_field": 1, "item.shiny": 1, "item.bonus_lists": 1}
+    assert orjson.loads(frame["extra"][0]) == {
+        "item.bonus_lists": [1],
+        "item.shiny": True,
+        "new_field": "x",
+    }
+    assert frame["bonus_key"][0] == ""
+
+
+@pytest.mark.parametrize(
+    ("payload", "kind", "match"),
+    [
+        ({"auctions": [_auc(time_left="FOREVER")]}, "auctions", "time_left"),
+        ({"auctions": [_com(unit_price=-1)]}, "commodities", "negative"),
+        ({"auctions": [_auc(bid=-5)]}, "auctions", "negative"),
+        ({"auctions": [_com(unit_price=None)]}, "commodities", "integer"),
+        ({"auctions": [{"id": 1, "item": {"id": 2}, "quantity": 1}]}, "commodities", "required"),
+        ({"auctions": [_auc(item={"name": "x"})]}, "auctions", "item"),
+        ({"results": []}, "auctions", "auctions"),
+        ({"auctions": {}}, "auctions", "auctions"),
+        ({"auctions": [_auc(quantity=0)]}, "auctions", "quantity"),
+    ],
+)
+def test_drift(payload: dict[str, Any], kind: Any, match: str) -> None:
+    with pytest.raises(SchemaDriftError, match=match):
+        normalize(payload, kind)
+
+
+def test_empty_list() -> None:
+    frame, _ = normalize({"auctions": []}, "auctions")
+    assert frame.height == 0 and frame.schema == NORM_SCHEMA
+    frame, _ = normalize({"auctions": []}, "auctions", prev_n_rows=0)
+    assert frame.height == 0
+    with pytest.raises(SchemaDriftError, match="empty"):
+        normalize({"auctions": []}, "auctions", prev_n_rows=1200)
