@@ -40,30 +40,42 @@ function SoldPerDay({ row }: { row: MarketRow }) {
 const columns: ColumnDef<MarketRow, unknown>[] = [
   {
     id: 'name',
+    accessorKey: 'name',
     header: 'Item',
     enableHiding: false,
     cell: ({ row: { original: r } }) => (
       <ItemLink skuId={r.sku_id} name={r.name ?? `item ${r.item_id}`} quality={r.quality} icon={r.icon} suffix={r.suffix_name} className="max-w-72" />
     ),
   },
-  { id: 'min_price', header: 'Lowest', meta: { numeric: true }, cell: ({ row }) => <GoldAmount copper={row.original.min_price} /> },
-  { id: 'mkt_price', header: 'Market', meta: { numeric: true }, cell: ({ row }) => <GoldAmount copper={row.original.mkt_price} /> },
-  { id: 'qty', header: 'Qty', meta: { numeric: true }, cell: ({ row }) => formatInt(row.original.qty) },
+  {
+ id: 'min_price',
+ accessorKey: 'min_price', header: 'Lowest', meta: { numeric: true }, cell: ({ row }) => <GoldAmount copper={row.original.min_price} /> },
+  {
+ id: 'mkt_price',
+ accessorKey: 'mkt_price', header: 'Market', meta: { numeric: true }, cell: ({ row }) => <GoldAmount copper={row.original.mkt_price} /> },
+  {
+ id: 'qty',
+ accessorKey: 'qty', header: 'Qty', meta: { numeric: true }, cell: ({ row }) => formatInt(row.original.qty) },
   {
     id: 'chg_24h',
+    accessorKey: 'chg_24h',
     header: '24 h',
     meta: { numeric: true, label: 'Change 24 h' },
     cell: ({ row }) => <ChangePct value={row.original.chg_24h} />,
   },
   {
     id: 'chg_7d',
+    accessorKey: 'chg_7d',
     header: '7 d',
     meta: { numeric: true, label: 'Change 7 d' },
     cell: ({ row }) => <ChangePct value={row.original.chg_7d} />,
   },
-  { id: 'sold_per_day', header: 'Sold / day', meta: { numeric: true }, cell: ({ row }) => <SoldPerDay row={row.original} /> },
+  {
+ id: 'sold_per_day',
+ accessorKey: 'sold_per_day', header: 'Sold / day', meta: { numeric: true }, cell: ({ row }) => <SoldPerDay row={row.original} /> },
   {
     id: 'days_supply',
+    accessorKey: 'days_supply',
     header: 'Supply',
     meta: { numeric: true, label: 'Days of supply' },
     cell: ({ row: { original: r } }) =>
@@ -78,6 +90,7 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
   },
   {
     id: 'item_level',
+    accessorKey: 'item_level',
     header: 'iLvl',
     meta: { numeric: true, label: 'Item level' },
     cell: ({ row }) => formatInt(row.original.item_level),

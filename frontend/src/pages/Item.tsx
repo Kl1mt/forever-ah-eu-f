@@ -418,9 +418,9 @@ function PriceChart({ sku, house }: { sku: number; house: number }) {
       <CardContent>
         {history.isPending ? (
           <Skeleton className="h-72 w-full" />
-        ) : pts.length < 2 ? (
+        ) : pts.filter((p) => p.mkt_price != null).length < 2 ? (
           <div className="grid h-40 place-items-center rounded-md border border-dashed">
-            <NotEnoughHistory need="two snapshots in this range" />
+            <NotEnoughHistory need="two priced snapshots in this range" />
           </div>
         ) : (
           <Chart option={option} height={300} />
