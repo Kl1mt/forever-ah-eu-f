@@ -227,11 +227,11 @@ def store(
             " qty_10pct INT, qty_25pct INT) ON COMMIT DROP"
         )
         _copy_frame(cur, "tmp_metrics", metrics)
-        cur.execute(
-            f"INSERT INTO sku_hour (house_id, sku_id, ts, snapshot_id, {cols})"
-            f" SELECT %s, sku_id, %s, %s, {cols} FROM tmp_metrics ON CONFLICT DO NOTHING",  # noqa: S608 (constant column list)
-            (house, ts, snapshot_id),
+        insert_hour = (  # constant column list, no user input
+            f"INSERT INTO sku_hour (house_id, sku_id, ts, snapshot_id, {cols})"  # noqa: S608
+            f" SELECT %s, sku_id, %s, %s, {cols} FROM tmp_metrics ON CONFLICT DO NOTHING"
         )
+        cur.execute(insert_hour, (house, ts, snapshot_id))
         conflicts = metrics.height - cur.rowcount
 
         if newest is None or ts >= newest[0]:
