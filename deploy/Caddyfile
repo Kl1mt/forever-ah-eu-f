@@ -1,0 +1,73 @@
+# Caddy in front of the app (spec 10 sections 1 and 3).
+#
+# Access is Tailscale only: `tailscale serve` on the VPS terminates HTTPS for
+# https://fah.<tailnet>.ts.net and forwards to Caddy on 127.0.0.1:8080, which speaks
+# plain HTTP. SITE_ADDRESS defaults to `:80` (inside the container). With a public
+# domain instead, set SITE_ADDRESS to it and publish 80 and 443; Caddy then gets the
+# certificate itself.
+{
+	admin off
+	# rate_limit is a plugin directive and needs a place in the handler order.
+	order rate_limit before basic_auth
+	servers {
+		# tailscale serve (via Docker's port forward) sets X-Forwarded-For to the
+		# tailnet address of the browser; trust it only from private ranges.
+		trusted_proxies static private_ranges
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		# Charts and React set inline style attributes; no inline scripts anywhere.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	# Login rate limit (on top of the API's lockout of five failures per 15 minutes).
+	rate_limit {
+		zone login {
+			match {
+				method POST
+				path /api/login
+			}
+			key {client_ip}
+			events 10
+			window 1m
+		}
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000 {
+			header_up X-Real-IP {client_ip}
+		}
+	}
+
+	# Item icons written by the worker (data/icons), mounted read-only.
+	handle /icons/* {
+		root * /fah-data
+		header Cache-Control "public, max-age=86400"
+		file_server
+	}
+
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
