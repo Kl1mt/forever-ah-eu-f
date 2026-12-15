@@ -182,6 +182,11 @@ Derived values used everywhere else, per house and sku, as of time `t`, window `
   the transitions after the sku's first `sku_hour` row of the house (that row's own
   transition cannot hold a sale of the sku).
 
+As built: 0004 defined the function; 0005 (P06) replaced it with the same results but
+looks each sku's first `sku_hour` row up once per sku instead of once per transition
+row (18 s to 5 s for 45,000 skus over 7 days). The market table reads the rates from
+`sku_latest` (spec 02 section 2), refreshed once per house per poll.
+
 Example: 7-day window, 160 transitions of 60 minutes with flows (8 snapshots missed):
 `covered_hours` = 160. The sku had rows in 90 of those hours, `sold_qty` summing to 400
 and `sold_value` to 41,000. `sold_per_day` = 400 / 160 x 24 = 60.0, `gold_per_day` =

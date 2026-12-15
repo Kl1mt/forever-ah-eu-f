@@ -12,7 +12,8 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P04 Listing lifecycle and inferred sales (code done; VPS validation pending, see
   hand-off: replay, gate, sanity check, timing, dev dataset)
 - [x] P05 API, login, web shell, HTTPS (PR 11; VPS checked 2026-12-16)
-- [ ] P06 Market and item pages
+- [x] P06 Market and item pages (code done; VPS check pending: three items against the
+  game, see hand-off)
 - [ ] P07 Statistics, seasonality, forecast
 - [ ] P08 Fees, opportunity engine, Flips page
 - [ ] P09 Recipes and crafting
@@ -169,6 +170,14 @@ PAGES=market=/market node frontend/e2e/screens.cjs docs/plan/screens/P06   # lat
 after frontend changes. `fah set-password` prints the `.env` line (`--stdin` for scripts,
 `--session-secret` for a new secret too).
 
+Market pages (P06):
+
+```bash
+uv run fah latest                   # rebuild sku_latest (prices and rates) for every stream
+node frontend/e2e/market.cjs        # P06 page checks against the seeded dev stack
+PAGES="market=/market,item=/item/30516" node frontend/e2e/screens.cjs docs/plan/screens/P06
+```
+
 SQL: `SELECT * FROM sales_rates(111, now(), 7)` (spec 04 section 6; one sku: add its id).
 
 On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`
@@ -180,6 +189,60 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-15, P06 (code done; VPS check pending).**
+  Built: migration `0005_market_ui` (`sku_latest`, `watchlist`, `pg_trgm` and the GIN
+  name index, `sales_rates` rewritten for speed), `fah.analytics.latest`
+  (`refresh_stream` in the pipeline, `refresh_rates` / `run_rates` as worker job `rates`
+  after each poll), `fah.api.market` (search, market, market/classes, sku detail,
+  history, book, houses, watchlist), `fah.strategy.fees` (`cut`, `proceeds`, spec 05
+  section 1 with its table as tests), CLI `fah latest`, `Server-Timing` on every API
+  response. Frontend: Market page, Item page, `ItemSearch`, `ChangePct`, the "est."
+  popover with the spec 04 section 8 biases. `import-dev` now rebuilds `book_level` from
+  the newest normalized snapshots and fills `sku_latest`, so the dev stack has a book.
+  **`sku_latest` definition:** spec 02 section 2 (columns, the 90-minute comparison rule,
+  how prices and rates are refreshed).
+  **Deviation (performance):** the phase put the whole `sku_latest` refresh in the
+  pipeline. On a VPS-sized synthetic house (45,000 skus, 7 days, 7.56 M `sku_hour` rows)
+  that took 14.5 s for the auctions stream, almost all in `sales_rates`, whose
+  first-row subquery ran per transition row (18 s per house). Now: `sales_rates` looks
+  the first row up once per sku (same results, 5 s); the pipeline refreshes prices and
+  comparison prices only (1.2 s and 0.3 s) and carries the rates over; the worker
+  refreshes rates once per house after a poll with a newer snapshot (4.1 s per house).
+  On the VPS, watch `fah status` (pipeline seconds now include `latest`) and the
+  `rates` job durations on the System page; expect a few seconds each on 2 cores.
+  **Measured response times:** dev dataset (1,166 `sku_latest` rows): market 5 to 9 ms,
+  history 4 ms, sku detail under 25 ms. Synthetic VPS-sized house: market 17 to 97 ms
+  (target 300), history 5 to 9 ms (target 200), search 55 ms. **No index added** beyond
+  `sku_latest (house_id, kind)` and the trigram index (spec 02 section 6).
+  **Checked in the session:** 231 backend tests (db tests on PostgreSQL 16), including
+  every P06 endpoint (filters, sort, paging limits, unknown ids, empty results) and
+  `tests/test_devdata_pages.py`, which compares the item page numbers with direct SQL
+  for three dev-dataset skus (Mooncloth 30516 on 111, a two-variant gear item 34572 on
+  114, Frayed Robe 698 on 117; skipped when `data/export/dev` is absent, as in CI). 13
+  frontend tests. `frontend/e2e/market.cjs`: 12 page checks pass. Screenshots in
+  `docs/plan/screens/P06/` at 1440 and 390 px.
+  **Fixed from P05:** item icons were requested as `/icons/{icon}` but the files are
+  `{icon}.jpg`; every icon would have shown the placeholder (`iconUrl` in `ItemLink`).
+  `screens.cjs` now keeps `=` inside page URLs and answers `/icons/**` with the
+  placeholder (icons are not in the dev dataset).
+  **Dev dataset is thin for P06:** 9 covered hours, so every rate, 24 h and 7 d change
+  shows "not enough history" in the screenshots, and only 5 skus carry a bonus key.
+  Republishing it from the VPS (`deploy/publish-dev-data.sh`) once a few days are
+  collected would give P07 real rates to work with.
+  **Still to do on the VPS:** deploy (standard update commands; migration 0005 runs at
+  worker start), then open three items you know on the Item page and check that the
+  lowest price matches the game within the snapshot age. Record it here.
+  Things the next sessions must know:
+  - Market rows are listed skus only. A sku that sold out is absent from `sku_latest`
+    but its Item page still works (`last_seen`, history).
+  - Items named only by Wowhead (most random-suffix gear) have no class or subclass, so
+    the class filter never matches them; filter by type `gear` and name instead.
+  - The `tier` market parameter of the original spec 09 row is P07's (with fair value
+    and z); P06 added `kind`, `subclass` and `watch` instead.
+  - Shared frontend pieces added: `ItemSearch`, `ChangePct`, `iconUrl`, `formatRate`,
+    `formatDays`, `SALES_BIASES`; P06 query hooks in `src/lib/queries.ts`. The Item page
+    has dashed `data-slot="P07".."P10"` notes where later sections go.
 
 - **2026-12-15, P05 (done).**
   **VPS check 2026-12-16 00:25 UTC (user):** deployed, logged in over
