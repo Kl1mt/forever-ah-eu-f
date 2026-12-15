@@ -1,0 +1,110 @@
+"""Daily maintenance (spec 10 section 5): partitions, raw archive retention, vacuum,
+table sizes and disk use. Hourly retention waits for the `sku_day` rollup (P04)."""
+
+from __future__ import annotations
+
+import logging
+import shutil
+from datetime import UTC, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import psycopg
+
+from fah.collector import archive
+from fah.config import Settings
+from fah.db.jobs import job, record_diagnostic
+
+log = logging.getLogger(__name__)
+
+REALM_TZ = ZoneInfo("Europe/Paris")
+DAILY_AT = time(5, 0)
+DISK_WARN_PCT = 80.0
+_SIZED_TABLES = ("snapshot", "sku_hour", "book_level", "sku", "item", "job_run", "diagnostic")
+
+
+def daily_due(conn: psycopg.Connection, now: datetime) -> bool:
+    """True once today's 05:00 realm time has passed and no maintenance run started
+    after it."""
+    local = now.astimezone(REALM_TZ)
+    slot = datetime.combine(local.date(), DAILY_AT, REALM_TZ)
+    if local < slot:
+        slot -= timedelta(days=1)
+    row = conn.execute(
+        "SELECT 1 FROM job_run WHERE job = 'maintenance' AND status = 'ok' AND started_at >= %s",
+        (slot,),
+    ).fetchone()
+    return row is None
+
+
+def ensure_partitions(conn: psycopg.Connection, now: datetime) -> list[str]:
+    nxt = (now.astimezone(UTC).replace(day=1) + timedelta(days=32)).replace(day=1)
+    return [
+        str(conn.execute("SELECT ensure_sku_hour_partition(%s)", (t,)).fetchone()[0])  # type: ignore[index]
+        for t in (now, nxt)
+    ]
+
+
+def apply_hourly_retention(conn: psycopg.Connection, retention_days: int) -> dict[str, Any]:
+    """Guard: `sku_hour` partitions are dropped only after `sku_day` holds their days.
+    `sku_day` arrives in P04 together with the real retention; until then nothing is
+    ever dropped."""
+    exists = conn.execute("SELECT to_regclass('sku_day') IS NOT NULL").fetchone()
+    if not exists or not exists[0]:
+        return {"dropped": [], "skipped": "sku_day does not exist yet; hourly data is kept"}
+    return {"dropped": [], "skipped": "rollup verification not implemented before P04"}
+
+
+def table_sizes(conn: psycopg.Connection) -> dict[str, int]:
+    sizes: dict[str, int] = {}
+    for t in _SIZED_TABLES:
+        row = conn.execute(
+            "SELECT coalesce(sum(pg_total_relation_size(c.oid)), 0) FROM pg_class c"
+            " WHERE c.oid = to_regclass(%s) OR c.oid IN"
+            " (SELECT inhrelid FROM pg_inherits WHERE inhparent = to_regclass(%s))",
+            (t, t),
+        ).fetchone()
+        sizes[t] = int(row[0]) if row else 0
+    row = conn.execute("SELECT pg_database_size(current_database())").fetchone()
+    sizes["database"] = int(row[0]) if row else 0
+    return sizes
+
+
+def disk_use(path: Path) -> dict[str, Any]:
+    path.mkdir(parents=True, exist_ok=True)
+    du = shutil.disk_usage(path)
+    return {
+        "path": str(path),
+        "total": du.total,
+        "used": du.used,
+        "free": du.free,
+        "used_pct": round(100 * du.used / du.total, 1) if du.total else None,
+    }
+
+
+def run_daily(
+    conn: psycopg.Connection, settings: Settings, now: datetime | None = None
+) -> dict[str, Any]:
+    """Run the daily maintenance job, logged to `job_run`."""
+    now = now or datetime.now(UTC)
+    root = archive.archive_root(settings.data_dir)
+    with job(conn, "maintenance") as jr:
+        detail: dict[str, Any] = {}
+        detail["partitions"] = ensure_partitions(conn, now)
+        detail["prune_json"] = archive.prune(root, "json", archive.RAW_JSON_RETENTION_DAYS, now)
+        detail["prune_norm"] = archive.prune(root, "norm", settings.raw_retention_days, now)
+        detail["hourly_retention"] = apply_hourly_retention(conn, settings.hourly_retention_days)
+        for t in ("snapshot", "sku", "item", "book_level"):
+            conn.execute(f"VACUUM (ANALYZE) {t}")
+        conn.execute("ANALYZE sku_hour")
+        sizes = table_sizes(conn)
+        disk = disk_use(settings.data_dir)
+        archive_sizes = {f: archive.dir_size(root / f) for f in ("json", "norm")}
+        result = {"tables": sizes, "disk": disk, "archive": archive_sizes}
+        ok = disk["used_pct"] is None or disk["used_pct"] < DISK_WARN_PCT
+        record_diagnostic(conn, "sizes", result, ok=ok)
+        detail.update(result)
+        jr.detail = detail
+    log.info("maintenance done: disk %s%% used", disk["used_pct"])
+    return detail

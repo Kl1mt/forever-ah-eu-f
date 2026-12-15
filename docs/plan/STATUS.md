@@ -5,7 +5,8 @@ Updated by every session. Newest notes at the top of each section.
 ## Phases
 
 - [x] P01 Foundation and API verification
-- [ ] P02 Collector, archive, price metrics, first deploy
+- [ ] P02 Collector, archive, price metrics, first deploy — code done and run live in the
+  session (tasks 1 to 10); waiting for the VPS install, `df -h`, and C3 (tasks 11, 12)
 - [ ] P03 Item metadata and vendor data
 - [ ] P04 Listing lifecycle and inferred sales
 - [ ] P05 API, login, web shell, HTTPS
@@ -21,9 +22,20 @@ Updated by every session. Newest notes at the top of each section.
 
 ## Data collection
 
-- Collector live since: not yet
-- VPS disk size: unknown (ask in P02)
-- Retention: `HOURLY_RETENTION_DAYS` 120, `RAW_RETENTION_DAYS` 60 (defaults, review in P02)
+- Collector live since: not yet (history starts when the VPS worker starts; record it here)
+- VPS disk size: asked in P02, not answered yet
+- Retention: `HOURLY_RETENTION_DAYS` 120, `RAW_RETENTION_DAYS` 60 (defaults; set from `df -h`)
+- Measured by P02 (one live snapshot per stream, 2026-12-15 12:03 UTC, processed
+  2026-12-15 12:15 UTC in the session and again in the worker container):
+  - `sku_hour` 65,579 rows per hour (111: 29,461 + 1,427 skus; 114: 26,656 + 1,412;
+    117: 5,425 + 1,198), 9.8 MB per hour with indexes, about 7 GB per month. That is
+    about 3x spec 02's estimate (random-suffix gear: 7,758 items make 40,504 skus).
+    Default retention (120 days) would need about 28 GB for `sku_hour` alone.
+  - Archive per hour: raw JSON 5.6 MB (zstd 6), normalized Parquet 2.9 MB (zstd 9).
+    Per day: 134 MB and 70 MB. `book_level` 180,417 rows. Database after one hour 47 MB.
+  - Timing per stream (worker container): 1.9 s for 111 auctions, 1.7 s for 114
+    auctions, under 1 s for the others; whole poll of six streams under 10 s.
+    Peak RSS of `fah poll-once` over all six streams: 512 MB.
 - Measured volumes (P01, one snapshot at 12:03 UTC 2026-12-15, decoded JSON):
   111 auctions 167,303 rows / 17.1 MB, commodities 118,304 / 10.3 MB;
   114 159,758 / 16.1 MB and 106,713 / 9.3 MB; 117 18,076 / 1.8 MB and 23,887 / 2.1 MB.
@@ -36,7 +48,10 @@ Updated by every session. Newest notes at the top of each section.
 - Hosting: own Debian 13 VPS, 2 cores, 4 GB RAM.
 - Metadata fallback: Wowhead tooltips; addon only if that fails.
 - In-game checks (FACTS.md section 5): C1 open, C2 open, C3 open, C4 open, C5 open.
-- Hostname for the app: not chosen. Discord webhook: not created.
+- Access: Tailscale only, no port open to the internet (2026-12-15). The app's hostname
+  will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
+  Discord webhook: not created.
+- VPS: being reinstalled fresh (2026-12-15) before the P02 install.
 - Professions: not given. Budget and risk profile: not given.
 
 ## Assumptions and diagnostics
@@ -46,7 +61,7 @@ Updated by every session. Newest notes at the top of each section.
 | D1 time-left buckets and durations | not measured | |
 | D2 cheapest first | not measured | |
 | D3 commodity or not | not measured | |
-| D4 snapshot cadence | two points only (P01) | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
+| D4 snapshot cadence | two points only (P01); P02 saw the 12:03 snapshot again at 12:15 and 12:25 (no new point) | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
 
 ## How to run
 
@@ -79,12 +94,58 @@ cd backend && BLIZZARD_CLIENT_ID=proxy-injected BLIZZARD_CLIENT_SECRET=proxy-inj
 ```
 
 It writes `docs/plan/verify-report.md` and the fixtures in `backend/tests/fixtures/`.
+
+Collector (P02). Same credentials note as above; `DATA_DIR` defaults to `./data`:
+
+```bash
+cd backend
+uv run fah poll-once        # poll the six streams once, process new snapshots, print timings
+uv run fah worker           # the loop: poll every 3 min, daily maintenance at 05:00 Paris
+uv run fah status           # latest snapshot per stream, row counts, errors, disk (--json)
+uv run fah maintenance      # run the daily job now
+```
+
+On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`.
+Deploy files and first install: `deploy/README.md`.
 CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQL 17.
 
 ## Hand-off notes
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-15, P02 (code done; VPS steps open).**
+  **Resume:** tasks 1 to 10 are done and merged with this PR. Left: task 11 (user runs
+  `deploy/bootstrap.sh` on the VPS, reports `fah status` and `df -h /`; then set
+  `HOURLY_RETENTION_DAYS` and `RAW_RETENTION_DAYS` in `deploy/.env` so projected use stays
+  under 60% of the disk, and record the collector start time; the user must merge the PR
+  first, because `bootstrap.sh` clones `main`) and task 12 (in-game check
+  C3). Acceptance items still open: `fah status` on the VPS with six streams, a few
+  hours without gaps, C3. Start with "Continue phase P02" once the user has the output.
+  Things the next sessions must know:
+  - Modules: `fah.pipeline.normalize` (spec 03 s1, raises `SchemaDriftError`),
+    `fah.pipeline.metrics` (`book_levels`, `sku_metrics`, `buy_cost`, `buy_up_to`),
+    `fah.pipeline.run` (`ingest`, `recover`, `PIPELINE_VERSION = 1`),
+    `fah.collector.archive`, `fah.collector.poller` (`poll_all`, `collector_stale`),
+    `fah.collector.maintenance` (`run_daily`, `daily_due`), `fah.worker`, `fah.status`,
+    `fah.db.jobs` (`job` context manager for `job_run`, `record_diagnostic`).
+  - Market price: the 1.5 sigma outlier test runs in float and is redone in exact
+    integers for any sku within 1e-9 of the boundary (test `test_outlier_boundary_is_exact`).
+  - Recovery: each poll first processes archived snapshots newer than the last processed
+    one (norm Parquet, else raw JSON unless a `schema_drift` diagnostic exists for it).
+    `If-Modified-Since` is the newest archived time, so a drifted body is not refetched.
+  - The worker opens a fresh database connection every 3-minute cycle; SIGTERM finishes
+    the stream in hand. Heartbeat file `data/state/worker.heartbeat` drives the compose
+    health check.
+  - `normalize_counters` diagnostics are written only when a snapshot has unknown keys,
+    duplicate ids or auctions with quantity > 1. `modifiers` and `context` counts are in
+    each `pipeline` job's detail (`normalize.with_modifiers`, `with_context`).
+  - Hourly retention is a guard only: `apply_hourly_retention` refuses to drop anything
+    until P04 builds and verifies `sku_day`.
+  - Docker in a cloud session: `dockerd` starts, but builds need the proxy CA (the
+    scratch Dockerfile copied `/root/.ccr/ca-bundle.crt`) and Docker Hub rate-limits
+    `postgres:17`; the worker image was verified against the local PostgreSQL 16 instead.
+    The committed Dockerfile is unchanged by this.
 
 - **2026-12-15, P01 done.** Skeleton, `fah.config`, `fah.blizzard` (token cache, retries,
   rate limit, conditional GET), `fah migrate` with `0001_base`, `scripts/dev-db.sh`,
@@ -121,6 +182,15 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P02: Tailscale replaces the public ports 22, 80, 443 of spec 10 (user request);
+  `bootstrap.sh` installs it and the firewall admits only `tailscale0`. Spec 10 updated.
+- P02: new dependency `zstandard` (Python 3.13 has no zstd; spec 01 asks for `.json.zst`).
+- P02: `book_level` has a `kind` column and `qty BIGINT` (spec 02 updated); `item` has the
+  minimal columns listed in spec 02 section 2 notes, P03 adds the rest.
+- P02: measured volumes replace spec 02's estimates (spec 02 section 7 and spec 01
+  section 3 updated). `sku_hour` is about 3x the estimate; retention must follow the disk.
+- P02: `fah maintenance` (run the daily job now) added to the CLI besides the three listed.
 
 - P01: local `db` tests run on PostgreSQL 16 in cloud sessions (17 is not packaged in
   the container's apt sources); CI and production use 17. The migrations are plain SQL

@@ -1,0 +1,190 @@
+"""Poll the six streams (spec 01 section 2) and hand new snapshots to the pipeline."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, Protocol
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from fah.blizzard.client import ApiResponse
+from fah.collector import archive
+from fah.db.jobs import job
+from fah.pipeline import run
+from fah.pipeline.normalize import KINDS, Kind
+
+log = logging.getLogger(__name__)
+
+NAMESPACE = "dynamic-forever"
+STALE_AFTER = timedelta(minutes=100)
+
+
+class Client(Protocol):
+    def get(
+        self, path: str, namespace: str, *, if_modified_since: datetime | None = None
+    ) -> ApiResponse: ...
+
+
+def stream_path(ruleset_id: int, house: int, kind: Kind) -> str:
+    base = f"/data/wow/ruleset/{ruleset_id}/auctions/{house}"
+    return base + "/commodities" if kind == "commodities" else base
+
+
+def streams(houses: tuple[int, ...]) -> list[tuple[int, Kind]]:
+    return [(h, k) for h in houses for k in KINDS]
+
+
+def last_known_ts(conn: psycopg.Connection, root: Path, house: int, kind: Kind) -> datetime | None:
+    """The stream's newest snapshot time we already hold: processed, or archived (a
+    body that drifted, or one waiting for recovery). Sent as `If-Modified-Since`."""
+    last = run.last_processed(conn, house, kind)
+    raws = archive.list_snapshots(root, "json", house, kind, after=last[0] if last else None)
+    if raws:
+        return raws[-1].ts
+    return last[0] if last else None
+
+
+@dataclass
+class PollOutcome:
+    house: int
+    kind: str
+    status: str  # not_modified | unchanged | processed | drift | error | ...
+    ts: datetime | None = None
+    error: str | None = None
+    results: list[run.SnapshotResult] = field(default_factory=list)
+
+    def as_detail(self) -> dict[str, Any]:
+        return {
+            "stream": f"{self.house}/{self.kind}",
+            "status": self.status,
+            "ts": self.ts.isoformat() if self.ts else None,
+            "error": self.error,
+        }
+
+
+def _process_logged(
+    conn: psycopg.Connection, fn: Callable[[], run.SnapshotResult]
+) -> run.SnapshotResult:
+    with job(conn, "pipeline") as jr:
+        result = fn()
+        jr.detail = result.as_detail()
+        if result.status == "drift":
+            jr.status = "failed"
+    log.info(
+        "pipeline %s/%s %s: %s, %d rows, %d skus, %.1f s",
+        result.house, result.kind, result.ts.isoformat(), result.status, result.n_rows,
+        result.n_skus, sum(result.timings.values()),
+    )  # fmt: skip
+    return result
+
+
+def poll_stream(
+    conn: psycopg.Connection,
+    client: Client,
+    root: Path,
+    *,
+    ruleset_id: int,
+    house: int,
+    kind: Kind,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> PollOutcome:
+    out = PollOutcome(house=house, kind=kind, status="not_modified")
+    try:
+        # A crash between archive and commit left files the database does not have.
+        for res in run.recover(conn, root, house, kind):
+            out.results.append(res)
+            log.info("recovered %s/%s %s: %s", house, kind, res.ts, res.status)
+        known = last_known_ts(conn, root, house, kind)
+        resp = client.get(stream_path(ruleset_id, house, kind), NAMESPACE, if_modified_since=known)
+        fetched_at = now()
+        if resp.status == 304:
+            return out
+        if resp.status != 200:
+            out.status, out.error = "error", f"HTTP {resp.status}"
+            return out
+        ts = resp.last_modified
+        if ts is None:
+            out.status, out.error = "error", "200 without Last-Modified"
+            return out
+        out.ts = ts
+        if known is not None and ts <= known:
+            out.status = "unchanged"
+            return out
+        body = resp.body
+        res = _process_logged(
+            conn,
+            lambda: run.ingest(
+                conn, root, house=house, kind=kind, ts=ts, body=body, fetched_at=fetched_at
+            ),
+        )
+        out.results.append(res)
+        out.status = res.status
+        out.error = res.error
+    except Exception as exc:
+        log.exception("poll of %s/%s failed", house, kind)
+        out.status, out.error = "error", f"{type(exc).__name__}: {exc}"[:500]
+    return out
+
+
+@dataclass(frozen=True)
+class StaleState:
+    stale: bool
+    newest_ts: datetime | None
+    age_minutes: float | None
+
+
+def collector_stale(conn: psycopg.Connection, now: datetime | None = None) -> StaleState:
+    """`collector_stale` (spec 01 section 2): no stream produced a new snapshot for 100
+    minutes. With no snapshot at all it is stale too."""
+    now = now or datetime.now(UTC)
+    row = conn.execute("SELECT max(ts) FROM snapshot").fetchone()
+    newest = row[0] if row else None
+    if newest is None:
+        return StaleState(True, None, None)
+    age = now - newest
+    return StaleState(age > STALE_AFTER, newest, round(age.total_seconds() / 60, 1))
+
+
+def poll_all(
+    conn: psycopg.Connection,
+    client: Client,
+    *,
+    root: Path,
+    ruleset_id: int,
+    houses: tuple[int, ...],
+    should_stop: Callable[[], bool] = lambda: False,
+) -> list[PollOutcome]:
+    """One poll cycle over every stream, logged as a `poll` job. Stops between
+    streams when `should_stop()` turns true (a snapshot in progress is finished)."""
+    outcomes: list[PollOutcome] = []
+    with job(conn, "poll") as jr:
+        for house, kind in streams(houses):
+            if should_stop():
+                break
+            outcomes.append(
+                poll_stream(conn, client, root, ruleset_id=ruleset_id, house=house, kind=kind)
+            )
+        stale = collector_stale(conn)
+        jr.detail = {"streams": [o.as_detail() for o in outcomes], "stale": stale.stale}
+        if any(o.status in ("error", "drift") for o in outcomes):
+            jr.status = "failed"
+    conn.execute(
+        "INSERT INTO setting (key, value, updated_at) VALUES ('collector', %s, now())"
+        " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+        (
+            Jsonb(
+                {
+                    "last_poll_at": datetime.now(UTC).isoformat(),
+                    "stale": stale.stale,
+                    "newest_ts": stale.newest_ts.isoformat() if stale.newest_ts else None,
+                    "streams": [o.as_detail() for o in outcomes],
+                }
+            ),
+        ),
+    )
+    return outcomes

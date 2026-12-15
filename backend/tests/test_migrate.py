@@ -62,3 +62,31 @@ def test_failed_migration_rolls_back(db: psycopg.Connection, tmp_path: Path) -> 
     versions = [r[0] for r in db.execute("SELECT version FROM schema_migrations")]
     assert versions == [1]
     assert db.execute("SELECT to_regclass('b')").fetchone() == (None,)
+
+
+@pytest.mark.db
+def test_market_schema_and_partitions(db: psycopg.Connection) -> None:
+    migrate(db)
+    parts = {
+        r[0]
+        for r in db.execute(
+            "SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid "
+            "WHERE i.inhparent = 'sku_hour'::regclass"
+        )
+    }
+    assert len(parts) == 2
+    name = db.execute("SELECT ensure_sku_hour_partition('2027-03-31 23:30+00')").fetchone()
+    assert name == ("sku_hour_202703",)
+    # idempotent, and bounds are UTC months
+    db.execute("SELECT ensure_sku_hour_partition('2027-03-01 00:00+00')")
+    db.execute(
+        "INSERT INTO sku_hour (house_id, sku_id, ts, snapshot_id, qty, n_auctions, n_bid_only,"
+        " qty_5pct, qty_10pct, qty_25pct) VALUES (111, 1, '2027-03-31 23:59:59+00', 1,"
+        " 0, 0, 0, 0, 0, 0)"
+    )
+    row = db.execute("SELECT tableoid::regclass::text FROM sku_hour").fetchone()
+    assert row == ("sku_hour_202703",)
+    persistence = db.execute(
+        "SELECT relpersistence FROM pg_class WHERE relname = 'book_level'"
+    ).fetchone()
+    assert persistence == ("u",)

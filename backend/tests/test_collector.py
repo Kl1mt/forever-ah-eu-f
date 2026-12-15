@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+
+from fah.blizzard.client import ApiResponse
+from fah.collector import maintenance, poller
+from fah.config import Settings
+from fah.db.migrate import migrate
+from fah.pipeline import run
+from fah.status import gather, render
+from tests.conftest import FIXTURES
+
+pytestmark = pytest.mark.db
+
+TS = datetime(2026, 12, 15, 12, 3, 28, tzinfo=UTC)
+BODIES = {
+    "auctions": (FIXTURES / "auctions_111.json").read_bytes(),
+    "commodities": (FIXTURES / "commodities_111.json").read_bytes(),
+}
+
+
+class FakeClient:
+    """Serves the fixture bodies as the latest snapshot at `self.ts`."""
+
+    def __init__(self, ts: datetime) -> None:
+        self.ts = ts
+        self.calls: list[tuple[str, datetime | None]] = []
+
+    def get(
+        self, path: str, namespace: str, *, if_modified_since: datetime | None = None
+    ) -> ApiResponse:
+        self.calls.append((path, if_modified_since))
+        if if_modified_since is not None and if_modified_since >= self.ts:
+            return ApiResponse(304, self.ts, b"", 0.0, {})
+        kind = "commodities" if path.endswith("/commodities") else "auctions"
+        return ApiResponse(200, self.ts, BODIES[kind], 0.0, {})
+
+
+@pytest.fixture
+def mdb(db: psycopg.Connection) -> psycopg.Connection:
+    migrate(db)
+    return db
+
+
+def _poll(conn: psycopg.Connection, client: Any, root: Path) -> list[poller.PollOutcome]:
+    return poller.poll_all(conn, client, root=root, ruleset_id=2, houses=(111,))
+
+
+def test_poll_cycle(mdb: psycopg.Connection, tmp_path: Path) -> None:
+    client = FakeClient(TS)
+    out = _poll(mdb, client, tmp_path)
+    assert [(o.kind, o.status) for o in out] == [
+        ("auctions", "processed"),
+        ("commodities", "processed"),
+    ]
+    assert client.calls[0] == ("/data/wow/ruleset/2/auctions/111", None)
+    # next cycle: If-Modified-Since is the stored snapshot time, answer 304
+    out = _poll(mdb, client, tmp_path)
+    assert [o.status for o in out] == ["not_modified", "not_modified"]
+    assert client.calls[-1] == ("/data/wow/ruleset/2/auctions/111/commodities", TS)
+    jobs = mdb.execute("SELECT job, status FROM job_run ORDER BY job_run_id").fetchall()
+    assert jobs == [("poll", "ok"), ("pipeline", "ok"), ("pipeline", "ok"), ("poll", "ok")]
+    assert mdb.execute("SELECT count(*) FROM job_run WHERE job = 'pipeline'").fetchone() == (2,)
+    setting = mdb.execute("SELECT value->>'newest_ts' FROM setting WHERE key = 'collector'")
+    assert setting.fetchone() == (TS.isoformat(),)
+
+
+def test_crash_recovered_on_next_poll(
+    mdb: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = FakeClient(TS)
+
+    def crash(*a: Any, **kw: Any) -> Any:
+        raise RuntimeError("killed between archive and commit")
+
+    monkeypatch.setattr(run, "store", crash)
+    out = _poll(mdb, client, tmp_path)
+    assert [o.status for o in out] == ["error", "error"]
+    assert mdb.execute("SELECT count(*) FROM snapshot").fetchone() == (0,)
+    failed = mdb.execute("SELECT count(*) FROM job_run WHERE status = 'failed'").fetchone()
+    assert failed == (3,)  # two pipeline runs and the poll
+    monkeypatch.undo()
+
+    out = _poll(mdb, client, tmp_path)  # Blizzard answers 304; the archive is processed
+    assert [o.status for o in out] == ["not_modified", "not_modified"]
+    assert [r.status for o in out for r in o.results] == ["processed", "processed"]
+    assert mdb.execute("SELECT count(*) FROM snapshot").fetchone() == (2,)
+
+
+def test_unchanged_and_new_snapshot(mdb: psycopg.Connection, tmp_path: Path) -> None:
+    client = FakeClient(TS)
+    _poll(mdb, client, tmp_path)
+
+    class Old(FakeClient):
+        def get(
+            self, path: str, namespace: str, *, if_modified_since: datetime | None = None
+        ) -> ApiResponse:
+            return ApiResponse(200, TS, b"{}", 0.0, {})  # ignores If-Modified-Since
+
+    assert [o.status for o in _poll(mdb, Old(TS), tmp_path)] == ["unchanged", "unchanged"]
+    client.ts = TS + timedelta(hours=1)
+    assert [o.status for o in _poll(mdb, client, tmp_path)] == ["processed", "processed"]
+    prev = mdb.execute("SELECT DISTINCT prev_ts FROM snapshot WHERE ts > %s", (TS,)).fetchall()
+    assert prev == [(TS,)]
+
+
+def test_collector_stale(mdb: psycopg.Connection, tmp_path: Path) -> None:
+    assert poller.collector_stale(mdb).stale
+    _poll(mdb, FakeClient(TS), tmp_path)
+    assert not poller.collector_stale(mdb, TS + timedelta(minutes=99)).stale
+    late = poller.collector_stale(mdb, TS + timedelta(minutes=101))
+    assert late.stale and late.age_minutes == 101.0
+
+
+def test_maintenance_and_status(mdb: psycopg.Connection, tmp_path: Path) -> None:
+    settings = replace(Settings(), data_dir=tmp_path)
+    _poll(mdb, FakeClient(TS), tmp_path / "raw")
+    now = datetime(2026, 12, 16, 4, 30, tzinfo=UTC)  # 05:30 Paris
+    assert maintenance.daily_due(mdb, now)
+    detail = maintenance.run_daily(mdb, settings, now)
+    assert detail["partitions"] == ["sku_hour_202612", "sku_hour_202701"]
+    assert detail["prune_json"] == {"files": 0, "dirs": 0}  # 2026-12-15 is within 3 days
+    assert "sku_day" in detail["hourly_retention"]["skipped"]
+    assert detail["tables"]["sku_hour"] > 0
+    # job_run.started_at is the database's clock, so due-ness is checked in real time
+    real = datetime.now(UTC)
+    assert not maintenance.daily_due(mdb, real)
+    assert maintenance.daily_due(mdb, real + timedelta(days=1, hours=1))
+
+    later = maintenance.run_daily(mdb, settings, now + timedelta(days=3))
+    assert later["prune_json"] == {"files": 2, "dirs": 2}  # both streams' 12-15 directories
+    assert later["prune_norm"] == {"files": 0, "dirs": 0}  # kept 60 days
+
+    text = render(gather(mdb, settings))
+    assert "111/auctions" in text and "collector_stale:" in text

@@ -53,8 +53,8 @@ sku_hour(house_id SMALLINT, sku_id INT, ts timestamptz, snapshot_id BIGINT,
          cancelled_qty INT, expired_qty INT, new_qty INT, gap_minutes SMALLINT,
          PRIMARY KEY (house_id, sku_id, ts)) PARTITION BY RANGE (ts)   -- monthly
 
-book_level(house_id SMALLINT, sku_id INT, unit_price BIGINT, qty INT, n_auctions INT,
-           PRIMARY KEY (house_id, sku_id, unit_price))                 -- UNLOGGED
+book_level(house_id SMALLINT, kind TEXT, sku_id INT, unit_price BIGINT, qty BIGINT,
+           n_auctions INT, PRIMARY KEY (house_id, sku_id, unit_price)) -- UNLOGGED
 
 sku_day(house_id SMALLINT, sku_id INT, day DATE,     -- day in Europe/Paris
         open_mkt BIGINT, close_mkt BIGINT, low_mkt BIGINT, high_mkt BIGINT,
@@ -74,8 +74,16 @@ sku_latest(house_id SMALLINT, sku_id INT, ts timestamptz, min_price BIGINT,
 - `sku_hour` gets one row per sku per snapshot when the sku is listed **or** has non-zero
   flows (a sku that sold out still gets a row with `qty = 0` and NULL prices).
 - `book_level` holds only the latest snapshot. For each processed stream, delete that
-  house's rows of that kind and bulk-load the new ones in one transaction with the
-  `sku_hour` insert. It is unlogged: after a crash it is empty until the next snapshot.
+  house's rows of that kind (the `kind` column) and bulk-load the new ones in one
+  transaction with the `sku_hour` insert. It is unlogged: after a crash it is empty
+  until the next snapshot.
+- `item` starts in P02 with `item_id, name, is_commodity, status, first_seen,
+  fetched_at`; P03 adds the metadata columns. `status = 'pending'` is the metadata queue.
+- Partitions are named `sku_hour_YYYYMM` with UTC month bounds and are created by the SQL
+  function `ensure_sku_hour_partition(ts)`, which the pipeline also calls before insert.
+- If an item ever appears in both streams of a house at the same `ts`, the second
+  stream's `sku_hour` and `book_level` rows for it are skipped (`ON CONFLICT DO NOTHING`)
+  and counted in the pipeline job's `conflicts`.
 - Monthly partitions of `sku_hour` are created a month ahead by the daily maintenance job.
 - Lifecycle state (one row per live auction) is **not** in PostgreSQL. It is a Parquet
   file per stream under `data/state/` (spec 04). Reason: 800,000 rows change every hour.
@@ -156,15 +164,17 @@ diagnostic(name TEXT, computed_at timestamptz, value JSONB, PRIMARY KEY (name, c
 
 ## 7. Volume and retention
 
-Estimates, to be replaced by measurements in P02 (record them in STATUS.md):
+Measured in P02 (snapshot 2026-12-15 12:03 UTC, six streams). Random-suffix gear makes
+the sku count about four times the item count, so `sku_hour` is about three times the
+planning estimate:
 
-| Data | Rate | Retention (config) |
+| Data | Rate (measured) | Retention (config) |
 |---|---|---|
-| `sku_hour` | about 20,000 rows per hour, 14 million per month, about 2 GB per month with index | `HOURLY_RETENTION_DAYS=120`; older partitions dropped after `sku_day` is verified complete |
-| `sku_day` | about 20,000 rows per day | forever |
-| `book_level` | about 600,000 rows, replaced hourly | latest only |
-| normalized raw archive | about 0.2 GB per day | `RAW_RETENTION_DAYS=60` |
-| raw JSON | about 0.3 GB per day compressed | 3 days |
+| `sku_hour` | 65,600 rows per hour (house 111: 29,461 + 1,427; 114: 26,656 + 1,412; 117: 5,425 + 1,198); 9.8 MB per hour with indexes (7.0 heap + 2.8 index), about 235 MB per day, 7 GB per month, before P04's flow columns are filled | `HOURLY_RETENTION_DAYS=120`; older partitions dropped after `sku_day` is verified complete |
+| `sku_day` | about 65,000 rows per day | forever |
+| `book_level` | 180,000 rows, replaced hourly | latest only |
+| normalized raw archive | 2.9 MB per hour, 70 MB per day | `RAW_RETENTION_DAYS=60` |
+| raw JSON (zstd level 6) | 5.6 MB per hour, 134 MB per day | 3 days |
 
 P02 asks the user for the VPS disk size (`df -h`) and sets the two retention values so
 that projected use stays under 60% of the disk. A daily job checks free space (spec 10).
