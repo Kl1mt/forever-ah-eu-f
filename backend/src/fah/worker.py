@@ -1,7 +1,8 @@
 """The worker: one process, one loop (spec 10 section 1).
 
-Every 3 minutes: poll every stream and run the pipeline for each new snapshot, one at
-a time; then the daily job when due. SIGTERM or SIGINT finishes the snapshot in hand
+Every 3 minutes, and every 20 s around the time the next hourly snapshot is expected
+(`poller.next_poll_at`): poll every stream and run the pipeline for each new snapshot,
+one at a time; then the daily job when due. SIGTERM or SIGINT finishes the snapshot in hand
 and exits.
 """
 
@@ -10,21 +11,18 @@ from __future__ import annotations
 import logging
 import signal
 import threading
-import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import FrameType
 
 from fah.blizzard import BlizzardClient
 from fah.collector import maintenance
-from fah.collector.poller import poll_all
+from fah.collector.poller import SLOW_INTERVAL, newest_snapshots, next_poll_at, poll_all
 from fah.config import Settings
 from fah.db import connect
 from fah.db.migrate import migrate
 
 log = logging.getLogger(__name__)
-
-POLL_INTERVAL_S = 180
 
 
 def heartbeat_path(settings: Settings) -> Path:
@@ -57,7 +55,8 @@ class Worker:
         root = s.data_dir / "raw"
         with BlizzardClient.from_settings(s) as client:
             while not self.stop.is_set():
-                started = time.monotonic()
+                started = datetime.now(UTC)
+                next_at = started + SLOW_INTERVAL
                 self._beat()
                 try:
                     # A fresh connection per cycle: a database restart costs one cycle.
@@ -74,12 +73,15 @@ class Worker:
                             conn, datetime.now(UTC)
                         ):
                             maintenance.run_daily(conn, s)
+                        next_at = next_poll_at(started, newest_snapshots(conn, s.houses))
                 except Exception:
                     # Failures are logged in job_run; the loop must survive them.
                     log.exception("worker cycle failed")
                 self._beat()
                 if once:
                     break
-                self.stop.wait(max(0.0, POLL_INTERVAL_S - (time.monotonic() - started)))
+                log.info("next poll at %s", next_at.isoformat(timespec="seconds"))
+                wait = next_at - datetime.now(UTC)
+                self.stop.wait(max(timedelta(0), wait).total_seconds())
         log.info("worker stopped")
         return 0

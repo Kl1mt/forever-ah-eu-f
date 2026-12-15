@@ -25,7 +25,8 @@ PR description ends with those commands.
 - Config through `deploy/.env` (from `env.example`): `BLIZZARD_CLIENT_ID`,
   `BLIZZARD_CLIENT_SECRET`, `POSTGRES_PASSWORD`, `APP_PASSWORD_HASH`, `SESSION_SECRET`,
   `SITE_ADDRESS`, `DISCORD_WEBHOOK_URL` (optional), retention values.
-- The worker is one process with one loop: poll every 3 minutes; run the pipeline for
+- The worker is one process with one loop: poll every 3 minutes, and every 20 s
+  around the expected hourly snapshot (spec 01 section 2); run the pipeline for
   each new snapshot one at a time; run hourly jobs after the pipeline; run daily jobs at
   05:00 realm time. No job overlaps another. Each run is logged to `job_run`.
 - Swap: the bootstrap script adds a 2 GB swap file if the VPS has none.

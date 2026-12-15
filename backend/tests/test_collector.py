@@ -108,6 +108,8 @@ def test_unchanged_and_new_snapshot(mdb: psycopg.Connection, tmp_path: Path) -> 
     assert [o.status for o in _poll(mdb, client, tmp_path)] == ["processed", "processed"]
     prev = mdb.execute("SELECT DISTINCT prev_ts FROM snapshot WHERE ts > %s", (TS,)).fetchall()
     assert prev == [(TS,)]
+    later = TS + timedelta(hours=1)
+    assert poller.newest_snapshots(mdb, (111, 114)) == [later, later, None, None]
 
 
 def test_collector_stale(mdb: psycopg.Connection, tmp_path: Path) -> None:
