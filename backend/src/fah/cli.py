@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from fah.config import ConfigError, load_settings
@@ -193,6 +194,110 @@ def _cmd_items_coverage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ts_arg(value: str) -> datetime:
+    """ISO date or time; without a zone it is UTC."""
+    ts = datetime.fromisoformat(value)
+    return ts if ts.tzinfo else ts.replace(tzinfo=UTC)
+
+
+def _cmd_replay(args: argparse.Namespace) -> int:
+    from fah.db import connect
+    from fah.db.jobs import job
+    from fah.db.migrate import migrate
+    from fah.pipeline.normalize import KINDS
+    from fah.pipeline.replay import replay_stream
+
+    settings = load_settings()
+    if args.all:
+        streams = [(h, k) for h in settings.houses for k in KINDS]
+    elif args.house is not None and args.kind is not None:
+        streams = [(args.house, args.kind)]
+    else:
+        print("give --house and --kind, or --all", file=sys.stderr)
+        return 2
+    with connect(settings) as conn:
+        migrate(conn)
+        with job(conn, "replay") as jr:
+            results = []
+            for house, kind in streams:
+                rr = replay_stream(
+                    conn, settings.data_dir, house, kind,
+                    start=args.start, end=args.end, metrics=args.metrics,
+                )  # fmt: skip
+                results.append(rr)
+                print(
+                    f"{house}/{kind}: {rr.n_snapshots} snapshots ({rr.first_ts} to"
+                    f" {rr.last_ts}), {rr.n_rows:,} rows, {rr.n_missing} missing,"
+                    f" state {'written' if rr.state_written else 'kept'}, {rr.seconds:.1f} s"
+                )
+            jr.detail = {"streams": [r.as_detail() for r in results]}
+            rollup_days = sorted({d for r in results for d in r.days})
+            if rollup_days:
+                from fah.analytics.rollup import rollup_range
+
+                n = rollup_range(conn, rollup_days[0], rollup_days[-1], pad_days=1)
+                jr.detail["rollup_rows"] = n
+                print(f"sku_day rebuilt from {rollup_days[0]} to {rollup_days[-1]}: {n:,} rows")
+    return 0
+
+
+def _cmd_rollup(args: argparse.Namespace) -> int:
+    from fah.analytics.rollup import realm_day, rollup_range
+    from fah.db import connect
+    from fah.db.jobs import job
+
+    settings = load_settings()
+    last = args.to or realm_day(datetime.now(UTC))
+    with connect(settings) as conn, job(conn, "rollup") as jr:
+        n = rollup_range(conn, args.start, last)
+        jr.detail = {"rows": n, "from": str(args.start), "to": str(last)}
+    print(f"sku_day {args.start} to {last}: {n:,} rows")
+    return 0
+
+
+def _cmd_diagnostics(args: argparse.Namespace) -> int:
+    import orjson
+
+    from fah.analytics.diagnostics import render, report
+    from fah.db import connect
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        rep = report(conn, days=args.days)
+    if args.json:
+        print(orjson.dumps(rep, option=orjson.OPT_INDENT_2 | orjson.OPT_NON_STR_KEYS).decode())
+    else:
+        print(render(rep))
+    return 0
+
+
+def _cmd_export_dev(args: argparse.Namespace) -> int:
+    from fah.db import connect
+    from fah.devdata import export_dev
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        m = export_dev(
+            conn, settings.data_dir, days=args.days, top=args.top,
+            out=Path(args.out) if args.out else None,
+        )  # fmt: skip
+    print(f"rows {m['rows']}, {m['norm_snapshots']} normalized snapshots")
+    print(f"size {m['bytes'] / 2**20:.1f} MB")
+    return 0
+
+
+def _cmd_import_dev(args: argparse.Namespace) -> int:
+    from fah.db import connect
+    from fah.devdata import import_dev
+
+    settings = load_settings()
+    src = Path(args.src) if args.src else settings.data_dir / "export" / "dev"
+    with connect(settings) as conn:
+        counts = import_dev(conn, settings.data_dir, src, force=args.force)
+    print(f"imported {counts}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="fah", description="Forever AH Trader")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
@@ -222,6 +327,36 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("maintenance", help="run the daily maintenance job now")
     p.set_defaults(func=_cmd_maintenance)
+
+    p = sub.add_parser("replay", help="recompute lifecycle flows from the normalized archive")
+    p.add_argument("--house", type=int)
+    p.add_argument("--kind", choices=["auctions", "commodities"])
+    p.add_argument("--all", action="store_true", help="every house and kind")
+    p.add_argument("--from", dest="start", type=_ts_arg, help="first snapshot (UTC)")
+    p.add_argument("--to", dest="end", type=_ts_arg, help="last snapshot (UTC)")
+    p.add_argument("--metrics", action="store_true", help="recompute price metrics too")
+    p.set_defaults(func=_cmd_replay)
+
+    p = sub.add_parser("rollup", help="recompute sku_day for realm days (Europe/Paris)")
+    p.add_argument("--from", dest="start", type=date.fromisoformat, required=True)
+    p.add_argument("--to", type=date.fromisoformat, help="last day (default today)")
+    p.set_defaults(func=_cmd_rollup)
+
+    p = sub.add_parser("diagnostics", help="D1 to D4, class shares and the spec 04 gate")
+    p.add_argument("--days", type=int, default=3)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=_cmd_diagnostics)
+
+    p = sub.add_parser("export-dev", help="write the dev dataset to data/export/dev")
+    p.add_argument("--days", type=int, default=21)
+    p.add_argument("--top", type=int, default=400, help="skus per house")
+    p.add_argument("--out", help="output folder")
+    p.set_defaults(func=_cmd_export_dev)
+
+    p = sub.add_parser("import-dev", help="load a dev dataset into an empty database")
+    p.add_argument("--src", help="dataset folder (default data/export/dev)")
+    p.add_argument("--force", action="store_true", help="replace the market tables")
+    p.set_defaults(func=_cmd_import_dev)
 
     items = sub.add_parser("items", help="item metadata").add_subparsers(
         dest="items_command", required=True

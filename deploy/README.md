@@ -28,6 +28,15 @@ Everyday commands (from `/opt/fah`):
 docker compose -f deploy/docker-compose.yml exec worker fah status   # collector health
 docker compose -f deploy/docker-compose.yml logs -f --tail 50 worker # worker log
 git pull && docker compose -f deploy/docker-compose.yml up -d --build # update
+docker compose -f deploy/docker-compose.yml exec worker fah diagnostics   # D1-D4, gate
+docker compose -f deploy/docker-compose.yml exec worker fah replay --all  # after a PIPELINE_VERSION bump
+bash deploy/publish-dev-data.sh                                         # dev dataset to branch dev-data
 ```
+
+`publish-dev-data.sh` needs the deploy key `bootstrap.sh` creates
+(`/root/.ssh/fah_dev_data`): add `/root/.ssh/fah_dev_data.pub` in the repository under
+Settings > Deploy keys with write access. On a server installed before P04, create it
+once with `ssh-keygen -t ed25519 -N "" -f /root/.ssh/fah_dev_data` (or rerun
+`bootstrap.sh`, which is safe to run twice).
 
 Data lives in the `pgdata` volume (database) and `/opt/fah/data` (raw archive, state).

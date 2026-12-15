@@ -9,7 +9,8 @@ Updated by every session. Newest notes at the top of each section.
   on the VPS since 2026-12-15 13:26 UTC
 - [x] P03 Item metadata and vendor data (code done; VPS coverage report pending, see
   hand-off)
-- [ ] P04 Listing lifecycle and inferred sales
+- [x] P04 Listing lifecycle and inferred sales (code done; VPS validation pending, see
+  hand-off: replay, gate, sanity check, timing, dev dataset)
 - [ ] P05 API, login, web shell, HTTPS
 - [ ] P06 Market and item pages
 - [ ] P07 Statistics, seasonality, forecast
@@ -59,7 +60,15 @@ Updated by every session. Newest notes at the top of each section.
 - Region EU, ruleset Normal, home house Alliance (111). Horde character possible later.
 - Hosting: own Debian 13 VPS, 2 cores, 4 GB RAM.
 - Metadata fallback: Wowhead tooltips; addon only if that fails.
-- In-game checks (FACTS.md section 5): C1 open, C2 open, C3 passed 2026-12-15 (house 111 is the user's Alliance AH; FACTS.md section 3), C4 open, C5 open.
+- In-game checks (FACTS.md section 5), answered 2026-12-15 (P04):
+  - C1 passed: commodities are bought by quantity; the price defaults to the cheapest and a
+    buyer may pick a higher one, but the purchase still fills from the cheapest units up
+    to it. Cheapest first holds. Commodity tolerance kept at 0 as a config value
+    (`COMMODITY_TOL`); D2 on VPS data decides whether to loosen it (user's choice).
+  - C2 durations 2 h, 8 h, 24 h (matches `DURATIONS_MIN`). Deposit per length not read yet.
+  - C3 passed (house 111 is the user's Alliance AH; FACTS.md section 3).
+  - C4 equal unit price: the most recently posted listing sells first.
+  - C5 weekly reset Wednesday 05:00 CET. The user runs TSM; addons work (P14).
 - Access: Tailscale only, no port open to the internet (2026-12-15). The app's hostname
   will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
   Discord webhook: not created.
@@ -70,8 +79,8 @@ Updated by every session. Newest notes at the top of each section.
 
 | Item | State | Numbers |
 |---|---|---|
-| D1 time-left buckets and durations | not measured | |
-| D2 cheapest first | not measured | |
+| D1 time-left buckets and durations | first live transition only (cloud session, 20:04 to 21:04 UTC 2026-12-15, all six streams): 0 anomalies, no new auction first seen as SHORT. The gate needs three days of VPS data (task 11) | 0 of 201,107 new auctions without a feasible duration; first time_left LONG 59%, MEDIUM 24%, VERY_LONG 17% |
+| D2 cheapest first | C1 passed in game; first live transition: no violation. Gate on VPS data pending | 0 of 1,096 commodity partial fills behind a cheaper untouched survivor |
 | D3 commodity or not | none in both streams (P03, 18:04 UTC 2026-12-15, all houses); runs daily in maintenance (`diagnostic` name `D3`) | 0 of 7,805 item ids |
 | D4 snapshot cadence | hourly at :03 for five hours (11:03 to 15:03 UTC 2026-12-15); a 20-s poll of all six streams from 13:51 to 15:51 saw nothing between rebuilds, and new snapshots were downloadable 2 to 25 s after `Last-Modified`. Still open: does the minute drift (:19 seen 2026-11-14)? The worker's own snapshot table answers this over days | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
 
@@ -126,6 +135,26 @@ uv run fah items show 3041 [--raw]      # one item: metadata, skus, suffixes, ve
 uv run fah items coverage [--json]      # share of skus and listed quantity named, by source; D3
 ```
 
+Lifecycle (P04):
+
+```bash
+uv run fah replay --all                     # recompute flows from the normalized archive
+uv run fah replay --house 111 --kind commodities --from 2026-12-16 --to 2026-12-17T12:00
+uv run fah rollup --from 2026-12-15         # recompute sku_day (realm days, Europe/Paris)
+uv run fah diagnostics [--days 3] [--json]  # D1 to D4, class shares, the spec 04 gate
+uv run fah export-dev [--days 21 --top 400] # dev dataset to data/export/dev
+```
+
+Dev dataset in a session (once the user has published it):
+
+```bash
+git fetch origin dev-data
+mkdir -p data/export/dev && git archive FETCH_HEAD | tar -x -C data/export/dev
+cd backend && uv run fah import-dev --src ../data/export/dev   # empty database; --force replaces
+```
+
+SQL: `SELECT * FROM sales_rates(111, now(), 7)` (spec 04 section 6; one sku: add its id).
+
 On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`
 (or `... exec worker fah items coverage`).
 Deploy files and first install: `deploy/README.md`.
@@ -135,6 +164,59 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-15, P04 (code done; VPS validation pending).**
+  Built: `fah.pipeline.lifecycle` (`transition`, `expiry_bounds`, `tighten`,
+  `LifecycleParams`), `fah.pipeline.state` (state files with the snapshot time in the
+  Parquet metadata), the pipeline's step 4 and 6 (`PIPELINE_VERSION = 2`), migration
+  `0004_lifecycle` (`snapshot.lifecycle`, `sku_day`, `sales_rates()`),
+  `fah.pipeline.replay`, `fah.analytics.rollup` (hourly job in the worker, retention guard
+  in maintenance), `fah.analytics.diagnostics` (daily record in maintenance), `fah.devdata`,
+  `deploy/publish-dev-data.sh`, the deploy key in `bootstrap.sh`, CLI `replay`, `rollup`,
+  `diagnostics`, `export-dev`, `import-dev`; `fah status` shows pipeline and lifecycle
+  seconds per stream.
+  **In-game checks:** see "User answers". C1 needed one follow-up: the buy window lets
+  the buyer pick a higher price, but the purchase still fills from the cheapest units up
+  to it, so rule c stands. At the user's choice the commodity tolerance is a parameter
+  (`COMMODITY_TOL`, default 0) and D2 decides on VPS data whether it changes.
+  **Measured in the cloud session** (live snapshots 20:04 and 21:04 UTC 2026-12-15 of all
+  six streams into a scratch database; one real transition):
+  - Timing per snapshot, house 111 auctions (232,846 rows): whole pipeline 2.5 s, of which
+    lifecycle 0.20 s, state write 0.02 s; commodities 1.0 s (lifecycle 0.12 s). Peak RSS of
+    `fah poll-once` 447 MB. The 111 auctions stream has grown from 167,303 rows (P01) to
+    232,846.
+  - Replay: 1.2 s for two 111 auctions snapshots (about 0.6 s each); replayed rows were
+    identical to live. Expect a few minutes for a three-day archive.
+  - First transition class shares by quantity (111 auctions): sold 28.5%, cancelled 1.8%,
+    ambiguous 41.4%, expired 28.3%. The high ambiguous share is the first transition's:
+    every auction of the first snapshot is censored with bucket-wide bounds, so MEDIUM and
+    SHORT ones are expirable. It should fall as tracked auctions replace censored ones;
+    check it in the VPS diagnostics.
+  - Dev export of 2 hours with `--top 400`: 1.1 MB, of which normalized snapshots cut to
+    the exported skus about 0.95 MB for 12 snapshots. Projection for 21 days and 48 h:
+    about 16 MB `sku_hour` plus 23 MB snapshots, about 40 MB. If the real export exceeds
+    50 MB, use `--top 300` and record it.
+  **Still to do on the VPS (task 11), in this order:** deploy; `fah replay --all`;
+  `fah diagnostics` after three days of data (gate: D1 anomalies and D2 violations under
+  5%; if not, stop and ask the user, do not tune); sanity check ten liquid commodities
+  (days of supply = listed quantity / `sold_per_day` from `sales_rates`, plausible between
+  an hour and a few weeks); `fah status` timing for 111/auctions (target under 20 s);
+  deploy key added on GitHub, then `deploy/publish-dev-data.sh` (under 50 MB). Record all
+  numbers here. Until replay runs, the first snapshot after the deploy has no flows (no
+  state file yet), and older snapshots keep version 1 without flows.
+  Things the next sessions must know:
+  - Flows exist only where `snapshot.flows_done`; the first snapshot of a stream, any
+    transition over 180 minutes and any transition after a lost or stale state file have
+    NULL flows. `sales_rates` counts only `flows_done` transitions as covered hours.
+  - A replay holds a PostgreSQL advisory lock per stream (`run.stream_lock_key`); the live
+    pipeline returns `paused` and recovery picks the snapshot up on the next poll.
+  - `sku_hour` rows for skus that left the book have `qty = 0`, `n_auctions = 0`,
+    `n_bid_only = 0` and NULL prices; they exist only when a flow is non-zero.
+  - Hourly retention is live: a `sku_hour` partition is dropped when wholly older than
+    `HOURLY_RETENTION_DAYS` and every house-day in it has `sku_day` rows; refusals are in
+    the maintenance job detail (`hourly_retention.refused`).
+  - `sku_day` has no `sold_certain_qty` or `ambiguous_qty` (spec 02); sell-through over
+    days must come from `sku_hour` (as `sales_rates` does).
 
 - **2026-12-15, P03 (code done; VPS report pending).**
   Built: migration `0003_metadata`; `fah.metadata.parse` (pure parsers for Blizzard item
@@ -279,6 +361,21 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P04: new parameter `COMMODITY_TOL` (default 0) beside spec 04's `ITEM_TOL`; price
+  factors are basis points in code. Spec 04 updated.
+- P04: `snapshot.lifecycle` JSONB holds each transition's diagnostic counters; the daily
+  diagnostics aggregate it (spec 02 and 04 updated). Daily rows `D1`, `D2`, `D4`,
+  `lifecycle` per stream and `lifecycle_gate`.
+- P04: replay keeps the stored price metrics unless `--metrics`, skips snapshots whose
+  normalized file is gone (the next one starts fresh) and rolls up the touched days;
+  `--all` added (spec 04 updated).
+- P04: `sku_day` recompute deletes rows whose hours are gone, except on days already cut
+  by retention (spec 03 updated).
+- P04: dev export cuts the 48 h of normalized snapshots to the exported skus (the full
+  snapshots would be about 140 MB); watchlist and statistics are not in the export yet
+  because they do not exist; `publish-dev-data.sh` force-pushes one fresh commit to
+  `dev-data` each time (spec 10 updated). `bootstrap.sh` also installs `openssh-client`.
 
 - P03: new dependency `pyyaml` (and `types-pyyaml` for mypy) for `vendor_items.yaml`.
 - P03: the metadata queue is the `item` table (status, `retry_at`, `fetched_at`), not a

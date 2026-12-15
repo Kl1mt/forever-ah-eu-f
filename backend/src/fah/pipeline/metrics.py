@@ -128,6 +128,12 @@ def _market_price(levels: pl.DataFrame, keys: list[str]) -> pl.DataFrame:
     )
 
 
+def market_prices(listings: pl.DataFrame, keys: Sequence[str] = DEFAULT_KEYS) -> pl.DataFrame:
+    """`keys..., mkt_price` for every sku with at least one buyout row (spec 03 section 3)."""
+    k = list(keys)
+    return _market_price(book_levels(listings, k), k)
+
+
 def sku_metrics(listings: pl.DataFrame, keys: Sequence[str] = DEFAULT_KEYS) -> pl.DataFrame:
     """One row per sku present in `listings` (buyout or bid-only) with the metric
     columns of spec 03 section 3. Skus with only bid-only rows get `qty = 0`,

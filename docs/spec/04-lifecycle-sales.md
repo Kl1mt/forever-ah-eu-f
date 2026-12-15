@@ -4,8 +4,9 @@ The API has no sales data. Sales are inferred by comparing each snapshot of a st
 the one before it. The result is an estimate with known biases (section 8); the UI always
 labels it "estimated".
 
-Pure functions in `fah.pipeline.lifecycle`: `(state_frame, snapshot_frame, prev_ts, ts) ->
-(new_state_frame, flows_frame, diagnostics)`.
+Pure functions in `fah.pipeline.lifecycle`: `transition(state_frame, snapshot_frame, prev_ts,
+ts, commodity=...) -> (new_state_frame, flows_frame, diagnostics)`. The pipeline stores the
+diagnostics of each transition in `snapshot.lifecycle` (JSONB); section 5 aggregates them.
 
 ## 1. Parameters (config, with defaults)
 
@@ -16,6 +17,10 @@ Pure functions in `fah.pipeline.lifecycle`: `(state_frame, snapshot_frame, prev_
 | `EPS_MIN` | 10 | clock tolerance |
 | `PRICE_GUARD` | 3.0 | a vanished listing priced above 3 x market price is never a sale |
 | `ITEM_TOL` | 0.05 | price tolerance for non-commodities in the cheapest-first rule |
+| `COMMODITY_TOL` | 0 | price tolerance for commodities in the same rule (added after check C1; D2 decides if it ever changes) |
+
+In code (`LifecycleParams`) the price factors are basis points (`PRICE_GUARD` 30,000,
+`ITEM_TOL` 500, `COMMODITY_TOL` 0) so every comparison is an integer one.
 
 Bucket bounds and durations are `ASSUMED` (FACTS D1, C2). P04 runs diagnostic D1 on real
 data first and changes these values, and FACTS.md, if the data says otherwise.
@@ -27,7 +32,12 @@ data first and changes these values, and FACTS.md, if the data says otherwise.
 qty_first`.
 
 - `censored` is true for auctions already present in the first snapshot the tool ever
-  processed for that stream (their posting time is unknown).
+  processed for that stream (their posting time is unknown), and for auctions first seen
+  when the state was rebuilt (state file missing, or after a gap over 180 minutes).
+- The snapshot time of the state is stored in the Parquet key-value metadata (`fah_ts`).
+  A file that is missing, unreadable, or not from the stream's previous processed
+  snapshot is not used: the transition is treated as a first snapshot (no flows, all
+  censored). The file is replaced atomically after the database commit.
 - `[exp_lo, exp_hi]` bounds the moment the auction expires if nobody buys or cancels it.
 
 ## 3. Expiry bounds
@@ -129,13 +139,19 @@ P: H at 1,000, I at 1,040, J at 1,500, K at 1,080; none expirable. C: only I.
 ## 5. Diagnostics (written to `diagnostic` daily, shown on the System page)
 
 - **D1** distribution of first-seen `time_left` for non-censored auctions with
-  `gap <= 75 min`; share with no feasible duration (expect under 1%); histogram of observed
-  lifetime (`last_seen - first_seen`) for auctions classified `expired`.
+  `gap <= 75 min`; share with no feasible duration among them (expect under 1%); histogram
+  of observed lifetime (`last_seen - first_seen`, whole hours) for non-censored auctions
+  classified `expired`, and the share of it within the two hours below an offered
+  duration.
 - **D2** share of partial fills where a strictly cheaper survivor kept its full quantity
   (expect under 1%).
 - **D3** item ids present in both streams of a house (expect none).
 - **D4** snapshot gaps per stream; share of transitions with `gap > 75 min`.
 - Class shares per day and stream, and `qty_increase`, `bounds_reset`, `qty_gt1_auctions`.
+
+`fah diagnostics [--days 3] [--json]` prints the report; the daily maintenance job writes
+`D1`, `D2`, `D4` and `lifecycle` rows per stream for the last day and a `lifecycle_gate` row
+for the last three days.
 
 **Gate.** If D1 anomalies exceed 5% or D2 exceeds 5% over three days of data, the
 assumptions are wrong: stop, record the numbers in STATUS.md and ask the user. Do not tune
@@ -160,6 +176,11 @@ Derived values used everywhere else, per house and sku, as of time `t`, window `
 - `sell_through = sold / (sold + expired + cancelled + ambiguous)` over quantities (NULL
   when the denominator is 0).
 - With `covered_hours < 48` all four are NULL.
+- SQL: `sales_rates(house, as_of, window_days DEFAULT 7, sku DEFAULT NULL)` returns one row
+  per sku with rows in the window: `sku_id, kind, covered_hours, sold_qty, sold_value,
+  sold_per_day, gold_per_day, avg_sale_price, sell_through`. "Since the first row" means
+  the transitions after the sku's first `sku_hour` row of the house (that row's own
+  transition cannot hold a sale of the sku).
 
 Example: 7-day window, 160 transitions of 60 minutes with flows (8 snapshots missed):
 `covered_hours` = 160. The sku had rows in 90 of those hours, `sold_qty` summing to 400
@@ -168,10 +189,16 @@ and `sold_value` to 41,000. `sold_per_day` = 400 / 160 x 24 = 60.0, `gold_per_da
 
 ## 7. Replay
 
-`fah replay --house H --kind K --from TS --to TS` reads the normalized archive in time
-order, rebuilds the state from the first snapshot in range and rewrites the flow columns
-of `sku_hour` (and the price metrics when `--metrics` is given), stamping
-`pipeline_version`. The live pipeline pauses for that stream while a replay runs. Any
+`fah replay --house H --kind K --from TS --to TS` (or `--all` for every house and kind and
+the whole archive) reads the normalized archive in time order for the stream's processed
+snapshots, rebuilds the state from the first snapshot in range and rewrites the flow
+columns of `sku_hour` (and the price metrics when `--metrics` is given; otherwise the
+stored ones are kept), stamping `pipeline_version` and `snapshot.lifecycle`. A snapshot
+whose normalized file is gone is skipped and the next one starts fresh. When the range
+ends at the stream's newest snapshot the state file is rewritten. The live pipeline
+pauses for that stream while a replay runs (a PostgreSQL advisory lock per stream; the
+waiting snapshots stay in the archive and the next poll's recovery processes them).
+Afterwards `sku_day` is recomputed for the days touched. Any
 change to this spec's rules bumps `PIPELINE_VERSION` and is followed by a replay.
 
 ## 8. Known biases (state them in the UI help text)

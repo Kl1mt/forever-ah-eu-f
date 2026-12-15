@@ -1,9 +1,11 @@
-"""Process one stream snapshot (spec 03 section 5, steps 1 to 3 and 5; flows are P04).
+"""Process one stream snapshot (spec 03 section 5).
 
-This is the database layer around the pure functions in `normalize` and `metrics`.
+This is the database layer around the pure functions in `normalize`, `metrics` and
+`lifecycle`.
 A snapshot is recorded exactly once per `PIPELINE_VERSION`: the `snapshot` row, its
 `sku_hour` rows, the stream's `book_level` rows and `item.is_commodity` are written in
 one transaction, so a failure leaves nothing and the next poll retries from the archive.
+The lifecycle state file is written only after that transaction commits (step 6).
 """
 
 from __future__ import annotations
@@ -18,17 +20,23 @@ from typing import Any
 
 import polars as pl
 import psycopg
+from psycopg.types.json import Jsonb
 
 from fah.collector import archive
 from fah.db.jobs import record_diagnostic
+from fah.pipeline import state as state_files
+from fah.pipeline.lifecycle import DEFAULT_PARAMS, FLOW_COLUMNS, LifecycleParams, transition
 from fah.pipeline.metrics import METRIC_COLUMNS, book_levels, sku_metrics
-from fah.pipeline.normalize import Kind, NormalizeStats, SchemaDriftError, normalize
+from fah.pipeline.normalize import KINDS, Kind, NormalizeStats, SchemaDriftError, normalize
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = 1
+# 2: lifecycle flows (P04). Any change to spec 04's rules bumps this, then a replay.
+PIPELINE_VERSION = 2
 
 _KEYS = ["item_id", "bonus_key"]
+ROW_COLUMNS: tuple[str, ...] = (*METRIC_COLUMNS, *FLOW_COLUMNS)
+_LOCK_CLASS = 4040  # pg advisory lock namespace: one lock per stream (replay pauses live)
 
 
 @dataclass
@@ -36,7 +44,7 @@ class SnapshotResult:
     house: int
     kind: str
     ts: datetime
-    status: str  # processed | already_done | drift
+    status: str  # processed | already_done | drift | paused
     snapshot_id: int | None = None
     n_rows: int = 0
     n_skus: int = 0
@@ -46,6 +54,7 @@ class SnapshotResult:
     conflicts: int = 0  # sku_hour rows skipped because the other stream had the sku
     timings: dict[str, float] = field(default_factory=dict)
     stats: dict[str, Any] = field(default_factory=dict)
+    lifecycle: dict[str, Any] = field(default_factory=dict)
     error: str | None = None
 
     def as_detail(self) -> dict[str, Any]:
@@ -64,8 +73,14 @@ class SnapshotResult:
             "timings": {k: round(v, 3) for k, v in self.timings.items()},
             "peak_rss_mb": round(peak_rss_mb(), 1),
             "normalize": self.stats,
+            "lifecycle": _lifecycle_summary(self.lifecycle),
             "error": self.error,
         }
+
+
+def _lifecycle_summary(diag: dict[str, Any]) -> dict[str, Any]:
+    keep = ("mode", "gap_minutes", "n_new", "n_vanished", "classes", "state")
+    return {k: diag[k] for k in keep if k in diag}
 
 
 def peak_rss_mb() -> float:
@@ -166,6 +181,63 @@ def compute(frame: pl.DataFrame, mapping: pl.DataFrame) -> tuple[pl.DataFrame, p
     return metrics, levels
 
 
+def merge_rows(metrics: pl.DataFrame, flows: pl.DataFrame | None) -> pl.DataFrame:
+    """`sku_hour` rows: every listed sku, plus skus that left the book with non-zero
+    flows (`qty = 0`, NULL prices; spec 02 section 2). Flow columns are NULL when the
+    transition has no flows."""
+    if flows is None:
+        return metrics.with_columns(
+            [pl.lit(None, dtype=pl.Int64).alias(c) for c in FLOW_COLUMNS]
+        ).select("sku_id", *ROW_COLUMNS)
+    gone = flows.join(metrics.select("sku_id"), on="sku_id", how="anti").filter(
+        (pl.col("sold_qty") > 0)
+        | (pl.col("ambiguous_qty") > 0)
+        | (pl.col("cancelled_qty") > 0)
+        | (pl.col("expired_qty") > 0)
+    )
+    zero = ("qty", "n_auctions", "n_bid_only", "qty_5pct", "qty_10pct", "qty_25pct")
+    gone_rows = gone.with_columns(
+        *[
+            pl.lit(None, dtype=pl.Int64).alias(c)
+            for c in ("min_price", "mkt_price", "median_price")
+        ],
+        *[pl.lit(0, dtype=pl.Int64).alias(c) for c in zero],
+    )
+    listed = metrics.join(flows, on="sku_id", how="left")
+    return (
+        pl.concat(
+            [listed.select("sku_id", *ROW_COLUMNS), gone_rows.select("sku_id", *ROW_COLUMNS)],
+            how="vertical_relaxed",
+        )
+        .with_columns(pl.col("gap_minutes").fill_null(flows["gap_minutes"].max()))
+        .sort("sku_id")
+    )
+
+
+def insert_hour_rows(
+    cur: psycopg.Cursor[Any], house: int, ts: datetime, snapshot_id: int, rows: pl.DataFrame
+) -> int:
+    """Insert `sku_hour` rows; returns how many were skipped as conflicts (the sku was
+    already recorded at this hour by the other stream of the house)."""
+    cols = ", ".join(ROW_COLUMNS)
+    cur.execute(
+        "CREATE TEMP TABLE tmp_rows (sku_id INT, min_price BIGINT, mkt_price BIGINT,"
+        " median_price BIGINT, qty INT, n_auctions INT, n_bid_only INT, qty_5pct INT,"
+        " qty_10pct INT, qty_25pct INT, sold_qty INT, sold_value BIGINT,"
+        " sold_certain_qty INT, ambiguous_qty INT, cancelled_qty INT, expired_qty INT,"
+        " new_qty INT, gap_minutes SMALLINT) ON COMMIT DROP"
+    )
+    _copy_frame(cur, "tmp_rows", rows.select("sku_id", *ROW_COLUMNS))
+    insert = (  # constant column list, no user input
+        f"INSERT INTO sku_hour (house_id, sku_id, ts, snapshot_id, {cols})"  # noqa: S608
+        f" SELECT %s, sku_id, %s, %s, {cols} FROM tmp_rows ON CONFLICT DO NOTHING"
+    )
+    cur.execute(insert, (house, ts, snapshot_id))
+    conflicts = rows.height - cur.rowcount
+    cur.execute("DROP TABLE tmp_rows")
+    return conflicts
+
+
 def store(
     conn: psycopg.Connection,
     *,
@@ -176,9 +248,11 @@ def store(
     n_rows: int,
     n_bytes: int | None,
     norm_path: str | None,
-    metrics: pl.DataFrame,
+    rows: pl.DataFrame,
     levels: pl.DataFrame,
     item_ids: list[int],
+    lifecycle: dict[str, Any] | None = None,
+    flows_done: bool = False,
 ) -> tuple[int | None, int]:
     """Step 5 in one transaction. Returns `(snapshot_id, conflicts)`; `snapshot_id`
     is None when the snapshot was already recorded at this pipeline version."""
@@ -204,8 +278,8 @@ def store(
         cur.execute("SELECT ensure_sku_hour_partition(%s)", (ts,))
         cur.execute(
             "INSERT INTO snapshot (house_id, kind, ts, prev_ts, fetched_at, n_rows, bytes,"
-            " norm_path, processed_at, pipeline_version)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now(), %s) RETURNING snapshot_id",
+            " norm_path, processed_at, pipeline_version, flows_done, lifecycle)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now(), %s, %s, %s) RETURNING snapshot_id",
             (
                 house,
                 kind,
@@ -216,23 +290,13 @@ def store(
                 n_bytes,
                 norm_path,
                 PIPELINE_VERSION,
+                flows_done,
+                Jsonb(lifecycle) if lifecycle is not None else None,
             ),
         )
         snapshot_id = int(cur.fetchone()[0])  # type: ignore[index]
 
-        cols = ", ".join(METRIC_COLUMNS)
-        cur.execute(
-            "CREATE TEMP TABLE tmp_metrics (sku_id INT, min_price BIGINT, mkt_price BIGINT,"
-            " median_price BIGINT, qty INT, n_auctions INT, n_bid_only INT, qty_5pct INT,"
-            " qty_10pct INT, qty_25pct INT) ON COMMIT DROP"
-        )
-        _copy_frame(cur, "tmp_metrics", metrics)
-        insert_hour = (  # constant column list, no user input
-            f"INSERT INTO sku_hour (house_id, sku_id, ts, snapshot_id, {cols})"  # noqa: S608
-            f" SELECT %s, sku_id, %s, %s, {cols} FROM tmp_metrics ON CONFLICT DO NOTHING"
-        )
-        cur.execute(insert_hour, (house, ts, snapshot_id))
-        conflicts = metrics.height - cur.rowcount
+        conflicts = insert_hour_rows(cur, house, ts, snapshot_id, rows)
 
         if newest is None or ts >= newest[0]:
             cur.execute("DELETE FROM book_level WHERE house_id = %s AND kind = %s", (house, kind))
@@ -257,6 +321,55 @@ def store(
     return snapshot_id, conflicts
 
 
+def stream_lock_key(house: int, kind: str) -> tuple[int, int]:
+    return _LOCK_CLASS, house * 10 + KINDS.index(kind)
+
+
+def try_lock_stream(conn: psycopg.Connection, house: int, kind: str) -> bool:
+    """Session advisory lock on the stream; a replay holds it while it runs."""
+    row = conn.execute("SELECT pg_try_advisory_lock(%s, %s)", stream_lock_key(house, kind))
+    return bool(row.fetchone()[0])  # type: ignore[index]
+
+
+def unlock_stream(conn: psycopg.Connection, house: int, kind: str) -> None:
+    conn.execute("SELECT pg_advisory_unlock(%s, %s)", stream_lock_key(house, kind))
+
+
+def load_state(
+    data_dir: Path, house: int, kind: str, prev_ts: datetime | None
+) -> tuple[pl.DataFrame | None, str]:
+    """The state to diff against, and why: `first` (no earlier snapshot), `ok`, or
+    `missing` / `stale` (the state file is absent or not from `prev_ts`: rebuilt as
+    censored, no flows for this transition)."""
+    if prev_ts is None:
+        return None, "first"
+    stored = state_files.read_state(state_files.state_path(data_dir, house, kind))
+    if stored is None:
+        return None, "missing"
+    if stored.ts != prev_ts:
+        return None, "stale"
+    return stored.frame, "ok"
+
+
+def lifecycle_step(
+    state: pl.DataFrame | None,
+    frame: pl.DataFrame,
+    mapping: pl.DataFrame,
+    prev_ts: datetime | None,
+    ts: datetime,
+    kind: str,
+    params: LifecycleParams = DEFAULT_PARAMS,
+) -> Any:
+    """Step 4: the snapshot's rows with their sku, diffed against the state."""
+    snap = frame.join(mapping, on=_KEYS, how="inner").select(
+        "auction_id", "sku_id", "unit_price", "qty", "time_left"
+    )
+    return transition(
+        state, snap, prev_ts if state is not None else None, ts,
+        commodity=kind == "commodities", params=params,
+    )  # fmt: skip
+
+
 def process_frame(
     conn: psycopg.Connection,
     *,
@@ -268,31 +381,61 @@ def process_frame(
     n_bytes: int | None,
     norm_path: Path | None,
     result: SnapshotResult,
+    data_dir: Path,
 ) -> SnapshotResult:
-    """Steps 2 (sku ids) to 5 for an already normalized frame."""
-    t0 = time.perf_counter()
-    mapping, result.new_skus, result.new_items = assign_skus(conn, frame, ts)
-    t1 = time.perf_counter()
-    metrics, levels = compute(frame, mapping)
-    t2 = time.perf_counter()
-    item_ids = frame["item_id"].unique().to_list()
-    snapshot_id, result.conflicts = store(
-        conn,
-        house=house,
-        kind=kind,
-        ts=ts,
-        fetched_at=fetched_at,
-        n_rows=frame.height,
-        n_bytes=n_bytes,
-        norm_path=str(norm_path) if norm_path else None,
-        metrics=metrics,
-        levels=levels,
-        item_ids=item_ids,
+    """Steps 2 (sku ids) to 6 for an already normalized frame. Skipped (`paused`) while
+    a replay holds the stream; the archive keeps the snapshot for the next poll."""
+    if (processed_version(conn, house, kind, ts) or 0) >= PIPELINE_VERSION:
+        result.status = "already_done"
+        return result
+    if not try_lock_stream(conn, house, kind):
+        result.status = "paused"
+        log.info("%s/%s is being replayed; %s waits", house, kind, ts)
+        return result
+    try:
+        t0 = time.perf_counter()
+        mapping, result.new_skus, result.new_items = assign_skus(conn, frame, ts)
+        t1 = time.perf_counter()
+        metrics, levels = compute(frame, mapping)
+        t2 = time.perf_counter()
+        prev = last_processed(conn, house, kind, before=ts)
+        newest = last_processed(conn, house, kind)
+        prev_ts = prev[0] if prev else None
+        state, state_status = load_state(data_dir, house, kind, prev_ts)
+        if state_status in ("missing", "stale"):
+            log.warning("state of %s/%s is %s; rebuilt as censored", house, kind, state_status)
+        tr = lifecycle_step(state, frame, mapping, prev_ts, ts, kind)
+        tr.diagnostics["state"] = state_status
+        rows = merge_rows(metrics, tr.flows)
+        t3 = time.perf_counter()
+        item_ids = frame["item_id"].unique().to_list()
+        snapshot_id, result.conflicts = store(
+            conn,
+            house=house,
+            kind=kind,
+            ts=ts,
+            fetched_at=fetched_at,
+            n_rows=frame.height,
+            n_bytes=n_bytes,
+            norm_path=str(norm_path) if norm_path else None,
+            rows=rows,
+            levels=levels,
+            item_ids=item_ids,
+            lifecycle=tr.diagnostics,
+            flows_done=tr.flows is not None,
+        )
+        t4 = time.perf_counter()
+        if snapshot_id is not None and (newest is None or ts >= newest[0]):
+            state_files.write_state(state_files.state_path(data_dir, house, kind), tr.state, ts)
+        t5 = time.perf_counter()
+    finally:
+        unlock_stream(conn, house, kind)
+    result.timings.update(
+        skus=t1 - t0, metrics=t2 - t1, lifecycle=t3 - t2, store=t4 - t3, state=t5 - t4
     )
-    t3 = time.perf_counter()
-    result.timings.update(skus=t1 - t0, metrics=t2 - t1, store=t3 - t2)
     result.n_rows, result.n_skus, result.n_levels = frame.height, metrics.height, levels.height
     result.snapshot_id = snapshot_id
+    result.lifecycle = tr.diagnostics
     result.status = "processed" if snapshot_id is not None else "already_done"
     if result.conflicts:
         log.warning(
@@ -353,6 +496,7 @@ def ingest(
         n_bytes=len(body),
         norm_path=norm_path,
         result=result,
+        data_dir=root.parent,
     )
 
 
@@ -405,6 +549,7 @@ def recover(conn: psycopg.Connection, root: Path, house: int, kind: Kind) -> lis
                     n_bytes=archive.raw_json_size(raw.path) if raw else None,
                     norm_path=norms[ts].path,
                     result=result,
+                    data_dir=root.parent,
                 )
             )
         elif raw is not None and not drift_recorded(conn, house, kind, ts):
@@ -421,4 +566,6 @@ def recover(conn: psycopg.Connection, root: Path, house: int, kind: Kind) -> lis
                     write_raw=False,
                 )
             )
+        if results and results[-1].status == "paused":
+            break  # a replay holds the stream; keep time order, retry next poll
     return results

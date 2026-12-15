@@ -128,7 +128,7 @@ def test_maintenance_and_status(mdb: psycopg.Connection, tmp_path: Path) -> None
     detail = maintenance.run_daily(mdb, settings, now)
     assert detail["partitions"] == ["sku_hour_202612", "sku_hour_202701"]
     assert detail["prune_json"] == {"files": 0, "dirs": 0}  # 2026-12-15 is within 3 days
-    assert "sku_day" in detail["hourly_retention"]["skipped"]
+    assert detail["hourly_retention"]["dropped"] == []
     assert detail["tables"]["sku_hour"] > 0
     # job_run.started_at is the database's clock, so due-ness is checked in real time
     real = datetime.now(UTC)

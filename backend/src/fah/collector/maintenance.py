@@ -1,5 +1,5 @@
-"""Daily maintenance (spec 10 section 5): partitions, raw archive retention, vacuum,
-table sizes and disk use. Hourly retention waits for the `sku_day` rollup (P04)."""
+"""Daily maintenance (spec 10 section 5): partitions, archive and hourly retention,
+rollup check, lifecycle diagnostics, vacuum, table sizes and disk use."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
+from fah.analytics import diagnostics
+from fah.analytics.rollup import apply_hourly_retention
 from fah.collector import archive
 from fah.config import Settings
 from fah.db.jobs import job, record_diagnostic
@@ -22,7 +24,16 @@ log = logging.getLogger(__name__)
 REALM_TZ = ZoneInfo("Europe/Paris")
 DAILY_AT = time(5, 0)
 DISK_WARN_PCT = 80.0
-_SIZED_TABLES = ("snapshot", "sku_hour", "book_level", "sku", "item", "job_run", "diagnostic")
+_SIZED_TABLES = (
+    "snapshot",
+    "sku_hour",
+    "sku_day",
+    "book_level",
+    "sku",
+    "item",
+    "job_run",
+    "diagnostic",
+)
 
 
 def daily_due(conn: psycopg.Connection, now: datetime) -> bool:
@@ -45,16 +56,6 @@ def ensure_partitions(conn: psycopg.Connection, now: datetime) -> list[str]:
         str(conn.execute("SELECT ensure_sku_hour_partition(%s)", (t,)).fetchone()[0])  # type: ignore[index]
         for t in (now, nxt)
     ]
-
-
-def apply_hourly_retention(conn: psycopg.Connection, retention_days: int) -> dict[str, Any]:
-    """Guard: `sku_hour` partitions are dropped only after `sku_day` holds their days.
-    `sku_day` arrives in P04 together with the real retention; until then nothing is
-    ever dropped."""
-    exists = conn.execute("SELECT to_regclass('sku_day') IS NOT NULL").fetchone()
-    if not exists or not exists[0]:
-        return {"dropped": [], "skipped": "sku_day does not exist yet; hourly data is kept"}
-    return {"dropped": [], "skipped": "rollup verification not implemented before P04"}
 
 
 def table_sizes(conn: psycopg.Connection) -> dict[str, int]:
@@ -95,9 +96,12 @@ def run_daily(
         detail["partitions"] = ensure_partitions(conn, now)
         detail["prune_json"] = archive.prune(root, "json", archive.RAW_JSON_RETENTION_DAYS, now)
         detail["prune_norm"] = archive.prune(root, "norm", settings.raw_retention_days, now)
-        detail["hourly_retention"] = apply_hourly_retention(conn, settings.hourly_retention_days)
+        detail["hourly_retention"] = apply_hourly_retention(
+            conn, settings.hourly_retention_days, now
+        )
         detail["d3"] = diagnostic_d3(conn)["n_in_both"]
-        for t in ("snapshot", "sku", "item", "book_level"):
+        detail["lifecycle"] = diagnostics.record_daily(conn, now)
+        for t in ("snapshot", "sku", "item", "book_level", "sku_day"):
             conn.execute(f"VACUUM (ANALYZE) {t}")
         conn.execute("ANALYZE sku_hour")
         sizes = table_sizes(conn)

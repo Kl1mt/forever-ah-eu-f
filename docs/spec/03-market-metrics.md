@@ -113,3 +113,9 @@ even count, the mean of the two middle values rounded half up);
 every hour (idempotent upsert) and any day touched by a replay.
 
 A day is **covered** when `n_snapshots >= 12`. Statistics use covered days only.
+
+`fah rollup --from DAY [--to DAY]` recomputes a range. A recompute replaces the range's
+rows (a row whose hours are gone is deleted), except on days that started before the
+oldest remaining `sku_hour` partition once retention has dropped one: those are
+incomplete in `sku_hour` and are only filled when they have no rows. Hourly retention
+drops a partition only when every (house, realm day) it holds has `sku_day` rows.

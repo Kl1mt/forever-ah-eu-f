@@ -1,0 +1,236 @@
+"""Dev dataset (spec 10 section 6): a small slice of the VPS database and archive for
+development sessions. Market data only; trades and settings are never exported.
+
+`export_dev` writes Parquet files and a manifest to `data/export/dev/`; `import_dev`
+loads them into an empty database and data directory. The normalized snapshots are cut
+to the exported skus to stay under the size budget.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import shutil
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import polars as pl
+import psycopg
+from psycopg import sql
+
+from fah.collector import archive
+from fah.pipeline.run import PIPELINE_VERSION
+
+log = logging.getLogger(__name__)
+
+SIZE_LIMIT = 50 * 1024 * 1024
+NORM_HOURS = 48
+
+# table -> SELECT list; JSON columns as text so Parquet and COPY handle them plainly.
+# `item.raw` (the stored API documents) is left out: large and not needed.
+_ITEM_COLS = (
+    "item_id, name, is_commodity, status, first_seen, fetched_at, name_i18n::text AS"
+    " name_i18n, quality, class_id, subclass_id, class_name, subclass_name, item_level,"
+    " required_level, inventory_type, vendor_sell, vendor_list_price, purchase_quantity,"
+    " max_stack, is_stackable, icon, icon_status, source, retry_at"
+)
+_SNAPSHOT_COLS = (
+    "snapshot_id, house_id, kind, ts, prev_ts, fetched_at, n_rows, bytes, norm_path,"
+    " processed_at, pipeline_version, flows_done, lifecycle::text AS lifecycle"
+)
+
+
+def _frame(
+    conn: psycopg.Connection, query: sql.Composable | str, params: Any = None
+) -> pl.DataFrame:
+    cur = conn.execute(query, params)  # type: ignore[arg-type]
+    names = [d.name for d in cur.description or []]
+    rows = cur.fetchall()
+    if not rows:
+        return pl.DataFrame(schema=dict.fromkeys(names, pl.String))
+    return pl.DataFrame(rows, schema=names, orient="row", infer_schema_length=None)
+
+
+def top_skus(conn: psycopg.Connection, since: datetime, top: int) -> pl.DataFrame:
+    """`(house_id, sku_id)`: the `top` skus per house by gold traded since `since`
+    (estimated sales value, then listed quantity for skus without flows yet)."""
+    return _frame(
+        conn,
+        "SELECT house_id, sku_id FROM ("
+        " SELECT house_id, sku_id, row_number() OVER (PARTITION BY house_id"
+        "   ORDER BY coalesce(sum(sold_value), 0) DESC, sum(qty) DESC, sku_id) AS rk"
+        " FROM sku_hour WHERE ts > %s GROUP BY house_id, sku_id) r"
+        " WHERE rk <= %s ORDER BY 1, 2",
+        (since, top),
+    )
+
+
+def export_dev(
+    conn: psycopg.Connection,
+    data_dir: Path,
+    *,
+    days: int = 21,
+    top: int = 400,
+    out: Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    now = now or datetime.now(UTC)
+    since = now - timedelta(days=days)
+    out = out or data_dir / "export" / "dev"
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+
+    sel = top_skus(conn, since, top)
+    with conn.transaction():
+        conn.execute("CREATE TEMP TABLE tmp_sel (house_id INT, sku_id INT) ON COMMIT DROP")
+        with conn.cursor() as cur, cur.copy("COPY tmp_sel FROM STDIN") as cp:
+            for h, s in sel.iter_rows():
+                cp.write_row((h, s))
+        tables = {
+            "item": _frame(
+                conn,
+                f"SELECT {_ITEM_COLS} FROM item WHERE item_id IN (SELECT DISTINCT k.item_id"  # noqa: S608
+                " FROM sku k JOIN tmp_sel USING (sku_id)) OR item_id IN"
+                " (SELECT item_id FROM vendor_item) ORDER BY item_id",
+            ),
+            "sku": _frame(
+                conn,
+                "SELECT * FROM sku WHERE sku_id IN (SELECT sku_id FROM tmp_sel) ORDER BY sku_id",
+            ),
+            "bonus_suffix": _frame(conn, "SELECT * FROM bonus_suffix ORDER BY 1"),
+            "vendor_item": _frame(conn, "SELECT * FROM vendor_item ORDER BY 1"),
+            "snapshot": _frame(
+                conn,
+                f"SELECT {_SNAPSHOT_COLS} FROM snapshot WHERE ts > %s ORDER BY snapshot_id",  # noqa: S608
+                (since,),
+            ),
+            "sku_hour": _frame(
+                conn,
+                "SELECT h.* FROM sku_hour h JOIN tmp_sel USING (house_id, sku_id)"
+                " WHERE h.ts > %s ORDER BY 1, 2, 3",
+                (since,),
+            ),
+            "sku_day": _frame(
+                conn,
+                "SELECT d.* FROM sku_day d JOIN tmp_sel USING (house_id, sku_id)"
+                " WHERE d.day > %s ORDER BY 1, 2, 3",
+                (since.date(),),
+            ),
+        }
+    counts: dict[str, int] = {}
+    for name, frame in tables.items():
+        frame.write_parquet(out / f"{name}.parquet", compression="zstd", compression_level=19)
+        counts[name] = frame.height
+
+    norm = _export_norm(data_dir, out, tables["sku"], sel, now)
+    manifest: dict[str, Any] = {
+        "created_at": now.isoformat(),
+        "days": days,
+        "top": top,
+        "pipeline_version": PIPELINE_VERSION,
+        "migrations": [
+            r[0] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY 1")
+        ],
+        "rows": counts,
+        "norm_snapshots": norm,
+        "bytes": _dir_size(out),
+    }
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str) + "\n")
+    manifest["bytes"] = _dir_size(out)
+    if manifest["bytes"] > SIZE_LIMIT:
+        log.warning("dev dataset is %.1f MB, over the 50 MB budget", manifest["bytes"] / 2**20)
+    return manifest
+
+
+def _export_norm(
+    data_dir: Path, out: Path, skus: pl.DataFrame, sel: pl.DataFrame, now: datetime
+) -> int:
+    """The last `NORM_HOURS` of normalized snapshots, cut to the exported skus."""
+    root = archive.archive_root(data_dir)
+    dest = archive.archive_root(out)
+    keys = sel.join(skus.select("sku_id", "item_id", "bonus_key"), on="sku_id")
+    n = 0
+    after = now - timedelta(hours=NORM_HOURS)
+    for house_dir in sorted((root / "norm").glob("*")) if (root / "norm").is_dir() else []:
+        house = int(house_dir.name)
+        wanted = keys.filter(pl.col("house_id") == house).select(
+            pl.col("item_id").cast(pl.Int32), pl.col("bonus_key").cast(pl.String)
+        )
+        for kind in ("auctions", "commodities"):
+            for snap in archive.list_snapshots(root, "norm", house, kind, after=after):
+                frame = archive.read_norm(snap.path).join(
+                    wanted, on=["item_id", "bonus_key"], how="semi"
+                )
+                archive.write_norm(dest, house, kind, snap.ts, frame)
+                n += 1
+    return n
+
+
+def _dir_size(path: Path) -> int:
+    return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
+
+
+# -- import ---------------------------------------------------------------------------------
+
+_LOAD_ORDER = ("item", "sku", "bonus_suffix", "vendor_item", "snapshot", "sku_hour", "sku_day")
+
+
+def import_dev(
+    conn: psycopg.Connection, data_dir: Path, src: Path, *, force: bool = False
+) -> dict[str, int]:
+    """Load an export into the (migrated) database and `data_dir`. Refuses a database
+    that already holds snapshots unless `force`, which first empties the market tables."""
+    from fah.db.migrate import migrate
+
+    migrate(conn)
+    have = conn.execute("SELECT count(*) FROM snapshot").fetchone()
+    if have and have[0] and not force:
+        raise RuntimeError("the database already holds snapshots; use --force to replace them")
+    counts: dict[str, int] = {}
+    with conn.transaction():
+        if force:
+            conn.execute(
+                "TRUNCATE sku_day, sku_hour, book_level, snapshot, bonus_suffix, sku, item CASCADE"
+            )
+        for name in _LOAD_ORDER:
+            path = src / f"{name}.parquet"
+            if not path.is_file():
+                continue
+            frame = pl.read_parquet(path)
+            counts[name] = frame.height
+            if frame.height == 0:
+                continue
+            if name == "sku_hour":
+                for month in frame.select(pl.col("ts").dt.truncate("1mo").unique())["ts"]:
+                    conn.execute("SELECT ensure_sku_hour_partition(%s)", (month,))
+            cols = sql.SQL(", ").join(sql.Identifier(c) for c in frame.columns)
+            conflict = sql.SQL(" ON CONFLICT DO NOTHING") if name == "vendor_item" else sql.SQL("")
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL(
+                        "CREATE TEMP TABLE tmp_imp (LIKE {} INCLUDING DEFAULTS) ON COMMIT DROP"
+                    ).format(sql.Identifier(name))
+                )
+                with cur.copy(
+                    sql.SQL("COPY tmp_imp ({}) FROM STDIN (FORMAT csv, NULL '\\N')").format(cols)
+                ) as cp:
+                    cp.write(frame.write_csv(include_header=False, null_value="\\N"))
+                cur.execute(
+                    sql.SQL("INSERT INTO {} ({}) SELECT {} FROM tmp_imp{}").format(
+                        sql.Identifier(name), cols, cols, conflict
+                    )
+                )
+                cur.execute("DROP TABLE tmp_imp")
+        conn.execute("SELECT setval('sku_sku_id_seq', coalesce((SELECT max(sku_id) FROM sku), 1))")
+        conn.execute(
+            "SELECT setval('snapshot_snapshot_id_seq',"
+            " coalesce((SELECT max(snapshot_id) FROM snapshot), 1))"
+        )
+    norm_src = archive.archive_root(src) / "norm"
+    if norm_src.is_dir():
+        dest = archive.archive_root(data_dir) / "norm"
+        shutil.copytree(norm_src, dest, dirs_exist_ok=True)
+        counts["norm_files"] = sum(1 for _ in norm_src.rglob("*.parquet"))
+    return counts
