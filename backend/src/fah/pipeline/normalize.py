@@ -208,7 +208,7 @@ def normalize(
             "extra": extras,
         },
         schema=NORM_SCHEMA,
-    ).sort(["item_id", "bonus_key", "unit_price"], nulls_last=True)
+    ).sort(["item_id", "bonus_key", "unit_price", "auction_id"], nulls_last=True)
     stats.n_rows = frame.height
     stats.duplicate_ids = frame.height - frame["auction_id"].n_unique()
     return frame, stats

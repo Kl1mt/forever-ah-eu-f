@@ -49,7 +49,9 @@ def test_fixture_auctions() -> None:
         "modifiers": [{"type": 28, "value": 4550}],
     }
     # sorted by item, bonus key, price
-    assert frame.equals(frame.sort(["item_id", "bonus_key", "unit_price"], nulls_last=True))
+    assert frame.equals(
+        frame.sort(["item_id", "bonus_key", "unit_price", "auction_id"], nulls_last=True)
+    )
 
 
 def test_fixture_commodities() -> None:
