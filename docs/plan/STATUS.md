@@ -73,7 +73,7 @@ Updated by every session. Newest notes at the top of each section.
 | D1 time-left buckets and durations | not measured | |
 | D2 cheapest first | not measured | |
 | D3 commodity or not | not measured | |
-| D4 snapshot cadence | two points only (P01); P02 saw the 12:03 snapshot again at 12:15 and 12:25 (no new point); VPS 13:03:28 (117) to 13:03:40 (111) | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
+| D4 snapshot cadence | hourly at :03 for five hours (11:03 to 15:03 UTC 2026-12-15); a 20-s poll of all six streams from 13:51 to 15:51 saw nothing between rebuilds, and new snapshots were downloadable 2 to 25 s after `Last-Modified`. Still open: does the minute drift (:19 seen 2026-11-14)? The worker's own snapshot table answers this over days | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
 
 ## How to run
 
