@@ -271,6 +271,33 @@ def _cmd_diagnostics(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_export_dev(args: argparse.Namespace) -> int:
+    from fah.db import connect
+    from fah.devdata import export_dev
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        m = export_dev(
+            conn, settings.data_dir, days=args.days, top=args.top,
+            out=Path(args.out) if args.out else None,
+        )  # fmt: skip
+    print(f"rows {m['rows']}, {m['norm_snapshots']} normalized snapshots")
+    print(f"size {m['bytes'] / 2**20:.1f} MB")
+    return 0
+
+
+def _cmd_import_dev(args: argparse.Namespace) -> int:
+    from fah.db import connect
+    from fah.devdata import import_dev
+
+    settings = load_settings()
+    src = Path(args.src) if args.src else settings.data_dir / "export" / "dev"
+    with connect(settings) as conn:
+        counts = import_dev(conn, settings.data_dir, src, force=args.force)
+    print(f"imported {counts}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="fah", description="Forever AH Trader")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
@@ -319,6 +346,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--days", type=int, default=3)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_cmd_diagnostics)
+
+    p = sub.add_parser("export-dev", help="write the dev dataset to data/export/dev")
+    p.add_argument("--days", type=int, default=21)
+    p.add_argument("--top", type=int, default=400, help="skus per house")
+    p.add_argument("--out", help="output folder")
+    p.set_defaults(func=_cmd_export_dev)
+
+    p = sub.add_parser("import-dev", help="load a dev dataset into an empty database")
+    p.add_argument("--src", help="dataset folder (default data/export/dev)")
+    p.add_argument("--force", action="store_true", help="replace the market tables")
+    p.set_defaults(func=_cmd_import_dev)
 
     items = sub.add_parser("items", help="item metadata").add_subparsers(
         dest="items_command", required=True

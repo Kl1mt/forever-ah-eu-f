@@ -256,7 +256,7 @@ def transition(
     diag: dict[str, Any] = {"n_auctions": snap.height}
     if state is None or prev_ts is None:
         rows = _new_rows(snap, t_us, None, params)
-        diag.update(mode="first", n_new=snap.height, n_censored_new=snap.height)
+        diag.update(mode="first", n_new=0, n_censored_new=snap.height)
         return Transition(_state_frame(rows), None, diag)
 
     gap_min = _minutes(prev_ts, ts)

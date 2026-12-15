@@ -25,7 +25,7 @@ export DEBIAN_FRONTEND=noninteractive
 # Automatic updates can hold the dpkg lock on a fresh system; every apt-get waits for it
 # (up to 15 minutes) instead of failing.
 apt-get -o DPkg::Lock::Timeout=900 update -q
-apt-get -o DPkg::Lock::Timeout=900 install -yq ca-certificates curl git gnupg openssl ufw unattended-upgrades
+apt-get -o DPkg::Lock::Timeout=900 install -yq ca-certificates curl git gnupg openssh-client openssl ufw unattended-upgrades
 
 say "Docker (from Docker's Debian repository)"
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
@@ -142,6 +142,16 @@ else
     echo "$ENV_FILE exists, left unchanged"
 fi
 
+say "Deploy key for the dev dataset (deploy/publish-dev-data.sh)"
+DEV_KEY=/root/.ssh/fah_dev_data
+if [ ! -f "$DEV_KEY" ]; then
+    mkdir -p /root/.ssh && chmod 700 /root/.ssh
+    ssh-keygen -q -t ed25519 -N "" -C "fah-dev-data@$TS_HOSTNAME" -f "$DEV_KEY"
+    echo "created $DEV_KEY"
+else
+    echo "$DEV_KEY exists, left unchanged"
+fi
+
 say "Start the stack"
 cd "$APP_DIR"
 docker compose -f deploy/docker-compose.yml up -d --build
@@ -157,4 +167,9 @@ Check it with:
   cd $APP_DIR && docker compose -f deploy/docker-compose.yml exec worker fah status
 Update later with:
   cd $APP_DIR && git pull && docker compose -f deploy/docker-compose.yml up -d --build
+
+Optional, to publish the dev dataset: add this public key in the repository under
+Settings > Deploy keys, with "Allow write access" ticked:
+  $(cat "$DEV_KEY.pub")
+then run: bash $APP_DIR/deploy/publish-dev-data.sh
 EOF
