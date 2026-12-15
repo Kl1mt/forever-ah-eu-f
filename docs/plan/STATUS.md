@@ -11,7 +11,7 @@ Updated by every session. Newest notes at the top of each section.
   hand-off)
 - [x] P04 Listing lifecycle and inferred sales (code done; VPS validation pending, see
   hand-off: replay, gate, sanity check, timing, dev dataset)
-- [ ] P05 API, login, web shell, HTTPS
+- [x] P05 API, login, web shell, HTTPS (code done; VPS check pending, see hand-off)
 - [ ] P06 Market and item pages
 - [ ] P07 Statistics, seasonality, forecast
 - [ ] P08 Fees, opportunity engine, Flips page
@@ -153,6 +153,22 @@ mkdir -p data/export/dev && git archive FETCH_HEAD | tar -x -C data/export/dev
 cd backend && uv run fah import-dev --src ../data/export/dev   # empty database; --force replaces
 ```
 
+Web app (P05). API: `uv run fah api` (needs `APP_PASSWORD_HASH`, `SESSION_SECRET`).
+Frontend, from `frontend/` (Node 22): `npm ci`, `npm run dev` (proxies `/api` and `/icons`
+to :8000), `npm run lint && npm run typecheck && npm test && npm run build`.
+Local stack with real data and page screenshots (from the repo root):
+
+```bash
+scripts/seed-dev.sh                 # dev-db, database `fah`, dev dataset, maintenance + rollup
+scripts/dev-stack.sh &              # API :8000 + built frontend :4173, password dev-password-123
+node frontend/e2e/screens.cjs       # login, then each page at 1440 and 390 px -> docs/plan/screens/P05
+PAGES=market=/market node frontend/e2e/screens.cjs docs/plan/screens/P06   # later phases
+```
+
+`scripts/dev-stack.sh` only builds `frontend/dist` if it is missing; run `npm run build`
+after frontend changes. `fah set-password` prints the `.env` line (`--stdin` for scripts,
+`--session-secret` for a new secret too).
+
 SQL: `SELECT * FROM sales_rates(111, now(), 7)` (spec 04 section 6; one sku: add its id).
 
 On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`
@@ -164,6 +180,54 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-15, P05 (code done; VPS check pending).**
+  Built: `fah.api` (`app.create_app`, `auth`, `common`, `routes`, `usersettings`), CLI
+  `fah api` and `fah set-password`; endpoints health, login, logout, session, houses,
+  settings, diagnostics, jobs, system (spec 09 updated with what each returns). Frontend
+  in `frontend/`: Vite, React 19, TypeScript 6, Tailwind 4, shadcn/ui-style primitives
+  in `src/components/ui/`, TanStack Query 5 and Table 8, React Router 7, ECharts 6
+  (lazy chunk), sonner toasts. Pages Login, Dashboard, Settings, System, hidden
+  `/dev/components`; the navigation lists Market to Model as disabled ("soon").
+  Deploy: `api` and `caddy` services, `Dockerfile.caddy` (Node build stage, Caddy
+  2.11.9 with `caddy-ratelimit` v0.1.0), `Caddyfile`, `tailscale serve` in
+  `bootstrap.sh`. CI has a frontend job.
+  **Hostname decision:** HTTPS by `tailscale serve` at `https://fah.<tailnet>.ts.net`,
+  forwarding to Caddy on `127.0.0.1:8080` (spec 10 section 3). No firewall change.
+  **Checked in the session:** 205 backend tests (db tests on PostgreSQL 16) and 10
+  frontend tests; the real `deploy/Caddyfile` validated with a locally built Caddy and run
+  against the dev stack: security headers, SPA fallback, immutable `/assets`, `/api`
+  proxy with `X-Real-IP` from `X-Forwarded-For`, API lockout after 5 failures, Caddy's
+  own 429 on the 11th login post in a minute, and every page under the CSP without a
+  console error. Screenshots of real seeded data (dev dataset, 60 snapshots) are in
+  `docs/plan/screens/P05/`. The API process idles at about 92 MB RSS.
+  **Not checked:** the Docker images were not built here (Docker Hub limits in cloud
+  sessions, see P02); their parts were (npm ci and build, xcaddy build, `caddy
+  validate`, `docker compose config`). The first build on the VPS compiles Caddy (a
+  few minutes, about 1 GB of Go cache in the build stage; it is discarded).
+  **Still to do on the VPS:** deploy (commands in the PR), open the hostname over HTTPS,
+  log in, see six streams with a recent snapshot; `docker stats --no-stream` total under
+  3 GB. Record both here.
+  Things the next sessions must know:
+  - Shared components to reuse (all in `frontend/src/components/`): `GoldAmount`
+    (copper in, `signed` for profit), `ItemLink` (sku id, name, quality, icon file name,
+    suffix; links to `/item/:skuId`), `SnapshotAge` (pass `snapshot_ts`), `ConfidenceMeter`,
+    `Estimated`, `NotEnoughHistory`, `DataTable` (client mode, or `server` for paged
+    endpoints: map TanStack sort ids to the endpoint's `sort` names), `Chart` (ECharts
+    option in, theme applied), `PageHeader` in `Layout.tsx`. Format helpers
+    (`formatGold`, `parseGold`, `formatTime`, ...) in `src/lib/format.ts`; API types in
+    `src/lib/api.ts`; query hooks in `src/lib/queries.ts`. Add a page by adding a route
+    in `App.tsx` and removing `phase` from its `NAV` entry in `Layout.tsx`.
+  - Routes return `JSON(...)` (`fah.api.common`) rather than dicts so times keep the `Z`
+    form; use `Page`/`page_params`/`paged` for list endpoints and `ApiError` for errors.
+    New private routes go on `routes.private`; the auth test covers them automatically.
+  - Item icons: the frontend shows `/icon-placeholder.svg` when an item has no icon or
+    the file fails to load; production serves `/icons/<file>` from `data/icons`.
+  - Icon files are not in the dev dataset, so local screenshots show placeholders.
+  - `book_level` is not in the dev dataset either, so the Dashboard's coverage card falls
+    back to the share of skus named.
+  - Major versions pinned on purpose: TypeScript 6.0 (typescript-eslint does not support
+    7 yet), TanStack Table 8 and React Router 7 (9 and 8 changed their APIs).
 
 - **2026-12-15, P04 (code done; VPS validation pending).**
   Built: `fah.pipeline.lifecycle` (`transition`, `expiry_bounds`, `tighten`,
@@ -371,6 +435,17 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P05: HTTPS by `tailscale serve`, not Caddy's own certificate; Caddy listens on HTTP and
+  is published on `127.0.0.1:8080` only, so the phase file's "open ports 80 and 443" does
+  not apply (spec 10 section 3 updated).
+- P05: Caddy is a custom build with `mholt/caddy-ratelimit` (stock `caddy:2` has no rate
+  limiter); `CADDY_PORT` added (spec 10 updated).
+- P05: extra endpoints `/api/system`, `/api/jobs`, `/api/session`, `/api/logout` (spec
+  09 updated). Spec 02 section 5 now shows the `diagnostic`, `job_run` and `setting`
+  columns as P01 created them (its sketch had differed since P01).
+- P05: new dependencies `argon2-cffi`, `itsdangerous`, `psycopg-pool`, `uvicorn`; new
+  settings `APP_PASSWORD_HASH`, `COOKIE_SECURE`, `SERVE_ICONS` (env.example).
 
 - P04: new parameter `COMMODITY_TOL` (default 0) beside spec 04's `ITEM_TOL`; price
   factors are basis points in code. Spec 04 updated.

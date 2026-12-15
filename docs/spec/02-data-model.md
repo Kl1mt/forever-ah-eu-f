@@ -149,7 +149,7 @@ craft_calc(house_id SMALLINT, recipe_id INT, computed_at timestamptz, cost_one B
 ## 5. User data (P05, P10, P11)
 
 ```sql
-setting(key TEXT PK, value JSONB)          -- budget, risk profile, professions, tz, ...
+setting(key TEXT PK, value JSONB, updated_at timestamptz)  -- spec 09 lists the keys
 watchlist(sku_id INT, house_id SMALLINT, note TEXT, added_at timestamptz,
           PRIMARY KEY (sku_id, house_id))
 trade(trade_id BIGSERIAL PK, ts timestamptz, house_id SMALLINT, sku_id INT,
@@ -160,8 +160,11 @@ trade(trade_id BIGSERIAL PK, ts timestamptz, house_id SMALLINT, sku_id INT,
 alert_rule(rule_id SERIAL PK, kind TEXT, params JSONB, enabled BOOL, created_at timestamptz)
 alert_event(event_id BIGSERIAL PK, rule_id INT, fired_at timestamptz, payload JSONB,
             delivered BOOL)
-job_run(job TEXT, started_at timestamptz, finished_at timestamptz, ok BOOL, detail JSONB)
-diagnostic(name TEXT, computed_at timestamptz, value JSONB, PRIMARY KEY (name, computed_at))
+job_run(job_run_id BIGSERIAL PK, job TEXT, started_at timestamptz, finished_at timestamptz,
+        status TEXT CHECK (status IN ('running','ok','failed','skipped')), detail JSONB,
+        error TEXT)                        -- created in P01 (0001_base)
+diagnostic(diagnostic_id BIGSERIAL PK, name TEXT, run_at timestamptz, house_id INT,
+           ok BOOL, result JSONB)          -- created in P01 (0001_base)
 ```
 
 ## 6. Indexes
