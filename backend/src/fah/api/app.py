@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
 
-from fah.api import auth, routes
+from fah.api import auth, market, routes
 from fah.api.common import EXCEPTION_HANDLERS, JSON, error_response
 from fah.config import Settings
 
@@ -64,6 +64,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
         settings.session_secret.get(), settings.app_password_hash.get()
     )
     app.state.lockout = auth.Lockout()
+    assert market.MAX_POINTS  # the P06 routes register on routes.private at import
     app.include_router(routes.public)
     app.include_router(routes.private)
 

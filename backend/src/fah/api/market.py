@@ -1,0 +1,614 @@
+"""P06 endpoints: item search, market table, sku detail, history, book, houses, watchlist.
+
+All read `sku_latest` for current figures (spec 02 section 2), `sku_hour` and `sku_day`
+for history and `book_level` for the order book. Money is integer copper.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import datetime, timedelta
+from typing import Annotated, Any
+
+import orjson
+import psycopg
+from fastapi import Query, Request
+from fastapi.responses import Response
+from psycopg.rows import dict_row
+
+from fah.analytics.latest import RATE_WINDOW_DAYS
+from fah.api import usersettings
+from fah.api.common import JSON, MAX_LIMIT, ApiError, paged
+from fah.api.routes import Conn, PageQ, private
+from fah.strategy.fees import proceeds
+
+MAX_POINTS = 2000  # spec 09 section 2: longer series are downsampled
+STAT_WINDOWS = (7, 30)
+
+_ITEM_COLS = (
+    "i.item_id, i.name, i.quality, i.icon, i.icon_status, i.class_id, i.class_name,"
+    " i.subclass_id, i.subclass_name, i.item_level, s.bonus_key, s.suffix_name"
+)
+_LATEST_COLS = (
+    "l.kind, l.ts, l.min_price, l.mkt_price, l.median_price, l.qty, l.n_auctions,"
+    " l.qty_5pct, l.qty_10pct, l.qty_25pct, l.mkt_24h_ago, l.mkt_7d_ago,"
+    " l.covered_hours, l.sold_per_day, l.gold_per_day, l.avg_sale_price, l.sell_through"
+)
+_CHG = (
+    "CASE WHEN l.mkt_24h_ago > 0 THEN (l.mkt_price - l.mkt_24h_ago)::float8 / l.mkt_24h_ago"
+    " END AS chg_24h,"
+    " CASE WHEN l.mkt_7d_ago > 0 THEN (l.mkt_price - l.mkt_7d_ago)::float8 / l.mkt_7d_ago"
+    " END AS chg_7d,"
+    " CASE WHEN l.sold_per_day > 0 THEN l.qty / l.sold_per_day END AS days_supply"
+)
+
+
+def _st(request: Request) -> Any:
+    return request.app.state
+
+
+def _house(request: Request, conn: psycopg.Connection, house: int | None) -> int:
+    """The requested house, or the user's home house. Unknown houses are a 400."""
+    houses = _st(request).settings.houses
+    if house is None:
+        row = conn.execute("SELECT value FROM setting WHERE key = 'home_house'").fetchone()
+        stored = {"home_house": row[0]} if row else {}
+        return int(usersettings.merged(stored, houses)["home_house"])
+    if house not in houses:
+        raise ApiError(400, f"house must be one of: {', '.join(map(str, houses))}")
+    return house
+
+
+def _like(q: str) -> str:
+    return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _snapshot_ts(conn: psycopg.Connection, house: int) -> datetime | None:
+    row = conn.execute("SELECT max(ts) FROM snapshot WHERE house_id = %s", (house,)).fetchone()
+    return row[0] if row else None
+
+
+# ---------------------------------------------------------------- search
+
+
+@private.get("/items/search")
+def item_search(
+    request: Request,
+    conn: Conn,
+    q: str = Query(..., min_length=1, max_length=100),
+    house: int | None = Query(None),
+    limit: int = Query(20, ge=1, le=50),
+) -> Response:
+    """Items by id (exact) or name (substring and trigram similarity). Each result
+    carries the sku to open: the most listed one on the house, else the base sku."""
+    h = _house(request, conn, house)
+    q = q.strip()
+    if not q:
+        raise ApiError(400, "q must not be blank")
+    item_id = int(q) if q.isdigit() and len(q) < 10 else None
+    rows = conn.execute(
+        """
+        WITH m AS (
+            SELECT i.item_id, i.name, i.quality, i.icon, i.icon_status, i.is_commodity,
+                   CASE WHEN i.item_id = %(id)s THEN 3
+                        WHEN lower(i.name) = lower(%(q)s) THEN 2
+                        WHEN i.name ILIKE %(prefix)s THEN 1 ELSE 0 END AS rank,
+                   similarity(i.name, %(q)s) AS sim
+            FROM item i
+            WHERE (i.item_id = %(id)s OR i.name ILIKE %(like)s OR i.name %% %(q)s)
+              AND EXISTS (SELECT 1 FROM sku s WHERE s.item_id = i.item_id)
+            ORDER BY rank DESC, sim DESC, i.name
+            LIMIT %(limit)s
+        )
+        SELECT m.*,
+               (SELECT s.sku_id FROM sku s
+                LEFT JOIN sku_latest l ON l.sku_id = s.sku_id AND l.house_id = %(house)s
+                WHERE s.item_id = m.item_id
+                ORDER BY l.qty DESC NULLS LAST, (s.bonus_key = '') DESC, s.sku_id LIMIT 1),
+               (SELECT count(*) FROM sku s WHERE s.item_id = m.item_id)
+        FROM m ORDER BY m.rank DESC, m.sim DESC, m.name
+        """,
+        {
+            "id": item_id,
+            "q": q,
+            "like": _like(q),
+            "prefix": _like(q)[1:],
+            "limit": limit,
+            "house": h,
+        },
+    ).fetchall()
+    items = [
+        {
+            "item_id": r[0],
+            "name": r[1],
+            "quality": r[2],
+            "icon": r[3],
+            "icon_status": r[4],
+            "is_commodity": r[5],
+            "sku_id": r[8],
+            "n_skus": r[9],
+        }
+        for r in rows
+    ]
+    return JSON({"items": items, "house_id": h})
+
+
+# ---------------------------------------------------------------- market table
+
+MARKET_SORT = {
+    "name": "i.name",
+    "min_price": "l.min_price",
+    "mkt_price": "l.mkt_price",
+    "qty": "l.qty",
+    "value": "(l.mkt_price * l.qty::bigint)",
+    "chg_24h": "chg_24h",
+    "chg_7d": "chg_7d",
+    "sold_per_day": "l.sold_per_day",
+    "days_supply": "days_supply",
+    "quality": "i.quality",
+    "item_level": "i.item_level",
+}
+
+
+@private.get("/market")
+def market(
+    request: Request,
+    conn: Conn,
+    page: PageQ,
+    house: int | None = Query(None),
+    class_: int | None = Query(None, alias="class"),
+    subclass: int | None = Query(None),
+    quality: int | None = Query(None, ge=0, le=9),
+    q: str | None = Query(None, max_length=100),
+    kind: str | None = Query(None, pattern="^(commodity|gear)$"),
+    min_sold: float | None = Query(None, ge=0),
+    watch: bool = Query(False),
+) -> Response:
+    """Market table rows of one house from `sku_latest` (skus listed in the newest
+    snapshot of their stream). `kind`: commodity or gear (the auctions stream)."""
+    h = _house(request, conn, house)
+    where = ["l.house_id = %s"]
+    args: list[Any] = [h]
+    if class_ is not None:
+        where.append("i.class_id = %s")
+        args.append(class_)
+    if subclass is not None:
+        where.append("i.subclass_id = %s")
+        args.append(subclass)
+    if quality is not None:
+        where.append("i.quality = %s")
+        args.append(quality)
+    if q and q.strip():
+        qs = q.strip()
+        if qs.isdigit() and len(qs) < 10:
+            where.append("(i.item_id = %s OR i.name ILIKE %s)")
+            args += [int(qs), _like(qs)]
+        else:
+            where.append("(i.name ILIKE %s OR s.suffix_name ILIKE %s)")
+            args += [_like(qs), _like(qs)]
+    if kind:
+        where.append("l.kind = %s")
+        args.append("commodities" if kind == "commodity" else "auctions")
+    if min_sold is not None:
+        where.append("l.sold_per_day >= %s")
+        args.append(min_sold)
+    if watch:
+        where.append("w.sku_id IS NOT NULL")
+    cond = " AND ".join(where)
+    order = page.order_by(MARKET_SORT, "value")
+    base = (
+        "FROM sku_latest l JOIN sku s ON s.sku_id = l.sku_id"
+        " JOIN item i ON i.item_id = s.item_id"
+        " LEFT JOIN watchlist w ON w.sku_id = l.sku_id AND w.house_id = l.house_id"
+        f" WHERE {cond}"
+    )
+    total = conn.execute(f"SELECT count(*) {base}", args).fetchone()[0]
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            f"SELECT l.sku_id, {_ITEM_COLS}, {_LATEST_COLS}, {_CHG},"
+            f" w.sku_id IS NOT NULL AS watched {base}"
+            f" ORDER BY {order}, l.sku_id LIMIT %s OFFSET %s",
+            [*args, page.limit, page.offset],
+        ).fetchall()
+    return JSON(paged(rows, total, page, house_id=h, snapshot_ts=_snapshot_ts(conn, h)))
+
+
+@private.get("/market/classes")
+def market_classes(request: Request, conn: Conn, house: int | None = Query(None)) -> Response:
+    """Item classes and subclasses listed on the house, for the market filters."""
+    h = _house(request, conn, house)
+    rows = conn.execute(
+        "SELECT i.class_id, i.class_name, i.subclass_id, i.subclass_name, count(*)"
+        " FROM sku_latest l JOIN sku s ON s.sku_id = l.sku_id"
+        " JOIN item i ON i.item_id = s.item_id"
+        " WHERE l.house_id = %s AND i.class_id IS NOT NULL"
+        " GROUP BY 1, 2, 3, 4 ORDER BY 2, 4",
+        (h,),
+    ).fetchall()
+    classes: dict[int, dict[str, Any]] = {}
+    for cid, cname, sid, sname, n in rows:
+        c = classes.setdefault(cid, {"class_id": cid, "name": cname, "n": 0, "subclasses": []})
+        c["n"] += n
+        if sid is not None:
+            c["subclasses"].append({"subclass_id": sid, "name": sname, "n": n})
+    return JSON({"items": list(classes.values()), "house_id": h})
+
+
+# ---------------------------------------------------------------- sku detail
+
+
+def _sku_meta(conn: psycopg.Connection, sku_id: int) -> dict[str, Any]:
+    with conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute(
+            f"SELECT s.sku_id, {_ITEM_COLS}, i.is_commodity, i.required_level,"  # noqa: S608
+            " i.inventory_type, i.vendor_sell, v.price AS vendor_buy, i.max_stack,"
+            " i.is_stackable, i.source, i.status AS item_status"
+            " FROM sku s JOIN item i ON i.item_id = s.item_id"
+            " LEFT JOIN vendor_item v ON v.item_id = i.item_id WHERE s.sku_id = %s",
+            (sku_id,),
+        ).fetchone()
+    if row is None:
+        raise ApiError(404, f"no sku {sku_id}")
+    return row
+
+
+def _latest(conn: psycopg.Connection, house: int, sku_id: int) -> dict[str, Any] | None:
+    with conn.cursor(row_factory=dict_row) as cur:
+        return cur.execute(
+            f"SELECT {_LATEST_COLS}, {_CHG} FROM sku_latest l"  # noqa: S608
+            " WHERE l.house_id = %s AND l.sku_id = %s",
+            (house, sku_id),
+        ).fetchone()
+
+
+def _stream_ts(conn: psycopg.Connection, house: int, kind: str | None) -> datetime | None:
+    if kind is None:
+        return _snapshot_ts(conn, house)
+    row = conn.execute(
+        "SELECT max(ts) FROM snapshot WHERE house_id = %s AND kind = %s", (house, kind)
+    ).fetchone()
+    return row[0] if row else None
+
+
+def _kind_of(conn: psycopg.Connection, house: int, sku_id: int) -> str | None:
+    row = conn.execute(
+        "SELECT sn.kind FROM sku_hour h JOIN snapshot sn ON sn.snapshot_id = h.snapshot_id"
+        " WHERE h.house_id = %s AND h.sku_id = %s ORDER BY h.ts DESC LIMIT 1",
+        (house, sku_id),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def _stats(
+    conn: psycopg.Connection, house: int, sku_id: int, as_of: datetime
+) -> list[dict[str, Any]]:
+    """Sales rates (spec 04 section 6) and flow sums per window, as of `as_of`."""
+    out = []
+    for days in STAT_WINDOWS:
+        with conn.cursor(row_factory=dict_row) as cur:
+            rate = cur.execute(
+                "SELECT covered_hours, sold_qty, sold_value, sold_per_day, gold_per_day,"
+                " avg_sale_price, sell_through FROM sales_rates(%s, %s, %s, %s)",
+                (house, as_of, days, sku_id),
+            ).fetchone()
+            flows = cur.execute(
+                "SELECT count(*) AS n_hours, sum(sold_certain_qty) AS sold_certain_qty,"
+                " sum(ambiguous_qty) AS ambiguous_qty, sum(cancelled_qty) AS cancelled_qty,"
+                " sum(expired_qty) AS expired_qty, sum(new_qty) AS new_qty"
+                " FROM sku_hour WHERE house_id = %s AND sku_id = %s"
+                " AND ts > %s - make_interval(days => %s) AND ts <= %s",
+                (house, sku_id, as_of, days, as_of),
+            ).fetchone()
+        rate = rate or {"covered_hours": 0.0, "sold_qty": 0, "sold_value": 0}
+        out.append(
+            {
+                "days": days,
+                **{k: rate.get(k) for k in ("covered_hours", "sold_qty", "sold_value")},
+                "sold_per_day": rate.get("sold_per_day"),
+                "gold_per_day": rate.get("gold_per_day"),
+                "avg_sale_price": rate.get("avg_sale_price"),
+                "sell_through": rate.get("sell_through"),
+                "sufficient": rate.get("sold_per_day") is not None,
+                **{k: (int(v) if v is not None else None) for k, v in (flows or {}).items()},
+            }
+        )
+    return out
+
+
+@private.get("/sku/{sku_id}")
+def sku_detail(
+    request: Request, conn: Conn, sku_id: int, house: int | None = Query(None)
+) -> Response:
+    h = _house(request, conn, house)
+    meta = _sku_meta(conn, sku_id)
+    latest = _latest(conn, h, sku_id)
+    kind = latest["kind"] if latest else _kind_of(conn, h, sku_id)
+    as_of = _stream_ts(conn, h, kind)
+    last_seen = None
+    if latest is None:
+        with conn.cursor(row_factory=dict_row) as cur:
+            last_seen = cur.execute(
+                "SELECT ts, min_price, mkt_price, qty FROM sku_hour"
+                " WHERE house_id = %s AND sku_id = %s AND qty > 0 ORDER BY ts DESC LIMIT 1",
+                (h, sku_id),
+            ).fetchone()
+    with conn.cursor(row_factory=dict_row) as cur:
+        variants = cur.execute(
+            "SELECT s.sku_id, s.bonus_key, s.suffix_name, l.min_price, l.mkt_price, l.qty,"
+            " l.sold_per_day FROM sku s"
+            " LEFT JOIN sku_latest l ON l.sku_id = s.sku_id AND l.house_id = %s"
+            " WHERE s.item_id = %s ORDER BY l.qty DESC NULLS LAST, s.suffix_name, s.sku_id",
+            (h, meta["item_id"]),
+        ).fetchall()
+        house_row = cur.execute(
+            "SELECT house_id, name, faction, cut_bps, deposit_mult FROM house WHERE house_id = %s",
+            (h,),
+        ).fetchone()
+    watched = (
+        conn.execute(
+            "SELECT 1 FROM watchlist WHERE sku_id = %s AND house_id = %s", (sku_id, h)
+        ).fetchone()
+        is not None
+    )
+    return JSON(
+        {
+            "sku": meta,
+            "house": house_row,
+            "kind": kind,
+            "latest": latest,
+            "last_seen": last_seen,
+            "stats": _stats(conn, h, sku_id, as_of) if as_of else [],
+            "rate_window_days": RATE_WINDOW_DAYS,
+            "variants": variants,
+            "watched": watched,
+            "snapshot_ts": as_of,
+        }
+    )
+
+
+# ---------------------------------------------------------------- history
+
+_HOUR_FIELDS = (
+    "min_price",
+    "mkt_price",
+    "median_price",
+    "qty",
+    "sold_qty",
+    "expired_qty",
+    "cancelled_qty",
+    "ambiguous_qty",
+    "new_qty",
+)
+
+
+@private.get("/sku/{sku_id}/history")
+def sku_history(
+    request: Request,
+    conn: Conn,
+    sku_id: int,
+    house: int | None = Query(None),
+    from_: Annotated[datetime | None, Query(alias="from")] = None,
+    to: Annotated[datetime | None, Query()] = None,
+    res: str = Query("auto", pattern="^(auto|hour|day)$"),
+) -> Response:
+    """Series of the sku on one house. `hour` reads `sku_hour` and downsamples to at
+    most 2,000 buckets (min of lowest prices, rounded means of the other prices and of
+    quantity, sums of flows); `day` reads `sku_day` (realm days); `auto` picks `hour`
+    unless the range spans more than 2,000 hours or starts before the hourly data."""
+    h = _house(request, conn, house)
+    _sku_meta(conn, sku_id)
+    if from_ and to and from_ >= to:
+        raise ApiError(400, "from must be before to")
+    first = conn.execute(
+        "SELECT min(ts), max(ts) FROM sku_hour WHERE house_id = %s AND sku_id = %s",
+        (h, sku_id),
+    ).fetchone()
+    lo = from_ or (first[0] if first else None)
+    hi = to or (first[1] if first else None)
+    if res == "auto":
+        res = "hour"
+        if first and first[0] and from_ and from_ < first[0] - timedelta(days=1):
+            res = "day" if _has_days(conn, h, sku_id, from_, first[0]) else "hour"
+        if lo and hi and (hi - lo).total_seconds() / 3600 > MAX_POINTS:
+            res = "day"
+    points: list[dict[str, Any]] = []
+    bucket_hours = 1
+    if res == "hour" and lo is not None and hi is not None:
+        span = (hi - lo).total_seconds() / 3600
+        bucket_hours = max(1, math.ceil(span / MAX_POINTS))
+        with conn.cursor(row_factory=dict_row) as cur:
+            if bucket_hours == 1:
+                points = cur.execute(
+                    f"SELECT ts, {', '.join(_HOUR_FIELDS)} FROM sku_hour"  # noqa: S608
+                    " WHERE house_id = %s AND sku_id = %s AND ts >= %s AND ts <= %s"
+                    " ORDER BY ts",
+                    (h, sku_id, lo, hi),
+                ).fetchall()
+            else:
+                points = cur.execute(
+                    "SELECT date_bin(make_interval(hours => %s), ts, %s) AS ts,"
+                    " min(min_price) AS min_price,"
+                    " round(avg(mkt_price))::bigint AS mkt_price,"
+                    " round(avg(median_price))::bigint AS median_price,"
+                    " round(avg(qty))::int AS qty,"
+                    " sum(sold_qty)::int AS sold_qty, sum(expired_qty)::int AS expired_qty,"
+                    " sum(cancelled_qty)::int AS cancelled_qty,"
+                    " sum(ambiguous_qty)::int AS ambiguous_qty, sum(new_qty)::int AS new_qty"
+                    " FROM sku_hour WHERE house_id = %s AND sku_id = %s"
+                    " AND ts >= %s AND ts <= %s GROUP BY 1 ORDER BY 1",
+                    (bucket_hours, lo, h, sku_id, lo, hi),
+                ).fetchall()
+    elif res == "day":
+        bucket_hours = 24
+        with conn.cursor(row_factory=dict_row) as cur:
+            points = cur.execute(
+                "SELECT (day::timestamp AT TIME ZONE 'Europe/Paris') AS ts, day,"
+                " low_min AS min_price, close_mkt AS mkt_price, median_mkt AS median_price,"
+                " low_mkt, high_mkt, avg_qty AS qty, sold_qty, expired_qty, cancelled_qty,"
+                " new_qty FROM sku_day WHERE house_id = %s AND sku_id = %s"
+                " AND (%s::timestamptz IS NULL OR day >= (%s AT TIME ZONE 'Europe/Paris')::date)"
+                " AND (%s::timestamptz IS NULL OR day <= (%s AT TIME ZONE 'Europe/Paris')::date)"
+                " ORDER BY day",
+                (h, sku_id, from_, from_, to, to),
+            ).fetchall()
+    return JSON(
+        {
+            "sku_id": sku_id,
+            "house_id": h,
+            "res": res,
+            "bucket_hours": bucket_hours,
+            "from": lo,
+            "to": hi,
+            "points": points,
+            "snapshot_ts": _stream_ts(conn, h, _kind_of(conn, h, sku_id)),
+        }
+    )
+
+
+def _has_days(
+    conn: psycopg.Connection, house: int, sku_id: int, lo: datetime, hi: datetime
+) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sku_day WHERE house_id = %s AND sku_id = %s"
+        " AND day >= (%s AT TIME ZONE 'Europe/Paris')::date"
+        " AND day < (%s AT TIME ZONE 'Europe/Paris')::date LIMIT 1",
+        (house, sku_id, lo, hi),
+    ).fetchone()
+    return row is not None
+
+
+# ---------------------------------------------------------------- book
+
+
+@private.get("/sku/{sku_id}/book")
+def sku_book(
+    request: Request,
+    conn: Conn,
+    sku_id: int,
+    house: int | None = Query(None),
+    limit: int = Query(50, ge=1, le=MAX_LIMIT),
+    offset: int = Query(0, ge=0),
+    sort: str | None = Query(None, pattern="^price$"),
+    order: str = Query("asc", pattern="^(asc|desc)$"),
+) -> Response:
+    """Price levels of the newest snapshot, cheapest first, with cumulative quantity
+    and cost counted from the cheapest level (whatever `order`)."""
+    h = _house(request, conn, house)
+    _sku_meta(conn, sku_id)
+    direction = "ASC" if order == "asc" else "DESC"
+    head = conn.execute(
+        "SELECT kind, count(*), coalesce(sum(qty), 0), min(unit_price) FROM book_level"
+        " WHERE house_id = %s AND sku_id = %s GROUP BY kind",
+        (h, sku_id),
+    ).fetchone()
+    with conn.cursor(row_factory=dict_row) as cur:
+        levels = cur.execute(
+            "SELECT unit_price, qty, n_auctions,"  # noqa: S608
+            " sum(qty) OVER w AS cum_qty, sum(unit_price * qty) OVER w AS cum_cost"
+            " FROM book_level WHERE house_id = %s AND sku_id = %s"
+            " WINDOW w AS (ORDER BY unit_price)"
+            f" ORDER BY unit_price {direction} LIMIT %s OFFSET %s",
+            (h, sku_id, limit, offset),
+        ).fetchall()
+    for lv in levels:
+        lv["cum_qty"], lv["cum_cost"] = int(lv["cum_qty"]), int(lv["cum_cost"])
+    kind = head[0] if head else _kind_of(conn, h, sku_id)
+    return JSON(
+        {
+            "items": levels,
+            "total": head[1] if head else 0,
+            "limit": limit,
+            "offset": offset,
+            "total_qty": int(head[2]) if head else 0,
+            "min_price": head[3] if head else None,
+            "house_id": h,
+            "snapshot_ts": _stream_ts(conn, h, kind),
+        }
+    )
+
+
+# ---------------------------------------------------------------- houses
+
+
+@private.get("/sku/{sku_id}/houses")
+def sku_houses(request: Request, conn: Conn, sku_id: int) -> Response:
+    """The sku on every collected house, with lowest and market price net of that
+    house's cut (spec 05 section 1, one unit)."""
+    _sku_meta(conn, sku_id)
+    houses = list(_st(request).settings.houses)
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            f"SELECT h.house_id, h.name, h.faction, h.cut_bps, {_LATEST_COLS}, {_CHG}"  # noqa: S608
+            " FROM house h LEFT JOIN sku_latest l ON l.house_id = h.house_id AND l.sku_id = %s"
+            " WHERE h.house_id = ANY(%s) ORDER BY h.house_id",
+            (sku_id, houses),
+        ).fetchall()
+    for r in rows:
+        cut = int(r["cut_bps"])
+        r["net_min_price"] = proceeds(r["min_price"], cut) if r["min_price"] is not None else None
+        r["net_mkt_price"] = proceeds(r["mkt_price"], cut) if r["mkt_price"] is not None else None
+    newest = [r["ts"] for r in rows if r["ts"] is not None]
+    return JSON({"items": rows, "snapshot_ts": max(newest) if newest else None})
+
+
+# ---------------------------------------------------------------- watchlist
+
+WATCH_SORT = {"added_at": "w.added_at", "name": "i.name", "house_id": "w.house_id"}
+
+
+@private.get("/watchlist")
+def watchlist(conn: Conn, page: PageQ, house: int | None = Query(None)) -> Response:
+    where = "WHERE w.house_id = %s" if house is not None else ""
+    args: list[Any] = [house] if house is not None else []
+    order = page.order_by(WATCH_SORT, "added_at")
+    base = (
+        "FROM watchlist w JOIN sku s ON s.sku_id = w.sku_id JOIN item i ON i.item_id = s.item_id"
+        f" LEFT JOIN sku_latest l ON l.sku_id = w.sku_id AND l.house_id = w.house_id {where}"
+    )
+    total = conn.execute(f"SELECT count(*) {base}", args).fetchone()[0]
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            f"SELECT w.sku_id, w.house_id, w.note, w.added_at, {_ITEM_COLS},"
+            f" {_LATEST_COLS}, {_CHG} {base} ORDER BY {order}, w.sku_id LIMIT %s OFFSET %s",
+            [*args, page.limit, page.offset],
+        ).fetchall()
+    return JSON(paged(rows, total, page))
+
+
+@private.put("/watchlist")
+async def watch_add(request: Request, conn: Conn) -> Response:
+    """Body `{"sku_id": n, "house_id": h (default home house), "note": "..."}`."""
+    try:
+        body = orjson.loads(await request.body())
+    except orjson.JSONDecodeError as exc:
+        raise ApiError(400, "body must be a JSON object") from exc
+    if not isinstance(body, dict):
+        raise ApiError(400, "body must be a JSON object")
+    sku_id = body.get("sku_id")
+    if not isinstance(sku_id, int) or isinstance(sku_id, bool):
+        raise ApiError(422, "sku_id must be an integer")
+    house = body.get("house_id")
+    if house is not None and (not isinstance(house, int) or isinstance(house, bool)):
+        raise ApiError(422, "house_id must be an integer")
+    note = body.get("note")
+    if note is not None and (not isinstance(note, str) or len(note) > 500):
+        raise ApiError(422, "note must be a string of at most 500 characters")
+    h = _house(request, conn, house)
+    _sku_meta(conn, sku_id)
+    conn.execute(
+        "INSERT INTO watchlist (sku_id, house_id, note) VALUES (%s, %s, %s)"
+        " ON CONFLICT (sku_id, house_id) DO UPDATE SET note = EXCLUDED.note",
+        (sku_id, h, note),
+    )
+    return JSON({"ok": True, "sku_id": sku_id, "house_id": h, "watched": True})
+
+
+@private.delete("/watchlist")
+def watch_remove(
+    request: Request, conn: Conn, sku_id: int = Query(...), house: int | None = Query(None)
+) -> Response:
+    h = _house(request, conn, house)
+    cur = conn.execute("DELETE FROM watchlist WHERE sku_id = %s AND house_id = %s", (sku_id, h))
+    if cur.rowcount == 0:
+        raise ApiError(404, f"sku {sku_id} is not on the watchlist of house {h}")
+    return JSON({"ok": True, "sku_id": sku_id, "house_id": h, "watched": False})

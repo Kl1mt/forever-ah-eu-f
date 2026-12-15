@@ -22,6 +22,7 @@ import polars as pl
 import psycopg
 from psycopg.types.json import Jsonb
 
+from fah.analytics.latest import refresh_stream
 from fah.collector import archive
 from fah.db.jobs import record_diagnostic
 from fah.pipeline import state as state_files
@@ -321,6 +322,15 @@ def store(
     return snapshot_id, conflicts
 
 
+def refresh_latest(conn: psycopg.Connection, house: int, kind: str) -> None:
+    """Refresh the stream's `sku_latest` rows. The snapshot is committed by now, so a
+    failure here is logged and leaves the market table one snapshot behind."""
+    try:
+        refresh_stream(conn, house, kind)
+    except Exception:
+        log.exception("sku_latest refresh of %s/%s failed", house, kind)
+
+
 def stream_lock_key(house: int, kind: str) -> tuple[int, int]:
     return _LOCK_CLASS, house * 10 + KINDS.index(kind)
 
@@ -428,10 +438,18 @@ def process_frame(
         if snapshot_id is not None and (newest is None or ts >= newest[0]):
             state_files.write_state(state_files.state_path(data_dir, house, kind), tr.state, ts)
         t5 = time.perf_counter()
+        if snapshot_id is not None and (newest is None or ts >= newest[0]):
+            refresh_latest(conn, house, kind)
+        t6 = time.perf_counter()
     finally:
         unlock_stream(conn, house, kind)
     result.timings.update(
-        skus=t1 - t0, metrics=t2 - t1, lifecycle=t3 - t2, store=t4 - t3, state=t5 - t4
+        skus=t1 - t0,
+        metrics=t2 - t1,
+        lifecycle=t3 - t2,
+        store=t4 - t3,
+        state=t5 - t4,
+        latest=t6 - t5,
     )
     result.n_rows, result.n_skus, result.n_levels = frame.height, metrics.height, levels.height
     result.snapshot_id = snapshot_id
