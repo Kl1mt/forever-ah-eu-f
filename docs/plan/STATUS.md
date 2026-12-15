@@ -11,7 +11,7 @@ Updated by every session. Newest notes at the top of each section.
   hand-off)
 - [x] P04 Listing lifecycle and inferred sales (code done; VPS validation pending, see
   hand-off: replay, gate, sanity check, timing, dev dataset)
-- [x] P05 API, login, web shell, HTTPS (code done; VPS check pending, see hand-off)
+- [x] P05 API, login, web shell, HTTPS (PR 11; VPS checked 2026-12-16)
 - [ ] P06 Market and item pages
 - [ ] P07 Statistics, seasonality, forecast
 - [ ] P08 Fees, opportunity engine, Flips page
@@ -181,7 +181,15 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
-- **2026-12-15, P05 (code done; VPS check pending).**
+- **2026-12-15, P05 (done).**
+  **VPS check 2026-12-16 00:25 UTC (user):** deployed, logged in over
+  `https://fah.<tailnet>.ts.net`; the Dashboard shows six streams, all 21 minutes old
+  (snapshots 00:03/00:04 UTC, 11 each in 24 h, flows on), collector healthy, 0 failed
+  jobs, disk 20% used (46.8 GB free of 61.7 GB), database 379.4 MB, archive 113.8 MB.
+  Item coverage on the VPS: 99.81% of listed quantity named, 7,871 items, 51,786 skus,
+  88.4% of skus named (the open P03 number; the Wowhead backlog was still draining).
+  `docker stats --no-stream`: caddy 13 MiB, api 80 MiB, worker 88 MiB, db 438 MiB;
+  **total about 619 MiB**, well under 3 GB. All P05 acceptance criteria met.
   Built: `fah.api` (`app.create_app`, `auth`, `common`, `routes`, `usersettings`), CLI
   `fah api` and `fah set-password`; endpoints health, login, logout, session, houses,
   settings, diagnostics, jobs, system (spec 09 updated with what each returns). Frontend
@@ -205,9 +213,6 @@ what the next session must know, open problems.
   sessions, see P02); their parts were (npm ci and build, xcaddy build, `caddy
   validate`, `docker compose config`). The first build on the VPS compiles Caddy (a
   few minutes, about 1 GB of Go cache in the build stage; it is discarded).
-  **Still to do on the VPS:** deploy (commands in the PR), open the hostname over HTTPS,
-  log in, see six streams with a recent snapshot; `docker stats --no-stream` total under
-  3 GB. Record both here.
   Things the next sessions must know:
   - Shared components to reuse (all in `frontend/src/components/`): `GoldAmount`
     (copper in, `signed` for profit), `ItemLink` (sku id, name, quality, icon file name,
