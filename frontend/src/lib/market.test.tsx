@@ -1,0 +1,59 @@
+import { render, screen } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { ChangePct } from '@/components/Change'
+import { iconUrl, PLACEHOLDER_ICON } from '@/components/ItemLink'
+import { formatDays, formatRate } from '@/lib/format'
+import { depthOption, historyOption } from '@/pages/Item'
+
+describe('market formatting', () => {
+  it('formats rates and days of supply', () => {
+    expect(formatRate(null)).toBe('–')
+    expect(formatRate(4.25)).toBe('4.3')
+    expect(formatRate(1234.4)).toBe('1,234')
+    expect(formatDays(null, null)).toBe('–')
+    expect(formatDays(null, 0)).toBe('∞')
+    expect(formatDays(0.25, 40)).toBe('6 h')
+    expect(formatDays(3.14, 2)).toBe('3.1 d')
+    expect(formatDays(42.6, 1)).toBe('43 d')
+  })
+
+  it('colours price changes', () => {
+    render(<ChangePct value={0.123} />)
+    expect(screen.getByText('+12.3%').className).toContain('text-ok')
+    render(<ChangePct value={-0.05} />)
+    expect(screen.getByText('-5.0%').className).toContain('text-destructive')
+    render(<ChangePct value={null} />)
+    expect(screen.getByText('–')).toBeTruthy()
+  })
+
+  it('builds icon urls from the stored stem', () => {
+    expect(iconUrl('133849')).toBe('/icons/133849.jpg')
+    expect(iconUrl('inv_sword_19')).toBe('/icons/inv_sword_19.jpg')
+    expect(iconUrl(null)).toBe(PLACEHOLDER_ICON)
+    expect(iconUrl('x', 'missing')).toBe(PLACEHOLDER_ICON)
+  })
+})
+
+describe('item charts', () => {
+  it('puts prices on the left axis and quantities on the right', () => {
+    const opt = historyOption(
+      [
+        { ts: '2026-12-15T13:03:00Z', min_price: 90, mkt_price: 100, median_price: 100, qty: 5, sold_qty: null, expired_qty: null, cancelled_qty: null, new_qty: null },
+        { ts: '2026-12-15T14:03:00Z', min_price: 95, mkt_price: 110, median_price: 110, qty: 4, sold_qty: 2, expired_qty: 0, cancelled_qty: 0, new_qty: 1 },
+      ],
+      'hour',
+    )
+    const series = opt.series as { name: string; yAxisIndex?: number; data: [string, number | null][] }[]
+    expect(series.map((s) => s.name)).toEqual(['Market price', 'Lowest', 'Sold', 'Listed'])
+    expect(series[0].data[1]).toEqual(['2026-12-15T14:03:00Z', 110])
+    expect(series[2].yAxisIndex).toBe(1)
+    expect(series[2].data[0][1]).toBeNull()
+  })
+
+  it('cuts the depth chart at three times the lowest price', () => {
+    const lv = (p: number, c: number) => ({ unit_price: p, qty: 1, n_auctions: 1, cum_qty: c, cum_cost: 0 })
+    const opt = depthOption([lv(100, 1), lv(250, 2), lv(300, 3), lv(301, 4)])
+    const data = (opt.series as { data: number[][] }[])[0].data
+    expect(data.map((d) => d[0])).toEqual([100, 250, 300])
+  })
+})

@@ -154,3 +154,178 @@ export const HOUSE_NAMES: Record<number, string> = { 111: 'Alliance', 114: 'Hord
 export function streamName(house: number, kind: Kind): string {
   return `${HOUSE_NAMES[house] ?? house} ${kind}`
 }
+
+// ------------------------------------------------------------------ P06 market and items
+
+/** Blizzard quality ids as stored in item.quality. */
+export const QUALITY_NAMES = ['Poor', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Artifact', 'Heirloom']
+
+export interface ItemCols {
+  item_id: number
+  name: string | null
+  quality: number | null
+  icon: string | null
+  icon_status: string | null
+  class_id: number | null
+  class_name: string | null
+  subclass_id: number | null
+  subclass_name: string | null
+  item_level: number | null
+  bonus_key: string
+  suffix_name: string | null
+}
+
+/** A `sku_latest` row (spec 02 section 2) with the derived change and days of supply. */
+export interface LatestCols {
+  kind: Kind
+  ts: string
+  min_price: number | null
+  mkt_price: number | null
+  median_price: number | null
+  qty: number
+  n_auctions: number
+  qty_5pct: number
+  qty_10pct: number
+  qty_25pct: number
+  mkt_24h_ago: number | null
+  mkt_7d_ago: number | null
+  covered_hours: number | null
+  sold_per_day: number | null
+  gold_per_day: number | null
+  avg_sale_price: number | null
+  sell_through: number | null
+  chg_24h: number | null
+  chg_7d: number | null
+  days_supply: number | null
+}
+
+export interface Paged<T> {
+  items: T[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export type MarketRow = ItemCols & LatestCols & { sku_id: number; watched: boolean }
+export type MarketResponse = Paged<MarketRow> & { house_id: number; snapshot_ts: string | null }
+
+export interface ClassOption {
+  class_id: number
+  name: string
+  n: number
+  subclasses: { subclass_id: number; name: string; n: number }[]
+}
+
+export interface SearchItem {
+  item_id: number
+  name: string
+  quality: number | null
+  icon: string | null
+  icon_status: string | null
+  is_commodity: boolean | null
+  sku_id: number
+  n_skus: number
+}
+
+export interface SkuStats {
+  days: number
+  covered_hours: number | null
+  sold_qty: number | null
+  sold_value: number | null
+  sold_per_day: number | null
+  gold_per_day: number | null
+  avg_sale_price: number | null
+  sell_through: number | null
+  sufficient: boolean
+  n_hours: number | null
+  sold_certain_qty: number | null
+  ambiguous_qty: number | null
+  cancelled_qty: number | null
+  expired_qty: number | null
+  new_qty: number | null
+}
+
+export interface SkuVariant {
+  sku_id: number
+  bonus_key: string
+  suffix_name: string | null
+  min_price: number | null
+  mkt_price: number | null
+  qty: number | null
+  sold_per_day: number | null
+}
+
+export interface SkuDetail {
+  sku: ItemCols & {
+    sku_id: number
+    is_commodity: boolean | null
+    required_level: number | null
+    inventory_type: string | null
+    vendor_sell: number | null
+    vendor_buy: number | null
+    max_stack: number | null
+    is_stackable: boolean | null
+    source: string | null
+    item_status: string
+  }
+  house: { house_id: number; name: string; faction: string; cut_bps: number; deposit_mult: number }
+  kind: Kind | null
+  latest: LatestCols | null
+  last_seen: { ts: string; min_price: number | null; mkt_price: number | null; qty: number } | null
+  stats: SkuStats[]
+  rate_window_days: number
+  variants: SkuVariant[]
+  watched: boolean
+  snapshot_ts: string | null
+}
+
+export interface HistoryPoint {
+  ts: string
+  day?: string
+  min_price: number | null
+  mkt_price: number | null
+  median_price: number | null
+  low_mkt?: number | null
+  high_mkt?: number | null
+  qty: number | null
+  sold_qty: number | null
+  expired_qty: number | null
+  cancelled_qty: number | null
+  ambiguous_qty?: number | null
+  new_qty: number | null
+}
+
+export interface HistoryResponse {
+  sku_id: number
+  house_id: number
+  res: 'hour' | 'day'
+  bucket_hours: number
+  from: string | null
+  to: string | null
+  points: HistoryPoint[]
+  snapshot_ts: string | null
+}
+
+export interface BookLevel {
+  unit_price: number
+  qty: number
+  n_auctions: number
+  cum_qty: number
+  cum_cost: number
+}
+
+export type BookResponse = Paged<BookLevel> & {
+  total_qty: number
+  min_price: number | null
+  house_id: number
+  snapshot_ts: string | null
+}
+
+export type HouseRow = Partial<LatestCols> & {
+  house_id: number
+  name: string
+  faction: string
+  cut_bps: number
+  net_min_price: number | null
+  net_mkt_price: number | null
+}

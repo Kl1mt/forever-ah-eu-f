@@ -1,3 +1,4 @@
+import { Popover } from 'radix-ui'
 import { cn } from '@/lib/utils'
 
 /** Confidence 0..1 as five bars with a label (low under 0.4, medium under 0.7, high). */
@@ -27,16 +28,52 @@ export function ConfidenceMeter({ value, className }: { value: number | null | u
   )
 }
 
-/** Marks a number derived from inferred sales (spec 09: on every sales-derived number). */
+/** The known biases of inferred sales (spec 04 section 8), shown by every "est." marker. */
+export const SALES_BIASES = [
+  'Auctions posted and bought inside one hour are never seen, so sales are undercounted, most for fast-moving cheap commodities.',
+  'A seller who cancels the cheapest listing is counted as a sale.',
+  'Listings that vanish in their last hour may have sold or expired; these "ambiguous" units are left out of sales, so a real sale in an auction\'s last hour is missed.',
+  'Thin markets with only a few listings give noisy estimates.',
+  'Later, the Inventory page compares these estimates with your own recorded sales to measure the bias.',
+]
+
+/** Marks a number derived from inferred sales (spec 09: on every sales-derived number).
+ * Click (or tap) for a short explanation of how sales are inferred and their biases. */
 export function Estimated({ className }: { className?: string }) {
   return (
-    <sup
-      className={cn('ml-0.5 cursor-help text-[0.7em] text-muted-foreground', className)}
-      title="Estimated: inferred from listings that disappeared, not from reported sales"
-      aria-label="estimated"
-    >
-      est.
-    </sup>
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          className={cn('ml-0.5 cursor-help align-super text-[0.7em] text-muted-foreground underline decoration-dotted hover:text-foreground', className)}
+          aria-label="estimated: how sales are inferred"
+          onClick={(e) => e.stopPropagation()}
+        >
+          est.
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          side="top"
+          align="center"
+          sideOffset={6}
+          collisionPadding={8}
+          className="z-50 w-80 max-w-[calc(100vw-16px)] rounded-md border bg-card p-3 text-xs leading-relaxed text-card-foreground shadow-lg"
+        >
+          <p className="mb-2 font-medium text-foreground">Estimated from snapshots</p>
+          <p className="mb-2 text-muted-foreground">
+            The game does not report sales. Listings that disappear between two hourly snapshots are classed as sold, cancelled,
+            expired or ambiguous from their time left and price. Known biases:
+          </p>
+          <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
+            {SALES_BIASES.map((b) => (
+              <li key={b}>{b}</li>
+            ))}
+          </ul>
+          <Popover.Arrow className="fill-border" />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }
 
