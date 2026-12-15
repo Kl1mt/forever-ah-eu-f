@@ -28,6 +28,11 @@ def mdb(db: psycopg.Connection) -> psycopg.Connection:
     return db
 
 
+@pytest.fixture
+def root(tmp_path: Path) -> Path:
+    return tmp_path / "raw"
+
+
 def _dump(conn: psycopg.Connection) -> dict[str, list[Any]]:
     q = {
         "snapshot": "SELECT house_id, kind, ts, prev_ts, n_rows, bytes, pipeline_version"
@@ -44,9 +49,9 @@ def _ingest(conn: psycopg.Connection, root: Path, kind: Any, body: bytes, ts: da
     return run.ingest(conn, root, house=111, kind=kind, ts=ts, body=body, fetched_at=ts)
 
 
-def test_ingest_fixtures(mdb: psycopg.Connection, tmp_path: Path) -> None:
-    r1 = _ingest(mdb, tmp_path, "auctions", AUC)
-    r2 = _ingest(mdb, tmp_path, "commodities", COM)
+def test_ingest_fixtures(mdb: psycopg.Connection, root: Path) -> None:
+    r1 = _ingest(mdb, root, "auctions", AUC)
+    r2 = _ingest(mdb, root, "commodities", COM)
     assert (r1.status, r2.status) == ("processed", "processed")
     assert r1.conflicts == r2.conflicts == 0
 
@@ -77,57 +82,150 @@ def test_ingest_fixtures(mdb: psycopg.Connection, tmp_path: Path) -> None:
     assert commodity == (True,)
     levels = mdb.execute("SELECT kind, count(*) FROM book_level GROUP BY 1 ORDER BY 1").fetchall()
     assert [k for k, _ in levels] == ["auctions", "commodities"]
-    assert archive.list_snapshots(tmp_path, "norm", 111, "auctions")[0].ts == TS
+    assert archive.list_snapshots(root, "norm", 111, "auctions")[0].ts == TS
 
 
-def test_same_snapshot_twice_changes_nothing(mdb: psycopg.Connection, tmp_path: Path) -> None:
-    _ingest(mdb, tmp_path, "auctions", AUC)
+def test_same_snapshot_twice_changes_nothing(mdb: psycopg.Connection, root: Path) -> None:
+    _ingest(mdb, root, "auctions", AUC)
     before = _dump(mdb)
-    assert _ingest(mdb, tmp_path, "auctions", AUC).status == "already_done"
-    # also bypassing the early check: the transaction itself refuses a second copy
-    frame = archive.read_norm(archive.list_snapshots(tmp_path, "norm", 111, "auctions")[0].path)
+    assert _ingest(mdb, root, "auctions", AUC).status == "already_done"
+    # also through process_frame directly (recovery's path)
+    frame = archive.read_norm(archive.list_snapshots(root, "norm", 111, "auctions")[0].path)
     res = run.SnapshotResult(house=111, kind="auctions", ts=TS, status="processed")
     run.process_frame(mdb, house=111, kind="auctions", ts=TS, frame=frame, fetched_at=TS,
-                      n_bytes=None, norm_path=None, result=res)  # fmt: skip
+                      n_bytes=None, norm_path=None, result=res,
+                      data_dir=root.parent)  # fmt: skip
     assert res.status == "already_done"
     assert _dump(mdb) == before
-    assert run.recover(mdb, tmp_path, 111, "auctions") == []
+    assert run.recover(mdb, root, 111, "auctions") == []
 
 
 def test_crash_between_archive_and_commit_is_recovered(
-    mdb: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    mdb: psycopg.Connection, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def crash(*a: Any, **kw: Any) -> Any:
         raise RuntimeError("killed")
 
     monkeypatch.setattr(run, "store", crash)
     with pytest.raises(RuntimeError):
-        _ingest(mdb, tmp_path, "commodities", COM)
+        _ingest(mdb, root, "commodities", COM)
     monkeypatch.undo()
     assert mdb.execute("SELECT count(*) FROM snapshot").fetchone() == (0,)
     assert mdb.execute("SELECT count(*) FROM sku_hour").fetchone() == (0,)
 
-    results = run.recover(mdb, tmp_path, 111, "commodities")
+    results = run.recover(mdb, root, 111, "commodities")
     assert [r.status for r in results] == ["processed"]
     snap = mdb.execute("SELECT ts, bytes, n_rows FROM snapshot").fetchone()
     assert snap == (TS, len(COM), 300)
 
     # crash before the normalized file was written: recovered from the raw body
     ts2 = TS + timedelta(hours=1)
-    archive.write_raw_json(tmp_path, 111, "commodities", ts2, COM)
-    results = run.recover(mdb, tmp_path, 111, "commodities")
+    archive.write_raw_json(root, 111, "commodities", ts2, COM)
+    results = run.recover(mdb, root, 111, "commodities")
     assert [(r.ts, r.status) for r in results] == [(ts2, "processed")]
     prev = mdb.execute("SELECT prev_ts FROM snapshot WHERE ts = %s", (ts2,)).fetchone()
     assert prev == (TS,)
 
 
-def test_drift_is_recorded_and_not_retried(mdb: psycopg.Connection, tmp_path: Path) -> None:
-    _ingest(mdb, tmp_path, "auctions", AUC)
+def test_drift_is_recorded_and_not_retried(mdb: psycopg.Connection, root: Path) -> None:
+    _ingest(mdb, root, "auctions", AUC)
     ts2 = TS + timedelta(hours=1)
     empty = orjson.dumps({"auctions": []})
-    res = _ingest(mdb, tmp_path, "auctions", empty, ts2)
+    res = _ingest(mdb, root, "auctions", empty, ts2)
     assert res.status == "drift" and "empty" in (res.error or "")
     assert run.drift_recorded(mdb, 111, "auctions", ts2)
-    assert archive.list_snapshots(tmp_path, "json", 111, "auctions")[-1].ts == ts2
-    assert run.recover(mdb, tmp_path, 111, "auctions") == []
+    assert archive.list_snapshots(root, "json", 111, "auctions")[-1].ts == ts2
+    assert run.recover(mdb, root, 111, "auctions") == []
     assert mdb.execute("SELECT count(*) FROM snapshot").fetchone() == (1,)
+
+
+# -- lifecycle flows (P04) ------------------------------------------------------------
+
+
+def _com(rows: list[tuple[int, int, int, int, str]]) -> bytes:
+    """rows: (auction id, item id, unit price, quantity, time_left)"""
+    return orjson.dumps(
+        {
+            "auctions": [
+                {"id": a, "item": {"id": i}, "quantity": q, "unit_price": p, "time_left": t}
+                for a, i, p, q, t in rows
+            ]
+        }
+    )
+
+
+def _flows(conn: psycopg.Connection, item_id: int, ts: datetime) -> tuple[Any, ...] | None:
+    return conn.execute(
+        "SELECT h.qty, h.min_price, h.sold_qty, h.sold_value, h.sold_certain_qty,"
+        " h.ambiguous_qty, h.cancelled_qty, h.expired_qty, h.new_qty, h.gap_minutes"
+        " FROM sku_hour h JOIN sku s USING (sku_id) WHERE s.item_id = %s AND h.ts = %s",
+        (item_id, ts),
+    ).fetchone()
+
+
+def test_flows_between_two_snapshots(mdb: psycopg.Connection, root: Path) -> None:
+    from fah.pipeline import state as state_files
+
+    p = _com(
+        [
+            (1, 2589, 100, 10, "LONG"),
+            (2, 2589, 105, 20, "LONG"),
+            (4, 2589, 120, 7, "LONG"),
+            (10, 2592, 50, 5, "LONG"),
+        ]
+    )
+    c = _com([(2, 2589, 105, 12, "LONG"), (7, 2589, 99, 4, "LONG")])
+    ts2 = TS + timedelta(hours=1)
+    r1 = _ingest(mdb, root, "commodities", p)
+    assert r1.lifecycle["mode"] == "first"
+    assert _flows(mdb, 2589, TS) == (37, 100, None, None, None, None, None, None, None, None)
+    r2 = _ingest(mdb, root, "commodities", c, ts2)
+    assert r2.status == "processed" and r2.lifecycle["state"] == "ok"
+    assert _flows(mdb, 2589, ts2) == (16, 99, 18, 1840, 8, 0, 7, 0, 4, 60)
+    # sold out: a row with qty 0 and no prices
+    assert _flows(mdb, 2592, ts2) == (0, None, 5, 250, 0, 0, 0, 0, 0, 60)
+    snap = mdb.execute(
+        "SELECT flows_done, lifecycle->>'mode', pipeline_version FROM snapshot WHERE ts = %s",
+        (ts2,),
+    ).fetchone()
+    assert snap == (True, "flows", run.PIPELINE_VERSION)
+
+    stored = state_files.read_state(state_files.state_path(root.parent, 111, "commodities"))
+    assert stored is not None and stored.ts == ts2
+    assert sorted(stored.frame["auction_id"].to_list()) == [2, 7]
+
+    # state lost: rebuilt as censored, no flows for that transition
+    state_files.state_path(root.parent, 111, "commodities").unlink()
+    ts3 = ts2 + timedelta(hours=1)
+    r3 = _ingest(mdb, root, "commodities", c, ts3)
+    assert r3.lifecycle["state"] == "missing" and r3.lifecycle["mode"] == "first"
+    assert _flows(mdb, 2589, ts3) == (16, 99, None, None, None, None, None, None, None, None)
+    stored = state_files.read_state(state_files.state_path(root.parent, 111, "commodities"))
+    assert stored is not None and stored.ts == ts3
+    assert stored.frame["censored"].all()
+
+
+def test_stale_state_is_not_used(root: Path) -> None:
+    from fah.pipeline import state as state_files
+    from fah.pipeline.lifecycle import empty_state
+
+    path = state_files.state_path(root.parent, 111, "auctions")
+    state_files.write_state(path, empty_state(), TS)
+    assert run.load_state(root.parent, 111, "auctions", TS)[1] == "ok"
+    assert run.load_state(root.parent, 111, "auctions", TS + timedelta(hours=1))[1] == "stale"
+    assert run.load_state(root.parent, 111, "auctions", None)[1] == "first"
+    path.write_bytes(b"garbage")
+    assert run.load_state(root.parent, 111, "auctions", TS)[1] == "missing"
+
+
+def test_replay_lock_pauses_live_processing(
+    mdb: psycopg.Connection, db_url: str, root: Path
+) -> None:
+    with psycopg.connect(db_url, autocommit=True) as other:
+        assert run.try_lock_stream(other, 111, "commodities")
+        res = _ingest(mdb, root, "commodities", COM)
+        assert res.status == "paused"
+        assert mdb.execute("SELECT count(*) FROM snapshot").fetchone() == (0,)
+        assert run.recover(mdb, root, 111, "commodities")[-1].status == "paused"
+        run.unlock_stream(other, 111, "commodities")
+    assert [r.status for r in run.recover(mdb, root, 111, "commodities")] == ["processed"]
