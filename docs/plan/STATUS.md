@@ -5,8 +5,9 @@ Updated by every session. Newest notes at the top of each section.
 ## Phases
 
 - [x] P01 Foundation and API verification
-- [ ] P02 Collector, archive, price metrics, first deploy — code done and run live in the
-  session (tasks 1 to 10); waiting for the VPS install, `df -h`, and C3 (tasks 11, 12)
+- [ ] P02 Collector, archive, price metrics, first deploy — code merged (PRs 3, 4), collector
+  live on the VPS since 2026-12-15 13:26 UTC, retention set; open: gap check a few hours
+  later, in-game check C3
 - [ ] P03 Item metadata and vendor data
 - [ ] P04 Listing lifecycle and inferred sales
 - [ ] P05 API, login, web shell, HTTPS
@@ -22,9 +23,20 @@ Updated by every session. Newest notes at the top of each section.
 
 ## Data collection
 
-- Collector live since: not yet (history starts when the VPS worker starts; record it here)
-- VPS disk size: asked in P02, not answered yet
-- Retention: `HOURLY_RETENTION_DAYS` 120, `RAW_RETENTION_DAYS` 60 (defaults; set from `df -h`)
+- **Collector live since 2026-12-15 about 13:26 UTC** on the VPS (first snapshot in the
+  database: 13:03 UTC). History begins here.
+- VPS disk: 62 GB (`/dev/vda4`), 6.0 GB used after install (OS, Docker images).
+- Retention chosen: `HOURLY_RETENTION_DAYS=60`, `RAW_RETENTION_DAYS=30` (set in the VPS
+  `deploy/.env`; the repository defaults stay 120 and 60). Projection at steady state:
+  6 GB system + 17.6 GB `sku_hour` (12.3 MB/h, i.e. the measured 9.8 MB/h plus 25% for
+  P04's flow columns) + 2.2 GB normalized archive + 0.4 GB raw JSON + 3.6 GB `sku_day`
+  in the first year + 3 GB WAL and bloat + 4 GB backups (P13) = about 36 GB, 58% of the
+  disk. Alternative offered: hourly 45 and raw 60 (about 32 GB). `sku_hour` is not pruned
+  before P04 (rollup guard), so until then it grows about 7 GB per month.
+- VPS first hour (13:03 UTC): 111 174,901 + 123,892 rows (17.9 + 10.8 MB JSON); 114
+  165,134 + 112,886 (16.7 + 9.9 MB); 117 18,642 + 26,031 (1.8 + 2.3 MB). 66,775
+  `sku_hour` rows, 40,937 skus over 7,764 items, `book_level` 184,643. Archive 5.8 MB JSON
+  and 3.0 MB Parquet per hour.
 - Measured by P02 (one live snapshot per stream, 2026-12-15 12:03 UTC, processed
   2026-12-15 12:15 UTC in the session and again in the worker container):
   - `sku_hour` 65,579 rows per hour (111: 29,461 + 1,427 skus; 114: 26,656 + 1,412;
@@ -61,7 +73,7 @@ Updated by every session. Newest notes at the top of each section.
 | D1 time-left buckets and durations | not measured | |
 | D2 cheapest first | not measured | |
 | D3 commodity or not | not measured | |
-| D4 snapshot cadence | two points only (P01); P02 saw the 12:03 snapshot again at 12:15 and 12:25 (no new point) | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
+| D4 snapshot cadence | two points only (P01); P02 saw the 12:03 snapshot again at 12:15 and 12:25 (no new point); VPS 13:03:28 (117) to 13:03:40 (111) | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
 
 ## How to run
 
@@ -115,6 +127,11 @@ Each session adds a dated entry: what was built, what deviates from the specs an
 what the next session must know, open problems.
 
 - **2026-12-15, P02 (code done; VPS steps open).**
+  **Update 2026-12-15 13:50 UTC:** VPS reinstalled (Debian 13 BIOS image), bootstrap run,
+  collector live, `fah status` clean, retention set (see "Data collection"). The first
+  bootstrap run failed on the dpkg lock held by unattended-upgrades (fixed in PR 4: every
+  `apt-get` waits up to 15 minutes). Still open: the user reports `fah status` after a few
+  hours (expect consecutive snapshots, no gaps) and does C3.
   **Resume:** tasks 1 to 10 are done and merged with this PR. Left: task 11 (user runs
   `deploy/bootstrap.sh` on the VPS, reports `fah status` and `df -h /`; then set
   `HOURLY_RETENTION_DAYS` and `RAW_RETENTION_DAYS` in `deploy/.env` so projected use stays
