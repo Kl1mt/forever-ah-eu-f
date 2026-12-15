@@ -6,8 +6,8 @@ Updated by every session. Newest notes at the top of each section.
 
 - [x] P01 Foundation and API verification
 - [ ] P02 Collector, archive, price metrics, first deploy — code merged (PRs 3, 4), collector
-  live on the VPS since 2026-12-15 13:26 UTC, retention set; open: gap check a few hours
-  later, in-game check C3
+  live on the VPS since 2026-12-15 13:26 UTC, retention set, fast polling (PR 5), C3
+  passed; open: gap check a few hours later
 - [ ] P03 Item metadata and vendor data
 - [ ] P04 Listing lifecycle and inferred sales
 - [ ] P05 API, login, web shell, HTTPS
@@ -59,7 +59,7 @@ Updated by every session. Newest notes at the top of each section.
 - Region EU, ruleset Normal, home house Alliance (111). Horde character possible later.
 - Hosting: own Debian 13 VPS, 2 cores, 4 GB RAM.
 - Metadata fallback: Wowhead tooltips; addon only if that fails.
-- In-game checks (FACTS.md section 5): C1 open, C2 open, C3 open, C4 open, C5 open.
+- In-game checks (FACTS.md section 5): C1 open, C2 open, C3 passed 2026-12-15 (house 111 is the user's Alliance AH; FACTS.md section 3), C4 open, C5 open.
 - Access: Tailscale only, no port open to the internet (2026-12-15). The app's hostname
   will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
   Discord webhook: not created.
