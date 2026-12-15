@@ -1,0 +1,81 @@
+"""User settings kept in the `setting` table (spec 02 section 5, spec 09 Settings page).
+
+Pure validation here; the routes read and write the table. Later phases add keys
+(professions in P09, Discord webhook in P11) by extending `DEFAULTS` and `validate_value`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
+
+RISK_PROFILES = ("conservative", "balanced", "aggressive")
+MAX_BUDGET = 10**15  # copper; far above the gold cap, guards against nonsense input
+
+DEFAULTS: dict[str, Any] = {
+    "home_house": 111,
+    "budget": 0,
+    "risk_profile": "balanced",
+    "time_zone": "Europe/Berlin",
+}
+
+
+class SettingError(ValueError):
+    pass
+
+
+def validate_value(key: str, value: Any, houses: tuple[int, ...]) -> Any:
+    """Return the value to store, or raise `SettingError` with a message for the user."""
+    if key not in DEFAULTS:
+        raise SettingError(f"unknown setting {key!r}")
+    if key == "home_house":
+        if not isinstance(value, int) or isinstance(value, bool) or value not in houses:
+            raise SettingError(f"home_house must be one of {', '.join(map(str, houses))}")
+        return value
+    if key == "budget":
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise SettingError("budget must be an integer number of copper")
+        if not 0 <= value <= MAX_BUDGET:
+            raise SettingError("budget must be between 0 and 10^15 copper")
+        return value
+    if key == "risk_profile":
+        if value not in RISK_PROFILES:
+            raise SettingError(f"risk_profile must be one of {', '.join(RISK_PROFILES)}")
+        return value
+    if key == "time_zone":
+        if not isinstance(value, str) or value not in _zones():
+            raise SettingError("time_zone must be an IANA time zone name, e.g. Europe/Berlin")
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as exc:  # pragma: no cover - listed zones load
+            raise SettingError(f"unknown time zone {value!r}") from exc
+        return value
+    raise SettingError(f"unknown setting {key!r}")  # pragma: no cover
+
+
+def validate_update(body: Any, houses: tuple[int, ...]) -> dict[str, Any]:
+    if not isinstance(body, dict) or not body:
+        raise SettingError("body must be a JSON object with at least one setting")
+    return {k: validate_value(k, v, houses) for k, v in body.items()}
+
+
+def merged(stored: dict[str, Any], houses: tuple[int, ...]) -> dict[str, Any]:
+    """Defaults overlaid by stored values. A stored value that no longer validates (for
+    example a house removed from FAH_HOUSES) falls back to the default."""
+    out = dict(DEFAULTS)
+    for key, value in stored.items():
+        if key in DEFAULTS:
+            with contextlib.suppress(SettingError):
+                out[key] = validate_value(key, value, houses)
+    return out
+
+
+_ZONES: frozenset[str] | None = None
+
+
+def _zones() -> frozenset[str]:
+    global _ZONES
+    if _ZONES is None:
+        _ZONES = frozenset(available_timezones())
+    return _ZONES

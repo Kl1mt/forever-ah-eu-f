@@ -87,6 +87,17 @@ def _int_list(env: dict[str, str], key: str, default: tuple[int, ...]) -> tuple[
         raise ConfigError(f"{key} must be a comma-separated list of integers") from exc
 
 
+def _bool(env: dict[str, str], key: str, default: bool) -> bool:
+    raw = env.get(key, "").strip().lower()
+    if raw == "":
+        return default
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    raise ConfigError(f"{key} must be true or false, got {raw!r}")
+
+
 @dataclass(frozen=True)
 class Settings:
     blizzard_client_id: str = ""
@@ -99,6 +110,10 @@ class Settings:
     hourly_retention_days: int = 120
     raw_retention_days: int = 60
     log_level: str = "INFO"
+    app_password_hash: Secret = field(default_factory=lambda: Secret(""))
+    session_secret: Secret = field(default_factory=lambda: Secret(""))
+    cookie_secure: bool = True
+    serve_icons: bool = False
 
     def require_blizzard(self) -> None:
         if not self.blizzard_client_id or not self.blizzard_client_secret:
@@ -107,6 +122,14 @@ class Settings:
     def require_database(self) -> None:
         if not self.database_url:
             raise ConfigError("DATABASE_URL must be set")
+
+    def require_api(self) -> None:
+        if not self.app_password_hash or not self.session_secret:
+            raise ConfigError(
+                "APP_PASSWORD_HASH and SESSION_SECRET must be set (fah set-password prints both)"
+            )
+        if len(self.session_secret.get()) < 32:
+            raise ConfigError("SESSION_SECRET must be at least 32 characters")
 
 
 def load_settings(environ: dict[str, str] | None = None, env_file: Path | None = None) -> Settings:
@@ -135,4 +158,8 @@ def load_settings(environ: dict[str, str] | None = None, env_file: Path | None =
         hourly_retention_days=_int(env, "HOURLY_RETENTION_DAYS", 120, minimum=1),
         raw_retention_days=_int(env, "RAW_RETENTION_DAYS", 60, minimum=1),
         log_level=log_level,
+        app_password_hash=Secret(env.get("APP_PASSWORD_HASH", "").strip()),
+        session_secret=Secret(env.get("SESSION_SECRET", "").strip()),
+        cookie_secure=_bool(env, "COOKIE_SECURE", True),
+        serve_icons=_bool(env, "SERVE_ICONS", False),
     )
