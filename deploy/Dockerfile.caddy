@@ -1,0 +1,17 @@
+# Caddy with the rate-limit module, serving the built frontend (spec 10 section 1).
+# Build context is the repository root: docker compose -f deploy/docker-compose.yml build
+FROM node:22.22-alpine AS frontend
+WORKDIR /app
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+FROM caddy:2.11.9-builder AS caddy
+RUN xcaddy build v2.11.9 --with github.com/mholt/caddy-ratelimit@v0.1.0
+
+FROM caddy:2.11.9
+COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
+COPY --from=frontend /app/dist /srv
+COPY deploy/Caddyfile /etc/caddy/Caddyfile
+RUN caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

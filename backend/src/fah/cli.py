@@ -298,6 +298,49 @@ def _cmd_import_dev(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_api(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from fah.api.app import create_app
+
+    settings = load_settings()
+    app = create_app(settings)
+    # One process: the login lockout lives in memory (spec 09 section 1).
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        log_level=settings.log_level.lower(),
+        proxy_headers=False,
+        server_header=False,
+        access_log=args.access_log,
+    )
+    return 0
+
+
+def _cmd_set_password(args: argparse.Namespace) -> int:
+    import getpass
+
+    from fah.api.auth import hash_password, new_session_secret
+
+    if args.stdin:
+        password = sys.stdin.readline().rstrip("\n")
+    else:
+        password = getpass.getpass("New password: ")
+        if getpass.getpass("Repeat: ") != password:
+            print("passwords differ; nothing changed", file=sys.stderr)
+            return 1
+    if len(password) < 12:
+        print("use at least 12 characters", file=sys.stderr)
+        return 1
+    print("# Put these lines in deploy/.env (single quotes keep the $ signs literal):")
+    print(f"APP_PASSWORD_HASH='{hash_password(password)}'")
+    if args.session_secret:
+        print(f"SESSION_SECRET='{new_session_secret()}'")
+    print("# Then: docker compose -f deploy/docker-compose.yml up -d api", file=sys.stderr)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="fah", description="Forever AH Trader")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
@@ -313,6 +356,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--houses", type=int, nargs="*")
     p.set_defaults(func=_cmd_verify)
+
+    p = sub.add_parser("api", help="serve the HTTP API (uvicorn, one process)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--access-log", action="store_true")
+    p.set_defaults(func=_cmd_api)
+
+    p = sub.add_parser("set-password", help="print the APP_PASSWORD_HASH line for deploy/.env")
+    p.add_argument("--session-secret", action="store_true", help="also print a new SESSION_SECRET")
+    p.add_argument("--stdin", action="store_true", help="read the password from stdin")
+    p.set_defaults(func=_cmd_set_password)
 
     p = sub.add_parser("worker", help="run the collector loop (poll, pipeline, daily jobs)")
     p.set_defaults(func=_cmd_worker)

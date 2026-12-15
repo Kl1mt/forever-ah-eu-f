@@ -1,0 +1,110 @@
+"""Shared API pieces: JSON encoding, the error format, pagination and sort (spec 09 s1).
+
+Money is integer copper and stays an int in JSON. Times are ISO 8601 UTC with a `Z`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+import orjson
+from fastapi import HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+MAX_LIMIT = 200
+DEFAULT_LIMIT = 50
+
+
+def to_json(content: Any) -> bytes:
+    """orjson with UTC `Z` times. Naive datetimes are taken as UTC (the database returns
+    timestamptz as aware values, so this only guards hand-built ones)."""
+    return orjson.dumps(
+        content, option=orjson.OPT_UTC_Z | orjson.OPT_NAIVE_UTC | orjson.OPT_NON_STR_KEYS
+    )
+
+
+class JSON(Response):
+    """Routes return `JSON(data)` themselves: FastAPI's own encoder would write times
+    as `+00:00` strings before this class saw them."""
+
+    media_type = "application/json"
+
+    def render(self, content: Any) -> bytes:
+        return to_json(content)
+
+
+class ApiError(HTTPException):
+    """Raise anywhere in a route to answer `{"error": message}` with `status`."""
+
+    def __init__(self, status: int, message: str, headers: dict[str, str] | None = None) -> None:
+        super().__init__(status_code=status, detail=message, headers=headers)
+
+
+def error_response(status: int, message: str, headers: dict[str, str] | None = None) -> Response:
+    return JSON({"error": message}, status_code=status, headers=headers)
+
+
+async def _http_error(_: Request, exc: Exception) -> Response:
+    assert isinstance(exc, StarletteHTTPException)
+    detail = exc.detail if isinstance(exc.detail, str) else "request failed"
+    return error_response(exc.status_code, detail, getattr(exc, "headers", None))
+
+
+async def _validation_error(_: Request, exc: Exception) -> Response:
+    assert isinstance(exc, RequestValidationError)
+    parts = []
+    for err in exc.errors():
+        loc = ".".join(str(x) for x in err.get("loc", ()) if x not in ("body", "query"))
+        parts.append(f"{loc}: {err.get('msg', 'invalid')}" if loc else str(err.get("msg")))
+    return error_response(422, "; ".join(parts) or "invalid request")
+
+
+async def _server_error(_: Request, exc: Exception) -> Response:
+    return error_response(500, f"internal error ({type(exc).__name__})")
+
+
+EXCEPTION_HANDLERS = {
+    StarletteHTTPException: _http_error,
+    RequestValidationError: _validation_error,
+    Exception: _server_error,
+}
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class Page:
+    limit: int
+    offset: int
+    sort: str | None
+    order: str  # 'asc' | 'desc'
+
+    def order_by(self, columns: dict[str, str], default: str) -> str:
+        """SQL ORDER BY text from a whitelist {sort name: SQL expression}. An unknown sort
+        name is a 400, never interpolated."""
+        key = self.sort or default
+        if key not in columns:
+            allowed = ", ".join(sorted(columns))
+            raise ApiError(400, f"sort must be one of: {allowed}")
+        direction = "ASC" if self.order == "asc" else "DESC"
+        nulls = "NULLS FIRST" if direction == "ASC" else "NULLS LAST"
+        return f"{columns[key]} {direction} {nulls}"
+
+
+def page_params(
+    limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+    offset: int = Query(0, ge=0),
+    sort: str | None = Query(None, max_length=40),
+    order: str = Query("desc", pattern="^(asc|desc)$"),
+) -> Page:
+    return Page(limit=limit, offset=offset, sort=sort, order=order)
+
+
+def paged(items: list[Any], total: int, page: Page, **extra: Any) -> dict[str, Any]:
+    return {"items": items, "total": total, "limit": page.limit, "offset": page.offset, **extra}

@@ -11,7 +11,7 @@ PR description ends with those commands.
 | `db` | `postgres:17` | database, volume `pgdata` | 1.5 GB |
 | `worker` | backend image | poller, pipeline, hourly and daily jobs | 1.2 GB |
 | `api` | backend image | FastAPI on port 8000 (internal) | 400 MB |
-| `caddy` | `caddy:2` | TLS, serves the built frontend, proxies `/api` | 100 MB |
+| `caddy` | `caddy:2` + rate-limit module (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve` (section 3) | 100 MB |
 
 - One backend image (multi-stage Dockerfile, Python 3.13 slim, `uv sync --frozen`). The
   frontend is built in a Node stage and copied into the Caddy image.
@@ -24,7 +24,7 @@ PR description ends with those commands.
 - Volumes: `pgdata`, and a bind mount `./data` for raw archive, state, icons, backups.
 - Config through `deploy/.env` (from `env.example`): `BLIZZARD_CLIENT_ID`,
   `BLIZZARD_CLIENT_SECRET`, `POSTGRES_PASSWORD`, `APP_PASSWORD_HASH`, `SESSION_SECRET`,
-  `SITE_ADDRESS`, `DISCORD_WEBHOOK_URL` (optional), retention values.
+  `SITE_ADDRESS`, `CADDY_PORT`, `DISCORD_WEBHOOK_URL` (optional), retention values.
 - The worker is one process with one loop: poll every 3 minutes, and every 20 s
   around the expected hourly snapshot (spec 01 section 2); run the pipeline for
   each new snapshot one at a time; run hourly jobs after the pipeline; run daily jobs at
@@ -48,10 +48,17 @@ the poller.
 ## 3. HTTPS and access
 
 Decided 2026-12-15: **Tailscale only**. The user reaches the VPS and the app through
-their tailnet; no port is open to the internet. P05 serves the app over HTTPS with
-`tailscale serve` (certificate for `fah.<tailnet>.ts.net`) in front of Caddy listening
-on `127.0.0.1`, or with Caddy bound to the Tailscale address; P05 picks one and records
-it here. The options below are kept for reference only.
+their tailnet; no port is open to the internet. **P05 chose `tailscale serve`:** it
+terminates HTTPS for `https://fah.<tailnet>.ts.net` (certificate from Tailscale) and
+forwards to Caddy, which listens on plain HTTP and is published only on
+`127.0.0.1:${CADDY_PORT:-8080}`. `SITE_ADDRESS` stays `:80`. Prerequisites: MagicDNS and
+HTTPS certificates on in the tailnet's admin console; `bootstrap.sh` runs
+`tailscale serve --bg --https=443 http://127.0.0.1:8080` (persistent). Caddy trusts
+`X-Forwarded-For` from private ranges only (tailscale serve reaches it through Docker's
+port forward) and passes the client address to the API as `X-Real-IP`, which the login
+lockout keys on. Caddy is built with `mholt/caddy-ratelimit` (10 login posts per minute
+per address) because stock Caddy has no rate limiter.
+The options below are kept for reference only.
 
 
 - With a domain or subdomain pointing at the VPS: `SITE_ADDRESS=fah.example.com`, Caddy

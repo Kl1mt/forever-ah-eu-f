@@ -1,0 +1,34 @@
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Toaster, toast } from 'sonner'
+import { App } from './App'
+import { ApiError } from './lib/api'
+import './index.css'
+
+// Global error toast. 401s are not toasted: the API client sends the user to /login.
+function report(error: unknown) {
+  if (error instanceof ApiError && error.status === 401) return
+  toast.error(error instanceof Error ? error.message : String(error), { id: String(error) })
+}
+
+const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: report }),
+  mutationCache: new MutationCache({ onError: report }),
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      refetchOnWindowFocus: true,
+      retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
+    },
+  },
+})
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <App />
+      <Toaster theme="dark" position="bottom-right" richColors closeButton />
+    </QueryClientProvider>
+  </StrictMode>,
+)

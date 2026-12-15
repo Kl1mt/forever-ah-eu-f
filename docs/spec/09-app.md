@@ -11,13 +11,26 @@ data carries `snapshot_ts`. Errors: `{"error": "..."}` with a 4xx or 5xx status.
 (30 days). Everything except `/api/health` and `/api/login` needs it. Five failed logins
 from an address lock that address out for 15 minutes.
 
+As built in P05: the cookie `fah_session` holds a random id signed with `SESSION_SECRET`
+and its issue time (itsdangerous); nothing is stored server side, and the signing salt
+includes the password hash, so a new password ends every session. Logout clears the
+cookie. The lockout is kept in memory by the single API process (failures older than
+15 minutes do not count; a success clears the record); a locked address gets 429 with
+`Retry-After`. The client address is Caddy's `X-Real-IP` (spec 10 section 3). An
+unknown `/api/...` path is a JSON 404. List endpoints answer
+`{"items", "total", "limit", "offset"}`; `limit` defaults to 50, `order` to `desc`, and
+an unknown `sort` is a 400. Times are serialized as UTC with a `Z`.
+
 Endpoints (each phase adds its own; names are fixed here):
 
 | Phase | Endpoint | Returns |
 |---|---|---|
 | P05 | `GET /api/health` | collector status, latest snapshot per stream, database ok |
 | P05 | `GET /api/houses` | houses with latest snapshot time |
-| P05 | `GET/PUT /api/settings` | all settings |
+| P05 | `GET/PUT /api/settings` | all settings, defaults and options; PUT takes a partial object, validates every key and writes all or nothing (422 on a bad value) |
+| P05 | `POST /api/logout`, `GET /api/session` | clear the cookie; `{"authenticated": true}` for the frontend's session check |
+| P05 | `GET /api/system` | pipeline version, snapshots per pipeline version, disk, archive and database size, table sizes, last run per job with failures in 24 h, item coverage (cached 10 min), retention |
+| P05 | `GET /api/jobs?job=&status=` | `job_run` rows, paged; sort `started_at`, `job`, `status`, `duration` |
 | P06 | `GET /api/items/search?q=` | items by name (trigram) or id |
 | P06 | `GET /api/market?house=&class=&quality=&q=&tier=&min_sold=` | market table rows: item, min, market price, quantity, change 24 h and 7 d, sold per day, fair value, z |
 | P06 | `GET /api/sku/{id}?house=` | metadata, latest metrics, statistics |
@@ -35,7 +48,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P10 | `GET /api/positions`, `GET /api/pnl?from=&to=&group=` | positions with advice, profit and loss |
 | P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
 | P12 | `GET /api/backtests`, `GET /api/model-quality` | backtest results, calibration |
-| P05 | `GET /api/diagnostics` | diagnostics (spec 04 section 5) |
+| P05 | `GET /api/diagnostics?name=&house=&latest=` | diagnostics (spec 04 section 5); by default the newest row per name and house; sort `run_at`, `name`, `house_id` |
 
 ## 2. Web app (`frontend/`)
 
@@ -57,6 +70,17 @@ sales-derived number, "not enough history" placeholder.
 | Model | P12 | backtest results per strategy and tier, forecast calibration, sales-inference check against own trades |
 | System | P04, grows | diagnostics, job runs, disk use, pipeline version |
 | Settings | P05, grows | home house, budget, risk profile, professions, time zone, Discord webhook |
+
+Settings keys (P05; later phases add theirs): `home_house` (one of `FAH_HOUSES`, default
+111), `budget` (integer copper 0 to 10^15, default 0), `risk_profile` (`conservative`,
+`balanced`, `aggressive`; default `balanced`), `time_zone` (IANA name, default
+`Europe/Berlin`). A stored value that stops validating reads as its default.
+
+Gold amounts read `12g 34s 56c`: leading zero units are dropped, later units are padded
+to two digits (`1s 00c`, `1g 00s 00c`), gold is grouped (`1,234g 00s 00c`), negatives
+lead with `-`; 0 is `0c`. A compact form shows gold only from 1,000 gold. Typed gold
+input accepts `1500`, `1,500`, `12.5` (up to four decimals) or `12g 34s 56c` and is parsed
+to copper without floats. The hidden page `/dev/components` shows every shared component.
 
 Charts use ECharts. Series longer than 2,000 points are downsampled by the API (`res`).
 Every page is checked in Playwright against seeded data before the phase ends, with a

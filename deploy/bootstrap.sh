@@ -152,6 +152,14 @@ else
     echo "$DEV_KEY exists, left unchanged"
 fi
 
+say "HTTPS for the web app: tailscale serve -> Caddy on 127.0.0.1:${CADDY_PORT:-8080}"
+# Needs MagicDNS and HTTPS certificates turned on in the Tailscale admin console (DNS page).
+# The setting persists in tailscaled; running it again is harmless.
+if ! tailscale serve --bg --https=443 "http://127.0.0.1:${CADDY_PORT:-8080}"; then
+    echo "tailscale serve failed: enable HTTPS certificates in the Tailscale admin console"
+    echo "(DNS page), then run: tailscale serve --bg --https=443 http://127.0.0.1:${CADDY_PORT:-8080}"
+fi
+
 say "Start the stack"
 cd "$APP_DIR"
 docker compose -f deploy/docker-compose.yml up -d --build
@@ -165,6 +173,11 @@ In the Tailscale admin console, turn off key expiry for this machine, or it drop
 out of the tailnet when its key expires (180 days by default).
 Check it with:
   cd $APP_DIR && docker compose -f deploy/docker-compose.yml exec worker fah status
+The web app needs a login password (the api service restarts until it has one):
+  cd $APP_DIR && docker compose -f deploy/docker-compose.yml run --rm --no-deps api fah set-password
+  # paste the APP_PASSWORD_HASH line into $ENV_FILE, then:
+  docker compose -f deploy/docker-compose.yml up -d api
+Then open https://$TS_HOSTNAME.<your-tailnet>.ts.net (tailscale serve status shows the URL).
 Update later with:
   cd $APP_DIR && git pull && docker compose -f deploy/docker-compose.yml up -d --build
 
