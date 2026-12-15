@@ -59,7 +59,15 @@ Updated by every session. Newest notes at the top of each section.
 - Region EU, ruleset Normal, home house Alliance (111). Horde character possible later.
 - Hosting: own Debian 13 VPS, 2 cores, 4 GB RAM.
 - Metadata fallback: Wowhead tooltips; addon only if that fails.
-- In-game checks (FACTS.md section 5): C1 open, C2 open, C3 passed 2026-12-15 (house 111 is the user's Alliance AH; FACTS.md section 3), C4 open, C5 open.
+- In-game checks (FACTS.md section 5), answered 2026-12-15 (P04):
+  - C1 passed: commodities are bought by quantity; the price defaults to the cheapest and a
+    buyer may pick a higher one, but the purchase still fills from the cheapest units up
+    to it. Cheapest first holds. Commodity tolerance kept at 0 as a config value
+    (`COMMODITY_TOL`); D2 on VPS data decides whether to loosen it (user's choice).
+  - C2 durations 2 h, 8 h, 24 h (matches `DURATIONS_MIN`). Deposit per length not read yet.
+  - C3 passed (house 111 is the user's Alliance AH; FACTS.md section 3).
+  - C4 equal unit price: the most recently posted listing sells first.
+  - C5 weekly reset Wednesday 05:00 CET. The user runs TSM; addons work (P14).
 - Access: Tailscale only, no port open to the internet (2026-12-15). The app's hostname
   will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
   Discord webhook: not created.
