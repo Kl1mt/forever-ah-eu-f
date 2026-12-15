@@ -1,0 +1,191 @@
+"""Daily rollup `sku_day` (spec 03 section 6) and the hourly retention guard.
+
+A day is a calendar day in Europe/Paris. Recomputing a day replaces its rows, so a
+rerun changes nothing. Once retention has dropped old partitions, days that started
+before the oldest remaining partition are incomplete in `sku_hour`; they are only
+filled when they have no rows yet, never recomputed.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import psycopg
+
+from fah.db.jobs import job
+
+log = logging.getLogger(__name__)
+
+REALM_TZ = ZoneInfo("Europe/Paris")
+ROLLUP_EVERY = timedelta(hours=1)
+
+_DAY_COLUMNS = (
+    "open_mkt, close_mkt, low_mkt, high_mkt, median_mkt, low_min, avg_qty, sold_qty,"
+    " sold_value, expired_qty, cancelled_qty, new_qty, n_snapshots"
+)
+
+# median of an even count: mean of the two middle values, rounded half up. The two
+# values are integers below 2^52, so the double result of percentile_cont is exact.
+_SET = ", ".join(f"{c} = EXCLUDED.{c}" for c in _DAY_COLUMNS.replace(" ", "").split(","))
+_ROLLUP_SQL: tuple[str, ...] = (
+    """CREATE TEMP TABLE tmp_day ON COMMIT DROP AS
+SELECT house_id, sku_id, (ts AT TIME ZONE 'Europe/Paris')::date AS day,
+       (array_agg(mkt_price ORDER BY ts) FILTER (WHERE mkt_price IS NOT NULL))[1] AS open_mkt,
+       (array_agg(mkt_price ORDER BY ts DESC) FILTER (WHERE mkt_price IS NOT NULL))[1]
+           AS close_mkt,
+       min(mkt_price) AS low_mkt,
+       max(mkt_price) AS high_mkt,
+       floor(percentile_cont(0.5) WITHIN GROUP (ORDER BY mkt_price) + 0.5)::bigint
+           AS median_mkt,
+       min(min_price) AS low_min,
+       round(avg(qty))::int AS avg_qty,
+       sum(sold_qty)::int AS sold_qty,
+       sum(sold_value)::bigint AS sold_value,
+       sum(expired_qty)::int AS expired_qty,
+       sum(cancelled_qty)::int AS cancelled_qty,
+       sum(new_qty)::int AS new_qty,
+       count(mkt_price)::smallint AS n_snapshots
+FROM sku_hour
+WHERE ts >= %(lo)s AND ts < %(hi)s
+GROUP BY 1, 2, 3""",
+    "DELETE FROM tmp_day WHERE day < %(first)s OR day > %(last)s OR day = ANY(%(keep)s::date[])",
+    """DELETE FROM sku_day d
+WHERE d.day BETWEEN %(first)s AND %(last)s AND NOT d.day = ANY(%(keep)s::date[])
+  AND NOT EXISTS (SELECT 1 FROM tmp_day t
+                  WHERE t.house_id = d.house_id AND t.sku_id = d.sku_id AND t.day = d.day)""",
+    f"INSERT INTO sku_day (house_id, sku_id, day, {_DAY_COLUMNS})"  # noqa: S608
+    f" SELECT house_id, sku_id, day, {_DAY_COLUMNS} FROM tmp_day"
+    f" ON CONFLICT (house_id, sku_id, day) DO UPDATE SET {_SET}",
+)
+
+
+def day_start(day: date) -> datetime:
+    """00:00 realm time of `day`, in UTC."""
+    return datetime.combine(day, time(0), REALM_TZ).astimezone(UTC)
+
+
+def realm_day(ts: datetime) -> date:
+    return ts.astimezone(REALM_TZ).date()
+
+
+def _protected_days(conn: psycopg.Connection, first: date, last: date) -> list[date]:
+    """Days in range whose hours were partly dropped by retention and that already have
+    rows. Data was dropped when the first snapshot is older than the oldest remaining
+    partition; every day that starts before that partition's lower bound is then
+    incomplete in `sku_hour`."""
+    parts = partition_bounds(conn)
+    row = conn.execute("SELECT min(ts) FROM snapshot").fetchone()
+    if not parts or row is None or row[0] is None or row[0] >= parts[0][1]:
+        return []
+    watermark = realm_day(parts[0][1] - timedelta(microseconds=1))
+    if first > watermark:
+        return []
+    rows = conn.execute(
+        "SELECT DISTINCT day FROM sku_day WHERE day BETWEEN %s AND %s",
+        (first, min(last, watermark)),
+    ).fetchall()
+    return [r[0] for r in rows]
+
+
+def rollup_range(
+    conn: psycopg.Connection, first: date | str, last: date | str, *, pad_days: int = 0
+) -> int:
+    """Recompute `sku_day` for realm days `first..last` (widened by `pad_days` on both
+    sides: a UTC date touches two realm days). Returns the number of rows written."""
+    d0 = date.fromisoformat(first) if isinstance(first, str) else first
+    d1 = date.fromisoformat(last) if isinstance(last, str) else last
+    d0, d1 = d0 - timedelta(days=pad_days), d1 + timedelta(days=pad_days)
+    keep = _protected_days(conn, d0, d1)
+    params: dict[str, Any] = {
+        "lo": day_start(d0),
+        "hi": day_start(d1 + timedelta(days=1)),
+        "first": d0,
+        "last": d1,
+        "keep": keep,
+    }
+    with conn.transaction(), conn.cursor() as cur:
+        for stmt in _ROLLUP_SQL:
+            cur.execute(stmt, params)
+        cur.execute("SELECT count(*) FROM tmp_day")
+        n = int(cur.fetchone()[0])  # type: ignore[index]
+    return n
+
+
+def rollup_recent(conn: psycopg.Connection, now: datetime | None = None) -> int:
+    """The hourly job: yesterday and today (realm time)."""
+    today = realm_day(now or datetime.now(UTC))
+    return rollup_range(conn, today - timedelta(days=1), today)
+
+
+def rollup_due(conn: psycopg.Connection, now: datetime) -> bool:
+    row = conn.execute(
+        "SELECT max(started_at) FROM job_run WHERE job = 'rollup' AND status = 'ok'"
+    ).fetchone()
+    return row is None or row[0] is None or now - row[0] >= ROLLUP_EVERY
+
+
+def run_rollup(conn: psycopg.Connection, now: datetime | None = None) -> int:
+    with job(conn, "rollup") as jr:
+        n = rollup_recent(conn, now)
+        jr.detail = {"rows": n}
+    return n
+
+
+# -- retention guard --------------------------------------------------------------------
+
+
+def partition_bounds(conn: psycopg.Connection) -> list[tuple[str, datetime, datetime]]:
+    """`(name, lo, hi)` of every `sku_hour` partition, oldest first."""
+    rows = conn.execute(
+        "SELECT c.relname, pg_get_expr(c.relpartbound, c.oid) FROM pg_inherits i"
+        " JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = 'sku_hour'::regclass"
+        " ORDER BY c.relname"
+    ).fetchall()
+    out = []
+    for name, bound in rows:
+        # FOR VALUES FROM ('2026-12-01 00:00:00+00') TO ('2027-01-01 00:00:00+00')
+        parts = str(bound).split("'")
+        lo = datetime.fromisoformat(parts[1]).astimezone(UTC)
+        hi = datetime.fromisoformat(parts[3]).astimezone(UTC)
+        out.append((str(name), lo, hi))
+    return out
+
+
+def missing_rollup_days(conn: psycopg.Connection, partition: str) -> list[tuple[int, date]]:
+    """`(house, realm day)` pairs with hourly rows in `partition` and no `sku_day` row."""
+    query = (  # partition name comes from pg_class, quoted as an identifier
+        "SELECT DISTINCT h.house_id, (h.ts AT TIME ZONE 'Europe/Paris')::date AS day"
+        " FROM {} h WHERE NOT EXISTS (SELECT 1 FROM sku_day d WHERE d.house_id = h.house_id"
+        " AND d.day = (h.ts AT TIME ZONE 'Europe/Paris')::date) ORDER BY 1, 2"
+    )
+    from psycopg import sql
+
+    rows = conn.execute(sql.SQL(query).format(sql.Identifier(partition))).fetchall()
+    return [(int(h), d) for h, d in rows]
+
+
+def apply_hourly_retention(
+    conn: psycopg.Connection, retention_days: int, now: datetime
+) -> dict[str, Any]:
+    """Drop `sku_hour` partitions wholly older than `retention_days`, but only when
+    every (house, day) they hold is present in `sku_day`."""
+    from psycopg import sql
+
+    cutoff = now - timedelta(days=retention_days)
+    dropped: list[str] = []
+    refused: dict[str, Any] = {}
+    for name, _lo, hi in partition_bounds(conn):
+        if hi > cutoff:
+            continue
+        missing = missing_rollup_days(conn, name)
+        if missing:
+            refused[name] = [f"{h}/{d.isoformat()}" for h, d in missing[:10]]
+            log.warning("not dropping %s: %d house-days lack sku_day", name, len(missing))
+            continue
+        conn.execute(sql.SQL("DROP TABLE {}").format(sql.Identifier(name)))
+        dropped.append(name)
+        log.info("dropped hourly partition %s (older than %d days)", name, retention_days)
+    return {"dropped": dropped, "refused": refused, "cutoff": cutoff.isoformat()}

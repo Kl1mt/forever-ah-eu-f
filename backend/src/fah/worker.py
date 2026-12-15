@@ -19,6 +19,7 @@ from types import FrameType
 import httpx
 import psycopg
 
+from fah.analytics import rollup
 from fah.blizzard import BlizzardClient
 from fah.collector import maintenance
 from fah.collector.poller import SLOW_INTERVAL, newest_snapshots, next_poll_at, poll_all
@@ -146,6 +147,8 @@ class Worker:
                             houses=s.houses,
                             should_stop=self.stop.is_set,
                         )
+                        if not self.stop.is_set() and rollup.rollup_due(conn, datetime.now(UTC)):
+                            rollup.run_rollup(conn)
                         if not self.stop.is_set() and maintenance.daily_due(
                             conn, datetime.now(UTC)
                         ):

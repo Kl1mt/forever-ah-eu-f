@@ -1,0 +1,100 @@
+"""Spec 03 section 6: daily rollup `sku_day`, and the hourly retention guard."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from typing import Any
+
+import psycopg
+import pytest
+
+from fah.analytics import rollup
+from fah.db.migrate import migrate
+
+pytestmark = pytest.mark.db
+
+
+def _hour(conn: psycopg.Connection, ts: datetime, mkt: int | None, qty: int, sold: Any) -> None:
+    conn.execute("SELECT ensure_sku_hour_partition(%s)", (ts,))
+    conn.execute(
+        "INSERT INTO sku_hour (house_id, sku_id, ts, snapshot_id, min_price, mkt_price,"
+        " median_price, qty, n_auctions, n_bid_only, qty_5pct, qty_10pct, qty_25pct,"
+        " sold_qty, sold_value, expired_qty, cancelled_qty, new_qty)"
+        " VALUES (111, 1, %s, 1, %s, %s, %s, %s, 1, 0, 0, 0, 0, %s, %s, %s, %s, %s)",
+        (
+            ts,
+            None if mkt is None else mkt - 1,
+            mkt,
+            mkt,
+            qty,
+            sold,
+            None if sold is None else sold * 100,
+            None if sold is None else 1,
+            None if sold is None else 2,
+            None if sold is None else 3,
+        ),
+    )
+
+
+def utc(d: int, h: int) -> datetime:
+    return datetime(2026, 12, d, h, 3, tzinfo=UTC)
+
+
+def _days(conn: psycopg.Connection) -> list[tuple[Any, ...]]:
+    return conn.execute("SELECT * FROM sku_day ORDER BY 1, 2, 3").fetchall()
+
+
+def test_rollup_day_in_realm_time(db: psycopg.Connection) -> None:
+    migrate(db)
+    _hour(db, utc(14, 22), 90, 5, None)  # 23:03 Paris on the 14th
+    _hour(db, utc(14, 23), 100, 10, None)  # 00:03 Paris on the 15th: first of the day
+    _hour(db, utc(15, 10), 103, 20, 4)
+    _hour(db, utc(15, 12), None, 0, 5)  # sold out: no price
+    _hour(db, utc(15, 15), 104, 31, 0)
+    _hour(db, utc(15, 22), 110, 41, 1)  # 23:03 Paris: last of the 15th
+    _hour(db, utc(15, 23), 200, 7, 2)  # the 16th in Paris
+
+    n = rollup.rollup_range(db, date(2026, 12, 14), date(2026, 12, 16))
+    assert n == 3
+    rows = {r[2]: r for r in _days(db)}
+    d15 = rows[date(2026, 12, 15)]
+    # open, close, low, high, median (103, 104 -> 103.5 -> 104), low_min, avg_qty
+    assert d15[3:10] == (100, 110, 100, 110, 104, 99, 20)
+    # sold_qty, sold_value, expired, cancelled, new, n_snapshots (4 priced rows of 5)
+    assert d15[10:] == (10, 1000, 4, 8, 12, 4)
+    assert rows[date(2026, 12, 14)][3:5] == (90, 90)
+    assert rows[date(2026, 12, 14)][10] is None  # no flows yet
+    assert rows[date(2026, 12, 16)][7] == 200
+
+    before = _days(db)
+    rollup.rollup_range(db, date(2026, 12, 14), date(2026, 12, 16))
+    assert _days(db) == before  # a rerun changes nothing
+
+    # a row that disappears from sku_hour disappears from sku_day on the next run
+    db.execute("DELETE FROM sku_hour WHERE ts = %s", (utc(15, 23),))
+    rollup.rollup_range(db, date(2026, 12, 15), date(2026, 12, 16))
+    assert date(2026, 12, 16) not in {r[2] for r in _days(db)}
+
+
+def test_retention_drops_only_rolled_up_partitions(db: psycopg.Connection) -> None:
+    migrate(db)
+    old = datetime(2026, 8, 10, 12, 3, tzinfo=UTC)
+    _hour(db, old, 100, 1, 1)
+    db.execute("INSERT INTO snapshot (house_id, kind, ts) VALUES (111, 'auctions', %s)", (old,))
+    _hour(db, datetime(2026, 12, 15, 12, 3, tzinfo=UTC), 100, 1, 1)
+    now = datetime(2026, 12, 15, 13, tzinfo=UTC)
+
+    res = rollup.apply_hourly_retention(db, 60, now)
+    assert res["dropped"] == [] and res["refused"] == {"sku_hour_202608": ["111/2026-08-10"]}
+
+    rollup.rollup_range(db, date(2026, 8, 10), date(2026, 8, 10))
+    res = rollup.apply_hourly_retention(db, 60, now)
+    assert res["dropped"] == ["sku_hour_202608"]
+    assert db.execute("SELECT to_regclass('sku_hour_202608')").fetchone() == (None,)
+    # the stored day survives a later rollup over it (its hours are gone)
+    rollup.rollup_range(db, date(2026, 8, 1), date(2026, 8, 31))
+    assert db.execute("SELECT count(*) FROM sku_day WHERE day = '2026-08-10'").fetchone() == (1,)
+    # recent days are still recomputed
+    db.execute("UPDATE sku_hour SET mkt_price = 300")
+    rollup.rollup_range(db, date(2026, 12, 15), date(2026, 12, 15))
+    assert db.execute("SELECT close_mkt FROM sku_day WHERE day = '2026-12-15'").fetchone() == (300,)
