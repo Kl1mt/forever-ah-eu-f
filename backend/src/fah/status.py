@@ -27,9 +27,19 @@ def gather(conn: psycopg.Connection, settings: Settings) -> dict[str, Any]:
         if r is None:
             rows.append({"stream": f"{house}/{kind}", "latest": None})
             continue
+        job = conn.execute(
+            "SELECT detail->'timings', detail->'lifecycle'->>'mode' FROM job_run"
+            " WHERE job = 'pipeline' AND (detail->>'house')::int = %s AND detail->>'kind' = %s"
+            " AND detail->>'status' = 'processed' ORDER BY started_at DESC LIMIT 1",
+            (house, kind),
+        ).fetchone()
+        timings = (job[0] or {}) if job else {}
         rows.append(
             {
                 "stream": f"{house}/{kind}",
+                "pipeline_s": round(sum(timings.values()), 2) if timings else None,
+                "lifecycle_s": timings.get("lifecycle"),
+                "flows": job[1] if job else None,
                 "latest": r[0].isoformat(timespec="seconds"),
                 "age_min": round((now - r[0]).total_seconds() / 60, 1),
                 "rows": r[1],
@@ -41,7 +51,7 @@ def gather(conn: psycopg.Connection, settings: Settings) -> dict[str, Any]:
     stale = collector_stale(conn, now)
     out["collector_stale"] = stale.stale
     counts = {}
-    for t in ("item", "sku", "snapshot", "sku_hour", "book_level"):
+    for t in ("item", "sku", "snapshot", "sku_hour", "sku_day", "book_level"):
         counts[t] = conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0]  # type: ignore[index]  # noqa: S608
     out["row_counts"] = counts
     out["pending_items"] = conn.execute(
@@ -73,11 +83,16 @@ def _mb(n: int | None) -> str:
     return "-" if n is None else f"{n / 1e6:,.1f} MB"
 
 
+def _s(x: float | None) -> str:
+    return "-" if x is None else f"{x:.2f} s"
+
+
 def render(s: dict[str, Any]) -> str:
     lines = [
         f"fah status at {s['now']}",
         "",
-        "stream                latest (UTC)          age   rows     size      snapshots",
+        "stream                latest (UTC)          age   rows     size      snapshots"
+        "  pipeline (lifecycle)  flows",
     ]
     for r in s["streams"]:
         if r["latest"] is None:
@@ -85,7 +100,8 @@ def render(s: dict[str, Any]) -> str:
         else:
             lines.append(
                 f"{r['stream']:<21} {r['latest']:<21} {r['age_min']:>5.0f}m {r['rows']:>7,} "
-                f"{_mb(r['bytes']):>10} {r['snapshots']:>6}"
+                f"{_mb(r['bytes']):>10} {r['snapshots']:>6}  {_s(r['pipeline_s'])}"
+                f" ({_s(r['lifecycle_s'])})  {r['flows'] or '-'}"
             )
     lines.append("")
     lines.append(f"collector_stale: {s['collector_stale']}")
