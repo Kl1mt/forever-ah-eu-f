@@ -17,7 +17,10 @@ PR description ends with those commands.
   frontend is built in a Node stage and copied into the Caddy image.
 - All services `restart: unless-stopped`, with health checks, and log rotation
   (`max-size: 10m`, `max-file: 3`).
-- Only Caddy publishes ports (80, 443). PostgreSQL is not published.
+- Nothing is reachable from the internet: the VPS joins the user's Tailscale network and
+  `ufw` admits incoming traffic only on `tailscale0` (decided 2026-12-15, see section 3).
+  Docker-published ports bypass `ufw`, so any published port binds to `127.0.0.1` or the
+  Tailscale address, never `0.0.0.0`. PostgreSQL is not published.
 - Volumes: `pgdata`, and a bind mount `./data` for raw archive, state, icons, backups.
 - Config through `deploy/.env` (from `env.example`): `BLIZZARD_CLIENT_ID`,
   `BLIZZARD_CLIENT_SECRET`, `POSTGRES_PASSWORD`, `APP_PASSWORD_HASH`, `SESSION_SECRET`,
@@ -29,8 +32,10 @@ PR description ends with those commands.
 
 ## 2. First install (`deploy/bootstrap.sh`, written in P02)
 
-Run once as root on a fresh VPS: installs Docker from Docker's Debian repository, enables
-`ufw` (allow 22, 80, 443), enables unattended security upgrades, creates a `fah` user,
+Run once as root on a fresh VPS: installs Docker from Docker's Debian repository, installs
+Tailscale from its Debian repository and joins the tailnet as `fah` (browser login, or
+`TS_AUTHKEY`), enables `ufw` admitting only `tailscale0` (public SSH is closed only after
+the user confirms SSH over Tailscale works, or with `LOCKDOWN=yes`), enables unattended security upgrades, creates a `fah` user,
 clones the repository to `/opt/fah`, creates `deploy/.env` by asking for the Blizzard
 credentials (input hidden) and generating the other secrets, and starts the stack.
 It must be safe to run twice.
@@ -39,7 +44,14 @@ Updating later: `cd /opt/fah && git pull && docker compose -f deploy/docker-comp
 up -d --build`. Migrations run automatically when the worker starts (`fah migrate`), before
 the poller.
 
-## 3. HTTPS and access (decided in P05)
+## 3. HTTPS and access
+
+Decided 2026-12-15: **Tailscale only**. The user reaches the VPS and the app through
+their tailnet; no port is open to the internet. P05 serves the app over HTTPS with
+`tailscale serve` (certificate for `fah.<tailnet>.ts.net`) in front of Caddy listening
+on `127.0.0.1`, or with Caddy bound to the Tailscale address; P05 picks one and records
+it here. The options below are kept for reference only.
+
 
 - With a domain or subdomain pointing at the VPS: `SITE_ADDRESS=fah.example.com`, Caddy
   obtains the certificate by itself.
@@ -104,8 +116,10 @@ values in its environment. Never ask the user to paste a secret into the chat.
 
 - No secret in the repository, the images or the logs. `.env` is mode 600.
 - Session cookie flags as in spec 09; login rate limit; argon2 hash.
-- Only ports 22, 80, 443 open; SSH by key only (the user confirms).
+- No port open to the internet (`ufw status`: only `tailscale0` allowed); no Docker port
+  published on `0.0.0.0`; SSH by key only (the user confirms); Tailscale key expiry is
+  off for the server.
 - Dependencies pinned by lock files; `uv` and `npm` audits clean or explained.
-- Outbound requests go only to `oauth.battle.net`, `eu.api.blizzard.com`,
+- Outbound requests go only to Tailscale's coordination and relay servers, `oauth.battle.net`, `eu.api.blizzard.com`,
   `render.worldofwarcraft.com`, `nether.wowhead.com`, `wow.zamimg.com`, the Discord
   webhook host and, for the dev dataset, GitHub.

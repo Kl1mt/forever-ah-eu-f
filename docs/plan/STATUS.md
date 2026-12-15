@@ -48,7 +48,10 @@ Updated by every session. Newest notes at the top of each section.
 - Hosting: own Debian 13 VPS, 2 cores, 4 GB RAM.
 - Metadata fallback: Wowhead tooltips; addon only if that fails.
 - In-game checks (FACTS.md section 5): C1 open, C2 open, C3 open, C4 open, C5 open.
-- Hostname for the app: not chosen. Discord webhook: not created.
+- Access: Tailscale only, no port open to the internet (2026-12-15). The app's hostname
+  will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
+  Discord webhook: not created.
+- VPS: being reinstalled fresh (2026-12-15) before the P02 install.
 - Professions: not given. Budget and risk profile: not given.
 
 ## Assumptions and diagnostics
@@ -115,7 +118,8 @@ what the next session must know, open problems.
   **Resume:** tasks 1 to 10 are done and merged with this PR. Left: task 11 (user runs
   `deploy/bootstrap.sh` on the VPS, reports `fah status` and `df -h /`; then set
   `HOURLY_RETENTION_DAYS` and `RAW_RETENTION_DAYS` in `deploy/.env` so projected use stays
-  under 60% of the disk, and record the collector start time) and task 12 (in-game check
+  under 60% of the disk, and record the collector start time; the user must merge the PR
+  first, because `bootstrap.sh` clones `main`) and task 12 (in-game check
   C3). Acceptance items still open: `fah status` on the VPS with six streams, a few
   hours without gaps, C3. Start with "Continue phase P02" once the user has the output.
   Things the next sessions must know:
@@ -179,6 +183,8 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P02: Tailscale replaces the public ports 22, 80, 443 of spec 10 (user request);
+  `bootstrap.sh` installs it and the firewall admits only `tailscale0`. Spec 10 updated.
 - P02: new dependency `zstandard` (Python 3.13 has no zstd; spec 01 asks for `.json.zst`).
 - P02: `book_level` has a `kind` column and `qty BIGINT` (spec 02 updated); `item` has the
   minimal columns listed in spec 02 section 2 notes, P03 adds the rest.
