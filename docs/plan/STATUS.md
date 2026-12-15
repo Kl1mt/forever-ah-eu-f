@@ -282,8 +282,12 @@ what the next session must know, open problems.
   commodities 0.15 s / 1.95 s; 114 commodities 0.15 s / 1.97 s; 117 auctions 0.09 s /
   1.07 s; 117 commodities 0.12 s / 0.68 s. Limit 20 s.
   Disk on `/data` went from 13.7% used (22:26) to 20.0% (23:25), about 4.1 GB, while the
-  database (371 to 398 MB) and the archive (107 to 119 MB) grew by tens of MB: cause not
-  yet known (asked the user for `du`/`docker system df`).
+  database (371 to 398 MB) and the archive (107 to 119 MB) grew by tens of MB. Cause: the
+  P05 image build. `docker system df` showed 7.2 GB of build cache (6.6 GB reclaimable;
+  images 1.3 GB, volumes 0.8 GB); it lives under `/var/lib/containerd`, not
+  `/var/lib/docker`. Advised `docker builder prune -f` and a BuildKit GC cap in
+  `/etc/docker/daemon.json` (`builder.gc.defaultKeepStorage` 3 GB). P13 should put that cap
+  into `bootstrap.sh` and the disk projection: every `--build` otherwise grows the cache.
   **Still open for P04:** `fah diagnostics` after three days (gate) and the ten-commodity
   sanity check.
   Things the next sessions must know:
