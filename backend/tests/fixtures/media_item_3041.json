@@ -1,0 +1,15 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://eu.api.blizzard.com/data/wow/media/item/3041?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "assets": [
+    {
+      "file_data_id": 135614,
+      "key": "icon",
+      "value": "https://render.worldofwarcraft.com/forever-eu/icons/56/135614.jpg"
+    }
+  ],
+  "id": 3041
+}
