@@ -204,6 +204,9 @@ what the next session must know, open problems.
   deploy key added on GitHub, then `deploy/publish-dev-data.sh` (under 50 MB). Record all
   numbers here. Until replay runs, the first snapshot after the deploy has no flows (no
   state file yet), and older snapshots keep version 1 without flows.
+  **Dev dataset published 2026-12-15** (second attempt; the first failed on git's
+  "dubious ownership" check, fixed by copying with `cp -R`): 4.7 MB, 60 snapshot rows,
+  60 normalized snapshots, 651 skus, 11,841 `sku_hour` rows, 1,200 `sku_day` rows.
   Things the next sessions must know:
   - Flows exist only where `snapshot.flows_done`; the first snapshot of a stream, any
     transition over 180 minutes and any transition after a lost or stale state file have
