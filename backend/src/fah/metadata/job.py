@@ -1,0 +1,402 @@
+"""The metadata job (spec 01 section 5; P03 tasks 1 to 6).
+
+The queue is the `item` table (migration 0003): an item is due when it was never
+fetched, when its `retry_at` has passed, or when its row is older than 30 days.
+Due items are taken in order of how many auctions list them now (`book_level`).
+
+Each run does, within a call budget and a deadline:
+1. items: Blizzard `item/{id}`; on 404 the Wowhead tooltip; both missing -> 'unknown',
+   retried after 7 days. A transport or server failure retries after an hour.
+2. suffix names: one Wowhead tooltip with `?bonus=` per bonus key not yet named.
+3. icons: Blizzard media for Blizzard items, the Wowhead icon name otherwise; each icon
+   file is downloaded once.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import psycopg
+from psycopg.types.json import Jsonb
+
+from fah.blizzard import BlizzardClient, BlizzardError
+from fah.metadata import icons
+from fah.metadata.parse import (
+    MetadataParseError,
+    parse_blizzard_item,
+    parse_blizzard_media,
+    parse_wowhead_tooltip,
+    suffix_from_tooltip,
+    wowhead_bonus_param,
+)
+from fah.metadata.wowhead import WowheadClient, WowheadError
+
+log = logging.getLogger(__name__)
+
+STATIC = "static-forever"
+REFRESH_AFTER = timedelta(days=30)
+UNKNOWN_RETRY = timedelta(days=7)
+FAILURE_RETRY = timedelta(hours=1)
+SUFFIX_RETRY = timedelta(days=7)
+BATCH = 100
+
+ITEM_COLUMNS = [
+    "name",
+    "name_i18n",
+    "quality",
+    "class_id",
+    "subclass_id",
+    "class_name",
+    "subclass_name",
+    "item_level",
+    "required_level",
+    "inventory_type",
+    "vendor_sell",
+    "vendor_list_price",
+    "purchase_quantity",
+    "max_stack",
+    "is_stackable",
+    "source",
+]
+
+
+@dataclass
+class Budget:
+    """Calls left for this run and the time it must end by."""
+
+    blizzard: int
+    wowhead: int
+    deadline: datetime | None = None
+    clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+
+    def out_of_time(self) -> bool:
+        return self.deadline is not None and self.clock() >= self.deadline
+
+
+@dataclass
+class Counters:
+    items_blizzard: int = 0
+    items_wowhead: int = 0
+    items_unknown: int = 0
+    items_failed: int = 0
+    items_deferred: int = 0
+    wowhead_failed: int = 0
+    suffixes_named: int = 0
+    suffixes_none: int = 0
+    suffixes_failed: int = 0
+    icons_ok: int = 0
+    icons_missing: int = 0
+    blizzard_calls: int = 0
+    wowhead_calls: int = 0
+
+    def as_dict(self) -> dict[str, int]:
+        return dict(self.__dict__)
+
+
+# -- queue --------------------------------------------------------------------
+
+_LISTED = """
+    SELECT s.item_id, sum(b.n_auctions) AS n
+    FROM book_level b JOIN sku s USING (sku_id) GROUP BY s.item_id
+"""
+
+
+def due_items(conn: psycopg.Connection, limit: int) -> list[int]:
+    """Item ids due for a fetch, most listed first."""
+    rows = conn.execute(
+        f"WITH listed AS ({_LISTED})"  # noqa: S608 (constant SQL)
+        " SELECT i.item_id FROM item i LEFT JOIN listed l USING (item_id)"
+        " WHERE (i.retry_at IS NULL AND (i.status = 'pending' OR i.fetched_at < now() - %s))"
+        "    OR i.retry_at <= now()"
+        " ORDER BY (i.status = 'pending') DESC, coalesce(l.n, 0) DESC, i.item_id"
+        " LIMIT %s",
+        (REFRESH_AFTER, limit),
+    ).fetchall()
+    return [int(r[0]) for r in rows]
+
+
+def queue_size(conn: psycopg.Connection) -> int:
+    row = conn.execute(
+        "SELECT count(*) FROM item"
+        " WHERE (retry_at IS NULL AND (status = 'pending' OR fetched_at < now() - %s))"
+        "    OR retry_at <= now()",
+        (REFRESH_AFTER,),
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+
+# -- storing --------------------------------------------------------------------
+
+
+def store_item(conn: psycopg.Connection, row: dict[str, Any], raw: Any) -> None:
+    """Write a parsed item. A Wowhead row also sets the icon name; a changed icon is
+    downloaded again."""
+    values = [Jsonb(row[c]) if c == "name_i18n" and row[c] is not None else row[c]
+              for c in ITEM_COLUMNS]  # fmt: skip
+    sets = ", ".join(f"{c} = %s" for c in ITEM_COLUMNS)
+    icon_sql = ""
+    params: list[Any] = [*values]
+    if row.get("icon"):
+        icon_sql = (
+            ", icon_status = CASE WHEN item.icon IS DISTINCT FROM %s THEN NULL"
+            " ELSE item.icon_status END, icon = %s"
+        )
+        params += [row["icon"], row["icon"]]
+    elif row["source"] == "wowhead":
+        icon_sql = ", icon = NULL, icon_status = 'missing'"
+    conn.execute("INSERT INTO item (item_id) VALUES (%s) ON CONFLICT DO NOTHING", (row["item_id"],))
+    conn.execute(
+        f"UPDATE item SET {sets}{icon_sql}, status = 'ok', fetched_at = now(),"  # noqa: S608
+        " retry_at = NULL, raw = %s WHERE item_id = %s",
+        (*params, Jsonb(raw), row["item_id"]),
+    )
+
+
+def mark(conn: psycopg.Connection, item_id: int, *, unknown: bool, retry: timedelta) -> None:
+    """Both sources missing (`unknown`) or a failure: retry later; keep any old data."""
+    if unknown:
+        conn.execute(
+            "UPDATE item SET status = CASE WHEN status = 'ok' THEN 'ok' ELSE 'unknown' END,"
+            " retry_at = now() + %s, fetched_at = coalesce(fetched_at, now())"
+            " WHERE item_id = %s",
+            (retry, item_id),
+        )
+    else:
+        conn.execute("UPDATE item SET retry_at = now() + %s WHERE item_id = %s", (retry, item_id))
+
+
+# -- step 1: items ------------------------------------------------------------------
+
+
+def fetch_item(
+    bz: BlizzardClient,
+    wh: WowheadClient,
+    item_id: int,
+    c: Counters,
+    *,
+    wowhead_allowed: bool = True,
+) -> tuple[str, dict[str, Any] | None, Any]:
+    """`(outcome, row, raw)` where outcome is 'blizzard', 'wowhead', 'unknown', 'failed'
+    or 'deferred' (Blizzard does not know it and no Wowhead call is left). Network only."""
+    try:
+        c.blizzard_calls += 1
+        r = bz.get(f"/data/wow/item/{item_id}", STATIC)
+    except BlizzardError as exc:
+        log.warning("item %d: %s", item_id, exc)
+        return "failed", None, None
+    if r.status == 200:
+        raw = r.json()
+        try:
+            return "blizzard", parse_blizzard_item(raw), raw
+        except MetadataParseError as exc:
+            log.warning("item %d: Blizzard document not parsed: %s", item_id, exc)
+    if not wowhead_allowed:
+        return "deferred", None, None
+    try:
+        c.wowhead_calls += 1
+        doc = wh.tooltip(item_id)
+    except WowheadError as exc:
+        log.warning("item %d: %s", item_id, exc)
+        c.wowhead_failed += 1
+        return "failed", None, None
+    if doc is None:
+        return "unknown", None, None
+    try:
+        return "wowhead", parse_wowhead_tooltip(item_id, doc), doc
+    except MetadataParseError as exc:
+        log.warning("item %d: Wowhead tooltip not parsed: %s", item_id, exc)
+        return "unknown", None, None
+
+
+def run_items(
+    conn: psycopg.Connection,
+    bz: BlizzardClient,
+    wh: WowheadClient,
+    budget: Budget,
+    c: Counters,
+    should_stop: Callable[[], bool],
+) -> None:
+    while True:
+        ids = due_items(conn, BATCH)
+        if not ids:
+            return
+        for item_id in ids:
+            if budget.blizzard <= 0 or should_stop() or budget.out_of_time():
+                return
+            b0, w0 = c.blizzard_calls, c.wowhead_calls
+            outcome, row, raw = fetch_item(bz, wh, item_id, c, wowhead_allowed=budget.wowhead > 0)
+            budget.blizzard -= c.blizzard_calls - b0
+            budget.wowhead -= c.wowhead_calls - w0
+            if row is not None:
+                store_item(conn, row, raw)
+                if outcome == "blizzard":
+                    c.items_blizzard += 1
+                else:
+                    c.items_wowhead += 1
+            elif outcome == "unknown":
+                mark(conn, item_id, unknown=True, retry=UNKNOWN_RETRY)
+                c.items_unknown += 1
+            elif outcome == "deferred":  # Wowhead calls used up: next hour
+                mark(conn, item_id, unknown=False, retry=FAILURE_RETRY)
+                c.items_deferred += 1
+            else:
+                mark(conn, item_id, unknown=False, retry=FAILURE_RETRY)
+                c.items_failed += 1
+
+
+# -- step 2: suffix names ------------------------------------------------------------
+
+
+def due_bonus_keys(conn: psycopg.Connection, limit: int) -> list[tuple[str, int]]:
+    """`(bonus_key, sample item id)` without a suffix name yet, most listed first."""
+    rows = conn.execute(
+        "WITH listed AS ("
+        "  SELECT s.bonus_key, sum(b.n_auctions) AS n FROM book_level b"
+        "  JOIN sku s USING (sku_id) WHERE s.bonus_key <> '' GROUP BY s.bonus_key),"
+        " todo AS ("
+        "  SELECT s.bonus_key, min(s.item_id) AS item_id FROM sku s"
+        "  JOIN item i USING (item_id)"
+        "  LEFT JOIN bonus_suffix bs USING (bonus_key)"
+        "  WHERE s.bonus_key <> '' AND i.status = 'ok'"
+        "    AND (bs.bonus_key IS NULL"
+        "         OR (bs.status = 'failed' AND bs.fetched_at < now() - %s))"
+        "  GROUP BY s.bonus_key)"
+        " SELECT t.bonus_key, t.item_id FROM todo t LEFT JOIN listed l USING (bonus_key)"
+        " ORDER BY coalesce(l.n, 0) DESC, t.bonus_key LIMIT %s",
+        (SUFFIX_RETRY, limit),
+    ).fetchall()
+    return [(str(r[0]), int(r[1])) for r in rows]
+
+
+def apply_suffixes(conn: psycopg.Connection) -> int:
+    """Copy named suffixes onto skus. Returns the rows changed."""
+    cur = conn.execute(
+        "UPDATE sku s SET suffix_name = b.suffix_name FROM bonus_suffix b"
+        " WHERE s.bonus_key = b.bonus_key AND b.status = 'ok'"
+        "   AND s.suffix_name IS DISTINCT FROM b.suffix_name"
+    )
+    return cur.rowcount
+
+
+def run_suffixes(
+    conn: psycopg.Connection,
+    wh: WowheadClient,
+    budget: Budget,
+    c: Counters,
+    should_stop: Callable[[], bool],
+) -> None:
+    while True:
+        todo = due_bonus_keys(conn, BATCH)
+        if not todo:
+            break
+        for bonus_key, item_id in todo:
+            if budget.wowhead <= 0 or should_stop() or budget.out_of_time():
+                apply_suffixes(conn)
+                return
+            budget.wowhead -= 1
+            c.wowhead_calls += 1
+            try:
+                doc = wh.tooltip(item_id, bonus=wowhead_bonus_param(bonus_key))
+            except WowheadError as exc:
+                log.warning("bonus %s: %s", bonus_key, exc)
+                doc, status, name = None, "failed", None
+                c.wowhead_failed += 1
+                c.suffixes_failed += 1
+            else:
+                # A 404 says nothing about the bonus: try again later (maybe another item).
+                name = suffix_from_tooltip(str(doc.get("name") or ""), doc) if doc else None
+                status = "ok" if name else "none" if doc else "failed"
+                if name:
+                    c.suffixes_named += 1
+                elif doc:
+                    c.suffixes_none += 1
+                else:
+                    c.suffixes_failed += 1
+            conn.execute(
+                "INSERT INTO bonus_suffix (bonus_key, suffix_name, status, source,"
+                " sample_item_id, fetched_at) VALUES (%s, %s, %s, 'wowhead', %s, now())"
+                " ON CONFLICT (bonus_key) DO UPDATE SET suffix_name = EXCLUDED.suffix_name,"
+                " status = EXCLUDED.status, sample_item_id = EXCLUDED.sample_item_id,"
+                " fetched_at = now() WHERE bonus_suffix.source <> 'manual'",
+                (bonus_key, name, status, item_id),
+            )
+    apply_suffixes(conn)
+
+
+# -- step 3: icons --------------------------------------------------------------------
+
+
+def run_icons(
+    conn: psycopg.Connection,
+    bz: BlizzardClient,
+    http: httpx.Client,
+    icons_dir: Path,
+    budget: Budget,
+    c: Counters,
+    should_stop: Callable[[], bool],
+) -> None:
+    icons.ensure_placeholder(http, icons_dir)
+    while True:
+        rows = conn.execute(
+            f"WITH listed AS ({_LISTED})"  # noqa: S608 (constant SQL)
+            " SELECT i.item_id, i.source, i.icon FROM item i LEFT JOIN listed l USING (item_id)"
+            " WHERE i.status = 'ok' AND i.icon_status IS NULL"
+            " ORDER BY coalesce(l.n, 0) DESC, i.item_id LIMIT %s",
+            (BATCH,),
+        ).fetchall()
+        if not rows:
+            return
+        for item_id, source, icon in rows:
+            if should_stop() or budget.out_of_time():
+                return
+            url = None
+            if source == "blizzard" and icon is None:
+                if budget.blizzard <= 0:
+                    return
+                budget.blizzard -= 1
+                c.blizzard_calls += 1
+                try:
+                    r = bz.get(f"/data/wow/media/item/{item_id}", STATIC)
+                except BlizzardError as exc:
+                    log.warning("media %d: %s", item_id, exc)
+                    return  # try again next run
+                found = parse_blizzard_media(r.json()) if r.status == 200 else None
+                if found:
+                    icon, url = found
+            ok = bool(icon) and icons.download(http, icons_dir, icon, url)
+            conn.execute(
+                "UPDATE item SET icon = %s, icon_status = %s WHERE item_id = %s",
+                (icon, "ok" if ok else "missing", item_id),
+            )
+            if ok:
+                c.icons_ok += 1
+            else:
+                c.icons_missing += 1
+
+
+# -- the job --------------------------------------------------------------------------
+
+
+def run(
+    conn: psycopg.Connection,
+    bz: BlizzardClient,
+    wh: WowheadClient,
+    http: httpx.Client,
+    icons_dir: Path,
+    budget: Budget,
+    should_stop: Callable[[], bool] = lambda: False,
+) -> dict[str, Any]:
+    """One metadata run. `conn` in autocommit mode. Returns the counters."""
+    c = Counters()
+    run_items(conn, bz, wh, budget, c, should_stop)
+    run_suffixes(conn, wh, budget, c, should_stop)
+    run_icons(conn, bz, http, icons_dir, budget, c, should_stop)
+    detail: dict[str, Any] = c.as_dict()
+    detail["queue_left"] = queue_size(conn)
+    return detail

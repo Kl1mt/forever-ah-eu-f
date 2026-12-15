@@ -30,7 +30,16 @@ sku(sku_id SERIAL PK, item_id INT NOT NULL, bonus_key TEXT NOT NULL DEFAULT '',
     suffix_name TEXT, first_seen timestamptz, UNIQUE (item_id, bonus_key))
 
 vendor_item(item_id INT PK, price BIGINT NOT NULL, note TEXT)   -- loaded from YAML
+
+bonus_suffix(bonus_key TEXT PK, suffix_name TEXT, status TEXT ('ok','none','failed'),
+             source TEXT ('wowhead','manual'), sample_item_id INT, fetched_at timestamptz)
 ```
+
+Notes (P03, migration 0003): `item` also has `is_stackable BOOL`, `icon_status TEXT`
+(NULL to do, `ok`, `missing`), `retry_at timestamptz` and `first_seen`; `status` is
+`pending`, `ok` or `unknown`, and `source` is `blizzard` or `wowhead`. The `item` table is
+the metadata queue (spec 01 section 5). `bonus_suffix` holds one suffix name per bonus
+key; `sku.suffix_name` is copied from it.
 
 A **sku** is the unit of trade: an item id plus its bonus key (spec 03). Every fact table
 is keyed by `sku_id`.

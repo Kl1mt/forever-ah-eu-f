@@ -7,7 +7,8 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P01 Foundation and API verification
 - [x] P02 Collector, archive, price metrics, first deploy (PRs 3, 4, 5, 6); collector live
   on the VPS since 2026-12-15 13:26 UTC
-- [ ] P03 Item metadata and vendor data
+- [x] P03 Item metadata and vendor data (code done; VPS coverage report pending, see
+  hand-off)
 - [ ] P04 Listing lifecycle and inferred sales
 - [ ] P05 API, login, web shell, HTTPS
 - [ ] P06 Market and item pages
@@ -71,7 +72,7 @@ Updated by every session. Newest notes at the top of each section.
 |---|---|---|
 | D1 time-left buckets and durations | not measured | |
 | D2 cheapest first | not measured | |
-| D3 commodity or not | not measured | |
+| D3 commodity or not | none in both streams (P03, 18:04 UTC 2026-12-15, all houses); runs daily in maintenance (`diagnostic` name `D3`) | 0 of 7,805 item ids |
 | D4 snapshot cadence | hourly at :03 for five hours (11:03 to 15:03 UTC 2026-12-15); a 20-s poll of all six streams from 13:51 to 15:51 saw nothing between rebuilds, and new snapshots were downloadable 2 to 25 s after `Last-Modified`. Still open: does the minute drift (:19 seen 2026-11-14)? The worker's own snapshot table answers this over days | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
 
 ## How to run
@@ -116,7 +117,17 @@ uv run fah status           # latest snapshot per stream, row counts, errors, di
 uv run fah maintenance      # run the daily job now
 ```
 
-On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`.
+Item metadata (P03). The worker does this by itself between polls; by hand:
+
+```bash
+uv run fah items backfill [--vendors]   # drain the metadata queue now (no hourly caps);
+                                        # --vendors first loads vendor_items.yaml
+uv run fah items show 3041 [--raw]      # one item: metadata, skus, suffixes, vendor price
+uv run fah items coverage [--json]      # share of skus and listed quantity named, by source; D3
+```
+
+On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`
+(or `... exec worker fah items coverage`).
 Deploy files and first install: `deploy/README.md`.
 CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQL 17.
 
@@ -124,6 +135,71 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-15, P03 (code done; VPS report pending).**
+  Built: migration `0003_metadata`; `fah.metadata.parse` (pure parsers for Blizzard item
+  and media, Wowhead tooltip, suffix title), `fah.metadata.wowhead` (1 request/s, generic
+  User-Agent, two retries), `fah.metadata.icons`, `fah.metadata.job` (queue, items, suffix
+  names, icons, `Budget`), `fah.metadata.vendor` + `vendor_items.yaml` (31 entries),
+  `fah.metadata.coverage` (report and D3), `fah items backfill|show|coverage`. The worker
+  runs the job after each poll until 30 s before the next one, capped at 2,000 Blizzard and
+  600 Wowhead calls per UTC hour (`worker.HourlyCaps`), and loads the vendor list at start.
+  D3 runs in the daily maintenance job.
+  **Coverage (session backfill, live 17:03 UTC snapshots of all three houses, dev
+  database, 2026-12-15 18:33 UTC):** 7,805 items, 45,301 skus, 8,941,037 units listed.
+  Named: 100.00% of skus and of listed quantity (0 unknown). Vendor sell price: 99.99% of
+  skus, 100.00% of quantity. By source: Blizzard 4,589 items / 6,046 skus / 8,721,227
+  units; Wowhead 3,216 items / 39,255 skus / 219,810 units. **Blizzard has no document for
+  most random-suffix gear** (41% of items, 87% of skus, but only 2.5% of listed
+  quantity); those items have no class, subclass, item level or list price, only what the
+  tooltip gives. Wowhead failed for 0 of 3,216 fallback requests (the stop-at-half rule
+  was never near). D3: no item id in both streams of any house. Icons: all 7,805 items,
+  2,102 distinct files, 8.3 MB in `data/icons/`. Suffixes: 103 of 103 bonus keys named,
+  39,113 of 39,113 bonus skus. The full backfill took about 75 minutes at full speed
+  (about 11,700 Blizzard and 3,300 Wowhead calls with vendor search).
+  **The VPS number is still open:** after deploy the user runs `fah items coverage` after
+  about an hour and the result goes here. Expect the first hour to cover the most-listed
+  items: the worker's Wowhead cap (600/h) means the about 3,200 Wowhead items take about
+  six hours, and the 2,000 Blizzard calls/h about 2.5 hours for items plus media calls for
+  icons. Blizzard-known items keep flowing when the Wowhead calls run out
+  (`items_deferred`, retried next hour).
+  **Suffix names: automatic.** Wowhead's tooltip applies `?bonus=ID`, and the suffix
+  depends on the bonus only, so one call per bonus key (103 keys across the three houses)
+  names all 39,113 bonus skus (`bonus_suffix` table). No `suffixes.yaml` was created.
+  Caveat: the names are Wowhead's for Forever's bonus ids and were not checked in game
+  (12742 reads "of Frost Protection" but the tooltip shows +Stamina); one look at a
+  suffixed item in game would settle it.
+  **Vendor prices: trustworthy, no overrides.** The API's `purchase_price` is for a bundle
+  of `purchase_quantity` (vials come in fives). Ten entries checked against Wowhead:
+
+  | Item | id | list price / qty | unit price | API sell | Wowhead sell | unit / sell |
+  |---|---|---|---|---|---|---|
+  | Ice Cold Milk | 1179 | 125 / 5 | 25 | 6 | 6 | 4.17 |
+  | Coarse Thread | 2320 | 10 / 1 | 10 | 2 | 2 | 5.00 |
+  | Black Dye | 2325 | 1000 / 1 | 1000 | 250 | 250 | 4.00 |
+  | Mild Spices | 2678 | 10 / 5 | 2 | 1 | 1 | 2.00 |
+  | Weak Flux | 2880 | 100 / 1 | 100 | 25 | 25 | 4.00 |
+  | Empty Vial | 3371 | 20 / 5 | 4 | 1 | 1 | 4.00 |
+  | Leaded Vial | 3372 | 200 / 5 | 40 | 10 | 10 | 4.00 |
+  | Salt | 4289 | 50 / 1 | 50 | 12 | 12 | 4.17 |
+  | Silken Thread | 4291 | 500 / 1 | 500 | 125 | 125 | 4.00 |
+  | Crystal Vial | 8925 | 2500 / 5 | 500 | 125 | 125 | 4.00 |
+
+  Wowhead tooltips show no buy price, so the check is indirect: the sell prices agree
+  exactly, and the unit price is about 4x the sell price on all 31 entries (2.0 to 5.17,
+  the outliers being 1- to 2-copper items where rounding dominates). Without the division
+  by `purchase_quantity` a vial would be 20x. Not checked: the in-game buy price itself
+  and reputation discounts. Left out of the list until checked in game: Coal, Flask of
+  Oil, Orange Dye, Pink Dye.
+  **Pipeline timing:** unchanged by design (the job runs between polls, never alongside).
+  Measured worst case, a full-speed backfill running in parallel: 111 auctions 2.8 s at
+  18:04 against 2.0 s at 17:03 without it; other streams within 0.1 s.
+  Other things the next sessions must know:
+  - Blizzard icons are named by file data id (`data/icons/133849.jpg`), Wowhead ones by
+    name; `item.icon_status` `missing` means show `data/icons/placeholder.jpg`.
+  - `max_stack` is known only for Wowhead items; Blizzard items have `is_stackable`.
+  - Vendor items are stored in `item` even if never listed (`first_seen` = load time).
+  - Recipe tooltips carry the crafted item's tooltip too (P09 can read reagents there).
 
 - **2026-12-15, P02 (done).**
   **Update 2026-12-15 13:50 UTC:** VPS reinstalled (Debian 13 BIOS image), bootstrap run,
@@ -203,6 +279,16 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P03: new dependency `pyyaml` (and `types-pyyaml` for mypy) for `vendor_items.yaml`.
+- P03: the metadata queue is the `item` table (status, `retry_at`, `fetched_at`), not a
+  separate `metadata_queue` table. Suffix names are cached per bonus key in a new table
+  `bonus_suffix` (spec 02 updated); no `suffixes.yaml` was needed (a URL form works).
+- P03: `item` gained `is_stackable`, `icon_status`, `retry_at`; vendor items are resolved
+  through Blizzard's item search and stored in `item` even if never listed (their
+  `first_seen` is the load time). Specs 01 and 02 updated.
+- P03: a new `--vendors` flag on `fah items backfill`; the worker loads the vendor list at
+  start. httpx request logging is now WARNING unless `-v` (it would log every call).
 
 - P02: Tailscale replaces the public ports 22, 80, 443 of spec 10 (user request);
   `bootstrap.sh` installs it and the firewall admits only `tailscale0`. Spec 10 updated.

@@ -1,0 +1,449 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://eu.api.blizzard.com/data/wow/item/3041?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "appearances": [
+    {
+      "id": 64144,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/item-appearance/64144?namespace=static-1.60.1_70399-forever-eu"
+      }
+    }
+  ],
+  "id": 3041,
+  "inventory_type": {
+    "name": {
+      "de_DE": "Distanz",
+      "en_GB": "Ranged",
+      "en_US": "Ranged",
+      "es_ES": "A distancia",
+      "es_MX": "A distancia",
+      "fr_FR": "À distance",
+      "it_IT": "A distanza",
+      "ko_KR": "원거리 장비",
+      "pt_BR": "Longo alcance",
+      "ru_RU": "Дальний бой",
+      "zh_CN": "远程",
+      "zh_TW": "遠程"
+    },
+    "type": "RANGEDRIGHT"
+  },
+  "is_equippable": true,
+  "is_stackable": false,
+  "item_class": {
+    "id": 2,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/item-class/2?namespace=static-1.60.1_70399-forever-eu"
+    },
+    "name": {
+      "de_DE": "Waffe",
+      "en_GB": "Weapon",
+      "en_US": "Weapon",
+      "es_ES": "Arma",
+      "es_MX": "Arma",
+      "fr_FR": "Arme",
+      "it_IT": "Armi",
+      "ko_KR": "무기",
+      "pt_BR": "Arma",
+      "ru_RU": "Оружие",
+      "zh_CN": "武器",
+      "zh_TW": "武器"
+    }
+  },
+  "item_subclass": {
+    "id": 3,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/item-class/2/item-subclass/3?namespace=static-1.60.1_70399-forever-eu"
+    },
+    "name": {
+      "de_DE": "Schusswaffe",
+      "en_GB": "Gun",
+      "en_US": "Gun",
+      "es_ES": "Arma de fuego",
+      "es_MX": "Arma de fuego",
+      "fr_FR": "Arme à feu",
+      "it_IT": "Arma da fuoco",
+      "ko_KR": "총",
+      "pt_BR": "Arma de fogo",
+      "ru_RU": "Огнестрельное",
+      "zh_CN": "枪械",
+      "zh_TW": "槍械"
+    }
+  },
+  "level": 31,
+  "max_count": 0,
+  "media": {
+    "id": 3041,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/media/item/3041?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "name": {
+    "de_DE": "Donnerbüchse \"Magierauge\"",
+    "en_GB": "\"Mage-Eye\" Blunderbuss",
+    "en_US": "\"Mage-Eye\" Blunderbuss",
+    "es_ES": "Trabuco \"Ojo de mago\"",
+    "es_MX": "Trabuco \"Ojo de mago\"",
+    "fr_FR": "Tromblon \"Oeil du mage\"",
+    "it_IT": "Schioppo \"Occhio Magico\"",
+    "ko_KR": "\"백발백중\" 나팔총",
+    "pt_BR": "Bacamarte \"Olho de Mago\"",
+    "ru_RU": "Мушкетон \"Глаз мага\"",
+    "zh_CN": "“法师之眼”大口径火枪",
+    "zh_TW": "「法師之眼」大口徑火槍"
+  },
+  "preview_item": {
+    "binding": {
+      "name": {
+        "de_DE": "Wird beim Anlegen gebunden",
+        "en_GB": "Binds when equipped",
+        "en_US": "Binds when equipped",
+        "es_ES": "Se liga al equiparlo",
+        "es_MX": "Se liga al equiparlo",
+        "fr_FR": "Lié quand équipé",
+        "it_IT": "Si vincola all'equipaggiamento",
+        "ko_KR": "착용 시 귀속",
+        "pt_BR": "Vincula-se quando equipado",
+        "ru_RU": "Становится персональным при надевании",
+        "zh_CN": "装备后绑定",
+        "zh_TW": "裝備後綁定"
+      },
+      "type": "ON_EQUIP"
+    },
+    "durability": {
+      "display_string": {
+        "de_DE": "Haltbarkeit 65 / 65",
+        "en_GB": "Durability 65 / 65",
+        "en_US": "Durability 65 / 65",
+        "es_ES": "Durabilidad 65 / 65",
+        "es_MX": "Durabilidad 65 / 65",
+        "fr_FR": "Durabilité 65 / 65",
+        "it_IT": "Integrità 65/65",
+        "ko_KR": "내구도 65 / 65",
+        "pt_BR": "Durabilidade 65 / 65",
+        "ru_RU": "Прочность: 65 / 65",
+        "zh_CN": "耐久度 65 / 65",
+        "zh_TW": "耐久度 65 / 65"
+      },
+      "value": 65
+    },
+    "inventory_type": {
+      "name": {
+        "de_DE": "Distanz",
+        "en_GB": "Ranged",
+        "en_US": "Ranged",
+        "es_ES": "A distancia",
+        "es_MX": "A distancia",
+        "fr_FR": "À distance",
+        "it_IT": "A distanza",
+        "ko_KR": "원거리 장비",
+        "pt_BR": "Longo alcance",
+        "ru_RU": "Дальний бой",
+        "zh_CN": "远程",
+        "zh_TW": "遠程"
+      },
+      "type": "RANGEDRIGHT"
+    },
+    "item": {
+      "id": 3041,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/item/3041?namespace=static-1.60.1_70399-forever-eu"
+      }
+    },
+    "item_class": {
+      "id": 2,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/item-class/2?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Waffe",
+        "en_GB": "Weapon",
+        "en_US": "Weapon",
+        "es_ES": "Arma",
+        "es_MX": "Arma",
+        "fr_FR": "Arme",
+        "it_IT": "Armi",
+        "ko_KR": "무기",
+        "pt_BR": "Arma",
+        "ru_RU": "Оружие",
+        "zh_CN": "武器",
+        "zh_TW": "武器"
+      }
+    },
+    "item_subclass": {
+      "id": 3,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/item-class/2/item-subclass/3?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Schusswaffe",
+        "en_GB": "Gun",
+        "en_US": "Gun",
+        "es_ES": "Arma de fuego",
+        "es_MX": "Arma de fuego",
+        "fr_FR": "Arme à feu",
+        "it_IT": "Arma da fuoco",
+        "ko_KR": "총",
+        "pt_BR": "Arma de fogo",
+        "ru_RU": "Огнестрельное",
+        "zh_CN": "枪械",
+        "zh_TW": "槍械"
+      }
+    },
+    "media": {
+      "id": 3041,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/media/item/3041?namespace=static-1.60.1_70399-forever-eu"
+      }
+    },
+    "name": {
+      "de_DE": "Donnerbüchse \"Magierauge\"",
+      "en_GB": "\"Mage-Eye\" Blunderbuss",
+      "en_US": "\"Mage-Eye\" Blunderbuss",
+      "es_ES": "Trabuco \"Ojo de mago\"",
+      "es_MX": "Trabuco \"Ojo de mago\"",
+      "fr_FR": "Tromblon \"Oeil du mage\"",
+      "it_IT": "Schioppo \"Occhio Magico\"",
+      "ko_KR": "\"백발백중\" 나팔총",
+      "pt_BR": "Bacamarte \"Olho de Mago\"",
+      "ru_RU": "Мушкетон \"Глаз мага\"",
+      "zh_CN": "“法师之眼”大口径火枪",
+      "zh_TW": "「法師之眼」大口徑火槍"
+    },
+    "quality": {
+      "name": {
+        "de_DE": "Selten",
+        "en_GB": "Uncommon",
+        "en_US": "Uncommon",
+        "es_ES": "No común",
+        "es_MX": "Inusual",
+        "fr_FR": "Inhabituel",
+        "it_IT": "Pregiato",
+        "ko_KR": "고급",
+        "pt_BR": "Incomum",
+        "ru_RU": "Необычное",
+        "zh_CN": "优秀",
+        "zh_TW": "優秀"
+      },
+      "type": "UNCOMMON"
+    },
+    "requirements": {
+      "level": {
+        "display_string": {
+          "de_DE": "Benötigt Stufe 26",
+          "en_GB": "Requires Level 26",
+          "en_US": "Requires Level 26",
+          "es_ES": "Necesitas ser de nivel 26",
+          "es_MX": "Necesitas ser de nivel 26",
+          "fr_FR": "Niveau 26 requis",
+          "it_IT": "Richiede il livello 26",
+          "ko_KR": "최소 요구 레벨 26",
+          "pt_BR": "Requer o Nível 26",
+          "ru_RU": "Требуется 26-й уровень",
+          "zh_CN": "需要等级 26",
+          "zh_TW": "需要等級 26"
+        },
+        "value": 26
+      }
+    },
+    "sell_price": {
+      "display_strings": {
+        "copper": {
+          "de_DE": "69",
+          "en_GB": "69",
+          "en_US": "69",
+          "es_ES": "69",
+          "es_MX": "69",
+          "fr_FR": "69",
+          "it_IT": "69",
+          "ko_KR": "69",
+          "pt_BR": "69",
+          "ru_RU": "69",
+          "zh_CN": "69",
+          "zh_TW": "69"
+        },
+        "gold": {
+          "de_DE": "0",
+          "en_GB": "0",
+          "en_US": "0",
+          "es_ES": "0",
+          "es_MX": "0",
+          "fr_FR": "0",
+          "it_IT": "0",
+          "ko_KR": "0",
+          "pt_BR": "0",
+          "ru_RU": "0",
+          "zh_CN": "0",
+          "zh_TW": "0"
+        },
+        "header": {
+          "de_DE": "Verkaufspreis:",
+          "en_GB": "Sell Price:",
+          "en_US": "Sell Price:",
+          "es_ES": "Precio de venta:",
+          "es_MX": "Precio de venta:",
+          "fr_FR": "Prix de vente :",
+          "it_IT": "Prezzo di vendita:",
+          "ko_KR": "판매 가격:",
+          "pt_BR": "Preço de Venda:",
+          "ru_RU": "Цена продажи:",
+          "zh_CN": "卖价:",
+          "zh_TW": "售價:"
+        },
+        "silver": {
+          "de_DE": "37",
+          "en_GB": "37",
+          "en_US": "37",
+          "es_ES": "37",
+          "es_MX": "37",
+          "fr_FR": "37",
+          "it_IT": "37",
+          "ko_KR": "37",
+          "pt_BR": "37",
+          "ru_RU": "37",
+          "zh_CN": "37",
+          "zh_TW": "37"
+        }
+      },
+      "value": 3769
+    },
+    "stats": [
+      {
+        "display": {
+          "color": {
+            "a": 1.0,
+            "b": 255,
+            "g": 255,
+            "r": 255
+          },
+          "display_string": {
+            "de_DE": "+4 Beweglichkeit",
+            "en_GB": "+4 Agility",
+            "en_US": "+4 Agility",
+            "es_ES": "+4 agilidad",
+            "es_MX": "+4 Agilidad",
+            "fr_FR": "+4 Agilité",
+            "it_IT": "+4 Agilità",
+            "ko_KR": "민첩성 +4",
+            "pt_BR": "+4 Agilidade",
+            "ru_RU": "+4 к ловкости",
+            "zh_CN": "+4 敏捷",
+            "zh_TW": "+4敏捷"
+          }
+        },
+        "type": {
+          "name": {
+            "de_DE": "Beweglichkeit",
+            "en_GB": "Agility",
+            "en_US": "Agility",
+            "es_ES": "agilidad",
+            "es_MX": "Agilidad",
+            "fr_FR": "Agilité",
+            "it_IT": "Agilità",
+            "ko_KR": "민첩성",
+            "pt_BR": "Agilidade",
+            "ru_RU": "к ловкости",
+            "zh_CN": "敏捷",
+            "zh_TW": "敏捷"
+          },
+          "type": "AGILITY"
+        },
+        "value": 4
+      }
+    ],
+    "weapon": {
+      "attack_speed": {
+        "display_string": {
+          "de_DE": "Tempo 2,80",
+          "en_GB": "Speed 2.80",
+          "en_US": "Speed 2.80",
+          "es_ES": "Velocidad 2,80",
+          "es_MX": "Velocidad 2.80",
+          "fr_FR": "Vitesse 2,80",
+          "it_IT": "Velocità 2,80",
+          "ko_KR": "속도 2.80",
+          "pt_BR": "Velocidade 2,80",
+          "ru_RU": "Скорость 2,80",
+          "zh_CN": "速度 2.80",
+          "zh_TW": "速度 2.80"
+        },
+        "value": 2800
+      },
+      "damage": {
+        "damage_class": {
+          "name": {
+            "de_DE": "Körperlich",
+            "en_GB": "Physical",
+            "en_US": "Physical",
+            "es_ES": "Físico",
+            "es_MX": "Físico",
+            "fr_FR": "Physique",
+            "it_IT": "Fisico",
+            "ko_KR": "물리",
+            "pt_BR": "Físico",
+            "ru_RU": "физический",
+            "zh_CN": "物理",
+            "zh_TW": "物理"
+          },
+          "type": "PHYSICAL"
+        },
+        "display_string": {
+          "de_DE": "24 - 46 Schaden",
+          "en_GB": "24 - 46 Damage",
+          "en_US": "24 - 46 Damage",
+          "es_ES": "24 - 46 Daño",
+          "es_MX": "24 - 46 p. de daño",
+          "fr_FR": "Dégâts : 24 - 46",
+          "it_IT": "24 - 46 Danni",
+          "ko_KR": "공격력 24 - 46",
+          "pt_BR": "24 - 46 de dano",
+          "ru_RU": "Урон: 24-46",
+          "zh_CN": "24 - 46伤害",
+          "zh_TW": "24 - 46傷害"
+        },
+        "max_value": 46,
+        "min_value": 24
+      },
+      "dps": {
+        "display_string": {
+          "de_DE": "(12,5 Schaden pro Sekunde)",
+          "en_GB": "(12.5 damage per second)",
+          "en_US": "(12.5 damage per second)",
+          "es_ES": "(12,5 daño por segundo)",
+          "es_MX": "(12.5 p. de daño por segundo)",
+          "fr_FR": "(12,5 dégâts par seconde)",
+          "it_IT": "(12,5 danni per secondo)",
+          "ko_KR": "(초당 공격력 12.5)",
+          "pt_BR": "(12,5 de dano por segundo)",
+          "ru_RU": "(12,5 ед. урона в секунду)",
+          "zh_CN": "（每秒伤害12.5）",
+          "zh_TW": "（每秒傷害12.5）"
+        },
+        "value": 12.499999
+      }
+    }
+  },
+  "purchase_price": 18846,
+  "purchase_quantity": 1,
+  "quality": {
+    "name": {
+      "de_DE": "Selten",
+      "en_GB": "Uncommon",
+      "en_US": "Uncommon",
+      "es_ES": "No común",
+      "es_MX": "Inusual",
+      "fr_FR": "Inhabituel",
+      "it_IT": "Pregiato",
+      "ko_KR": "고급",
+      "pt_BR": "Incomum",
+      "ru_RU": "Необычное",
+      "zh_CN": "优秀",
+      "zh_TW": "優秀"
+    },
+    "type": "UNCOMMON"
+  },
+  "required_level": 26,
+  "sell_price": 3769
+}

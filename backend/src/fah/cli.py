@@ -103,6 +103,96 @@ def _cmd_maintenance(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_items_backfill(args: argparse.Namespace) -> int:
+    import httpx
+    import orjson
+
+    from fah.blizzard import BlizzardClient
+    from fah.db import connect
+    from fah.db.jobs import job
+    from fah.db.migrate import migrate
+    from fah.metadata import job as metadata
+    from fah.metadata.coverage import coverage, render
+    from fah.metadata.wowhead import WowheadClient
+
+    settings = load_settings()
+    settings.require_blizzard()
+    with (
+        connect(settings) as conn,
+        BlizzardClient.from_settings(settings) as client,
+        WowheadClient() as wowhead,
+        httpx.Client(timeout=20.0, follow_redirects=True) as http,
+    ):
+        migrate(conn)
+        if args.vendors:
+            from fah.metadata import vendor
+
+            print(orjson.dumps(vendor.load(conn, client)).decode())
+        print(f"queue: {metadata.queue_size(conn):,} items due")
+        budget = metadata.Budget(blizzard=args.max_blizzard, wowhead=args.max_wowhead)
+        with job(conn, "metadata") as jr:
+            jr.detail = metadata.run(
+                conn, client, wowhead, http, settings.data_dir / "icons", budget
+            )
+        print(orjson.dumps(jr.detail, option=orjson.OPT_INDENT_2).decode())
+        print(render(coverage(conn)))
+    return 0
+
+
+def _cmd_items_show(args: argparse.Namespace) -> int:
+    import orjson
+
+    from fah.db import connect
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        cur = conn.execute(
+            "SELECT item_id, name, quality, class_name, subclass_name, item_level,"
+            " required_level, inventory_type, vendor_sell, vendor_list_price,"
+            " purchase_quantity, max_stack, is_stackable, is_commodity, icon, icon_status,"
+            " source, status, first_seen, fetched_at, retry_at FROM item WHERE item_id = %s",
+            (args.id,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            print(f"item {args.id} not seen")
+            return 1
+        names = [d.name for d in cur.description or []]
+        data = dict(zip(names, row, strict=True))
+        data["vendor_item"] = conn.execute(
+            "SELECT price, note FROM vendor_item WHERE item_id = %s", (args.id,)
+        ).fetchone()
+        data["skus"] = conn.execute(
+            "SELECT sku_id, bonus_key, suffix_name FROM sku WHERE item_id = %s ORDER BY sku_id",
+            (args.id,),
+        ).fetchall()
+        if args.raw:
+            data["raw"] = conn.execute(
+                "SELECT raw FROM item WHERE item_id = %s", (args.id,)
+            ).fetchone()
+    print(orjson.dumps(data, option=orjson.OPT_INDENT_2, default=str).decode())
+    return 0
+
+
+def _cmd_items_coverage(args: argparse.Namespace) -> int:
+    import orjson
+
+    from fah.db import connect
+    from fah.metadata.coverage import coverage, diagnostic_d3, render
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        cov = coverage(conn)
+        cov["d3"] = diagnostic_d3(conn, record=False)
+    if args.json:
+        print(orjson.dumps(cov, option=orjson.OPT_INDENT_2).decode())
+    else:
+        print(render(cov))
+        d3 = cov["d3"]["n_in_both"]
+        print(f"D3 items in both streams now: {d3 or 'none'}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="fah", description="Forever AH Trader")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
@@ -132,6 +222,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("maintenance", help="run the daily maintenance job now")
     p.set_defaults(func=_cmd_maintenance)
+
+    items = sub.add_parser("items", help="item metadata").add_subparsers(
+        dest="items_command", required=True
+    )
+    p = items.add_parser("backfill", help="drain the metadata queue now (no hourly caps)")
+    p.add_argument("--max-blizzard", type=int, default=100_000)
+    p.add_argument("--max-wowhead", type=int, default=10_000)
+    p.add_argument("--vendors", action="store_true", help="load vendor_items.yaml first")
+    p.set_defaults(func=_cmd_items_backfill)
+    p = items.add_parser("show", help="one item's metadata, skus and vendor price")
+    p.add_argument("id", type=int)
+    p.add_argument("--raw", action="store_true", help="include the stored API document")
+    p.set_defaults(func=_cmd_items_show)
+    p = items.add_parser("coverage", help="share of skus and listed quantity with metadata")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=_cmd_items_coverage)
     return parser
 
 
@@ -143,6 +249,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
     logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if not args.verbose:
+        # One line per request would flood the worker log (metadata makes thousands).
+        logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
         result: int = args.func(args)
     except ConfigError as exc:

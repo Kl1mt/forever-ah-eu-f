@@ -15,6 +15,7 @@ import psycopg
 from fah.collector import archive
 from fah.config import Settings
 from fah.db.jobs import job, record_diagnostic
+from fah.metadata.coverage import diagnostic_d3
 
 log = logging.getLogger(__name__)
 
@@ -95,6 +96,7 @@ def run_daily(
         detail["prune_json"] = archive.prune(root, "json", archive.RAW_JSON_RETENTION_DAYS, now)
         detail["prune_norm"] = archive.prune(root, "norm", settings.raw_retention_days, now)
         detail["hourly_retention"] = apply_hourly_retention(conn, settings.hourly_retention_days)
+        detail["d3"] = diagnostic_d3(conn)["n_in_both"]
         for t in ("snapshot", "sku", "item", "book_level"):
             conn.execute(f"VACUUM (ANALYZE) {t}")
         conn.execute("ANALYZE sku_hour")

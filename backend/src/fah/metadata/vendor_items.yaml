@@ -1,0 +1,50 @@
+# Items vendors sell in unlimited supply (spec 01 section 6). One entry per item, by
+# exact English name. `price` (copper per unit) overrides the API's list price;
+# `note` is free text. Limited-supply vendor items do not belong here.
+#
+# P03 checked the API's list prices (purchase_price / purchase_quantity) against the
+# sell prices of the API and of Wowhead tooltips: see STATUS.md. No override is needed.
+# P09 corrects this list against the reagents recipes actually use.
+# Left out until checked in game: Coal, Flask of Oil, Orange Dye, Pink Dye (supply or
+# availability not certain).
+
+items:
+  # Alchemy vials (bought in fives; the price is per vial)
+  - name: Empty Vial
+  - name: Leaded Vial
+  - name: Crystal Vial
+  - name: Imbued Vial
+  # Thread
+  - name: Coarse Thread
+  - name: Fine Thread
+  - name: Silken Thread
+  - name: Heavy Silken Thread
+  - name: Rune Thread
+  # Flux
+  - name: Weak Flux
+  - name: Strong Flux
+  # Dyes
+  - name: Red Dye
+  - name: Blue Dye
+  - name: Green Dye
+  - name: Gray Dye
+  - name: Yellow Dye
+  - name: Black Dye
+  - name: Purple Dye
+  # Leatherworking
+  - name: Salt
+  # Cooking
+  - name: Mild Spices
+  - name: Hot Spices
+  - name: Soothing Spices
+  - name: Ice Cold Milk
+  - name: Refreshing Spring Water
+  # Enchanting and engineering supplies
+  - name: Simple Wood
+  - name: Copper Rod
+  - name: Wooden Stock
+  # Fishing
+  - name: Shiny Bauble
+  - name: Nightcrawlers
+  - name: Bright Baubles
+  - name: Aquadynamic Fish Attractor

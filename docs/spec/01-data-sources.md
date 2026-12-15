@@ -106,20 +106,31 @@ The normalizer validates every snapshot:
 ## 5. Item metadata
 
 Queue-driven: every item id seen in a snapshot that has no `item` row, or whose row is
-older than 30 days, is queued. A metadata job drains the queue.
+older than 30 days, is queued. A metadata job drains the queue. (P03: the queue is the
+`item` table itself: due when `status='pending'`, when `retry_at` has passed, or when
+`fetched_at` is older than 30 days; most listed items first, by auctions in `book_level`.)
+The worker runs the job in the gap before its next poll, at most 2,000 Blizzard and 600
+Wowhead calls per clock hour, and stops 30 s before the poll, so the pipeline is never
+delayed. `fah items backfill` drains the queue at once, without the hourly caps.
 
 1. **Blizzard** `GET /data/wow/item/{id}`. On 200 store name (all locales), quality,
    class and subclass ids and names, item level, required level, inventory type,
    `sell_price` as `vendor_sell`, `purchase_price` as `vendor_list_price`, stackability,
-   and the raw JSON. `source='blizzard'`.
+   and the raw JSON. `source='blizzard'`. The API has no stack size (`max_count` is the
+   unique-equip count), so `max_stack` stays NULL for these items; `is_stackable` is kept.
+   Quality types map to Wowhead's numbers (POOR 0 ... LEGENDARY 5, ARTIFACT 6, HEIRLOOM 7).
 2. **Wowhead**, only when Blizzard answers 404:
    `GET https://nether.wowhead.com/forever/tooltip/item/{id}` with a plain generic
    `User-Agent`, at most one request per second, no retries beyond two. Parse `name`,
    `quality` (0 POOR, 1 COMMON, 2 UNCOMMON, 3 RARE, 4 EPIC, 5 LEGENDARY), `icon`, and
    from the tooltip HTML the sell price (`whtt-sellprice`: gold x 10000 + silver x 100 +
    copper; absent div means `vendor_sell` unknown, stored as NULL, not 0) and
-   `Max Stack: N`. Class and subclass stay NULL. `source='wowhead'`.
-3. Both fail: store `status='unknown'`, retry after 7 days. The UI shows `Item #id`.
+   `Max Stack: N`. Only the **first** sell-price div counts: a recipe's tooltip carries the
+   crafted item's tooltip, with its own sell price, after it. Class and subclass stay
+   NULL. `source='wowhead'`.
+3. Both answer 404: store `status='unknown'`, retry after 7 days. The UI shows `Item #id`.
+   A transport or server failure (after the client's retries) leaves the row as it was and
+   retries after an hour (`retry_at`).
 
 Rules:
 
@@ -127,9 +138,20 @@ Rules:
   must treat NULL as "cannot compute" (spec 05).
 - Icons: download once to `data/icons/{icon}.jpg` from the Blizzard media URL or
   `https://wow.zamimg.com/images/wow/icons/medium/{icon}.jpg`; the API serves them locally.
-- Suffix names for `bonus_key` (spec 03): Wowhead tooltip with the bonus applied if a
-  working URL form is found in P03; otherwise the UI shows `Name (#bonus)`. A manual map
-  `backend/src/fah/metadata/suffixes.yaml` can name frequent bonus ids.
+  Blizzard media (`GET /data/wow/media/item/{id}`) names icons by file data id
+  (`render.worldofwarcraft.com/forever-eu/icons/56/{file_data_id}.jpg`), so a Blizzard
+  item's `icon` is that number and a Wowhead item's is the Wowhead name; the two never
+  clash. `item.icon_status` is NULL (to do), `ok` or `missing`; a missing icon is shown as
+  `data/icons/placeholder.jpg` (Wowhead's `inv_misc_questionmark`).
+- Suffix names for `bonus_key` (spec 03): the Wowhead tooltip applies a bonus with
+  `?bonus=ID[:ID...]` and then shows the suffixed name in its bold title (P03:
+  `14176?bonus=12742` is "Watcher's Boots of Frost Protection"). The suffix depends on the
+  bonus only (12742 gives "of Frost Protection" on three different items), so one tooltip
+  per bonus key, for any item carrying it, names every sku with that key. Results go to
+  `bonus_suffix`, then `sku.suffix_name` is copied from it. A key whose tooltip shows no
+  suffix is `none` (the UI shows the plain name); a 404 or failure is retried after 7
+  days, and meanwhile the UI shows `Name (#bonus)`. Rows with `source='manual'` (none
+  yet) are never overwritten.
 - Whether an item is a commodity is not metadata: it is observed (the item appears in the
   commodities stream) and stored in `item.is_commodity`.
 
@@ -139,10 +161,16 @@ The API cannot say which items vendors sell. `backend/src/fah/metadata/vendor_it
 lists items with unlimited vendor supply, by exact English name, with an optional price
 override. Loader rules:
 
-- Resolve each name to exactly one item id; zero or several matches is a load error.
+- Resolve each name to exactly one item id; zero or several matches is a load error and
+  nothing is changed. Names resolve through Blizzard's item search
+  (`GET /data/wow/search/item?name.en_US=...`, all pages, exact English name only), which
+  covers items that never reach the auction house; each resolved item's metadata is
+  stored in `item` like any other. The worker loads the list at start; `fah items
+  backfill --vendors` loads it by hand.
 - Price = override if given, else the item's `vendor_list_price` divided by
-  `purchase_quantity`. P03 checks ten entries against Wowhead tooltips by hand and records
-  the result; if list prices prove unreliable, every entry needs an override.
+  `purchase_quantity`, rounded half up (the list price is for a bundle of
+  `purchase_quantity`, e.g. Empty Vial 20 for 5, so 4 each). P03 checked ten entries: the
+  result is in STATUS.md (list prices are trustworthy; no override needed).
 - Limited-supply vendor items are not listed (their supply is not dependable).
 - The UI marks vendor-sourced costs so the user can report a wrong entry.
 
