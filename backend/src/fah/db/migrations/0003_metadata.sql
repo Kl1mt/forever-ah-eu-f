@@ -34,12 +34,20 @@ ALTER TABLE item ADD CONSTRAINT item_status_check
 CREATE INDEX item_due ON item (fetched_at) WHERE status = 'ok';
 CREATE INDEX item_name_lower ON item (lower(name));
 
--- Suffix names come from the Wowhead tooltip with `?bonus=` applied (P03 finding).
--- suffix_status: NULL to do (only skus with a bonus key), 'ok', 'none' (the tooltip
--- shows no suffix), 'failed' (retry after suffix_fetched_at + 7 days).
-ALTER TABLE sku
-    ADD COLUMN suffix_status     TEXT,
-    ADD COLUMN suffix_fetched_at timestamptz;
+-- Suffix names come from the Wowhead tooltip with `?bonus=` applied (P03 finding). The
+-- suffix depends on the bonus key only (12742 is 'of Frost Protection' on every item),
+-- so one tooltip per bonus key names every sku with that key; `sku.suffix_name` is
+-- copied from here. status: 'ok', 'none' (the tooltip shows no suffix), 'failed'
+-- (retry after 7 days). `suffixes.yaml` entries override (source 'manual').
+CREATE TABLE bonus_suffix (
+    bonus_key      TEXT PRIMARY KEY,
+    suffix_name    TEXT,
+    status         TEXT NOT NULL CHECK (status IN ('ok', 'none', 'failed')),
+    source         TEXT NOT NULL CHECK (source IN ('wowhead', 'manual')),
+    sample_item_id INT,
+    fetched_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX sku_bonus_key ON sku (bonus_key) WHERE bonus_key <> '';
 
 CREATE TABLE vendor_item (
     item_id INT PRIMARY KEY,

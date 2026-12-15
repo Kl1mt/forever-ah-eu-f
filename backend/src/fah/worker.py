@@ -11,18 +11,79 @@ from __future__ import annotations
 import logging
 import signal
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import FrameType
+
+import httpx
+import psycopg
 
 from fah.blizzard import BlizzardClient
 from fah.collector import maintenance
 from fah.collector.poller import SLOW_INTERVAL, newest_snapshots, next_poll_at, poll_all
 from fah.config import Settings
 from fah.db import connect
+from fah.db.jobs import job
 from fah.db.migrate import migrate
+from fah.metadata import job as metadata
+from fah.metadata.wowhead import WowheadClient
 
 log = logging.getLogger(__name__)
+
+
+# Metadata calls per clock hour (P03 task 6) and the gap kept before the next poll.
+BLIZZARD_PER_HOUR = 2000
+WOWHEAD_PER_HOUR = 600
+METADATA_MARGIN = timedelta(seconds=30)
+
+
+class HourlyCaps:
+    """Calls left in the current UTC hour."""
+
+    def __init__(self, blizzard: int = BLIZZARD_PER_HOUR, wowhead: int = WOWHEAD_PER_HOUR):
+        self.caps = (blizzard, wowhead)
+        self.hour: datetime | None = None
+        self.used = [0, 0]
+
+    def budget(self, now: datetime, deadline: datetime) -> metadata.Budget:
+        hour = now.replace(minute=0, second=0, microsecond=0)
+        if hour != self.hour:
+            self.hour, self.used = hour, [0, 0]
+        return metadata.Budget(
+            blizzard=self.caps[0] - self.used[0],
+            wowhead=self.caps[1] - self.used[1],
+            deadline=deadline,
+        )
+
+    def spend(self, detail: dict[str, int]) -> None:
+        self.used[0] += detail.get("blizzard_calls", 0)
+        self.used[1] += detail.get("wowhead_calls", 0)
+
+
+def run_metadata(
+    conn: psycopg.Connection,
+    client: BlizzardClient,
+    wowhead: WowheadClient,
+    http: httpx.Client,
+    settings: Settings,
+    caps: HourlyCaps,
+    deadline: datetime,
+    should_stop: Callable[[], bool],
+) -> None:
+    """Drain the metadata queue until the deadline or the hourly caps. Runs only in the
+    gap before the next poll, so the pipeline is never delayed."""
+    now = datetime.now(UTC)
+    if deadline - now < METADATA_MARGIN:
+        return
+    budget = caps.budget(now, deadline - METADATA_MARGIN)
+    if budget.blizzard <= 0:
+        return
+    with job(conn, "metadata") as jr:
+        jr.detail = metadata.run(
+            conn, client, wowhead, http, settings.data_dir / "icons", budget, should_stop
+        )
+    caps.spend(jr.detail)
 
 
 def heartbeat_path(settings: Settings) -> Path:
@@ -43,6 +104,16 @@ class Worker:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(datetime.now(UTC).isoformat())
 
+    def _load_vendors(self, client: BlizzardClient) -> None:
+        """Load `vendor_items.yaml` at start; a bad list is logged, not fatal."""
+        from fah.metadata import vendor
+
+        try:
+            with connect(self.settings) as conn:
+                vendor.load(conn, client)
+        except Exception:
+            log.exception("vendor list not loaded")
+
     def run(self, *, once: bool = False) -> int:
         s = self.settings
         s.require_blizzard()
@@ -53,7 +124,13 @@ class Worker:
         if applied:
             log.info("applied migrations %s", applied)
         root = s.data_dir / "raw"
-        with BlizzardClient.from_settings(s) as client:
+        caps = HourlyCaps()
+        with (
+            BlizzardClient.from_settings(s) as client,
+            WowheadClient() as wowhead,
+            httpx.Client(timeout=20.0, follow_redirects=True) as http,
+        ):
+            self._load_vendors(client)
             while not self.stop.is_set():
                 started = datetime.now(UTC)
                 next_at = started + SLOW_INTERVAL
@@ -74,6 +151,10 @@ class Worker:
                         ):
                             maintenance.run_daily(conn, s)
                         next_at = next_poll_at(started, newest_snapshots(conn, s.houses))
+                        if not self.stop.is_set():
+                            run_metadata(
+                                conn, client, wowhead, http, s, caps, next_at, self.stop.is_set
+                            )
                 except Exception:
                     # Failures are logged in job_run; the loop must survive them.
                     log.exception("worker cycle failed")
