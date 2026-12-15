@@ -102,7 +102,7 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
         </CardContent>
       </Card>
       <Card className="border-dashed">
-        <CardHeader>
+        <CardHeader className="pb-4">
           <CardTitle className="text-muted-foreground">Later</CardTitle>
           <CardDescription>Professions (P09) and the Discord webhook (P11) are added here by their phases.</CardDescription>
         </CardHeader>

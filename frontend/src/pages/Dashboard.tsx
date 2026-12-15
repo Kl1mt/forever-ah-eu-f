@@ -93,8 +93,8 @@ export function DashboardPage() {
           <CardContent>
             {s ? (
               <Stat
-                label="listed quantity with a name"
-                value={formatPct(s.coverage.share_qty_named, 2)}
+                label={s.coverage.share_qty_named != null ? 'listed quantity with a name' : 'skus with a name'}
+                value={formatPct(s.coverage.share_qty_named ?? s.coverage.share_skus_named, 2)}
                 sub={`${formatInt(s.coverage.items.total)} items, ${formatInt(s.coverage.skus)} skus, ${formatPct(s.coverage.share_skus_named)} named`}
               />
             ) : (
@@ -143,7 +143,25 @@ export function DashboardPage() {
         </CardHeader>
         <CardContent>
           {h ? (
-            <DataTable columns={streamColumns} data={h.streams} showFilter={false} pageSize={10} />
+            <>
+              <ul className="flex flex-col divide-y rounded-lg border md:hidden">
+                {h.streams.map((x) => (
+                  <li key={`${x.house_id}-${x.kind}`} className="flex flex-col gap-1 px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium">{streamName(x.house_id, x.kind)}</span>
+                      <SnapshotAge ts={x.latest_ts} label="" />
+                    </div>
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>
+                        {formatTime(x.latest_ts)} · {formatInt(x.n_rows ?? null)} rows
+                      </span>
+                      <NextExpected ts={x.next_expected_ts} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <DataTable className="hidden md:flex" columns={streamColumns} data={h.streams} showFilter={false} pageSize={10} />
+            </>
           ) : (
             <Skeleton className="h-48" />
           )}

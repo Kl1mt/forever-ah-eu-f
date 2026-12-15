@@ -14,7 +14,8 @@ export function SnapshotAge({ ts, label = 'data' }: { ts: string | null | undefi
   return (
     <Badge variant={fresh ? 'ok' : 'warn'} title={`snapshot ${formatTime(ts)}`}>
       <span className={fresh ? 'size-1.5 rounded-full bg-ok' : 'size-1.5 rounded-full bg-warn'} />
-      {label} {formatDuration(age)} old
+      {label ? `${label} ` : ''}
+      {formatDuration(age)} old
     </Badge>
   )
 }

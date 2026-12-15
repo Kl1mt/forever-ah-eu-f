@@ -13,10 +13,12 @@ export const QUALITY_CLASS: Record<string, string> = {
   HEIRLOOM: 'text-q-heirloom',
 }
 
-export const PLACEHOLDER_ICON = '/icons/placeholder.jpg'
+// Shipped with the frontend, so it works before the metadata job has written any icon.
+export const PLACEHOLDER_ICON = '/icon-placeholder.svg'
 
 /** An item with icon and quality colour, linking to its page (P06). `icon` is the file
- * name in data/icons (served at /icons); null shows the placeholder. */
+ * name in data/icons (served at /icons); null, or a file that fails to load, shows
+ * the placeholder. */
 export function ItemLink({
   skuId,
   name,
