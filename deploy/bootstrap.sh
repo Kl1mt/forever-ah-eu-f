@@ -22,8 +22,10 @@ say() { printf '\n==> %s\n' "$*"; }
 
 say "Base packages"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
-apt-get install -yq ca-certificates curl git gnupg openssl ufw unattended-upgrades
+# Automatic updates can hold the dpkg lock on a fresh system; every apt-get waits for it
+# (up to 15 minutes) instead of failing.
+apt-get -o DPkg::Lock::Timeout=900 update -q
+apt-get -o DPkg::Lock::Timeout=900 install -yq ca-certificates curl git gnupg openssl ufw unattended-upgrades
 
 say "Docker (from Docker's Debian repository)"
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
@@ -33,8 +35,8 @@ if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; t
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc]" \
         "https://download.docker.com/linux/debian ${VERSION_CODENAME} stable" \
         > /etc/apt/sources.list.d/docker.list
-    apt-get update -q
-    apt-get install -yq docker-ce docker-ce-cli containerd.io docker-buildx-plugin \
+    apt-get -o DPkg::Lock::Timeout=900 update -q
+    apt-get -o DPkg::Lock::Timeout=900 install -yq docker-ce docker-ce-cli containerd.io docker-buildx-plugin \
         docker-compose-plugin
 fi
 systemctl enable --now docker
@@ -63,8 +65,8 @@ if ! command -v tailscale >/dev/null; then
         -o /usr/share/keyrings/tailscale-archive-keyring.gpg
     curl -fsSL "https://pkgs.tailscale.com/stable/debian/${VERSION_CODENAME}.tailscale-keyring.list" \
         -o /etc/apt/sources.list.d/tailscale.list
-    apt-get update -q
-    apt-get install -yq tailscale
+    apt-get -o DPkg::Lock::Timeout=900 update -q
+    apt-get -o DPkg::Lock::Timeout=900 install -yq tailscale
 fi
 systemctl enable --now tailscaled
 if ! tailscale ip -4 >/dev/null 2>&1; then
