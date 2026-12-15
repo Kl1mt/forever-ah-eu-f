@@ -7,7 +7,8 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P01 Foundation and API verification
 - [x] P02 Collector, archive, price metrics, first deploy (PRs 3, 4, 5, 6); collector live
   on the VPS since 2026-12-15 13:26 UTC
-- [ ] P03 Item metadata and vendor data
+- [x] P03 Item metadata and vendor data (code done; VPS coverage report pending, see
+  hand-off)
 - [ ] P04 Listing lifecycle and inferred sales
 - [ ] P05 API, login, web shell, HTTPS
 - [ ] P06 Market and item pages
@@ -116,7 +117,17 @@ uv run fah status           # latest snapshot per stream, row counts, errors, di
 uv run fah maintenance      # run the daily job now
 ```
 
-On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`.
+Item metadata (P03). The worker does this by itself between polls; by hand:
+
+```bash
+uv run fah items backfill [--vendors]   # drain the metadata queue now (no hourly caps);
+                                        # --vendors first loads vendor_items.yaml
+uv run fah items show 3041 [--raw]      # one item: metadata, skus, suffixes, vendor price
+uv run fah items coverage [--json]      # share of skus and listed quantity named, by source; D3
+```
+
+On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`
+(or `... exec worker fah items coverage`).
 Deploy files and first install: `deploy/README.md`.
 CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQL 17.
 
@@ -203,6 +214,16 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P03: new dependency `pyyaml` (and `types-pyyaml` for mypy) for `vendor_items.yaml`.
+- P03: the metadata queue is the `item` table (status, `retry_at`, `fetched_at`), not a
+  separate `metadata_queue` table. Suffix names are cached per bonus key in a new table
+  `bonus_suffix` (spec 02 updated); no `suffixes.yaml` was needed (a URL form works).
+- P03: `item` gained `is_stackable`, `icon_status`, `retry_at`; vendor items are resolved
+  through Blizzard's item search and stored in `item` even if never listed (their
+  `first_seen` is the load time). Specs 01 and 02 updated.
+- P03: a new `--vendors` flag on `fah items backfill`; the worker loads the vendor list at
+  start. httpx request logging is now WARNING unless `-v` (it would log every call).
 
 - P02: Tailscale replaces the public ports 22, 80, 443 of spec 10 (user request);
   `bootstrap.sh` installs it and the firewall admits only `tailscale0`. Spec 10 updated.
