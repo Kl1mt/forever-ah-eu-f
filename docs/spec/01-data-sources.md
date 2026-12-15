@@ -56,10 +56,14 @@ Every accepted snapshot is written before any processing:
   Kept 3 days (schema-drift debugging).
 - `data/raw/norm/{house}/{kind}/{YYYY-MM-DD}/{HHMMSS}.parquet` — normalized rows
   (spec 03 section 1), zstd level 9, sorted by `item_id, bonus_key, unit_price`.
-  Kept `RAW_RETENTION_DAYS` (default 60; about 0.2 GB per day for six streams, to be
-  measured in P02).
+  Kept `RAW_RETENTION_DAYS` (default 60; measured in P02: 2.9 MB per hour, 70 MB per day
+  for six streams). The raw JSON is zstd level 6, 5.6 MB per hour. Paths use the UTC date
+  and time of `Last-Modified`.
 
 Files are written to a temporary name and renamed, so a crash never leaves a partial file.
+A snapshot found in the archive but not in the database (a crash between archive and
+commit) is processed from the archive at the start of the stream's next poll; the newest
+archived time, not only the newest processed one, is sent as `If-Modified-Since`.
 The pipeline can be replayed from the normalized archive (`fah replay`, spec 04 section 7).
 
 ## 4. Drift
