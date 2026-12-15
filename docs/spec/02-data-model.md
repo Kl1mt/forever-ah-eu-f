@@ -1,8 +1,10 @@
 # Spec 02 — Data model
 
 PostgreSQL 17. Plain SQL migrations in `backend/src/fah/db/migrations/NNNN_name.sql`,
-applied in order by `fah migrate`, recorded in `schema_migrations(version, applied_at)`.
-A migration is never edited after it is merged; changes are new migrations.
+applied in order by `fah migrate`, each in its own transaction, recorded in
+`schema_migrations(version, name, checksum, applied_at)`. A migration is never edited after
+it is merged; changes are new migrations. The runner refuses to continue if an applied
+migration's SHA-256 checksum no longer matches its file.
 
 Conventions: money `BIGINT` copper; time `timestamptz` (UTC); quantities `INT` (sums
 `BIGINT`); ids `INT` unless noted. Each phase adds its own tables; this file lists them all
