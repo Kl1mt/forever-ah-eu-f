@@ -1,0 +1,76 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://eu.api.blizzard.com/data/wow/recipe/1631?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "crafted_item": {
+    "id": 2862,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/item/2862?namespace=static-1.60.1_70399-forever-eu"
+    },
+    "name": {
+      "de_DE": "Rauer Wetzstein",
+      "en_GB": "Rough Sharpening Stone",
+      "en_US": "Rough Sharpening Stone",
+      "es_ES": "Piedra de afilar férrea",
+      "es_MX": "Piedra de afilar férrea",
+      "fr_FR": "Pierre à aiguiser brute",
+      "it_IT": "Pietra da Affilatura Grezza",
+      "ko_KR": "조잡한 숫돌",
+      "pt_BR": "Pedra de Afiar Rústica",
+      "ru_RU": "Грубое точило",
+      "zh_CN": "劣质磨刀石",
+      "zh_TW": "劣質磨刀石"
+    }
+  },
+  "crafted_quantity": {
+    "value": 1.0
+  },
+  "id": 1631,
+  "media": {
+    "id": 1631,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/media/recipe/1631?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "name": {
+    "de_DE": "Rauer Wetzstein",
+    "en_GB": "Rough Sharpening Stone",
+    "en_US": "Rough Sharpening Stone",
+    "es_ES": "Piedra de afilar férrea",
+    "es_MX": "Piedra de afilar férrea",
+    "fr_FR": "Pierre à aiguiser brute",
+    "it_IT": "Pietra da Affilatura Grezza",
+    "ko_KR": "조잡한 숫돌",
+    "pt_BR": "Pedra de Afiar Rústica",
+    "ru_RU": "Грубое точило",
+    "zh_CN": "劣质磨刀石",
+    "zh_TW": "劣質磨刀石"
+  },
+  "reagents": [
+    {
+      "quantity": 1,
+      "reagent": {
+        "id": 2835,
+        "key": {
+          "href": "https://eu.api.blizzard.com/data/wow/item/2835?namespace=static-1.60.1_70399-forever-eu"
+        },
+        "name": {
+          "de_DE": "Rauer Stein",
+          "en_GB": "Rough Stone",
+          "en_US": "Rough Stone",
+          "es_ES": "Piedra basta",
+          "es_MX": "Piedra férrea",
+          "fr_FR": "Pierre brute",
+          "it_IT": "Pietra Grezza",
+          "ko_KR": "작은 암석",
+          "pt_BR": "Pedra Rústica",
+          "ru_RU": "Грубый камень",
+          "zh_CN": "劣质的石头",
+          "zh_TW": "劣質的石頭"
+        }
+      }
+    }
+  ]
+}

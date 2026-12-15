@@ -1,0 +1,81 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://eu.api.blizzard.com/data/wow/profession/164?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "description": {
+    "de_DE": "Eine hohe Schmiedefertigkeit ermöglicht es Euch höherstufigere Schmiedepläne zu benutzen. Pläne könnt Ihr bei Lehrern überall in der Welt erwerben. Tote Gegner hinterlassen manchmal Schmiedepläne oder Ihr erhaltet sie als Questbelohnung.",
+    "en_GB": "Higher smithing skill allows you to learn higher level smithing plans.  Blacksmithing plans can be found on trainers around the world as well as from quests and monsters.",
+    "en_US": "Higher smithing skill allows you to learn higher level smithing plans.  Blacksmithing plans can be found on trainers around the world as well as from quests and monsters.",
+    "es_ES": "Con un nivel alto de habilidad en herrería, podrás aprender mejores diseños de herrería. Visita a los instructores dispersos por el mundo, completa misiones y derrota a los monstruos para conseguirlos.",
+    "es_MX": "Con un nivel alto de habilidad en herrería, podrás aprender mejores diseños de herrería. Visita a los instructores dispersos por el mundo, completa misiones y derrota a los monstruos para conseguirlos.",
+    "fr_FR": "Un plus haut score dans la compétence forge vous permet d’apprendre des recettes plus difficiles. Les plans pour forgerons se trouvent dans le monde entier auprès de maîtres aussi bien qu’en recompense de quêtes ou qu’en butin de monstres.",
+    "it_IT": "Una maggiore competenza in forgiatura permette di apprendere progetti di livello superiore. I progetti possono essere acquistati da venditori o istruttori in giro per il mondo o essere ottenuti attraverso missioni o uccidendo mostri.",
+    "ko_KR": "대장기술 숙련도가 올라갈수록 고레벨의 대장기술 도면을 배울 수 있습니다. 도면은 전문 대장장이나 퀘스트를 통해 배우거나 몬스터에게서 얻을 수 있습니다.",
+    "pt_BR": "Um alto nível na perícia ferraria permite aprender instruções de nível mais alto. As instruções podem ser aprendidas ou compradas dos instrutores de ferraria espalhados pelo mundo, bem como saqueadas de monstros e obtidas como recompensa de missões.",
+    "ru_RU": "Чем лучше развит этот навык, тем более сложные кузнечные чертежи вы можете использовать. Чертежи можно найти у учителей, а также получить в качестве добычи или награды.",
+    "zh_CN": "高级的锻造技能使你可以学习高级的锻造设计图。你可以在训练师那里学习新的设计图，也可以通过完成任务或杀死怪物获得新的设计图。",
+    "zh_TW": "高級的鍛造技能使你可以學習高級的鍛造設計圖。你可以在訓練師那裡學習新的設計圖，也可以通過完成任務或殺死怪物獲得新的設計圖。"
+  },
+  "id": 164,
+  "media": {
+    "id": 164,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/media/profession/164?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "name": {
+    "de_DE": "Schmiedekunst",
+    "en_GB": "Blacksmithing",
+    "en_US": "Blacksmithing",
+    "es_ES": "Herrería",
+    "es_MX": "Herrería",
+    "fr_FR": "Forge",
+    "it_IT": "Forgiatura",
+    "ko_KR": "대장기술",
+    "pt_BR": "Ferraria",
+    "ru_RU": "Кузнечное дело",
+    "zh_CN": "锻造",
+    "zh_TW": "鍛造"
+  },
+  "skill_tiers": [
+    {
+      "id": 2938,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/164/skill-tier/2938?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Schmiedekunst",
+        "en_GB": "Blacksmithing",
+        "en_US": "Blacksmithing",
+        "es_ES": "Herrería",
+        "es_MX": "Herrería",
+        "fr_FR": "Forge",
+        "it_IT": "Blacksmithing",
+        "ko_KR": "대장기술",
+        "pt_BR": "Ferraria",
+        "ru_RU": "Кузнечное дело",
+        "zh_CN": "锻造",
+        "zh_TW": "鍛造"
+      }
+    }
+  ],
+  "type": {
+    "name": {
+      "de_DE": "Primär",
+      "en_GB": "Primary",
+      "en_US": "Primary",
+      "es_ES": "Principal",
+      "es_MX": "Principal",
+      "fr_FR": "Principales",
+      "it_IT": "Primario",
+      "ko_KR": "주",
+      "pt_BR": "Principal",
+      "ru_RU": "Основное",
+      "zh_CN": "主要",
+      "zh_TW": "主要"
+    },
+    "type": "PRIMARY"
+  }
+}

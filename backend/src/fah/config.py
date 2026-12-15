@@ -1,0 +1,138 @@
+"""Typed settings from the environment and an optional `.env` file.
+
+Environment variables win over `.env`. Every variable is documented in
+`deploy/env.example`; keep both in step.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+class ConfigError(ValueError):
+    """A setting is missing or malformed."""
+
+
+class Secret:
+    """A string that never shows its value in repr, str or logs."""
+
+    __slots__ = ("_value",)
+
+    def __init__(self, value: str) -> None:
+        self._value = value
+
+    def get(self) -> str:
+        return self._value
+
+    def __bool__(self) -> bool:
+        return bool(self._value)
+
+    def __repr__(self) -> str:
+        return "Secret('**********')" if self._value else "Secret('')"
+
+    __str__ = __repr__
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Secret) and other._value == self._value
+
+    def __hash__(self) -> int:
+        return hash(self._value)
+
+
+def parse_env_file(path: Path) -> dict[str, str]:
+    """Parse KEY=VALUE lines. Blank lines and `#` comments are skipped; one pair of
+    surrounding single or double quotes is removed from the value."""
+    values: dict[str, str] = {}
+    if not path.is_file():
+        return values
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].lstrip()
+        key, sep, value = line.partition("=")
+        key = key.strip()
+        if not sep or not key.isidentifier():
+            raise ConfigError(f"{path}:{lineno}: expected KEY=VALUE")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        values[key] = value
+    return values
+
+
+def _int(env: dict[str, str], key: str, default: int, minimum: int = 0) -> int:
+    raw = env.get(key, "")
+    if raw == "":
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{key} must be an integer, got {raw!r}") from exc
+    if value < minimum:
+        raise ConfigError(f"{key} must be >= {minimum}, got {value}")
+    return value
+
+
+def _int_list(env: dict[str, str], key: str, default: tuple[int, ...]) -> tuple[int, ...]:
+    raw = env.get(key, "")
+    if raw.strip() == "":
+        return default
+    try:
+        return tuple(int(part) for part in raw.split(",") if part.strip())
+    except ValueError as exc:
+        raise ConfigError(f"{key} must be a comma-separated list of integers") from exc
+
+
+@dataclass(frozen=True)
+class Settings:
+    blizzard_client_id: str = ""
+    blizzard_client_secret: Secret = field(default_factory=lambda: Secret(""))
+    blizzard_region: str = "eu"
+    ruleset_id: int = 2
+    houses: tuple[int, ...] = (111, 114, 117)
+    database_url: Secret = field(default_factory=lambda: Secret(""))
+    data_dir: Path = Path("data")
+    hourly_retention_days: int = 120
+    raw_retention_days: int = 60
+    log_level: str = "INFO"
+
+    def require_blizzard(self) -> None:
+        if not self.blizzard_client_id or not self.blizzard_client_secret:
+            raise ConfigError("BLIZZARD_CLIENT_ID and BLIZZARD_CLIENT_SECRET must be set")
+
+    def require_database(self) -> None:
+        if not self.database_url:
+            raise ConfigError("DATABASE_URL must be set")
+
+
+def load_settings(environ: dict[str, str] | None = None, env_file: Path | None = None) -> Settings:
+    """Build settings from `.env` (default: `FAH_ENV_FILE` or `./.env`) overlaid by
+    the process environment."""
+    process_env = dict(os.environ) if environ is None else dict(environ)
+    path = env_file or Path(process_env.get("FAH_ENV_FILE", ".env"))
+    env = parse_env_file(path)
+    env.update({k: v for k, v in process_env.items() if v != ""})
+
+    region = env.get("BLIZZARD_REGION", "eu").strip().lower()
+    if region not in {"eu", "us", "kr", "tw"}:
+        raise ConfigError(f"BLIZZARD_REGION must be eu, us, kr or tw, got {region!r}")
+    log_level = env.get("LOG_LEVEL", "INFO").strip().upper()
+    if log_level not in {"DEBUG", "INFO", "WARNING", "ERROR"}:
+        raise ConfigError(f"LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR, got {log_level!r}")
+
+    return Settings(
+        blizzard_client_id=env.get("BLIZZARD_CLIENT_ID", "").strip(),
+        blizzard_client_secret=Secret(env.get("BLIZZARD_CLIENT_SECRET", "").strip()),
+        blizzard_region=region,
+        ruleset_id=_int(env, "FAH_RULESET_ID", 2, minimum=1),
+        houses=_int_list(env, "FAH_HOUSES", (111, 114, 117)),
+        database_url=Secret(env.get("DATABASE_URL", "").strip()),
+        data_dir=Path(env.get("DATA_DIR", "data")),
+        hourly_retention_days=_int(env, "HOURLY_RETENTION_DAYS", 120, minimum=1),
+        raw_retention_days=_int(env, "RAW_RETENTION_DAYS", 60, minimum=1),
+        log_level=log_level,
+    )

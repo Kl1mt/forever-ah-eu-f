@@ -1,0 +1,25 @@
+# data and secrets
+data/
+.env
+.env.*
+!deploy/env.example
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# node
+node_modules/
+dist/
+
+# editors and OS
+.idea/
+.vscode/
+.DS_Store

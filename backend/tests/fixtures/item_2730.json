@@ -1,0 +1,274 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://eu.api.blizzard.com/data/wow/item/2730?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "id": 2730,
+  "inventory_type": {
+    "name": {
+      "de_DE": "Nicht anlegbar",
+      "en_GB": "Non-equippable",
+      "en_US": "Non-equippable",
+      "es_ES": "No se puede equipar",
+      "es_MX": "No equipable",
+      "fr_FR": "Objet hors équipement",
+      "it_IT": "Non equipaggiabile",
+      "ko_KR": "착용 불가",
+      "pt_BR": "Não equipável",
+      "ru_RU": "Неэкипируемое",
+      "zh_CN": "无法装备",
+      "zh_TW": "無法裝備"
+    },
+    "type": "NON_EQUIP"
+  },
+  "is_equippable": false,
+  "is_stackable": true,
+  "item_class": {
+    "id": 12,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/item-class/12?namespace=static-1.60.1_70399-forever-eu"
+    },
+    "name": {
+      "de_DE": "Quest",
+      "en_GB": "Quest",
+      "en_US": "Quest",
+      "es_ES": "Misión",
+      "es_MX": "Misión",
+      "fr_FR": "Quête",
+      "it_IT": "Missione",
+      "ko_KR": "퀘스트",
+      "pt_BR": "Missão",
+      "ru_RU": "Задания",
+      "zh_CN": "任务",
+      "zh_TW": "任務"
+    }
+  },
+  "item_subclass": {
+    "id": 0,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/item-class/12/item-subclass/0?namespace=static-1.60.1_70399-forever-eu"
+    },
+    "name": {
+      "de_DE": "Quest",
+      "en_GB": "Quest",
+      "en_US": "Quest",
+      "es_ES": "Misión",
+      "es_MX": "Misión",
+      "fr_FR": "Quête",
+      "it_IT": "Missione",
+      "ko_KR": "퀘스트",
+      "pt_BR": "Missão",
+      "ru_RU": "Задания",
+      "zh_CN": "任务",
+      "zh_TW": "任務"
+    }
+  },
+  "level": 1,
+  "max_count": 0,
+  "media": {
+    "id": 2730,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/media/item/2730?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "name": {
+    "de_DE": "Die Grünen Hügel des Schlingendorntals - Seite 6",
+    "en_GB": "Green Hills of Stranglethorn - Page 6",
+    "en_US": "Green Hills of Stranglethorn - Page 6",
+    "es_ES": "Las verdes colinas de Tuercespina: Página 6",
+    "es_MX": "Las verdes colinas de Tuercespina: Página 6",
+    "fr_FR": "Les vertes collines de Strangleronce - Page 6",
+    "it_IT": "Colli Verdi di Rovotorto - Pagina 6",
+    "ko_KR": "가시덤불 골짜기의 푸른 언덕 - 6쪽",
+    "pt_BR": "Grande Espinhaço: Veredas – Página 6",
+    "ru_RU": "Зеленые холмы Тернистой долины: стр. 6",
+    "zh_CN": "荆棘谷的青山 - 第6页",
+    "zh_TW": "荊棘谷的青山 - 第6頁"
+  },
+  "preview_item": {
+    "inventory_type": {
+      "name": {
+        "de_DE": "Nicht anlegbar",
+        "en_GB": "Non-equippable",
+        "en_US": "Non-equippable",
+        "es_ES": "No se puede equipar",
+        "es_MX": "No equipable",
+        "fr_FR": "Objet hors équipement",
+        "it_IT": "Non equipaggiabile",
+        "ko_KR": "착용 불가",
+        "pt_BR": "Não equipável",
+        "ru_RU": "Неэкипируемое",
+        "zh_CN": "无法装备",
+        "zh_TW": "無法裝備"
+      },
+      "type": "NON_EQUIP"
+    },
+    "is_subclass_hidden": true,
+    "item": {
+      "id": 2730,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/item/2730?namespace=static-1.60.1_70399-forever-eu"
+      }
+    },
+    "item_class": {
+      "id": 12,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/item-class/12?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Quest",
+        "en_GB": "Quest",
+        "en_US": "Quest",
+        "es_ES": "Misión",
+        "es_MX": "Misión",
+        "fr_FR": "Quête",
+        "it_IT": "Missione",
+        "ko_KR": "퀘스트",
+        "pt_BR": "Missão",
+        "ru_RU": "Задания",
+        "zh_CN": "任务",
+        "zh_TW": "任務"
+      }
+    },
+    "item_subclass": {
+      "id": 0,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/item-class/12/item-subclass/0?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Quest",
+        "en_GB": "Quest",
+        "en_US": "Quest",
+        "es_ES": "Misión",
+        "es_MX": "Misión",
+        "fr_FR": "Quête",
+        "it_IT": "Missione",
+        "ko_KR": "퀘스트",
+        "pt_BR": "Missão",
+        "ru_RU": "Задания",
+        "zh_CN": "任务",
+        "zh_TW": "任務"
+      }
+    },
+    "media": {
+      "id": 2730,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/media/item/2730?namespace=static-1.60.1_70399-forever-eu"
+      }
+    },
+    "name": {
+      "de_DE": "Die Grünen Hügel des Schlingendorntals - Seite 6",
+      "en_GB": "Green Hills of Stranglethorn - Page 6",
+      "en_US": "Green Hills of Stranglethorn - Page 6",
+      "es_ES": "Las verdes colinas de Tuercespina: Página 6",
+      "es_MX": "Las verdes colinas de Tuercespina: Página 6",
+      "fr_FR": "Les vertes collines de Strangleronce - Page 6",
+      "it_IT": "Colli Verdi di Rovotorto - Pagina 6",
+      "ko_KR": "가시덤불 골짜기의 푸른 언덕 - 6쪽",
+      "pt_BR": "Grande Espinhaço: Veredas – Página 6",
+      "ru_RU": "Зеленые холмы Тернистой долины: стр. 6",
+      "zh_CN": "荆棘谷的青山 - 第6页",
+      "zh_TW": "荊棘谷的青山 - 第6頁"
+    },
+    "quality": {
+      "name": {
+        "de_DE": "Verbreitet",
+        "en_GB": "Common",
+        "en_US": "Common",
+        "es_ES": "Común",
+        "es_MX": "Común",
+        "fr_FR": "Commun",
+        "it_IT": "Comune",
+        "ko_KR": "일반",
+        "pt_BR": "Comum",
+        "ru_RU": "Обычное",
+        "zh_CN": "普通",
+        "zh_TW": "普通"
+      },
+      "type": "COMMON"
+    },
+    "sell_price": {
+      "display_strings": {
+        "copper": {
+          "de_DE": "75",
+          "en_GB": "75",
+          "en_US": "75",
+          "es_ES": "75",
+          "es_MX": "75",
+          "fr_FR": "75",
+          "it_IT": "75",
+          "ko_KR": "75",
+          "pt_BR": "75",
+          "ru_RU": "75",
+          "zh_CN": "75",
+          "zh_TW": "75"
+        },
+        "gold": {
+          "de_DE": "0",
+          "en_GB": "0",
+          "en_US": "0",
+          "es_ES": "0",
+          "es_MX": "0",
+          "fr_FR": "0",
+          "it_IT": "0",
+          "ko_KR": "0",
+          "pt_BR": "0",
+          "ru_RU": "0",
+          "zh_CN": "0",
+          "zh_TW": "0"
+        },
+        "header": {
+          "de_DE": "Verkaufspreis:",
+          "en_GB": "Sell Price:",
+          "en_US": "Sell Price:",
+          "es_ES": "Precio de venta:",
+          "es_MX": "Precio de venta:",
+          "fr_FR": "Prix de vente :",
+          "it_IT": "Prezzo di vendita:",
+          "ko_KR": "판매 가격:",
+          "pt_BR": "Preço de Venda:",
+          "ru_RU": "Цена продажи:",
+          "zh_CN": "卖价:",
+          "zh_TW": "售價:"
+        },
+        "silver": {
+          "de_DE": "3",
+          "en_GB": "3",
+          "en_US": "3",
+          "es_ES": "3",
+          "es_MX": "3",
+          "fr_FR": "3",
+          "it_IT": "3",
+          "ko_KR": "3",
+          "pt_BR": "3",
+          "ru_RU": "3",
+          "zh_CN": "3",
+          "zh_TW": "3"
+        }
+      },
+      "value": 375
+    }
+  },
+  "purchase_price": 1500,
+  "purchase_quantity": 1,
+  "quality": {
+    "name": {
+      "de_DE": "Verbreitet",
+      "en_GB": "Common",
+      "en_US": "Common",
+      "es_ES": "Común",
+      "es_MX": "Común",
+      "fr_FR": "Commun",
+      "it_IT": "Comune",
+      "ko_KR": "일반",
+      "pt_BR": "Comum",
+      "ru_RU": "Обычное",
+      "zh_CN": "普通",
+      "zh_TW": "普通"
+    },
+    "type": "COMMON"
+  },
+  "required_level": 0,
+  "sell_price": 375
+}

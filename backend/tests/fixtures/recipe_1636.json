@@ -1,0 +1,76 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://eu.api.blizzard.com/data/wow/recipe/1636?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "crafted_item": {
+    "id": 2863,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/item/2863?namespace=static-1.60.1_70399-forever-eu"
+    },
+    "name": {
+      "de_DE": "Grober Wetzstein",
+      "en_GB": "Coarse Sharpening Stone",
+      "en_US": "Coarse Sharpening Stone",
+      "es_ES": "Piedra de afilar burda",
+      "es_MX": "Piedra de afilar burda",
+      "fr_FR": "Pierre à aiguiser grossière",
+      "it_IT": "Pietra da Affilatura Comune",
+      "ko_KR": "일반 숫돌",
+      "pt_BR": "Pedra de Afiar Grosseira",
+      "ru_RU": "Зернистое точило",
+      "zh_CN": "粗制磨刀石",
+      "zh_TW": "粗製磨刀石"
+    }
+  },
+  "crafted_quantity": {
+    "value": 1.0
+  },
+  "id": 1636,
+  "media": {
+    "id": 1636,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/media/recipe/1636?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "name": {
+    "de_DE": "Grober Wetzstein",
+    "en_GB": "Coarse Sharpening Stone",
+    "en_US": "Coarse Sharpening Stone",
+    "es_ES": "Piedra de afilar gruesa",
+    "es_MX": "Piedra de afilar burda",
+    "fr_FR": "Pierre à aiguiser grossière",
+    "it_IT": "Pietra da Affilatura Comune",
+    "ko_KR": "일반 숫돌",
+    "pt_BR": "Pedra de Afiar Grosseira",
+    "ru_RU": "Зернистое точило",
+    "zh_CN": "粗制磨刀石",
+    "zh_TW": "粗製磨刀石"
+  },
+  "reagents": [
+    {
+      "quantity": 1,
+      "reagent": {
+        "id": 2836,
+        "key": {
+          "href": "https://eu.api.blizzard.com/data/wow/item/2836?namespace=static-1.60.1_70399-forever-eu"
+        },
+        "name": {
+          "de_DE": "Grober Stein",
+          "en_GB": "Coarse Stone",
+          "en_US": "Coarse Stone",
+          "es_ES": "Piedra burda",
+          "es_MX": "Piedra burda",
+          "fr_FR": "Pierre grossière",
+          "it_IT": "Pietra Comune",
+          "ko_KR": "일반 암석",
+          "pt_BR": "Pedra Bruta",
+          "ru_RU": "Необработанный камень",
+          "zh_CN": "粗糙的石头",
+          "zh_TW": "粗糙的石頭"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,259 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://eu.api.blizzard.com/data/wow/profession/?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "professions": [
+    {
+      "id": 197,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/197?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Schneiderei",
+        "en_GB": "Tailoring",
+        "en_US": "Tailoring",
+        "es_ES": "Costura",
+        "es_MX": "Sastrería",
+        "fr_FR": "Couture",
+        "it_IT": "Sartoria",
+        "ko_KR": "재봉술",
+        "pt_BR": "Alfaiataria",
+        "ru_RU": "Портняжное дело",
+        "zh_CN": "裁缝",
+        "zh_TW": "裁縫"
+      }
+    },
+    {
+      "id": 185,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/185?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Kochkunst",
+        "en_GB": "Cooking",
+        "en_US": "Cooking",
+        "es_ES": "Cocina",
+        "es_MX": "Cocina",
+        "fr_FR": "Cuisine",
+        "it_IT": "Cucina",
+        "ko_KR": "요리",
+        "pt_BR": "Culinária",
+        "ru_RU": "Кулинария",
+        "zh_CN": "烹饪",
+        "zh_TW": "烹飪"
+      }
+    },
+    {
+      "id": 165,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/165?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Lederverarbeitung",
+        "en_GB": "Leatherworking",
+        "en_US": "Leatherworking",
+        "es_ES": "Peletería",
+        "es_MX": "Peletería",
+        "fr_FR": "Travail du cuir",
+        "it_IT": "Conciatura",
+        "ko_KR": "가죽세공",
+        "pt_BR": "Couraria",
+        "ru_RU": "Кожевничество",
+        "zh_CN": "制皮",
+        "zh_TW": "製皮"
+      }
+    },
+    {
+      "id": 393,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/393?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Kürschnerei",
+        "en_GB": "Skinning",
+        "en_US": "Skinning",
+        "es_ES": "Desollar",
+        "es_MX": "Desuello",
+        "fr_FR": "Dépeçage",
+        "it_IT": "Scuoiatura",
+        "ko_KR": "무두질",
+        "pt_BR": "Esfolamento",
+        "ru_RU": "Снятие шкур",
+        "zh_CN": "剥皮",
+        "zh_TW": "剝皮"
+      }
+    },
+    {
+      "id": 333,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/333?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Verzauberkunst",
+        "en_GB": "Enchanting",
+        "en_US": "Enchanting",
+        "es_ES": "Encantamiento",
+        "es_MX": "Encantamiento",
+        "fr_FR": "Enchantement",
+        "it_IT": "Incantamento",
+        "ko_KR": "마법부여",
+        "pt_BR": "Encantamento",
+        "ru_RU": "Наложение чар",
+        "zh_CN": "附魔",
+        "zh_TW": "附魔"
+      }
+    },
+    {
+      "id": 186,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/186?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Bergbau",
+        "en_GB": "Mining",
+        "en_US": "Mining",
+        "es_ES": "Minería",
+        "es_MX": "Minería",
+        "fr_FR": "Minage",
+        "it_IT": "Estrazione",
+        "ko_KR": "채광",
+        "pt_BR": "Mineração",
+        "ru_RU": "Горное дело",
+        "zh_CN": "采矿",
+        "zh_TW": "採礦"
+      }
+    },
+    {
+      "id": 164,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/164?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Schmiedekunst",
+        "en_GB": "Blacksmithing",
+        "en_US": "Blacksmithing",
+        "es_ES": "Herrería",
+        "es_MX": "Herrería",
+        "fr_FR": "Forge",
+        "it_IT": "Forgiatura",
+        "ko_KR": "대장기술",
+        "pt_BR": "Ferraria",
+        "ru_RU": "Кузнечное дело",
+        "zh_CN": "锻造",
+        "zh_TW": "鍛造"
+      }
+    },
+    {
+      "id": 202,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/202?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Ingenieurskunst",
+        "en_GB": "Engineering",
+        "en_US": "Engineering",
+        "es_ES": "Ingeniería",
+        "es_MX": "Ingeniería",
+        "fr_FR": "Ingénierie",
+        "it_IT": "Ingegneria",
+        "ko_KR": "기계공학",
+        "pt_BR": "Engenharia",
+        "ru_RU": "Инженерное дело",
+        "zh_CN": "工程学",
+        "zh_TW": "工程學"
+      }
+    },
+    {
+      "id": 356,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/356?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Angeln",
+        "en_GB": "Fishing",
+        "en_US": "Fishing",
+        "es_ES": "Pesca",
+        "es_MX": "Pesca",
+        "fr_FR": "Pêche",
+        "it_IT": "Pesca",
+        "ko_KR": "낚시",
+        "pt_BR": "Pesca",
+        "ru_RU": "Рыбная ловля",
+        "zh_CN": "钓鱼",
+        "zh_TW": "釣魚"
+      }
+    },
+    {
+      "id": 171,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/171?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Alchimie",
+        "en_GB": "Alchemy",
+        "en_US": "Alchemy",
+        "es_ES": "Alquimia",
+        "es_MX": "Alquimia",
+        "fr_FR": "Alchimie",
+        "it_IT": "Alchimia",
+        "ko_KR": "연금술",
+        "pt_BR": "Alquimia",
+        "ru_RU": "Алхимия",
+        "zh_CN": "炼金术",
+        "zh_TW": "鍊金術"
+      }
+    },
+    {
+      "id": 182,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/182?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Kräuterkunde",
+        "en_GB": "Herbalism",
+        "en_US": "Herbalism",
+        "es_ES": "Botánica",
+        "es_MX": "Herboristería",
+        "fr_FR": "Herboristerie",
+        "it_IT": "Erbalismo",
+        "ko_KR": "약초채집",
+        "pt_BR": "Herborismo",
+        "ru_RU": "Травничество",
+        "zh_CN": "草药学",
+        "zh_TW": "草藥學"
+      }
+    },
+    {
+      "id": 129,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/129?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Erste Hilfe",
+        "en_GB": "First Aid",
+        "en_US": "First Aid",
+        "es_ES": "Primeros auxilios",
+        "es_MX": "Primeros auxilios",
+        "fr_FR": "Secourisme",
+        "it_IT": "Pronto Soccorso",
+        "ko_KR": "응급치료",
+        "pt_BR": "Primeiros Socorros",
+        "ru_RU": "Первая помощь",
+        "zh_CN": "急救",
+        "zh_TW": "急救"
+      }
+    },
+    {
+      "id": 2933,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/profession/2933?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "en_GB": "Test Profession [DNT]",
+        "en_US": "Test Profession [DNT]"
+      }
+    }
+  ]
+}

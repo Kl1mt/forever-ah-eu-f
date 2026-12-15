@@ -1,0 +1,670 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://eu.api.blizzard.com/data/wow/profession/164/skill-tier/2938?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "categories": [
+    {
+      "name": {
+        "de_DE": "Waffensteine",
+        "en_GB": "Weapon Stones",
+        "en_US": "Weapon Stones",
+        "es_ES": "Piedras de armas",
+        "es_MX": "Piedras de arma",
+        "fr_FR": "Pierres d’arme",
+        "ko_KR": "무기 돌",
+        "pt_BR": "Pedras de Armas",
+        "ru_RU": "Заточка оружия",
+        "zh_CN": "武器石",
+        "zh_TW": "武器石"
+      },
+      "recipes": [
+        {
+          "id": 1631,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1631?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Rauer Wetzstein",
+            "en_GB": "Rough Sharpening Stone",
+            "en_US": "Rough Sharpening Stone",
+            "es_ES": "Piedra de afilar férrea",
+            "es_MX": "Piedra de afilar férrea",
+            "fr_FR": "Pierre à aiguiser brute",
+            "it_IT": "Pietra da Affilatura Grezza",
+            "ko_KR": "조잡한 숫돌",
+            "pt_BR": "Pedra de Afiar Rústica",
+            "ru_RU": "Грубое точило",
+            "zh_CN": "劣质磨刀石",
+            "zh_TW": "劣質磨刀石"
+          }
+        },
+        {
+          "id": 1636,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1636?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Grober Wetzstein",
+            "en_GB": "Coarse Sharpening Stone",
+            "en_US": "Coarse Sharpening Stone",
+            "es_ES": "Piedra de afilar gruesa",
+            "es_MX": "Piedra de afilar burda",
+            "fr_FR": "Pierre à aiguiser grossière",
+            "it_IT": "Pietra da Affilatura Comune",
+            "ko_KR": "일반 숫돌",
+            "pt_BR": "Pedra de Afiar Grosseira",
+            "ru_RU": "Зернистое точило",
+            "zh_CN": "粗制磨刀石",
+            "zh_TW": "粗製磨刀石"
+          }
+        },
+        {
+          "id": 1644,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1644?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Schwerer Wetzstein",
+            "en_GB": "Heavy Sharpening Stone",
+            "en_US": "Heavy Sharpening Stone",
+            "es_ES": "Piedra de afilar pesada",
+            "es_MX": "Piedra de afilar pesada",
+            "fr_FR": "Pierre à aiguiser lourde",
+            "it_IT": "Pietra da Affilatura Pesante",
+            "ko_KR": "단단한 숫돌",
+            "pt_BR": "Pedra de Afiar Pesada",
+            "ru_RU": "Тяжелое точило",
+            "zh_CN": "重磨刀石",
+            "zh_TW": "重磨刀石"
+          }
+        },
+        {
+          "id": 1798,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1798?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Rauer Gewichtsstein",
+            "en_GB": "Rough Weightstone",
+            "en_US": "Rough Weightstone",
+            "es_ES": "Contrapeso férreo",
+            "es_MX": "Contrapeso férreo",
+            "fr_FR": "Caillou brut",
+            "it_IT": "Pietra da Contrappeso Grezza",
+            "ko_KR": "가벼운 무게추",
+            "pt_BR": "Contrapeso Rústico",
+            "ru_RU": "Грубое грузило",
+            "zh_CN": "劣质平衡石",
+            "zh_TW": "劣質平衡石"
+          }
+        },
+        {
+          "id": 1799,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1799?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Schwerer Gewichtsstein",
+            "en_GB": "Heavy Weightstone",
+            "en_US": "Heavy Weightstone",
+            "es_ES": "Piedrafuerte pesada",
+            "es_MX": "Contrapeso pesado",
+            "fr_FR": "Caillou lourd",
+            "it_IT": "Pietra da Contrappeso Pesante",
+            "ko_KR": "무거운 무게추",
+            "pt_BR": "Contrapeso Pesado",
+            "ru_RU": "Тяжелое грузило",
+            "zh_CN": "重平衡石",
+            "zh_TW": "重平衡石"
+          }
+        },
+        {
+          "id": 1800,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1800?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Grober Gewichtsstein",
+            "en_GB": "Coarse Weightstone",
+            "en_US": "Coarse Weightstone",
+            "es_ES": "Contrapeso burdo",
+            "es_MX": "Contrapeso burdo",
+            "fr_FR": "Caillou grossier",
+            "it_IT": "Pietra da Contrappeso Comune",
+            "ko_KR": "일반 무게추",
+            "pt_BR": "Contrapeso Grosseiro",
+            "ru_RU": "Зернистое грузило",
+            "zh_CN": "粗制平衡石",
+            "zh_TW": "粗製平衡石"
+          }
+        },
+        {
+          "id": 5312,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/5312?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Robuster Wetzstein",
+            "en_GB": "Solid Sharpening Stone",
+            "en_US": "Solid Sharpening Stone",
+            "es_ES": "Piedra de afilar sólida",
+            "es_MX": "Piedra de afilar sólida",
+            "fr_FR": "Pierre à aiguiser solide",
+            "it_IT": "Pietra da Affilatura Solida",
+            "ko_KR": "견고한 숫돌",
+            "pt_BR": "Pedra de Afiar Maciça",
+            "ru_RU": "Твердое точило",
+            "zh_CN": "坚固的磨刀石",
+            "zh_TW": "堅固的磨刀石"
+          }
+        },
+        {
+          "id": 5313,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/5313?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Robuster Gewichtsstein",
+            "en_GB": "Solid Weightstone",
+            "en_US": "Solid Weightstone",
+            "es_ES": "Contrapeso sólido",
+            "es_MX": "Contrapeso sólido",
+            "fr_FR": "Caillou solide",
+            "it_IT": "Pietra da Contrappeso Solida",
+            "ko_KR": "견고한 무게추",
+            "pt_BR": "Contrapeso Maciço",
+            "ru_RU": "Твердое грузило",
+            "zh_CN": "坚固的平衡石",
+            "zh_TW": "堅固的平衡石"
+          }
+        },
+        {
+          "id": 9156,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/9156?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Verdichteter Wetzstein",
+            "en_GB": "Dense Sharpening Stone",
+            "en_US": "Dense Sharpening Stone",
+            "es_ES": "Piedra de afilar densa",
+            "es_MX": "Piedra de afilar densa",
+            "fr_FR": "Pierre à aiguiser dense",
+            "it_IT": "Pietra da Affilatura Densa",
+            "ko_KR": "강도 높은 숫돌",
+            "pt_BR": "Pedra de Afiar Densa",
+            "ru_RU": "Массивное точило",
+            "zh_CN": "致密磨刀石",
+            "zh_TW": "緻密磨刀石"
+          }
+        },
+        {
+          "id": 9157,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/9157?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Verdichteter Gewichtsstein",
+            "en_GB": "Dense Weightstone",
+            "en_US": "Dense Weightstone",
+            "es_ES": "Piedrafuerte densa",
+            "es_MX": "Contrapeso denso",
+            "fr_FR": "Caillou dense",
+            "it_IT": "Pietra da Contrappeso Densa",
+            "ko_KR": "강도 높은 무게추",
+            "pt_BR": "Contrapeso Denso",
+            "ru_RU": "Массивное грузило",
+            "zh_CN": "致密平衡石",
+            "zh_TW": "緻密平衡石"
+          }
+        }
+      ]
+    },
+    {
+      "name": {
+        "de_DE": "Panzergürtel",
+        "en_GB": "Mail Belts",
+        "en_US": "Mail Belts",
+        "es_ES": "Cinturones de malla",
+        "es_MX": "Cinturones de malla",
+        "fr_FR": "Ceintures en mailles",
+        "ko_KR": "사슬 허리띠",
+        "pt_BR": "Cintos de Malha",
+        "ru_RU": "Кольчужные пояса",
+        "zh_CN": "锁甲腰带",
+        "zh_TW": "鎖甲腰帶"
+      },
+      "recipes": [
+        {
+          "id": 1632,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1632?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Kupferner Kettengürtel",
+            "en_GB": "Copper Chain Belt",
+            "en_US": "Copper Chain Belt",
+            "es_ES": "Cinturón anillado de cobre",
+            "es_MX": "Cinturón de anillas de cobre",
+            "fr_FR": "Ceinture en anneaux de cuivre",
+            "it_IT": "Cintura Inanellata di Rame",
+            "ko_KR": "구리 사슬 허리띠",
+            "pt_BR": "Cinto Encadeado de Cobre",
+            "ru_RU": "Медный плетеный пояс",
+            "zh_CN": "铜质链甲腰带",
+            "zh_TW": "銅質鍊甲腰帶"
+          }
+        },
+        {
+          "id": 1637,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1637?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Runenverzierter Kupfergürtel",
+            "en_GB": "Runed Copper Belt",
+            "en_US": "Runed Copper Belt",
+            "es_ES": "Cinturón de cobre rúnico",
+            "es_MX": "Cinturón rúnico de cobre",
+            "fr_FR": "Ceinture runique en cuivre",
+            "it_IT": "Cintura di Rame Runica",
+            "ko_KR": "구리 룬문자 허리띠",
+            "pt_BR": "Cinto Rúnico de Cobre",
+            "ru_RU": "Рунный медный пояс",
+            "zh_CN": "铜质符文腰带",
+            "zh_TW": "銅質符文腰帶"
+          }
+        },
+        {
+          "id": 9162,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/9162?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Strahlender Gürtel",
+            "en_GB": "Radiant Belt",
+            "en_US": "Radiant Belt",
+            "es_ES": "Cinturón radiante",
+            "es_MX": "Cinturón radiante",
+            "fr_FR": "Ceinture radieuse",
+            "it_IT": "Cintura Radiosa",
+            "ko_KR": "찬란하게 빛나는 허리띠",
+            "pt_BR": "Cinto Radiante",
+            "ru_RU": "Светозарный пояс",
+            "zh_CN": "辐光腰带",
+            "zh_TW": "輻光腰帶"
+          }
+        },
+        {
+          "id": 11863,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/11863?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Feuriger Kettengurt",
+            "en_GB": "Fiery Chain Girdle",
+            "en_US": "Fiery Chain Girdle",
+            "es_ES": "Faja abrasadora de anillas",
+            "es_MX": "Faja de anillas ígneas",
+            "fr_FR": "Ceinturon en anneaux de feu",
+            "it_IT": "Cinturone Inanellato Ardente",
+            "ko_KR": "불타는 사슬 벨트",
+            "pt_BR": "Cinturão Encadeado Abrasador",
+            "ru_RU": "Пламенный плетеный ремень",
+            "zh_CN": "炽热链甲束带",
+            "zh_TW": "熾熱鍊甲腰帶"
+          }
+        },
+        {
+          "id": 13804,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/13804?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Leichter Obsidiangürtel",
+            "en_GB": "Light Obsidian Belt",
+            "en_US": "Light Obsidian Belt",
+            "es_ES": "Cinturón de obsidiana ligero",
+            "es_MX": "Cinturón de obsidiana ligero",
+            "fr_FR": "Ceinture légère en obsidienne",
+            "it_IT": "Cintura d'Ossidiana Leggera",
+            "ko_KR": "가벼운 흑요석 허리띠",
+            "pt_BR": "Cinto Leve de Obsidiana",
+            "ru_RU": "Легкий обсидиановый пояс",
+            "zh_CN": "轻型黑曜石腰带",
+            "zh_TW": "輕巧黑曜石腰帶"
+          }
+        },
+        {
+          "id": 54725,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/54725?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Kettengürtel des Veteranen",
+            "en_GB": "Veteran's Chain Belt",
+            "en_US": "Veteran's Chain Belt",
+            "es_ES": "Cinturón de anillas de veterano",
+            "es_MX": "Cinturón de anillas de veterano",
+            "fr_FR": "Ceinture de vétéran en anneaux",
+            "ko_KR": "역전용사의 사슬 허리띠",
+            "pt_BR": "Cinto Encadeado do Veterano",
+            "ru_RU": "Плетеный пояс ветерана",
+            "zh_CN": "老兵的链甲腰带",
+            "zh_TW": "精兵鍊甲腰帶"
+          }
+        },
+        {
+          "id": 54726,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/54726?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Kettengürtel des Gardisten",
+            "en_GB": "Guard's Chain Belt",
+            "en_US": "Guard's Chain Belt",
+            "es_ES": "Cinturón de anillas de guardia",
+            "es_MX": "Cinturón de anillas de guardia",
+            "fr_FR": "Ceinture de garde en anneaux",
+            "ko_KR": "경비병의 사슬 허리띠",
+            "pt_BR": "Cinto Encadeado do Guarda",
+            "ru_RU": "Плетеный пояс стража",
+            "zh_CN": "卫兵的链甲腰带",
+            "zh_TW": "守衛鍊甲腰帶"
+          }
+        },
+        {
+          "id": 54727,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/54727?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Kettengürtel des Beschützers",
+            "en_GB": "Protector's Chain Belt",
+            "en_US": "Protector's Chain Belt",
+            "es_ES": "Cinturón de anillas de protector",
+            "es_MX": "Cinturón de anillas de protector",
+            "fr_FR": "Ceinture de protecteur en anneaux",
+            "ko_KR": "수호자의 사슬 허리띠",
+            "pt_BR": "Cinto Encadeado do Protetor",
+            "ru_RU": "Плетеный пояс защитника",
+            "zh_CN": "保护者的链甲腰带",
+            "zh_TW": "保衛者鍊甲腰帶"
+          }
+        },
+        {
+          "id": 54728,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/54728?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Kettengürtel des Akolythen",
+            "en_GB": "Acolyte's Chain Belt",
+            "en_US": "Acolyte's Chain Belt",
+            "es_ES": "Cinturón de anillas de acólito",
+            "es_MX": "Cinturón de anillas de acólito",
+            "fr_FR": "Ceinture d’acolyte en anneaux",
+            "ko_KR": "수행사제의 사슬 허리띠",
+            "pt_BR": "Cinto Encadeado do Acólito",
+            "ru_RU": "Плетеный пояс послушника",
+            "zh_CN": "助祭的链甲腰带",
+            "zh_TW": "侍僧鍊甲腰帶"
+          }
+        },
+        {
+          "id": 54729,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/54729?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Kettengürtel des Kreuzfahrers",
+            "en_GB": "Crusader's Chain Belt",
+            "en_US": "Crusader's Chain Belt",
+            "es_ES": "Cinturón de anillas de cruzado",
+            "es_MX": "Cinturón de anillas de cruzado",
+            "fr_FR": "Ceinture de croisé en anneaux",
+            "ko_KR": "성전사의 사슬 허리띠",
+            "pt_BR": "Cinto Encadeado do Cruzado",
+            "ru_RU": "Плетеный пояс рыцаря",
+            "zh_CN": "十字军的链甲腰带",
+            "zh_TW": "十字軍鍊甲腰帶"
+          }
+        }
+      ]
+    },
+    {
+      "name": {
+        "de_DE": "Panzerbeinschützer",
+        "en_GB": "Mail Legguards",
+        "en_US": "Mail Legguards",
+        "es_ES": "Musleras de malla",
+        "es_MX": "Musleras de malla",
+        "fr_FR": "Garde-jambes en mailles",
+        "ko_KR": "사슬 다리보호대",
+        "pt_BR": "Guarda-pernas de Malha",
+        "ru_RU": "Кольчужные набедренники",
+        "zh_CN": "锁甲护腿",
+        "zh_TW": "鎖甲腿甲"
+      },
+      "recipes": [
+        {
+          "id": 1633,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1633?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Kupferne Kettenhose",
+            "en_GB": "Copper Chain Pants",
+            "en_US": "Copper Chain Pants",
+            "es_ES": "Pantalones anillados de cobre",
+            "es_MX": "Pantalones de anillas de cobre",
+            "fr_FR": "Pantalon en anneaux de cuivre",
+            "it_IT": "Pantaloni Inanellati di Rame",
+            "ko_KR": "구리 사슬 바지",
+            "pt_BR": "Calças Encadeadas de Cobre",
+            "ru_RU": "Медные плетеные штаны",
+            "zh_CN": "铜质链甲短裤",
+            "zh_TW": "銅質鍊甲短褲"
+          }
+        },
+        {
+          "id": 1639,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1639?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Raue bronzene Gamaschen",
+            "en_GB": "Rough Bronze Leggings",
+            "en_US": "Rough Bronze Leggings",
+            "es_ES": "Leotardos de bronce férreos",
+            "es_MX": "Leotardos de bronce férreos",
+            "fr_FR": "Jambières grossières en bronze",
+            "it_IT": "Gambiere di Bronzo Grezzo",
+            "ko_KR": "청동 다리보호구",
+            "pt_BR": "Perneiras Rústicas de Bronze",
+            "ru_RU": "Грубые бронзовые поножи",
+            "zh_CN": "劣质青铜护腿",
+            "zh_TW": "劣質青銅護腿"
+          }
+        },
+        {
+          "id": 1859,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1859?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Runenverzierte Kupferhose",
+            "en_GB": "Runed Copper Pants",
+            "en_US": "Runed Copper Pants",
+            "es_ES": "Pantalones de cobre rúnico",
+            "es_MX": "Pantalones rúnicos de cobre",
+            "fr_FR": "Pantalon runique en cuivre",
+            "it_IT": "Pantaloni di Rame Runici",
+            "ko_KR": "구리 룬문자 바지",
+            "pt_BR": "Calças Rúnicas de Cobre",
+            "ru_RU": "Рунные медные штаны",
+            "zh_CN": "铜质符文短裤",
+            "zh_TW": "銅質符文短褲"
+          }
+        },
+        {
+          "id": 1998,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1998?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Grüne Eisengamaschen",
+            "en_GB": "Green Iron Leggings",
+            "en_US": "Green Iron Leggings",
+            "es_ES": "Leotardos de hierro verde",
+            "es_MX": "Leotardos de hierro verdes",
+            "fr_FR": "Jambières en fer émeraude",
+            "it_IT": "Gambiere di Ferro Verdi",
+            "ko_KR": "녹색 철제 다리보호구",
+            "pt_BR": "Perneiras Verdes de Ferro",
+            "ru_RU": "Зеленые железные поножи",
+            "zh_CN": "绿铁护腿",
+            "zh_TW": "綠鐵護腿"
+          }
+        },
+        {
+          "id": 1999,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/1999?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Goldene Schuppengamaschen",
+            "en_GB": "Golden Scale Leggings",
+            "en_US": "Golden Scale Leggings",
+            "es_ES": "Leotardos de escamas doradas",
+            "es_MX": "Leotardos de escamas doradas",
+            "fr_FR": "Jambières en écailles dorées",
+            "it_IT": "Gambiere di Scaglie d'Oro",
+            "ko_KR": "황금 미늘 다리보호구",
+            "pt_BR": "Perneiras de Escama Dourada",
+            "ru_RU": "Золотые чешуйчатые поножи",
+            "zh_CN": "金鳞护腿",
+            "zh_TW": "金鱗護腿"
+          }
+        },
+        {
+          "id": 5317,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/5317?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Mithrilplattenhose",
+            "en_GB": "Mithril Plate Pants",
+            "en_US": "Mithril Plate Pants",
+            "es_ES": "Pantalones de placas de mitril",
+            "es_MX": "Pantalones de placas de mitril",
+            "fr_FR": "Jambières en plaques de mithril",
+            "ko_KR": "미스릴 판금 바지",
+            "pt_BR": "Calças de Placa de Mithril",
+            "ru_RU": "Мифриловые латные штаны",
+            "zh_CN": "秘银板甲短裤",
+            "zh_TW": "秘銀鎧甲束褲"
+          }
+        },
+        {
+          "id": 5327,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/5327?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Orc-Kriegsgamaschen",
+            "en_GB": "Orcish War Leggings",
+            "en_US": "Orcish War Leggings",
+            "es_ES": "Leotardos de guerra orcos",
+            "es_MX": "Leotardos de guerra orcos",
+            "fr_FR": "Jambières de guerre orques",
+            "it_IT": "Gambiere da Guerra Orchesche",
+            "ko_KR": "오크족 전투 다리보호구",
+            "pt_BR": "Perneiras de Guerra Órquicas",
+            "ru_RU": "Орочьи боевые поножи",
+            "zh_CN": "兽人护腿",
+            "zh_TW": "獸人護腿"
+          }
+        },
+        {
+          "id": 6637,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/6637?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Bronzene Gamaschen mit Versilberung",
+            "en_GB": "Silvered Bronze Leggings",
+            "en_US": "Silvered Bronze Leggings",
+            "es_ES": "Leotardos de bronce plateadas",
+            "es_MX": "Leotardos de bronce bañados en plata",
+            "fr_FR": "Jambières en bronze argenté",
+            "it_IT": "Gambiere di Bronzo Argentato",
+            "ko_KR": "은도금한 청동 다리보호구",
+            "pt_BR": "Perneiras de Bronze Prateado",
+            "ru_RU": "Посеребренные бронзовые поножи",
+            "zh_CN": "镀银青铜护腿",
+            "zh_TW": "鍍銀青銅護腿"
+          }
+        },
+        {
+          "id": 9322,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/9322?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Strahlende Gamaschen",
+            "en_GB": "Radiant Leggings",
+            "en_US": "Radiant Leggings",
+            "es_ES": "Leotardos radiantes",
+            "es_MX": "Leotardos radiantes",
+            "fr_FR": "Jambières radieuses",
+            "it_IT": "Gambiere Radiose",
+            "ko_KR": "찬란하게 빛나는 다리보호구",
+            "pt_BR": "Perneiras Radiantes",
+            "ru_RU": "Светозарные поножи",
+            "zh_CN": "辐光护腿",
+            "zh_TW": "輻光護腿"
+          }
+        },
+        {
+          "id": 54696,
+          "key": {
+            "href": "https://eu.api.blizzard.com/data/wow/recipe/54696?namespace=static-1.60.1_70399-forever-eu"
+          },
+          "name": {
+            "de_DE": "Sterlingsilbergamaschen",
+            "en_GB": "Sterling Silver Leggings",
+            "en_US": "Sterling Silver Leggings",
+            "es_ES": "Leotardos de plata de ley",
+            "es_MX": "Leotardos de plata esterlina",
+            "fr_FR": "Jambières en argent fin",
+            "ko_KR": "순은 다리보호구",
+            "pt_BR": "Perneiras de Prata Esterlina",
+            "ru_RU": "Поножи из стерлингового серебра",
+            "zh_CN": "纹银护腿",
+            "zh_TW": "純銀護腿"
+          }
+        }
+      ]
+    }
+  ],
+  "id": 2938,
+  "maximum_skill_level": 75,
+  "minimum_skill_level": 1,
+  "name": {
+    "de_DE": "Schmiedekunst",
+    "en_GB": "Blacksmithing",
+    "en_US": "Blacksmithing",
+    "es_ES": "Herrería",
+    "es_MX": "Herrería",
+    "fr_FR": "Forge",
+    "it_IT": "Blacksmithing",
+    "ko_KR": "대장기술",
+    "pt_BR": "Ferraria",
+    "ru_RU": "Кузнечное дело",
+    "zh_CN": "锻造",
+    "zh_TW": "鍛造"
+  }
+}
