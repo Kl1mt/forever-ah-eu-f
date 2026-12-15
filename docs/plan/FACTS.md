@@ -71,7 +71,7 @@ The tool collects **111, 114 and 117**. On 2026-12-15 houses 111 and 114 each ha
 and 4,802 at 12:03 UTC). The API names each house only by faction; nothing in it links a
 house to a ruleset, so C3 stays the check for the mapping.
 
-C3 result (2026-12-15, about 16:25 UTC, the user's Alliance AH on the Normal realm, against
+C3 result (2026-12-15, about 16:15 UTC (17:15 Berlin), the user's Alliance AH on the Normal realm, against
 the 16:03 snapshot of every Alliance house; copper per unit):
 
 | Item | In game | 110 | **111** | 119 | 123 |
@@ -80,7 +80,7 @@ the 16:03 snapshot of every Alliance house; copper per unit):
 | Wool Cloth 2592 | 123 | 144 | **127** | 154 | 178 |
 | Copper Ore 2770 | 124 | 188 | **133** | 70 | 112 |
 
-Only 111 is close on all three. The 32 Linen units at 10c were likely bought in the 20
+Only 111 is close on all three. The 32 Linen units at 10c were likely bought in the 12
 minutes between the snapshot and the check, and in-game Wool and Copper being a little
 lower fits fresh undercuts.
 
