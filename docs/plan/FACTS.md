@@ -4,7 +4,8 @@ Everything the design depends on, with how sure we are. Collected 2026-12-15.
 
 Status tags:
 
-- `MEASURED` — observed directly during planning on 2026-12-15.
+- `MEASURED` — observed directly (during planning, or by `fah verify` in P01 on the date given;
+  numbers in `docs/plan/verify-report.md`).
 - `COMMUNITY` — measured and published by others; credible, not re-checked by us.
 - `ASSUMED` — inferred. A named diagnostic or in-game check must confirm it before code
   relies on it. Update this file when it is confirmed or refuted.
@@ -34,39 +35,41 @@ have changed before. Treat schema drift as a normal event (see spec 01, "Drift")
 | Fact | Status |
 |---|---|
 | API host `https://eu.api.blizzard.com`. Without a token every path answers 404; with a bad token 401. | MEASURED |
-| Token: `POST https://oauth.battle.net/token`, HTTP basic auth with client id and secret, body `grant_type=client_credentials`. Bad credentials answer 401. Token lifetime 24 h. | MEASURED (endpoint), COMMUNITY (lifetime) |
-| Both hosts are reachable from Claude cloud sessions. | MEASURED |
-| Namespaces: `dynamic-forever-eu` (auctions, rulesets), `static-forever-eu` (items, professions, recipes), `profile-forever-eu`. | COMMUNITY |
-| `GET /data/wow/ruleset/index` lists rulesets. EU ids: 1 PvP, 2 Normal, 3 RP, 15 RP-PvP. | COMMUNITY |
-| `GET /data/wow/ruleset/{id}/auctions/` (trailing slash needed; one client library uses `/auctions/index`) lists auction houses. Every ruleset id returns the same 15 houses; the ruleset id in the path filters nothing. | COMMUNITY |
-| `GET /data/wow/ruleset/{id}/auctions/{house}` returns every non-commodity auction of the house. | COMMUNITY |
-| `GET /data/wow/ruleset/{id}/auctions/{house}/commodities` returns every commodity auction. | COMMUNITY |
-| Auction row: `{"id", "item": {"id", "bonus_lists"?, "modifiers"?, "context"?}, "buyout"?, "bid"?, "quantity", "time_left"}`. `quantity` is always 1, so `buyout` is a unit price. `bid` is present only when someone has bid. | COMMUNITY |
-| Commodity row: `{"id", "item": {"id"}, "quantity", "unit_price", "time_left"}`. | COMMUNITY |
-| `time_left` is one of `SHORT`, `MEDIUM`, `LONG`, `VERY_LONG`. Observed share: 5%, 16%, 63%, 16%. | COMMUNITY |
+| Token: `POST https://oauth.battle.net/token`, HTTP basic auth with client id and secret, body `grant_type=client_credentials`. Bad credentials answer 401. Response keys `access_token`, `token_type`, `expires_in`, `sub`; `expires_in` is 86,399 s (24 h). | MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| Both hosts are reachable from Claude cloud sessions. | MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| Namespaces: `dynamic-forever-eu` (auctions, rulesets) and `static-forever-eu` (items, professions, recipes) work. `profile-forever-eu` is not used and was not tested. | MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| `GET /data/wow/ruleset/index` lists rulesets by `id` and `key` only, no names. EU ids 1, 2, 3, 15. Names from `GET /data/wow/ruleset/{id}` (plain string, plus `status.type` `UP`): 1 PvP, 2 Normal, 3 Roleplay, 15 Roleplay PvP. | MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| `GET /data/wow/ruleset/{id}/auctions/` and `/auctions/index` both answer 200 with the same 15 houses (110 to 121, 123 to 125, each named "Alliance/Horde/Blackwater Auction House"); `/auctions` without the slash answers 404. The ruleset id in the path filters nothing: ids 1 and 2 return the same rows and `Last-Modified` for house 111. | MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| `GET /data/wow/ruleset/{id}/auctions/{house}` returns every non-commodity auction of the house. Top-level keys `_links`, `auctions`, `commodities` (a link), `id` (the house), `name` (all locales), `ruleset`. | MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| `GET /data/wow/ruleset/{id}/auctions/{house}/commodities` returns every commodity auction. Top-level keys `_links`, `auctions`. | MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| Auction row: `{"id", "item": {"id", "bonus_lists"?, "modifiers"?, "context"?}, "buyout", "bid"?, "quantity", "time_left"}`. `quantity` is always 1 (0 exceptions in 345,000 rows), so `buyout` is a unit price. `buyout` was on 100% of rows; `bid` on 0.2% to 1%. On `item`: `bonus_lists` 18% to 31%, `modifiers` 15% to 20%, `context` 25% to 29%. Auction ids are unique within a snapshot. | MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| Commodity row: exactly `{"id", "item": {"id"}, "quantity", "unit_price", "time_left"}`. Largest `quantity` on one row: 10,000 (in all three houses, probably a cap). No item id appeared in both streams of a house. | MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| `time_left` is one of `SHORT`, `MEDIUM`, `LONG`, `VERY_LONG`; no other value seen. Share across the six streams: SHORT 3% to 4%, MEDIUM 13% to 16%, LONG 66% to 68%, VERY_LONG 15% to 16%. | MEASURED 2026-12-15 (P01, `verify-report.md`) |
 | Bucket meaning: SHORT under 30 min, MEDIUM 30 min to 2 h, LONG 2 h to 12 h, VERY_LONG over 12 h. | ASSUMED — diagnostic D1 |
 | An auction keeps its `id` for its whole life and its price never changes. A commodity auction whose quantity drops was partly bought. | COMMUNITY |
-| There is no seller name in the data. | COMMUNITY |
-| Snapshots are rebuilt once an hour per house, all houses within seconds of each other. The minute within the hour has been seen at :19 (2026-11-14) and :03 (2026-12-15), so it is not fixed. | COMMUNITY / MEASURED |
-| `Last-Modified` gives the snapshot time. `If-Modified-Since` is honoured (304, empty body). `Cache-Control: max-age=86400` on the response is misleading. | COMMUNITY |
-| Size: a large house is about 13 MB of auctions plus about 10 MB of commodities (140,000 auctions, 125,000 commodity rows). | COMMUNITY |
+| There is no seller name in the data (no such key on any row). | MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| Snapshots are rebuilt once an hour per house, all houses within seconds of each other: on 2026-12-15 at 11:03:28 to 11:03:38 and 12:03:28 to 12:03:39 UTC (117 first, 111 last). Both streams of a house carry the same `Last-Modified`. The minute within the hour has also been seen at :19 (2026-11-14), so it is not fixed; diagnostic D4 tracks it. | COMMUNITY (:19), MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| `Last-Modified` gives the snapshot time. `If-Modified-Since` equal to it answers 304 with an empty body; one hour earlier answers 200 with the full body. (`Cache-Control: max-age=86400` on the response is misleading: community, not re-checked.) | MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| Size (decoded JSON, 12:03 snapshot): house 111 167,303 auctions in 17.1 MB plus 118,304 commodity rows in 10.3 MB; 114 159,758 in 16.1 MB plus 106,713 in 9.3 MB; 117 18,076 in 1.8 MB plus 23,887 in 2.1 MB. Each download took under 1 s from a cloud session. The response has no `Content-Length`, so the compressed size was not measured. | MEASURED 2026-12-15 (P01, `verify-report.md`) |
 | Rate limit: 36,000 requests per hour and 100 per second per client. | COMMUNITY (general Battle.net limit) |
-| Static item endpoint `GET /data/wow/item/{id}` knows only about half of the items on the auction house (52% of old ids, 83% of new Forever ids). `purchase_price` is a list price present on every item whether or not a vendor sells it. | COMMUNITY |
-| Profession data: `/data/wow/profession/index`, `/profession/{id}`, `/profession/{id}/skill-tier/{tier}`, `/data/wow/recipe/{id}` (reagents, crafted item, crafted quantity). Coverage of Forever recipes and of `crafted_item` is unknown. | COMMUNITY — P09 measures coverage |
+| Static item endpoint `GET /data/wow/item/{id}` found 10 of 20 and 11 of 20 item ids in two samples from house 111 (old and new Forever ids missing alike); a miss is 404 with an empty body. Keys on every found item: `id`, `name`, `quality`, `level`, `required_level`, `item_class`, `item_subclass`, `inventory_type`, `purchase_price`, `purchase_quantity`, `sell_price`, `is_stackable`, `is_equippable`, `max_count`, `media`, `preview_item`; sometimes `description`, `appearances`. `purchase_price` is present on every item whether or not a vendor sells it (community). | MEASURED 2026-12-15 (P01, `verify-report.md`) |
+| Profession data: `/data/wow/profession/index` (12 professions plus `2933 Test Profession [DNT]`), `/profession/{id}`, `/profession/{id}/skill-tier/{tier}`, `/data/wow/recipe/{id}` all answer. Blacksmithing (164) has one skill tier, 2938, with 33 categories and 507 recipes. Recipes carry `reagents`, `crafted_item`, `crafted_quantity`. Coverage across all Forever recipes is unknown. | MEASURED 2026-12-15 (P01, `verify-report.md`); P09 measures coverage |
 | Gear with a random suffix carries it as one bonus id, e.g. `"bonus_lists": [12722]`. | COMMUNITY |
 
 ## 3. Auction houses
 
 | House | Faction | Ruleset | Status |
 |---|---|---|---|
-| 110 / 113 / 116 | Alliance / Horde / Blackwater | PvP | COMMUNITY (113 measured, others by position) |
-| **111 / 114 / 117** | **Alliance / Horde / Blackwater** | **Normal** | COMMUNITY (114 measured, 111 and 117 by position) — in-game check C3 |
+| 110 / 113 / 116 | Alliance / Horde / Blackwater | PvP | faction MEASURED (house names); ruleset COMMUNITY |
+| **111 / 114 / 117** | **Alliance / Horde / Blackwater** | **Normal** | faction MEASURED (house names, 2026-12-15); ruleset COMMUNITY — in-game check C3 |
 | 112 / 115 / 118 | — | unused (empty) | MEASURED (empty on 2026-12-15) |
-| 119 / 120 / 121 | Alliance / Horde / Blackwater | RP (reported) | COMMUNITY |
-| 123 / 124 / 125 | Alliance / Horde / Blackwater | RP-PvP (reported) | COMMUNITY |
+| 119 / 120 / 121 | Alliance / Horde / Blackwater | RP (reported) | faction MEASURED; ruleset COMMUNITY |
+| 123 / 124 / 125 | Alliance / Horde / Blackwater | RP-PvP (reported) | faction MEASURED; ruleset COMMUNITY |
 
 The tool collects **111, 114 and 117**. On 2026-12-15 houses 111 and 114 each had about
-7,300 to 7,500 distinct items listed and house 117 about 4,700.
+7,300 to 7,500 distinct items listed and house 117 about 4,700 (P01 measured 7,464, 7,320
+and 4,802 at 12:03 UTC). The API names each house only by faction; nothing in it links a
+house to a ruleset, so C3 stays the check for the mapping.
 
 ## 4. Wowhead (item metadata fallback)
 

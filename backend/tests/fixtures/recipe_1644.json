@@ -1,0 +1,76 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://eu.api.blizzard.com/data/wow/recipe/1644?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "crafted_item": {
+    "id": 2871,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/item/2871?namespace=static-1.60.1_70399-forever-eu"
+    },
+    "name": {
+      "de_DE": "Schwerer Wetzstein",
+      "en_GB": "Heavy Sharpening Stone",
+      "en_US": "Heavy Sharpening Stone",
+      "es_ES": "Piedra de afilar pesada",
+      "es_MX": "Piedra de afilar pesada",
+      "fr_FR": "Pierre à aiguiser lourde",
+      "it_IT": "Pietra da Affilatura Pesante",
+      "ko_KR": "단단한 숫돌",
+      "pt_BR": "Pedra de Afiar Pesada",
+      "ru_RU": "Тяжелое точило",
+      "zh_CN": "重磨刀石",
+      "zh_TW": "重磨刀石"
+    }
+  },
+  "crafted_quantity": {
+    "value": 1.0
+  },
+  "id": 1644,
+  "media": {
+    "id": 1644,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/media/recipe/1644?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "name": {
+    "de_DE": "Schwerer Wetzstein",
+    "en_GB": "Heavy Sharpening Stone",
+    "en_US": "Heavy Sharpening Stone",
+    "es_ES": "Piedra de afilar pesada",
+    "es_MX": "Piedra de afilar pesada",
+    "fr_FR": "Pierre à aiguiser lourde",
+    "it_IT": "Pietra da Affilatura Pesante",
+    "ko_KR": "단단한 숫돌",
+    "pt_BR": "Pedra de Afiar Pesada",
+    "ru_RU": "Тяжелое точило",
+    "zh_CN": "重磨刀石",
+    "zh_TW": "重磨刀石"
+  },
+  "reagents": [
+    {
+      "quantity": 1,
+      "reagent": {
+        "id": 2838,
+        "key": {
+          "href": "https://eu.api.blizzard.com/data/wow/item/2838?namespace=static-1.60.1_70399-forever-eu"
+        },
+        "name": {
+          "de_DE": "Schwerer Stein",
+          "en_GB": "Heavy Stone",
+          "en_US": "Heavy Stone",
+          "es_ES": "Piedra pesada",
+          "es_MX": "Piedra pesada",
+          "fr_FR": "Pierre lourde",
+          "it_IT": "Pietra Pesante",
+          "ko_KR": "큰 암석",
+          "pt_BR": "Pedra Pesada",
+          "ru_RU": "Тяжелый камень",
+          "zh_CN": "沉重的石头",
+          "zh_TW": "沉重的石頭"
+        }
+      }
+    }
+  ]
+}

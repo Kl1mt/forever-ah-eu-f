@@ -1,0 +1,274 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://eu.api.blizzard.com/data/wow/item/3010?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "id": 3010,
+  "inventory_type": {
+    "name": {
+      "de_DE": "Nicht anlegbar",
+      "en_GB": "Non-equippable",
+      "en_US": "Non-equippable",
+      "es_ES": "No se puede equipar",
+      "es_MX": "No equipable",
+      "fr_FR": "Objet hors équipement",
+      "it_IT": "Non equipaggiabile",
+      "ko_KR": "착용 불가",
+      "pt_BR": "Não equipável",
+      "ru_RU": "Неэкипируемое",
+      "zh_CN": "无法装备",
+      "zh_TW": "無法裝備"
+    },
+    "type": "NON_EQUIP"
+  },
+  "is_equippable": false,
+  "is_stackable": true,
+  "item_class": {
+    "id": 15,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/item-class/15?namespace=static-1.60.1_70399-forever-eu"
+    },
+    "name": {
+      "de_DE": "Verschiedenes",
+      "en_GB": "Miscellaneous",
+      "en_US": "Miscellaneous",
+      "es_ES": "Misceláneas",
+      "es_MX": "Miscelánea",
+      "fr_FR": "Divers",
+      "it_IT": "Varie",
+      "ko_KR": "기타",
+      "pt_BR": "Diversos",
+      "ru_RU": "Разное",
+      "zh_CN": "其它",
+      "zh_TW": "其他"
+    }
+  },
+  "item_subclass": {
+    "id": 0,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/item-class/15/item-subclass/0?namespace=static-1.60.1_70399-forever-eu"
+    },
+    "name": {
+      "de_DE": "Plunder",
+      "en_GB": "Junk",
+      "en_US": "Junk",
+      "es_ES": "Chatarra",
+      "es_MX": "Chatarra",
+      "fr_FR": "Camelote",
+      "it_IT": "Cianfrusaglia",
+      "ko_KR": "잡동사니",
+      "pt_BR": "Sucata",
+      "ru_RU": "Хлам",
+      "zh_CN": "垃圾",
+      "zh_TW": "垃圾"
+    }
+  },
+  "level": 1,
+  "max_count": 0,
+  "media": {
+    "id": 3010,
+    "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/media/item/3010?namespace=static-1.60.1_70399-forever-eu"
+    }
+  },
+  "name": {
+    "de_DE": "Feiner Sand",
+    "en_GB": "Fine Sand",
+    "en_US": "Fine Sand",
+    "es_ES": "Arena fina",
+    "es_MX": "Arena fina",
+    "fr_FR": "Sable fin",
+    "it_IT": "Sabbia Fine",
+    "ko_KR": "고운 모래",
+    "pt_BR": "Areia Fina",
+    "ru_RU": "Мелкий песок",
+    "zh_CN": "细砂",
+    "zh_TW": "細砂"
+  },
+  "preview_item": {
+    "inventory_type": {
+      "name": {
+        "de_DE": "Nicht anlegbar",
+        "en_GB": "Non-equippable",
+        "en_US": "Non-equippable",
+        "es_ES": "No se puede equipar",
+        "es_MX": "No equipable",
+        "fr_FR": "Objet hors équipement",
+        "it_IT": "Non equipaggiabile",
+        "ko_KR": "착용 불가",
+        "pt_BR": "Não equipável",
+        "ru_RU": "Неэкипируемое",
+        "zh_CN": "无法装备",
+        "zh_TW": "無法裝備"
+      },
+      "type": "NON_EQUIP"
+    },
+    "is_subclass_hidden": true,
+    "item": {
+      "id": 3010,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/item/3010?namespace=static-1.60.1_70399-forever-eu"
+      }
+    },
+    "item_class": {
+      "id": 15,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/item-class/15?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Verschiedenes",
+        "en_GB": "Miscellaneous",
+        "en_US": "Miscellaneous",
+        "es_ES": "Misceláneas",
+        "es_MX": "Miscelánea",
+        "fr_FR": "Divers",
+        "it_IT": "Varie",
+        "ko_KR": "기타",
+        "pt_BR": "Diversos",
+        "ru_RU": "Разное",
+        "zh_CN": "其它",
+        "zh_TW": "其他"
+      }
+    },
+    "item_subclass": {
+      "id": 0,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/item-class/15/item-subclass/0?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+        "de_DE": "Plunder",
+        "en_GB": "Junk",
+        "en_US": "Junk",
+        "es_ES": "Chatarra",
+        "es_MX": "Chatarra",
+        "fr_FR": "Camelote",
+        "it_IT": "Cianfrusaglia",
+        "ko_KR": "잡동사니",
+        "pt_BR": "Sucata",
+        "ru_RU": "Хлам",
+        "zh_CN": "垃圾",
+        "zh_TW": "垃圾"
+      }
+    },
+    "media": {
+      "id": 3010,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/media/item/3010?namespace=static-1.60.1_70399-forever-eu"
+      }
+    },
+    "name": {
+      "de_DE": "Feiner Sand",
+      "en_GB": "Fine Sand",
+      "en_US": "Fine Sand",
+      "es_ES": "Arena fina",
+      "es_MX": "Arena fina",
+      "fr_FR": "Sable fin",
+      "it_IT": "Sabbia Fine",
+      "ko_KR": "고운 모래",
+      "pt_BR": "Areia Fina",
+      "ru_RU": "Мелкий песок",
+      "zh_CN": "细砂",
+      "zh_TW": "細砂"
+    },
+    "quality": {
+      "name": {
+        "de_DE": "Schlecht",
+        "en_GB": "Poor",
+        "en_US": "Poor",
+        "es_ES": "Pobre",
+        "es_MX": "Pobre",
+        "fr_FR": "Mauvais",
+        "it_IT": "Scarso",
+        "ko_KR": "하급",
+        "pt_BR": "Inferior",
+        "ru_RU": "Низкое",
+        "zh_CN": "粗糙",
+        "zh_TW": "粗糙"
+      },
+      "type": "POOR"
+    },
+    "sell_price": {
+      "display_strings": {
+        "copper": {
+          "de_DE": "1",
+          "en_GB": "1",
+          "en_US": "1",
+          "es_ES": "1",
+          "es_MX": "1",
+          "fr_FR": "1",
+          "it_IT": "1",
+          "ko_KR": "1",
+          "pt_BR": "1",
+          "ru_RU": "1",
+          "zh_CN": "1",
+          "zh_TW": "1"
+        },
+        "gold": {
+          "de_DE": "0",
+          "en_GB": "0",
+          "en_US": "0",
+          "es_ES": "0",
+          "es_MX": "0",
+          "fr_FR": "0",
+          "it_IT": "0",
+          "ko_KR": "0",
+          "pt_BR": "0",
+          "ru_RU": "0",
+          "zh_CN": "0",
+          "zh_TW": "0"
+        },
+        "header": {
+          "de_DE": "Verkaufspreis:",
+          "en_GB": "Sell Price:",
+          "en_US": "Sell Price:",
+          "es_ES": "Precio de venta:",
+          "es_MX": "Precio de venta:",
+          "fr_FR": "Prix de vente :",
+          "it_IT": "Prezzo di vendita:",
+          "ko_KR": "판매 가격:",
+          "pt_BR": "Preço de Venda:",
+          "ru_RU": "Цена продажи:",
+          "zh_CN": "卖价:",
+          "zh_TW": "售價:"
+        },
+        "silver": {
+          "de_DE": "1",
+          "en_GB": "1",
+          "en_US": "1",
+          "es_ES": "1",
+          "es_MX": "1",
+          "fr_FR": "1",
+          "it_IT": "1",
+          "ko_KR": "1",
+          "pt_BR": "1",
+          "ru_RU": "1",
+          "zh_CN": "1",
+          "zh_TW": "1"
+        }
+      },
+      "value": 101
+    }
+  },
+  "purchase_price": 405,
+  "purchase_quantity": 1,
+  "quality": {
+    "name": {
+      "de_DE": "Schlecht",
+      "en_GB": "Poor",
+      "en_US": "Poor",
+      "es_ES": "Pobre",
+      "es_MX": "Pobre",
+      "fr_FR": "Mauvais",
+      "it_IT": "Scarso",
+      "ko_KR": "하급",
+      "pt_BR": "Inferior",
+      "ru_RU": "Низкое",
+      "zh_CN": "粗糙",
+      "zh_TW": "粗糙"
+    },
+    "type": "POOR"
+  },
+  "required_level": 0,
+  "sell_price": 101
+}

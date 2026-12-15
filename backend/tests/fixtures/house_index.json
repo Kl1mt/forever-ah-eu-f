@@ -1,0 +1,306 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/?namespace=dynamic-forever-eu"
+    }
+  },
+  "auctions": [
+    {
+      "id": 110,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/110?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Allianz",
+        "en_GB": "Alliance Auction House",
+        "en_US": "Alliance Auction House",
+        "es_ES": "Casa de subastas de la Alianza",
+        "es_MX": "Casa de subastas: Alianza",
+        "fr_FR": "Hôtel des ventes de l’Alliance",
+        "it_IT": "Casa d'Aste dell'Alleanza",
+        "ko_KR": "얼라이언스 경매장",
+        "pt_BR": "Casa de Leilões da Aliança",
+        "ru_RU": "Аукционный дом Альянса",
+        "zh_CN": "联盟拍卖行",
+        "zh_TW": "聯盟拍賣場"
+      }
+    },
+    {
+      "id": 111,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/111?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Allianz",
+        "en_GB": "Alliance Auction House",
+        "en_US": "Alliance Auction House",
+        "es_ES": "Casa de subastas de la Alianza",
+        "es_MX": "Casa de subastas: Alianza",
+        "fr_FR": "Hôtel des ventes de l’Alliance",
+        "it_IT": "Casa d'Aste dell'Alleanza",
+        "ko_KR": "얼라이언스 경매장",
+        "pt_BR": "Casa de Leilões da Aliança",
+        "ru_RU": "Аукционный дом Альянса",
+        "zh_CN": "联盟拍卖行",
+        "zh_TW": "聯盟拍賣場"
+      }
+    },
+    {
+      "id": 112,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/112?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Allianz",
+        "en_GB": "Alliance Auction House",
+        "en_US": "Alliance Auction House",
+        "es_ES": "Casa de subastas de la Alianza",
+        "es_MX": "Casa de subastas: Alianza",
+        "fr_FR": "Hôtel des ventes de l’Alliance",
+        "it_IT": "Casa d'Aste dell'Alleanza",
+        "ko_KR": "얼라이언스 경매장",
+        "pt_BR": "Casa de Leilões da Aliança",
+        "ru_RU": "Аукционный дом Альянса",
+        "zh_CN": "联盟拍卖行",
+        "zh_TW": "聯盟拍賣場"
+      }
+    },
+    {
+      "id": 113,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/113?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Horde",
+        "en_GB": "Horde Auction House",
+        "en_US": "Horde Auction House",
+        "es_ES": "Casa de subastas de la Horda",
+        "es_MX": "Casa de subastas: Horda",
+        "fr_FR": "Hôtel des ventes de la Horde",
+        "it_IT": "Casa d'Aste dell'Orda",
+        "ko_KR": "호드 경매장",
+        "pt_BR": "Casa de Leilões da Horda",
+        "ru_RU": "Аукционный дом Орды",
+        "zh_CN": "部落拍卖行",
+        "zh_TW": "部落拍賣場"
+      }
+    },
+    {
+      "id": 114,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/114?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Horde",
+        "en_GB": "Horde Auction House",
+        "en_US": "Horde Auction House",
+        "es_ES": "Casa de subastas de la Horda",
+        "es_MX": "Casa de subastas: Horda",
+        "fr_FR": "Hôtel des ventes de la Horde",
+        "it_IT": "Casa d'Aste dell'Orda",
+        "ko_KR": "호드 경매장",
+        "pt_BR": "Casa de Leilões da Horda",
+        "ru_RU": "Аукционный дом Орды",
+        "zh_CN": "部落拍卖行",
+        "zh_TW": "部落拍賣場"
+      }
+    },
+    {
+      "id": 115,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/115?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Horde",
+        "en_GB": "Horde Auction House",
+        "en_US": "Horde Auction House",
+        "es_ES": "Casa de subastas de la Horda",
+        "es_MX": "Casa de subastas: Horda",
+        "fr_FR": "Hôtel des ventes de la Horde",
+        "it_IT": "Casa d'Aste dell'Orda",
+        "ko_KR": "호드 경매장",
+        "pt_BR": "Casa de Leilões da Horda",
+        "ru_RU": "Аукционный дом Орды",
+        "zh_CN": "部落拍卖行",
+        "zh_TW": "部落拍賣場"
+      }
+    },
+    {
+      "id": 116,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/116?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Schwarzmeerräuber",
+        "en_GB": "Blackwater Auction House",
+        "en_US": "Blackwater Auction House",
+        "es_ES": "Casa de subastas de Aguasnegras",
+        "es_MX": "Casa de subastas: Aguasnegras",
+        "fr_FR": "Hôtel des ventes des Flots noirs",
+        "it_IT": "Casa d'Aste di Acquanera",
+        "ko_KR": "검은바다 경매장",
+        "pt_BR": "Casa de Leilões de Aguanegra",
+        "ru_RU": "Аукционный дом Черноводья",
+        "zh_CN": "黑水拍卖行",
+        "zh_TW": "黑水灣拍賣場"
+      }
+    },
+    {
+      "id": 117,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/117?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Schwarzmeerräuber",
+        "en_GB": "Blackwater Auction House",
+        "en_US": "Blackwater Auction House",
+        "es_ES": "Casa de subastas de Aguasnegras",
+        "es_MX": "Casa de subastas: Aguasnegras",
+        "fr_FR": "Hôtel des ventes des Flots noirs",
+        "it_IT": "Casa d'Aste di Acquanera",
+        "ko_KR": "검은바다 경매장",
+        "pt_BR": "Casa de Leilões de Aguanegra",
+        "ru_RU": "Аукционный дом Черноводья",
+        "zh_CN": "黑水拍卖行",
+        "zh_TW": "黑水灣拍賣場"
+      }
+    },
+    {
+      "id": 118,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/118?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Schwarzmeerräuber",
+        "en_GB": "Blackwater Auction House",
+        "en_US": "Blackwater Auction House",
+        "es_ES": "Casa de subastas de Aguasnegras",
+        "es_MX": "Casa de subastas: Aguasnegras",
+        "fr_FR": "Hôtel des ventes des Flots noirs",
+        "it_IT": "Casa d'Aste di Acquanera",
+        "ko_KR": "검은바다 경매장",
+        "pt_BR": "Casa de Leilões de Aguanegra",
+        "ru_RU": "Аукционный дом Черноводья",
+        "zh_CN": "黑水拍卖行",
+        "zh_TW": "黑水灣拍賣場"
+      }
+    },
+    {
+      "id": 119,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/119?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Allianz",
+        "en_GB": "Alliance Auction House",
+        "en_US": "Alliance Auction House",
+        "es_ES": "Casa de subastas de la Alianza",
+        "es_MX": "Casa de subastas: Alianza",
+        "fr_FR": "Hôtel des ventes de l’Alliance",
+        "it_IT": "Casa d'Aste dell'Alleanza",
+        "ko_KR": "얼라이언스 경매장",
+        "pt_BR": "Casa de Leilões da Aliança",
+        "ru_RU": "Аукционный дом Альянса",
+        "zh_CN": "联盟拍卖行",
+        "zh_TW": "聯盟拍賣場"
+      }
+    },
+    {
+      "id": 120,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/120?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Horde",
+        "en_GB": "Horde Auction House",
+        "en_US": "Horde Auction House",
+        "es_ES": "Casa de subastas de la Horda",
+        "es_MX": "Casa de subastas: Horda",
+        "fr_FR": "Hôtel des ventes de la Horde",
+        "it_IT": "Casa d'Aste dell'Orda",
+        "ko_KR": "호드 경매장",
+        "pt_BR": "Casa de Leilões da Horda",
+        "ru_RU": "Аукционный дом Орды",
+        "zh_CN": "部落拍卖行",
+        "zh_TW": "部落拍賣場"
+      }
+    },
+    {
+      "id": 121,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/121?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Schwarzmeerräuber",
+        "en_GB": "Blackwater Auction House",
+        "en_US": "Blackwater Auction House",
+        "es_ES": "Casa de subastas de Aguasnegras",
+        "es_MX": "Casa de subastas: Aguasnegras",
+        "fr_FR": "Hôtel des ventes des Flots noirs",
+        "it_IT": "Casa d'Aste di Acquanera",
+        "ko_KR": "검은바다 경매장",
+        "pt_BR": "Casa de Leilões de Aguanegra",
+        "ru_RU": "Аукционный дом Черноводья",
+        "zh_CN": "黑水拍卖行",
+        "zh_TW": "黑水灣拍賣場"
+      }
+    },
+    {
+      "id": 123,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/123?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Allianz",
+        "en_GB": "Alliance Auction House",
+        "en_US": "Alliance Auction House",
+        "es_ES": "Casa de subastas de la Alianza",
+        "es_MX": "Casa de subastas: Alianza",
+        "fr_FR": "Hôtel des ventes de l’Alliance",
+        "ko_KR": "얼라이언스 경매장",
+        "pt_BR": "Casa de Leilões da Aliança",
+        "ru_RU": "Аукционный дом Альянса",
+        "zh_CN": "联盟拍卖行",
+        "zh_TW": "聯盟拍賣場"
+      }
+    },
+    {
+      "id": 124,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/124?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Horde",
+        "en_GB": "Horde Auction House",
+        "en_US": "Horde Auction House",
+        "es_ES": "Casa de subastas de la Horda",
+        "es_MX": "Casa de subastas: Horda",
+        "fr_FR": "Hôtel des ventes de la Horde",
+        "ko_KR": "호드 경매장",
+        "pt_BR": "Casa de Leilões da Horda",
+        "ru_RU": "Аукционный дом Орды",
+        "zh_CN": "部落拍卖行",
+        "zh_TW": "部落拍賣場"
+      }
+    },
+    {
+      "id": 125,
+      "key": {
+        "href": "https://eu.api.blizzard.com/data/wow/ruleset/2/auctions/125?namespace=dynamic-forever-eu"
+      },
+      "name": {
+        "de_DE": "Auktionshaus der Schwarzmeerräuber",
+        "en_GB": "Blackwater Auction House",
+        "en_US": "Blackwater Auction House",
+        "es_ES": "Casa de subastas Aguasnegras",
+        "es_MX": "Casa de subastas: Aguasnegras",
+        "fr_FR": "Hôtel des ventes des Flots noirs",
+        "ko_KR": "검은바다 경매장",
+        "pt_BR": "Casa de Leilões de Aguanegra",
+        "ru_RU": "Аукционный дом Черноводья",
+        "zh_CN": "黑水拍卖行",
+        "zh_TW": "黑水灣拍賣場"
+      }
+    }
+  ]
+}

@@ -96,6 +96,19 @@ def sample_item_ids(ids: Iterable[int], n: int, seed: int = 2026) -> list[int]:
     return sorted(rng.sample(pool, min(n, len(pool))))
 
 
+def trim_skill_tier(
+    payload: Mapping[str, Any], categories: int = 3, recipes: int = 10
+) -> dict[str, Any]:
+    """Keep the first categories and recipes of a skill tier (fixture size)."""
+    out = dict(payload)
+    cats = out.get("categories")
+    if isinstance(cats, list):
+        out["categories"] = [
+            {**c, "recipes": (c.get("recipes") or [])[:recipes]} for c in cats[:categories]
+        ]
+    return out
+
+
 def trim_snapshot(payload: Mapping[str, Any], n: int = FIXTURE_ROWS) -> dict[str, Any]:
     out = dict(payload)
     if isinstance(out.get("auctions"), list):
@@ -218,7 +231,13 @@ def run_verify(
             f"`{_keys(rulesets[0]) if rulesets else []}`.",
             "",
         )
-        rep.table(["id", "name"], [(x.get("id"), pick_name(x.get("name"))) for x in rulesets])
+        rs_names = []
+        for x in rulesets:
+            detail = client.get_json(f"/data/wow/ruleset/{x.get('id')}", DYNAMIC) or {}
+            status = detail.get("status") or {}
+            rs_names.append((x.get("id"), pick_name(detail.get("name")), status.get("type")))
+        rep.add("The index carries no names; they come from `/data/wow/ruleset/{id}`.", "")
+        rep.table(["id", "name (from /ruleset/{id})", "status"], rs_names)
 
     # 2. house index, both path forms
     rep.add("## 2. House index", "")
@@ -455,7 +474,9 @@ def run_verify(
             )
             if f.status == 200:
                 tier_body = r.json()
-                fx.write(f"skill_tier_{p.get('id')}_{tier.get('id')}.json", tier_body)
+                fx.write(
+                    f"skill_tier_{p.get('id')}_{tier.get('id')}.json", trim_skill_tier(tier_body)
+                )
                 cats = tier_body.get("categories") or []
                 n_recipes = sum(len(c.get("recipes") or []) for c in cats)
                 rep.add(

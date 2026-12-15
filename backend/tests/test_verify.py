@@ -72,6 +72,7 @@ def fake_api(request: httpx.Request) -> httpx.Response:
     lm = {"Last-Modified": LM}
     routes: dict[str, object] = {
         "/data/wow/ruleset/index": {"rulesets": [{"id": 2, "name": {"en_US": "Normal"}}]},
+        "/data/wow/ruleset/2": {"id": 2, "name": "Normal", "status": {"type": "UP"}},
         "/data/wow/ruleset/2/auctions/": {"auctions": [{"id": 111, "name": {"en_US": "Alliance"}}]},
         "/data/wow/item/10": {"id": 10, "name": {"en_US": "Ten"}, "sell_price": 3},
         "/data/wow/item/20": {"id": 20, "name": {"en_US": "Twenty"}},
@@ -104,6 +105,7 @@ def test_run_verify_end_to_end(tmp_path: Path) -> None:
     assert report.read_text() == text
     assert "| 111 | auctions | 200 | 3 |" in text
     assert "304 (0 B)" in text
+    assert "| 2 | Normal | UP |" in text
     names = {p.name for p in fixtures.iterdir()}
     assert {
         "ruleset_index.json",
