@@ -51,7 +51,8 @@ snapshot(snapshot_id BIGSERIAL PK, house_id INT, kind TEXT CHECK (kind IN
            ('auctions','commodities')), ts timestamptz NOT NULL,   -- Last-Modified
          prev_ts timestamptz, fetched_at timestamptz, n_rows INT, bytes INT,
          norm_path TEXT, processed_at timestamptz, pipeline_version INT,
-         flows_done BOOL DEFAULT false, UNIQUE (house_id, kind, ts))
+         flows_done BOOL DEFAULT false, lifecycle JSONB,   -- spec 04 s5 counters (P04)
+         UNIQUE (house_id, kind, ts))
 
 sku_hour(house_id SMALLINT, sku_id INT, ts timestamptz, snapshot_id BIGINT,
          min_price BIGINT, mkt_price BIGINT, median_price BIGINT,

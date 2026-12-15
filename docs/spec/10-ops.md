@@ -91,14 +91,20 @@ Later phases need real history to develop against. Two mechanisms:
    unit tests (always available, tiny).
 2. **Dev dataset from the VPS**: `fah export-dev --days 21 --top 400` writes Parquet files
    (items, skus, `sku_hour` and `sku_day` for the 400 most traded skus per house plus
-   every sku on the watchlist, statistics, and 48 hours of normalized raw snapshots) into
-   `data/export/dev/`, under 50 MB. `deploy/publish-dev-data.sh` commits that folder to
-   the orphan branch `dev-data` of the repository and pushes it. A session loads it with
-   `git fetch origin dev-data` and `fah import-dev`. The data is market data only; trades
-   and settings are never exported.
+   every sku on the watchlist, statistics, and 48 hours of normalized raw snapshots cut to
+   those skus) into `data/export/dev/`, under 50 MB, with a `manifest.json`. "Most traded"
+   is the estimated gold sold in the window (then listed quantity). Watchlist and
+   statistics join the export when P06 and P07 create them. `deploy/publish-dev-data.sh`
+   commits that folder as a single fresh commit to the orphan branch `dev-data` and
+   force-pushes it (the branch never accumulates history). A session loads it with
+   `git fetch origin dev-data`, `git archive FETCH_HEAD | tar -x -C data/export/dev` and
+   `fah import-dev --src ../data/export/dev` (into an empty database; `--force` replaces
+   the market tables). The data is market data only; trades and settings are never
+   exported.
 
    Pushing from the VPS needs a deploy key with write access; `bootstrap.sh` creates the
-   key and prints the public half for the user to add in the repository settings. If the
+   key (`/root/.ssh/fah_dev_data`) and prints the public half for the user to add in the
+   repository settings (Deploy keys, write access). If the
    user would rather not, they can upload the export file to the session by hand.
 
 ## 7. Session environment

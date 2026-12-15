@@ -24,7 +24,7 @@ CREATE TABLE sku_day (
     n_snapshots   SMALLINT NOT NULL,
     PRIMARY KEY (house_id, sku_id, day)
 );
-CREATE INDEX sku_day_day ON sku_day (day);
+CREATE INDEX sku_day_house_day ON sku_day (house_id, day);
 
 -- Sales rates (spec 04 section 6) per sku of a house, as of `p_as_of`, over the window
 -- (p_as_of - p_window_days, p_as_of]. `covered_hours` counts the transitions with flows
