@@ -239,7 +239,14 @@ what the next session must know, open problems.
   2,102 distinct files, 8.3 MB in `data/icons/`. Suffixes: 103 of 103 bonus keys named,
   39,113 of 39,113 bonus skus. The full backfill took about 75 minutes at full speed
   (about 11,700 Blizzard and 3,300 Wowhead calls with vendor search).
-  **The VPS number is still open:** after deploy the user runs `fah items coverage` after
+  **VPS, first report (2026-12-15, backfill still running):** 7,859 items, 3,605 with
+  metadata; 50,783 skus, 9,525,662 units listed. Named: 59.10% of skus, **97.41% of
+  listed quantity** (Blizzard 3,561 skus / 9,084,840 units, Wowhead 26,452 / 194,471,
+  pending 20,770 / 246,351). Suffixes: 18 of 108 bonus keys named, 22,127 of 44,543 bonus
+  skus. Icons not started (they come after items and suffixes). D3: none. The 98%
+  criterion is not yet met because the queue is not yet drained (4,254 items left, mostly
+  Wowhead-only at 600 calls/h); a second report after the queue empties closes it.
+  Originally: after deploy the user runs `fah items coverage` after
   about an hour and the result goes here. Expect the first hour to cover the most-listed
   items: the worker's Wowhead cap (600/h) means the about 3,200 Wowhead items take about
   six hours, and the 2,000 Blizzard calls/h about 2.5 hours for items plus media calls for
