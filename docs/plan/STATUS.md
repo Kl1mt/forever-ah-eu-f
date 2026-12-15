@@ -153,7 +153,10 @@ what the next session must know, open problems.
   most random-suffix gear** (41% of items, 87% of skus, but only 2.5% of listed
   quantity); those items have no class, subclass, item level or list price, only what the
   tooltip gives. Wowhead failed for 0 of 3,216 fallback requests (the stop-at-half rule
-  was never near). D3: no item id in both streams of any house.
+  was never near). D3: no item id in both streams of any house. Icons: all 7,805 items,
+  2,102 distinct files, 8.3 MB in `data/icons/`. Suffixes: 103 of 103 bonus keys named,
+  39,113 of 39,113 bonus skus. The full backfill took about 75 minutes at full speed
+  (about 11,700 Blizzard and 3,300 Wowhead calls with vendor search).
   **The VPS number is still open:** after deploy the user runs `fah items coverage` after
   about an hour and the result goes here. Expect the first hour to cover the most-listed
   items: the worker's Wowhead cap (600/h) means the about 3,200 Wowhead items take about
