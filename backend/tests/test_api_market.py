@@ -384,3 +384,30 @@ def test_watchlist(mapi: TestClient) -> None:
     assert mapi.delete("/api/watchlist?sku_id=3&house=114").status_code == 200
     assert _get(mapi, "/api/watchlist")["total"] == 0
     _get(mapi, "/api/watchlist?sort=bogus", 400)
+
+
+def test_stream_refresh_keeps_rates_until_the_rates_job(
+    db: psycopg.Connection, mapi: TestClient
+) -> None:
+    from fah.analytics.latest import rates_due, refresh_stream, run_rates
+
+    assert not rates_due(db, 111)
+    nxt = T + timedelta(hours=1)
+    sid = _snap(db, 111, "commodities", nxt, T)
+    _hour(db, 111, 1, nxt, sid, 10_610, 498, sold=2)
+    refresh_stream(db, 111, "commodities")
+    row = db.execute(
+        "SELECT ts, sold_per_day, rates_as_of FROM sku_latest WHERE house_id = 111 AND sku_id = 1"
+    ).fetchone()
+    assert row == (nxt, pytest.approx(48.0), T)  # new prices, the previous rates
+    assert rates_due(db, 111) and not rates_due(db, 114)
+    done = run_rates(db, (111, 114, 117))
+    assert done["111"] == 4 and set(done) == {"111", "111_ms"}
+    row = db.execute(
+        "SELECT sold_per_day, covered_hours, rates_as_of FROM sku_latest"
+        " WHERE house_id = 111 AND sku_id = 1"
+    ).fetchone()
+    assert row == (pytest.approx(122 / 61 * 24), 61.0, nxt)
+    job = db.execute("SELECT status FROM job_run WHERE job = 'rates'").fetchall()
+    assert job == [("ok",)]
+    assert run_rates(db, (111, 114, 117)) == {}

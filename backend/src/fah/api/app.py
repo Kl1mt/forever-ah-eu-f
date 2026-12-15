@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
 
 from fah.api import auth, market, routes
 from fah.api.common import EXCEPTION_HANDLERS, JSON, error_response
 from fah.config import Settings
+
+log = logging.getLogger(__name__)
+SLOW_MS = 300.0
 
 
 def _configure(conn: psycopg.Connection) -> None:
@@ -58,6 +64,19 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
         lifespan=lifespan,
         exception_handlers=EXCEPTION_HANDLERS,  # type: ignore[arg-type]
     )
+
+    @app.middleware("http")
+    async def timing(request: Request, call_next: Any) -> Response:
+        # Server-Timing on every response, and a log line for slow API calls (P06).
+        t0 = time.perf_counter()
+        response: Response = await call_next(request)
+        ms = (time.perf_counter() - t0) * 1000
+        response.headers["Server-Timing"] = f"app;dur={ms:.1f}"
+        if request.url.path.startswith("/api/") and ms > SLOW_MS:
+            path, status = request.url.path, response.status_code
+            log.info("slow %s %s %d %.0f ms", request.method, path, status, ms)
+        return response
+
     app.state.settings = settings
     app.state.pool = the_pool
     app.state.sessions = auth.SessionCodec(
