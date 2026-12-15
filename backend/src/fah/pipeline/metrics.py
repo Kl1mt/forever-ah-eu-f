@@ -91,8 +91,12 @@ def _market_price(levels: pl.DataFrame, keys: list[str]) -> pl.DataFrame:
         .with_columns(margin=pl.col("dev").abs() - 1.5 * pl.col("sigma"))
         .with_columns(
             drop=pl.col("margin") > 0,
-            ambiguous=pl.col("margin").abs()
-            <= _AMBIGUOUS_REL * (pl.col("unit_price").abs().cast(pl.Float64) + 1.0),
+            # sigma == 0 is exact (all taken prices equal: S / T is exact, dev is 0)
+            ambiguous=(pl.col("sigma") > 0)
+            & (
+                pl.col("margin").abs()
+                <= _AMBIGUOUS_REL * (pl.col("unit_price").abs().cast(pl.Float64) + 1.0)
+            ),
         )
         .collect()
     )
