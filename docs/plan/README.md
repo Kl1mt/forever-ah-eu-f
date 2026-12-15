@@ -91,6 +91,10 @@ about three; both can be built earlier, but their acceptance checks on real data
 
 **Order can flex.** P09, P10 and P11 are independent of each other once P08 is merged.
 
+**If a session runs long.** P02, P04 and P08 are the largest. A session that grows too
+big commits its work, writes a Resume note in STATUS.md and asks you to start a fresh one
+with "Continue phase PNN" (the rule is in CLAUDE.md). Nothing is lost by splitting.
+
 ## 5. How sessions stay small and correct
 
 - Each phase file names the few spec files to read. Nothing else needs to be loaded.

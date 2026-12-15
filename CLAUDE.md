@@ -25,6 +25,16 @@ The work is split into phases. **One phase = one session.** The plan lives in `d
 4. Commit, push, open a PR to `main`, and tell the user the exact deploy commands if the
    phase has a deploy step.
 
+## Context budget
+
+The user wants each session to stay near half of its context window. Work through the
+phase's tasks in order and commit after each one. If the session has grown long before
+the phase is done (many large tool outputs, repeated debugging, or a context warning):
+finish the task in hand, commit and push, add a **Resume** note under "Hand-off notes" in
+STATUS.md listing the tasks done and the tasks left, and tell the user to start a new
+session with "Continue phase PNN". A phase split over two sessions is fine; a session
+that runs out of context mid-task is not.
+
 ## Hard rules
 
 - **Data sources.** Auction data comes only from Blizzard's API. Item metadata comes from
