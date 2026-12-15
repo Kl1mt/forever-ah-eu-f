@@ -79,7 +79,7 @@ Updated by every session. Newest notes at the top of each section.
 
 | Item | State | Numbers |
 |---|---|---|
-| D1 time-left buckets and durations | first live transition only (cloud session, 20:04 to 21:04 UTC 2026-12-15, all six streams): 0 anomalies, no new auction first seen as SHORT. The gate needs three days of VPS data (task 11) | 0 of 200,107 new auctions without a feasible duration; first time_left LONG 59%, MEDIUM 24%, VERY_LONG 17% |
+| D1 time-left buckets and durations | first live transition only (cloud session, 20:04 to 21:04 UTC 2026-12-15, all six streams): 0 anomalies, no new auction first seen as SHORT. The gate needs three days of VPS data (task 11) | 0 of 201,107 new auctions without a feasible duration; first time_left LONG 59%, MEDIUM 24%, VERY_LONG 17% |
 | D2 cheapest first | C1 passed in game; first live transition: no violation. Gate on VPS data pending | 0 of 1,096 commodity partial fills behind a cheaper untouched survivor |
 | D3 commodity or not | none in both streams (P03, 18:04 UTC 2026-12-15, all houses); runs daily in maintenance (`diagnostic` name `D3`) | 0 of 7,805 item ids |
 | D4 snapshot cadence | hourly at :03 for five hours (11:03 to 15:03 UTC 2026-12-15); a 20-s poll of all six streams from 13:51 to 15:51 saw nothing between rebuilds, and new snapshots were downloadable 2 to 25 s after `Last-Modified`. Still open: does the minute drift (:19 seen 2026-11-14)? The worker's own snapshot table answers this over days | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
