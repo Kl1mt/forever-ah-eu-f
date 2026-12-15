@@ -85,6 +85,7 @@ class Counters:
     items_wowhead: int = 0
     items_unknown: int = 0
     items_failed: int = 0
+    items_deferred: int = 0
     wowhead_failed: int = 0
     suffixes_named: int = 0
     suffixes_none: int = 0
@@ -174,10 +175,15 @@ def mark(conn: psycopg.Connection, item_id: int, *, unknown: bool, retry: timede
 
 
 def fetch_item(
-    bz: BlizzardClient, wh: WowheadClient, item_id: int, c: Counters
+    bz: BlizzardClient,
+    wh: WowheadClient,
+    item_id: int,
+    c: Counters,
+    *,
+    wowhead_allowed: bool = True,
 ) -> tuple[str, dict[str, Any] | None, Any]:
-    """`(outcome, row, raw)` where outcome is 'blizzard', 'wowhead', 'unknown' or
-    'failed'. Network only; no database."""
+    """`(outcome, row, raw)` where outcome is 'blizzard', 'wowhead', 'unknown', 'failed'
+    or 'deferred' (Blizzard does not know it and no Wowhead call is left). Network only."""
     try:
         c.blizzard_calls += 1
         r = bz.get(f"/data/wow/item/{item_id}", STATIC)
@@ -190,6 +196,8 @@ def fetch_item(
             return "blizzard", parse_blizzard_item(raw), raw
         except MetadataParseError as exc:
             log.warning("item %d: Blizzard document not parsed: %s", item_id, exc)
+    if not wowhead_allowed:
+        return "deferred", None, None
     try:
         c.wowhead_calls += 1
         doc = wh.tooltip(item_id)
@@ -219,13 +227,10 @@ def run_items(
         if not ids:
             return
         for item_id in ids:
-            # A Blizzard 404 costs a Wowhead call too: keep one in reserve.
-            if budget.blizzard <= 0 or budget.wowhead <= 0:
-                return
-            if should_stop() or budget.out_of_time():
+            if budget.blizzard <= 0 or should_stop() or budget.out_of_time():
                 return
             b0, w0 = c.blizzard_calls, c.wowhead_calls
-            outcome, row, raw = fetch_item(bz, wh, item_id, c)
+            outcome, row, raw = fetch_item(bz, wh, item_id, c, wowhead_allowed=budget.wowhead > 0)
             budget.blizzard -= c.blizzard_calls - b0
             budget.wowhead -= c.wowhead_calls - w0
             if row is not None:
@@ -237,6 +242,9 @@ def run_items(
             elif outcome == "unknown":
                 mark(conn, item_id, unknown=True, retry=UNKNOWN_RETRY)
                 c.items_unknown += 1
+            elif outcome == "deferred":  # Wowhead calls used up: next hour
+                mark(conn, item_id, unknown=False, retry=FAILURE_RETRY)
+                c.items_deferred += 1
             else:
                 mark(conn, item_id, unknown=False, retry=FAILURE_RETRY)
                 c.items_failed += 1

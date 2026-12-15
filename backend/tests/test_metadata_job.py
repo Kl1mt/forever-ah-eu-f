@@ -204,6 +204,18 @@ def test_budget_and_stop_are_respected(
 
 
 @pytest.mark.db
+def test_blizzard_items_continue_when_wowhead_budget_is_spent(
+    mdb: psycopg.Connection, net: Net, clients: Any, tmp_path: Path
+) -> None:
+    seed(mdb, {2589: 10, 3041: 5})  # 2589 needs Wowhead, 3041 does not
+    detail = run(mdb, clients, tmp_path, metadata.Budget(blizzard=10, wowhead=0))
+    assert (detail["items_deferred"], detail["items_blizzard"]) == (1, 1)
+    assert detail["wowhead_calls"] == 0
+    linen = item(mdb, 2589)
+    assert linen["status"] == "pending" and linen["retry_at"] > datetime.now(UTC)
+
+
+@pytest.mark.db
 def test_suffix_names_by_bonus_key(
     mdb: psycopg.Connection, net: Net, clients: Any, tmp_path: Path
 ) -> None:
