@@ -36,6 +36,73 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_worker(args: argparse.Namespace) -> int:
+    from fah.worker import Worker
+
+    return Worker(load_settings()).run()
+
+
+def _cmd_poll_once(args: argparse.Namespace) -> int:
+    from fah.blizzard import BlizzardClient
+    from fah.collector.poller import poll_all
+    from fah.db import connect
+    from fah.db.migrate import migrate
+    from fah.pipeline.run import peak_rss_mb
+
+    settings = load_settings()
+    settings.require_blizzard()
+    with connect(settings) as conn, BlizzardClient.from_settings(settings) as client:
+        migrate(conn)
+        outcomes = poll_all(
+            conn,
+            client,
+            root=settings.data_dir / "raw",
+            ruleset_id=settings.ruleset_id,
+            houses=tuple(args.houses or settings.houses),
+        )
+    failed = 0
+    for o in outcomes:
+        print(f"{o.house}/{o.kind}: {o.status} {o.ts or ''} {o.error or ''}".rstrip())
+        for r in o.results:
+            t = " ".join(f"{k}={v:.2f}s" for k, v in r.timings.items())
+            print(
+                f"    {r.ts} {r.status}: {r.n_rows:,} rows, {r.n_skus:,} skus, "
+                f"{r.n_levels:,} levels, new skus {r.new_skus:,}; {t}"
+            )
+        failed += o.status in ("error", "drift")
+    print(f"peak memory {peak_rss_mb():.0f} MB")
+    return 1 if failed else 0
+
+
+def _cmd_status(args: argparse.Namespace) -> int:
+    import orjson
+
+    from fah.db import connect
+    from fah.status import gather, render
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        data = gather(conn, settings)
+    if args.json:
+        print(orjson.dumps(data, option=orjson.OPT_INDENT_2, default=str).decode())
+    else:
+        print(render(data))
+    return 0
+
+
+def _cmd_maintenance(args: argparse.Namespace) -> int:
+    import orjson
+
+    from fah.collector.maintenance import run_daily
+    from fah.db import connect
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        detail = run_daily(conn, settings)
+    print(orjson.dumps(detail, option=orjson.OPT_INDENT_2, default=str).decode())
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="fah", description="Forever AH Trader")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
@@ -51,6 +118,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--houses", type=int, nargs="*")
     p.set_defaults(func=_cmd_verify)
+
+    p = sub.add_parser("worker", help="run the collector loop (poll, pipeline, daily jobs)")
+    p.set_defaults(func=_cmd_worker)
+
+    p = sub.add_parser("poll-once", help="poll every stream once and process new snapshots")
+    p.add_argument("--houses", type=int, nargs="*")
+    p.set_defaults(func=_cmd_poll_once)
+
+    p = sub.add_parser("status", help="latest snapshots, row counts, errors, disk use")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=_cmd_status)
+
+    p = sub.add_parser("maintenance", help="run the daily maintenance job now")
+    p.set_defaults(func=_cmd_maintenance)
     return parser
 
 
