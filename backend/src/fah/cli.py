@@ -255,6 +255,22 @@ def _cmd_rollup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_diagnostics(args: argparse.Namespace) -> int:
+    import orjson
+
+    from fah.analytics.diagnostics import render, report
+    from fah.db import connect
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        rep = report(conn, days=args.days)
+    if args.json:
+        print(orjson.dumps(rep, option=orjson.OPT_INDENT_2 | orjson.OPT_NON_STR_KEYS).decode())
+    else:
+        print(render(rep))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="fah", description="Forever AH Trader")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
@@ -298,6 +314,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="start", type=date.fromisoformat, required=True)
     p.add_argument("--to", type=date.fromisoformat, help="last day (default today)")
     p.set_defaults(func=_cmd_rollup)
+
+    p = sub.add_parser("diagnostics", help="D1 to D4, class shares and the spec 04 gate")
+    p.add_argument("--days", type=int, default=3)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=_cmd_diagnostics)
 
     items = sub.add_parser("items", help="item metadata").add_subparsers(
         dest="items_command", required=True

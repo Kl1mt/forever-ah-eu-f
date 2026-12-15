@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
+from fah.analytics import diagnostics
 from fah.analytics.rollup import apply_hourly_retention
 from fah.collector import archive
 from fah.config import Settings
@@ -99,6 +100,7 @@ def run_daily(
             conn, settings.hourly_retention_days, now
         )
         detail["d3"] = diagnostic_d3(conn)["n_in_both"]
+        detail["lifecycle"] = diagnostics.record_daily(conn, now)
         for t in ("snapshot", "sku", "item", "book_level", "sku_day"):
             conn.execute(f"VACUUM (ANALYZE) {t}")
         conn.execute("ANALYZE sku_hour")

@@ -192,6 +192,24 @@ def test_flows_between_two_snapshots(mdb: psycopg.Connection, root: Path) -> Non
 
     stored = state_files.read_state(state_files.state_path(root.parent, 111, "commodities"))
     assert stored is not None and stored.ts == ts2
+
+    from fah.analytics import diagnostics
+
+    rep = diagnostics.report(mdb, days=1, now=ts2)
+    s = rep["streams"]["111/commodities"]
+    assert s["D1"] == {
+        "eligible": 1, "anomalies": 0, "anomaly_share": 0.0,
+        "first_time_left": {"LONG": 1}, "short_share": 0.0,
+        "expired_lifetime_hours": {}, "expired_near_duration_share": None,
+    }  # fmt: skip
+    assert s["D2"] == {"partial_fills": 1, "violations": 0, "violation_share": 0.0}
+    assert s["D4"]["transitions"] == 1 and s["D4"]["over_75_min"] == 0
+    assert s["classes"]["qty"] == {"sold_likely": 15, "cancelled": 7, "ambiguous": 0, "expired": 0}
+    assert rep["gate"]["status"] == "pass" and not rep["gate"]["enough_data"]
+    assert "GATE: PASS" in diagnostics.render(rep)
+    assert diagnostics.record_daily(mdb, ts2)["streams"] == 1
+    names = mdb.execute("SELECT name FROM diagnostic ORDER BY name").fetchall()
+    assert [n for (n,) in names] == ["D1", "D2", "D4", "lifecycle", "lifecycle_gate"]
     assert sorted(stored.frame["auction_id"].to_list()) == [2, 7]
 
     # state lost: rebuilt as censored, no flows for that transition
