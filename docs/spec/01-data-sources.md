@@ -1,0 +1,124 @@
+# Spec 01 — Data sources
+
+Facts and their certainty are in `docs/plan/FACTS.md`. This spec says how the code uses them.
+
+## 1. Blizzard client (`fah.blizzard`)
+
+- Config: `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET`, `BLIZZARD_REGION=eu`.
+- Token: `POST https://oauth.battle.net/token`, basic auth, form body
+  `grant_type=client_credentials`. Cache the token in memory with its expiry; refresh when
+  under 10 minutes remain or on a 401. Never log the token or the secret.
+- Requests: `GET https://{region}.api.blizzard.com{path}?namespace={ns}-{region}` with
+  header `Authorization: Bearer <token>`. Do not send a `locale` parameter: the response
+  then carries every locale and the code picks one (`en_US`, falling back to `en_GB`,
+  then any).
+- One shared `httpx.Client` with HTTP/2 off, gzip on, timeouts 10 s connect and 120 s read.
+- Retries: on connection errors, timeouts, 429 and 5xx, up to 4 tries with backoff 2, 5,
+  15, 30 s; honour `Retry-After`. A 404 with a valid token is a real "not found".
+- A global limiter keeps the client under 20 requests per second.
+
+Endpoints used:
+
+| Purpose | Path | Namespace |
+|---|---|---|
+| Rulesets | `/data/wow/ruleset/index` | dynamic-forever |
+| Houses | `/data/wow/ruleset/2/auctions/` (try `/auctions/index` if 404) | dynamic-forever |
+| Auctions | `/data/wow/ruleset/2/auctions/{house}` | dynamic-forever |
+| Commodities | `/data/wow/ruleset/2/auctions/{house}/commodities` | dynamic-forever |
+| Item | `/data/wow/item/{id}` | static-forever |
+| Item media | `/data/wow/media/item/{id}` | static-forever |
+| Professions | `/data/wow/profession/index`, `/profession/{id}`, `/profession/{id}/skill-tier/{tier}` | static-forever |
+| Recipe | `/data/wow/recipe/{id}` | static-forever |
+
+## 2. Streams and polling
+
+A **stream** is one (house, kind) pair, kind being `auctions` or `commodities`. The tool
+follows six streams: houses 111, 114, 117 times two kinds. Each stream has its own
+`Last-Modified` and is processed on its own.
+
+Poller loop, every 3 minutes, for each stream:
+
+1. `GET` with `If-Modified-Since: <last snapshot ts of this stream>`.
+2. `304`: nothing to do.
+3. `200`: read `Last-Modified` as the snapshot time `ts`. If `ts` equals the stored one,
+   ignore the body. Otherwise hand the body to the pipeline (spec 03 and 04).
+4. Any other status: log, count the failure, try again next cycle.
+
+If no stream has produced a new snapshot for 100 minutes, raise the `collector_stale`
+condition (spec 10 alerts on it). Blizzard serves only the latest snapshot, so an hour the
+collector misses is lost for good; the pipeline records the gap and carries on.
+
+## 3. Raw archive
+
+Every accepted snapshot is written before any processing:
+
+- `data/raw/json/{house}/{kind}/{YYYY-MM-DD}/{HHMMSS}.json.zst` — the untouched body.
+  Kept 3 days (schema-drift debugging).
+- `data/raw/norm/{house}/{kind}/{YYYY-MM-DD}/{HHMMSS}.parquet` — normalized rows
+  (spec 03 section 1), zstd level 9, sorted by `item_id, bonus_key, unit_price`.
+  Kept `RAW_RETENTION_DAYS` (default 60; about 0.2 GB per day for six streams, to be
+  measured in P02).
+
+Files are written to a temporary name and renamed, so a crash never leaves a partial file.
+The pipeline can be replayed from the normalized archive (`fah replay`, spec 04 section 7).
+
+## 4. Drift
+
+The normalizer validates every snapshot:
+
+- Top-level key `auctions` exists and is a list (an empty or missing list on a house that
+  had rows an hour before is an error, not an empty market: keep the body, skip processing,
+  raise `schema_drift`).
+- Each row has the required keys for its kind. Unknown extra keys are counted per key and
+  stored in the row's `extra` column, never dropped silently.
+- Unknown `time_left` values or negative numbers raise `schema_drift`.
+
+`fah verify` runs the measurements of FACTS.md section 2 against the live API and writes
+`docs/plan/verify-report.md` plus trimmed fixtures under `backend/tests/fixtures/`.
+
+## 5. Item metadata
+
+Queue-driven: every item id seen in a snapshot that has no `item` row, or whose row is
+older than 30 days, is queued. A metadata job drains the queue.
+
+1. **Blizzard** `GET /data/wow/item/{id}`. On 200 store name (all locales), quality,
+   class and subclass ids and names, item level, required level, inventory type,
+   `sell_price` as `vendor_sell`, `purchase_price` as `vendor_list_price`, stackability,
+   and the raw JSON. `source='blizzard'`.
+2. **Wowhead**, only when Blizzard answers 404:
+   `GET https://nether.wowhead.com/forever/tooltip/item/{id}` with a plain generic
+   `User-Agent`, at most one request per second, no retries beyond two. Parse `name`,
+   `quality` (0 POOR, 1 COMMON, 2 UNCOMMON, 3 RARE, 4 EPIC, 5 LEGENDARY), `icon`, and
+   from the tooltip HTML the sell price (`whtt-sellprice`: gold x 10000 + silver x 100 +
+   copper; absent div means `vendor_sell` unknown, stored as NULL, not 0) and
+   `Max Stack: N`. Class and subclass stay NULL. `source='wowhead'`.
+3. Both fail: store `status='unknown'`, retry after 7 days. The UI shows `Item #id`.
+
+Rules:
+
+- `vendor_sell` NULL means unknown; 0 means a vendor pays nothing. Fee and vendor-flip code
+  must treat NULL as "cannot compute" (spec 05).
+- Icons: download once to `data/icons/{icon}.jpg` from the Blizzard media URL or
+  `https://wow.zamimg.com/images/wow/icons/medium/{icon}.jpg`; the API serves them locally.
+- Suffix names for `bonus_key` (spec 03): Wowhead tooltip with the bonus applied if a
+  working URL form is found in P03; otherwise the UI shows `Name (#bonus)`. A manual map
+  `backend/src/fah/metadata/suffixes.yaml` can name frequent bonus ids.
+- Whether an item is a commodity is not metadata: it is observed (the item appears in the
+  commodities stream) and stored in `item.is_commodity`.
+
+## 6. Vendor-sold items
+
+The API cannot say which items vendors sell. `backend/src/fah/metadata/vendor_items.yaml`
+lists items with unlimited vendor supply, by exact English name, with an optional price
+override. Loader rules:
+
+- Resolve each name to exactly one item id; zero or several matches is a load error.
+- Price = override if given, else the item's `vendor_list_price` divided by
+  `purchase_quantity`. P03 checks ten entries against Wowhead tooltips by hand and records
+  the result; if list prices prove unreliable, every entry needs an override.
+- Limited-supply vendor items are not listed (their supply is not dependable).
+- The UI marks vendor-sourced costs so the user can report a wrong entry.
+
+Starting content is written in P03 from known Classic vendor goods (vials, thread, flux,
+dyes, coal, salt, spices, fishing and cooking supplies) and corrected in P09 against the
+reagents that recipes actually use.
