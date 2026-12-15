@@ -1,0 +1,160 @@
+import type { ColumnDef } from '@tanstack/react-table'
+import { DataTable } from '@/components/DataTable'
+import { PageHeader } from '@/components/Layout'
+import { SnapshotAge } from '@/components/SnapshotAge'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { streamName, type StreamHealth } from '@/lib/api'
+import { ageMinutes, formatBytes, formatDuration, formatInt, formatPct, formatTime } from '@/lib/format'
+import { useNow } from '@/lib/hooks'
+import { useHealth, useSystem } from '@/lib/queries'
+
+function NextExpected({ ts }: { ts?: string }) {
+  const now = useNow()
+  const m = ageMinutes(ts, now)
+  if (m == null) return <span className="text-muted-foreground">–</span>
+  // ageMinutes is negative while the snapshot is still in the future.
+  if (m < 0) return <span>{formatDuration(m)}</span>
+  return <span className={m > 15 ? 'text-warn' : 'text-muted-foreground'}>due {formatDuration(m)} ago</span>
+}
+
+const streamColumns: ColumnDef<StreamHealth, unknown>[] = [
+  { id: 'stream', header: 'Stream', accessorFn: (s) => streamName(s.house_id, s.kind), enableHiding: false },
+  { id: 'latest', header: 'Latest snapshot', accessorFn: (s) => s.latest_ts, cell: ({ row }) => formatTime(row.original.latest_ts) },
+  { id: 'age', header: 'Age', accessorFn: (s) => s.age_minutes ?? null, cell: ({ row }) => <SnapshotAge ts={row.original.latest_ts} label="" /> },
+  { id: 'next', header: 'Next expected', accessorFn: (s) => s.next_expected_ts, cell: ({ row }) => <NextExpected ts={row.original.next_expected_ts} /> },
+  { id: 'rows', header: 'Rows', accessorFn: (s) => s.n_rows ?? null, cell: ({ getValue }) => formatInt(getValue() as number | null), meta: { numeric: true } },
+  { id: 'n24', header: 'Snapshots 24 h', accessorFn: (s) => s.snapshots_24h ?? 0, meta: { numeric: true } },
+  {
+    id: 'flows',
+    header: 'Flows',
+    accessorFn: (s) => s.flows_done,
+    cell: ({ row }) =>
+      row.original.latest_ts == null ? null : row.original.flows_done ? <Badge variant="ok">yes</Badge> : <Badge variant="outline">no</Badge>,
+  },
+]
+
+function Stat({ label, value, sub }: { label: string; value: React.ReactNode; sub?: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="tabular text-lg font-semibold">{value}</span>
+      {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
+    </div>
+  )
+}
+
+function Later({ title, phase, text }: { title: string; phase: string; text: string }) {
+  return (
+    <Card className="border-dashed">
+      <CardHeader>
+        <CardTitle className="text-muted-foreground">{title}</CardTitle>
+        <CardDescription>Arrives in {phase}.</CardDescription>
+      </CardHeader>
+      <CardContent className="text-sm text-muted-foreground">{text}</CardContent>
+    </Card>
+  )
+}
+
+export function DashboardPage() {
+  const health = useHealth()
+  const system = useSystem()
+  const h = health.data
+  const s = system.data
+  const fresh = h?.streams.filter((x) => x.age_minutes != null && x.age_minutes < 75).length ?? 0
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader title="Dashboard">
+        <SnapshotAge ts={h?.snapshot_ts} label="market data" />
+      </PageHeader>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Collector</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {h ? (
+              <Stat
+                label={h.collector_stale ? `no new snapshot for ${h.stale_after_minutes} min` : 'collecting'}
+                value={h.collector_stale ? <Badge variant="bad">stale</Badge> : <Badge variant="ok">healthy</Badge>}
+                sub={`${fresh} of ${h.streams.length} streams under 75 min old`}
+              />
+            ) : (
+              <Skeleton className="h-12" />
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Item coverage</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {s ? (
+              <Stat
+                label="listed quantity with a name"
+                value={formatPct(s.coverage.share_qty_named, 2)}
+                sub={`${formatInt(s.coverage.items.total)} items, ${formatInt(s.coverage.skus)} skus, ${formatPct(s.coverage.share_skus_named)} named`}
+              />
+            ) : (
+              <Skeleton className="h-12" />
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Disk</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {s ? (
+              <Stat
+                label={`${formatBytes(s.disk.free)} free of ${formatBytes(s.disk.total)}`}
+                value={`${s.disk.used_pct ?? '–'}% used`}
+                sub={`database ${formatBytes(s.database_bytes)}, archive ${formatBytes(s.archive_bytes.json + s.archive_bytes.norm)}`}
+              />
+            ) : (
+              <Skeleton className="h-12" />
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Jobs</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {s ? (
+              <Stat
+                label="failed runs in 24 h"
+                value={s.jobs.reduce((n, j) => n + j.failed_24h, 0)}
+                sub={`pipeline version ${s.pipeline_version}`}
+              />
+            ) : (
+              <Skeleton className="h-12" />
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Data health per stream</CardTitle>
+          <CardDescription>Blizzard publishes each stream about hourly; times are in your browser's time zone.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {h ? (
+            <DataTable columns={streamColumns} data={h.streams} showFilter={false} pageSize={10} />
+          ) : (
+            <Skeleton className="h-48" />
+          )}
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <Later title="Daily plan" phase="P08" text="Buy, craft and sell lists with totals." />
+        <Later title="Profit and net worth" phase="P10" text="Realised profit and the value of what you hold." />
+        <Later title="Recent alerts" phase="P11" text="Price and opportunity alerts as they fire." />
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,137 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  Activity,
+  ArrowLeftRight,
+  Bell,
+  Boxes,
+  FlaskConical,
+  Hammer,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Settings,
+  Store,
+  X,
+} from 'lucide-react'
+import { useState } from 'react'
+import { NavLink, Outlet, useNavigate } from 'react-router'
+import { Button } from '@/components/ui/button'
+import { api } from '@/lib/api'
+import { cn } from '@/lib/utils'
+
+interface NavItem {
+  to: string
+  label: string
+  icon: typeof Activity
+  /** Phase that builds the page; shown disabled until then. */
+  phase?: string
+}
+
+export const NAV: NavItem[] = [
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/market', label: 'Market', icon: Store, phase: 'P06' },
+  { to: '/flips', label: 'Flips', icon: ArrowLeftRight, phase: 'P08' },
+  { to: '/crafting', label: 'Crafting', icon: Hammer, phase: 'P09' },
+  { to: '/inventory', label: 'Inventory', icon: Boxes, phase: 'P10' },
+  { to: '/alerts', label: 'Alerts', icon: Bell, phase: 'P11' },
+  { to: '/model', label: 'Model', icon: FlaskConical, phase: 'P12' },
+  { to: '/system', label: 'System', icon: Activity },
+  { to: '/settings', label: 'Settings', icon: Settings },
+]
+
+function NavList({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <nav className="flex flex-col gap-0.5" aria-label="Main">
+      {NAV.map(({ to, label, icon: Icon, phase }) =>
+        phase ? (
+          <span
+            key={to}
+            aria-disabled="true"
+            title={`Coming in ${phase}`}
+            className="flex cursor-not-allowed items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground/50"
+          >
+            <Icon className="size-4" />
+            {label}
+            <span className="ml-auto text-[10px] tracking-wide uppercase">soon</span>
+          </span>
+        ) : (
+          <NavLink
+            key={to}
+            to={to}
+            end={to === '/'}
+            onClick={onNavigate}
+            className={({ isActive }) =>
+              cn(
+                'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent',
+                isActive ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground',
+              )
+            }
+          >
+            <Icon className="size-4" />
+            {label}
+          </NavLink>
+        ),
+      )}
+    </nav>
+  )
+}
+
+function Brand() {
+  return (
+    <div className="flex items-center gap-2 px-2">
+      <span className="grid size-7 place-items-center rounded-md bg-primary text-sm font-bold text-primary-foreground">F</span>
+      <span className="text-sm font-semibold">Forever AH</span>
+    </div>
+  )
+}
+
+export function Layout() {
+  const [open, setOpen] = useState(false)
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const logout = useMutation({
+    mutationFn: () => api('/logout', { method: 'POST' }),
+    onSettled: () => {
+      qc.clear()
+      navigate('/login', { replace: true })
+    },
+  })
+  const logoutButton = (
+    <Button variant="ghost" size="sm" className="justify-start text-muted-foreground" onClick={() => logout.mutate()}>
+      <LogOut /> Log out
+    </Button>
+  )
+  return (
+    <div className="min-h-screen md:grid md:grid-cols-[13rem_1fr]">
+      <aside className="sticky top-0 hidden h-screen flex-col gap-4 border-r p-3 md:flex">
+        <Brand />
+        <NavList />
+        <div className="mt-auto">{logoutButton}</div>
+      </aside>
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-background/95 px-3 py-2 backdrop-blur md:hidden">
+        <Brand />
+        <Button variant="ghost" size="icon" aria-label={open ? 'Close menu' : 'Open menu'} onClick={() => setOpen((v) => !v)}>
+          {open ? <X /> : <Menu />}
+        </Button>
+      </header>
+      {open && (
+        <div className="fixed inset-x-0 top-[53px] z-20 flex flex-col gap-2 border-b bg-background p-3 md:hidden">
+          <NavList onNavigate={() => setOpen(false)} />
+          {logoutButton}
+        </div>
+      )}
+      <main className="min-w-0 p-4 md:p-6">
+        <Outlet />
+      </main>
+    </div>
+  )
+}
+
+export function PageHeader({ title, children }: { title: string; children?: React.ReactNode }) {
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
+    </div>
+  )
+}
