@@ -96,6 +96,10 @@ Repeated right after the 17:03 UTC snapshot (with fast polling on the VPS): in g
 | The tooltip HTML holds the vendor sell price in `<div class="whtt-sellprice">` as `moneygold`, `moneysilver`, `moneycopper` spans, and `Max Stack: N` in `whtt-maxstack`. Item 3041 reads 37s 69c, matching Blizzard's 3,769 copper. | MEASURED |
 | Icon images: `https://wow.zamimg.com/images/wow/icons/medium/{icon}.jpg` (HTTP 200). | MEASURED |
 | `www.wowhead.com` pages are blocked for scripts (403). Only the tooltip host is used. | MEASURED |
+| The tooltip applies bonus ids with `?bonus=ID[:ID]`; the bold title then carries the suffix ("Watcher's Boots of Frost Protection" for `14176?bonus=12742`) while `name` stays the base name. The same bonus gives the same suffix on different items (12742 on 6560, 6564, 14176; 12735 "of Healing" on 6563, 7408). `?rand=` and `?bonusIds=` do nothing. | MEASURED 2026-12-15 (P03) |
+| A tooltip shows the sell price only, never the vendor buy price. A recipe's tooltip carries a second `whtt-sellprice` div (the crafted item's) after its own. | MEASURED 2026-12-15 (P03) |
+| Unknown ids answer HTTP 404 with `{"error": "Entity not found"}` (or `"ID is out of range"`). | MEASURED 2026-12-15 (P03) |
+| Blizzard: `GET /data/wow/media/item/{id}` gives the icon as `render.worldofwarcraft.com/forever-eu/icons/56/{file_data_id}.jpg` (no icon name). `GET /data/wow/search/item?name.en_US=...` works on `static-forever` (fuzzy match, pages of up to 100, documents include prices). The item document has no stack size. `purchase_price` is for a bundle of `purchase_quantity` (Empty Vial 20 for 5); per unit it is about 4x `sell_price` on all 31 vendor entries, and `sell_price` equals Wowhead's on the ten checked. | MEASURED 2026-12-15 (P03) |
 
 ## 5. In-game checks for the user (about ten minutes, once)
 
