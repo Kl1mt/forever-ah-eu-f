@@ -61,7 +61,7 @@ have changed before. Treat schema drift as a normal event (see spec 01, "Drift")
 | House | Faction | Ruleset | Status |
 |---|---|---|---|
 | 110 / 113 / 116 | Alliance / Horde / Blackwater | PvP | faction MEASURED (house names); ruleset COMMUNITY |
-| **111 / 114 / 117** | **Alliance / Horde / Blackwater** | **Normal** | faction MEASURED (house names, 2026-12-15); ruleset COMMUNITY — in-game check C3 |
+| **111 / 114 / 117** | **Alliance / Horde / Blackwater** | **Normal** | faction MEASURED (house names, 2026-12-15); Alliance house of the user's Normal realm MEASURED by in-game check C3 (2026-12-15); 114/117 follow by the triple pattern |
 | 112 / 115 / 118 | — | unused (empty) | MEASURED (empty on 2026-12-15) |
 | 119 / 120 / 121 | Alliance / Horde / Blackwater | RP (reported) | faction MEASURED; ruleset COMMUNITY |
 | 123 / 124 / 125 | Alliance / Horde / Blackwater | RP-PvP (reported) | faction MEASURED; ruleset COMMUNITY |
@@ -70,6 +70,23 @@ The tool collects **111, 114 and 117**. On 2026-12-15 houses 111 and 114 each ha
 7,300 to 7,500 distinct items listed and house 117 about 4,700 (P01 measured 7,464, 7,320
 and 4,802 at 12:03 UTC). The API names each house only by faction; nothing in it links a
 house to a ruleset, so C3 stays the check for the mapping.
+
+C3 result (2026-12-15, about 16:15 UTC (17:15 Berlin), the user's Alliance AH on the Normal realm, against
+the 16:03 snapshot of every Alliance house; copper per unit):
+
+| Item | In game | 110 | **111** | 119 | 123 |
+|---|---|---|---|---|---|
+| Linen Cloth 2589 | 19 | 18 | **10** (32 units) | 27 | 28 |
+| Wool Cloth 2592 | 123 | 144 | **127** | 154 | 178 |
+| Copper Ore 2770 | 124 | 188 | **133** | 70 | 112 |
+
+Only 111 is close on all three. The 32 Linen units at 10c were likely bought in the 12
+minutes between the snapshot and the check, and in-game Wool and Copper being a little
+lower fits fresh undercuts.
+
+Repeated right after the 17:03 UTC snapshot (with fast polling on the VPS): in game Linen
+22, Wool 120, Copper 140; house 111 at 17:03:52 had exactly 22, 120 and 140 (114: 17, 188,
+189; 117: 53, 310, 202). C3 passed.
 
 ## 4. Wowhead (item metadata fallback)
 
