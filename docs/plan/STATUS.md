@@ -276,8 +276,16 @@ what the next session must know, open problems.
   54 of 60 have flows (each stream's first has none), so the user's `fah replay --all`
   ran. Sales rates are still NULL (9 covered hours, 48 needed). Republish when later
   phases want more history.
-  **Still open for P04:** `fah diagnostics` after three days (gate), the ten-commodity
-  sanity check, and the `fah status` timing from the VPS.
+  **VPS timing (acceptance met), `fah status` 2026-12-15 23:25 UTC, 23:04 snapshots, first
+  live transitions after the replay (all six streams `flows`):** 111 auctions (245,796
+  rows) lifecycle 0.40 s, whole pipeline 5.82 s; 114 auctions 0.33 s / 5.05 s; 111
+  commodities 0.15 s / 1.95 s; 114 commodities 0.15 s / 1.97 s; 117 auctions 0.09 s /
+  1.07 s; 117 commodities 0.12 s / 0.68 s. Limit 20 s.
+  Disk on `/data` went from 13.7% used (22:26) to 20.0% (23:25), about 4.1 GB, while the
+  database (371 to 398 MB) and the archive (107 to 119 MB) grew by tens of MB: cause not
+  yet known (asked the user for `du`/`docker system df`).
+  **Still open for P04:** `fah diagnostics` after three days (gate) and the ten-commodity
+  sanity check.
   Things the next sessions must know:
   - Flows exist only where `snapshot.flows_done`; the first snapshot of a stream, any
     transition over 180 minutes and any transition after a lost or stale state file have
