@@ -46,7 +46,36 @@ Updated by every session. Newest notes at the top of each section.
 
 ## How to run
 
-Filled in by P01 (tests, lint, local database, CLI commands) and kept current.
+All backend commands run from `backend/`. Python 3.13 and `uv` are needed
+(`curl -LsSf https://astral.sh/uv/install.sh | sh` if `uv` is missing).
+
+```bash
+cd backend && uv sync                       # install (creates .venv from uv.lock)
+uv run ruff check && uv run ruff format --check   # lint
+uv run mypy                                 # types (strict for strategy, pipeline, analytics)
+uv run pytest                               # tests; db tests skip without DATABASE_URL
+```
+
+Local database for the `db` tests (cloud session or any Debian/Ubuntu box with the
+`postgresql` package; uses the newest installed version, 16 in Claude cloud sessions):
+
+```bash
+scripts/dev-db.sh                           # from the repo root; prints the URL below
+export DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah_test
+cd backend && uv run pytest -m db           # db tests only
+uv run fah migrate                          # apply migrations to $DATABASE_URL
+scripts/dev-db.sh stop                      # or `reset` to delete it
+```
+
+Live API check (needs `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`; in a cloud
+session the proxy injects the real credentials for `oauth.battle.net`, so dummy values do):
+
+```bash
+cd backend && BLIZZARD_CLIENT_ID=dummy BLIZZARD_CLIENT_SECRET=dummy uv run fah verify
+```
+
+It writes `docs/plan/verify-report.md` and the fixtures in `backend/tests/fixtures/`.
+CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQL 17.
 
 ## Hand-off notes
 
