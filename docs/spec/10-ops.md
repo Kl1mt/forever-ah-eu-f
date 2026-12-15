@@ -1,0 +1,111 @@
+# Spec 10 — Deployment and operations
+
+Target: the user's Debian 13 VPS, 2 cores, 4 GB RAM. Claude sessions cannot reach the
+VPS. Every deploy is the user pasting a few commands the session gives them; each phase's
+PR description ends with those commands.
+
+## 1. Services (`deploy/docker-compose.yml`)
+
+| Service | Image | Role | Memory limit |
+|---|---|---|---|
+| `db` | `postgres:17` | database, volume `pgdata` | 1.5 GB |
+| `worker` | backend image | poller, pipeline, hourly and daily jobs | 1.2 GB |
+| `api` | backend image | FastAPI on port 8000 (internal) | 400 MB |
+| `caddy` | `caddy:2` | TLS, serves the built frontend, proxies `/api` | 100 MB |
+
+- One backend image (multi-stage Dockerfile, Python 3.13 slim, `uv sync --frozen`). The
+  frontend is built in a Node stage and copied into the Caddy image.
+- All services `restart: unless-stopped`, with health checks, and log rotation
+  (`max-size: 10m`, `max-file: 3`).
+- Only Caddy publishes ports (80, 443). PostgreSQL is not published.
+- Volumes: `pgdata`, and a bind mount `./data` for raw archive, state, icons, backups.
+- Config through `deploy/.env` (from `env.example`): `BLIZZARD_CLIENT_ID`,
+  `BLIZZARD_CLIENT_SECRET`, `POSTGRES_PASSWORD`, `APP_PASSWORD_HASH`, `SESSION_SECRET`,
+  `SITE_ADDRESS`, `DISCORD_WEBHOOK_URL` (optional), retention values.
+- The worker is one process with one loop: poll every 3 minutes; run the pipeline for
+  each new snapshot one at a time; run hourly jobs after the pipeline; run daily jobs at
+  05:00 realm time. No job overlaps another. Each run is logged to `job_run`.
+- Swap: the bootstrap script adds a 2 GB swap file if the VPS has none.
+
+## 2. First install (`deploy/bootstrap.sh`, written in P02)
+
+Run once as root on a fresh VPS: installs Docker from Docker's Debian repository, enables
+`ufw` (allow 22, 80, 443), enables unattended security upgrades, creates a `fah` user,
+clones the repository to `/opt/fah`, creates `deploy/.env` by asking for the Blizzard
+credentials (input hidden) and generating the other secrets, and starts the stack.
+It must be safe to run twice.
+
+Updating later: `cd /opt/fah && git pull && docker compose -f deploy/docker-compose.yml
+up -d --build`. Migrations run automatically when the worker starts (`fah migrate`), before
+the poller.
+
+## 3. HTTPS and access (decided in P05)
+
+- With a domain or subdomain pointing at the VPS: `SITE_ADDRESS=fah.example.com`, Caddy
+  obtains the certificate by itself.
+- Without one: the user gets a free hostname that points at the VPS (for example a
+  DuckDNS name) and uses it as above. If the user prefers no public exposure at all,
+  bind Caddy to localhost and reach it through an SSH tunnel or a private VPN; the app
+  then runs over plain HTTP on the tunnel.
+
+The app has its own login (spec 09). Caddy adds security headers and rate-limits `/api/login`.
+
+## 4. Backups
+
+Daily job: `pg_dump` in custom format of everything except `book_level` and the oldest
+`sku_hour` partitions already rolled up, to `data/backups/`, keep 7 daily and 4 weekly.
+`sku_day`, user data (trades, settings, watchlist, alerts) and metadata are always in the
+dump. A restore script and a tested restore (into a scratch database) are part of P13.
+Off-site copies are the user's choice; P13 documents `rclone` and `scp` variants.
+
+## 5. Monitoring
+
+- `GET /api/health` reports per stream: latest snapshot time, age, last error.
+- Built-in alerts (spec 09): `collector_stale`, `disk`, `schema_drift`, plus `job_failed`
+  when an hourly or daily job fails twice in a row. The `api` service evaluates them on a
+  five-minute timer, independent of the worker, so a dead worker cannot silence them.
+- The daily maintenance job creates next month's `sku_hour` partition, applies retention
+  (spec 02 section 7), prunes the raw archive, vacuums, records table sizes and disk use
+  in `diagnostic`.
+- If the Discord webhook is not configured, alerts appear only in the app; the System
+  page shows a banner for any active built-in alert.
+
+## 6. Development data
+
+Later phases need real history to develop against. Two mechanisms:
+
+1. **Fixtures in the repository**: small recorded API samples and synthetic series for
+   unit tests (always available, tiny).
+2. **Dev dataset from the VPS**: `fah export-dev --days 21 --top 400` writes Parquet files
+   (items, skus, `sku_hour` and `sku_day` for the 400 most traded skus per house plus
+   every sku on the watchlist, statistics, and 48 hours of normalized raw snapshots) into
+   `data/export/dev/`, under 50 MB. `deploy/publish-dev-data.sh` commits that folder to
+   the orphan branch `dev-data` of the repository and pushes it. A session loads it with
+   `git fetch origin dev-data` and `fah import-dev`. The data is market data only; trades
+   and settings are never exported.
+
+   Pushing from the VPS needs a deploy key with write access; `bootstrap.sh` creates the
+   key and prints the public half for the user to add in the repository settings. If the
+   user would rather not, they can upload the export file to the session by hand.
+
+## 7. Session environment
+
+P01 makes the test suite runnable in a Claude cloud session and records the commands in
+STATUS.md "How to run": installing `uv`, a local PostgreSQL for database tests (Debian
+package, started as an unprivileged cluster by `scripts/dev-db.sh`), Node for the
+frontend. Tests that need a database are marked `db` and skipped with a clear message
+when none is running; a phase's acceptance criteria say when they must run.
+
+Live Blizzard calls from a session use credentials the user enters in the secure
+credential form for host `oauth.battle.net` (basic auth); the code then needs only dummy
+values in its environment. Never ask the user to paste a secret into the chat.
+
+## 8. Security checklist (verified in P13)
+
+- No secret in the repository, the images or the logs. `.env` is mode 600.
+- Session cookie flags as in spec 09; login rate limit; argon2 hash.
+- Only ports 22, 80, 443 open; SSH by key only (the user confirms).
+- Dependencies pinned by lock files; `uv` and `npm` audits clean or explained.
+- Outbound requests go only to `oauth.battle.net`, `eu.api.blizzard.com`,
+  `render.worldofwarcraft.com`, `nether.wowhead.com`, `wow.zamimg.com`, the Discord
+  webhook host and, for the dev dataset, GitHub.

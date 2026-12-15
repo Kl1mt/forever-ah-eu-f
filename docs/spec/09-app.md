@@ -1,0 +1,117 @@
+# Spec 09 — API, web app, ledger and alerts
+
+## 1. API (`fah.api`, FastAPI)
+
+JSON under `/api`. Money is integer copper; times are ISO 8601 UTC. Every list endpoint
+takes `limit` (max 200), `offset`, `sort`, `order`. Every response that depends on market
+data carries `snapshot_ts`. Errors: `{"error": "..."}` with a 4xx or 5xx status.
+
+**Auth.** Single user. `POST /api/login` with the password checks an argon2 hash from
+`APP_PASSWORD_HASH` and sets a signed, HTTP-only, Secure, SameSite=Lax session cookie
+(30 days). Everything except `/api/health` and `/api/login` needs it. Five failed logins
+from an address lock that address out for 15 minutes.
+
+Endpoints (each phase adds its own; names are fixed here):
+
+| Phase | Endpoint | Returns |
+|---|---|---|
+| P05 | `GET /api/health` | collector status, latest snapshot per stream, database ok |
+| P05 | `GET /api/houses` | houses with latest snapshot time |
+| P05 | `GET/PUT /api/settings` | all settings |
+| P06 | `GET /api/items/search?q=` | items by name (trigram) or id |
+| P06 | `GET /api/market?house=&class=&quality=&q=&tier=&min_sold=` | market table rows: item, min, market price, quantity, change 24 h and 7 d, sold per day, fair value, z |
+| P06 | `GET /api/sku/{id}?house=` | metadata, latest metrics, statistics |
+| P06 | `GET /api/sku/{id}/history?house=&from=&to=&res=hour\|day` | series: min, market, median, quantity, sold, expired, cancelled |
+| P06 | `GET /api/sku/{id}/book?house=` | price levels |
+| P06 | `GET /api/sku/{id}/houses` | the same sku on all three houses |
+| P06 | `GET/PUT/DELETE /api/watchlist` | watchlist |
+| P07 | `GET /api/sku/{id}/seasonality?house=` | 168 effects, windows, kind, consistency |
+| P07 | `GET /api/sku/{id}/forecast?house=` | quantiles per horizon, skill flags |
+| P08 | `GET /api/opportunities?strategy=&house=&min_conf=` | active opportunities |
+| P08 | `GET /api/plan` | the daily plan (spec 07 section 6) |
+| P09 | `GET /api/crafting?house=&profession=&mine=` | recipe table |
+| P09 | `GET /api/recipes/{id}?house=` | recipe detail |
+| P10 | `GET/POST/PUT/DELETE /api/trades`, `POST /api/trades/import` | ledger |
+| P10 | `GET /api/positions`, `GET /api/pnl?from=&to=&group=` | positions with advice, profit and loss |
+| P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
+| P12 | `GET /api/backtests`, `GET /api/model-quality` | backtest results, calibration |
+| P05 | `GET /api/diagnostics` | diagnostics (spec 04 section 5) |
+
+## 2. Web app (`frontend/`)
+
+Dark theme, desktop first, usable on a phone. Shared components: gold amount
+(`12g 34s 56c`, coloured), item link with icon and quality colour, snapshot-age badge
+(green under 75 minutes, amber otherwise), confidence meter, "estimated" marker on every
+sales-derived number, "not enough history" placeholder.
+
+| Page | Phase | Content |
+|---|---|---|
+| Login | P05 | password form |
+| Dashboard | P05, grows | data health, snapshot age and next expected snapshot; from P08 the daily plan (buy, craft, sell lists with totals); from P10 profit and net worth; from P11 recent alerts |
+| Market | P06 | filterable, sortable table of all skus on the chosen house |
+| Item | P06, grows | header (prices, fair value, z, tier, regime); price chart (market price, lowest price, fair value band; sold and listed quantity as bars; range 24 h, 7 d, 30 d, all); order book depth chart and table; the three houses side by side; from P07 the hour-by-weekday heat map with best buy and sell windows and the forecast fan; from P08 current opportunities for the item; from P09 "used in" and "made by"; from P10 my position and trades |
+| Flips | P08 | opportunities table by strategy with filters; a row expands to the plan: buy up to N at or below X, list at Y for duration D, expected and conservative profit, reasons, flags; button "I bought this" opens the trade form prefilled |
+| Crafting | P09 | recipe table and recipe detail (spec 08 section 5) |
+| Inventory | P10 | positions with sell advice, trade ledger, profit and loss by day, item and strategy, net worth chart |
+| Alerts | P11 | rules, history, channel test button |
+| Model | P12 | backtest results per strategy and tier, forecast calibration, sales-inference check against own trades |
+| System | P04, grows | diagnostics, job runs, disk use, pipeline version |
+| Settings | P05, grows | home house, budget, risk profile, professions, time zone, Discord webhook |
+
+Charts use ECharts. Series longer than 2,000 points are downsampled by the API (`res`).
+Every page is checked in Playwright against seeded data before the phase ends, with a
+screenshot at 1440 px and at 390 px width.
+
+## 3. Ledger (`fah.ledger`)
+
+`trade` rows (spec 02). Sides: `buy`, `sell`, `vendor_sell`, `craft_in` (reagents
+consumed), `craft_out` (product received, valued at the reagents' cost), `deposit_lost`,
+`adjust`.
+
+- **Positions** per (house, sku): first in, first out. Quantity held, average cost,
+  cost basis.
+- **Realized profit** of a sale = proceeds (after the cut entered or computed with spec
+  05) minus the cost of the units sold under first in, first out. Lost deposits are
+  charged to the sku and day they occurred.
+- **Unrealized value**: two figures, liquidation (`proceeds(min_price - UNDERCUT)` per
+  unit) and fair (`proceeds(fv)`).
+- **Net worth** = wallet gold (a setting the user updates) + liquidation value of
+  positions; one point per day.
+- Entry: a form (item search, side, quantity, unit price or total, time defaulting to
+  now); prefilled from an opportunity (which also stores `opp_id`, so advice can be
+  scored against what happened); CSV import and export with a documented column layout.
+- Crafting: one action "crafted k of recipe" writes the `craft_in` rows for the reagents
+  and one `craft_out` row.
+
+Test: buy 10 at 100, buy 10 at 120, then sell 15 in one sale at 150 each on a faction
+house. Sale total 2,250, cut 112, proceeds 2,138. First in, first out cost of the 15 units
+= 10 x 100 + 5 x 120 = 1,600. Realized profit **538**. Left: 5 units, cost basis 600,
+average cost 120. The cut is computed on the sale total, not per unit.
+
+## 4. Alerts (`fah.alerts`)
+
+Rule kinds:
+
+| Kind | Fires when |
+|---|---|
+| `price_below` / `price_above` | a sku's lowest or market price crosses a level on a house |
+| `z_below` | a watched sku's z falls under a level |
+| `opportunity` | a new opportunity appears with `cons_profit` and `confidence` over given levels |
+| `position` | a position's liquidation gain or loss crosses a percentage, or its regime turns `falling` |
+| `collector_stale` | no new snapshot for 100 minutes (built in, always on) |
+| `disk` | disk use over 80% (built in) |
+| `schema_drift` | the normalizer rejected a snapshot (built in) |
+
+User rules are evaluated by the worker after each processed snapshot. Built-in rules are
+evaluated by the `api` service on its own five-minute timer, so a stopped or crashed
+worker is still reported. A rule fires once, then again only after its condition has been
+false at least once (no repeats every hour). Quiet hours are a setting; built-in rules
+ignore them.
+
+Channels: in-app list always; Discord webhook when `DISCORD_WEBHOOK_URL` is set (one
+message per event, items linked to the app; batch more than five events into one
+message). The channel sits behind an interface so another can be added.
+
+**Briefing.** At the times in setting `briefing_times` (default 18:00 realm time): the
+daily plan as one Discord message (top five buys, crafts and sells with limit prices,
+and yesterday's realized profit).
