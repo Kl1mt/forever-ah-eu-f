@@ -138,6 +138,8 @@ what the next session must know, open problems.
   minutes otherwise (`poller.next_poll_at`, spec 01 section 2). New data reaches the
   database about 30 s after Blizzard publishes it instead of up to 3 minutes. Each fast
   cycle writes a `poll` row to `job_run` (about 3 to 5 extra rows an hour).
+  Seen on the VPS at 17:00-17:05 UTC: 20-s steps from 17:02:31, all six 17:03 snapshots
+  stored by 17:04:18, back to 3 minutes after.
   **Resume:** tasks 1 to 10 are done and merged with this PR. Left: task 11 (user runs
   `deploy/bootstrap.sh` on the VPS, reports `fah status` and `df -h /`; then set
   `HOURLY_RETENTION_DAYS` and `RAW_RETENTION_DAYS` in `deploy/.env` so projected use stays

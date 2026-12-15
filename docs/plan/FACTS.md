@@ -84,6 +84,10 @@ Only 111 is close on all three. The 32 Linen units at 10c were likely bought in 
 minutes between the snapshot and the check, and in-game Wool and Copper being a little
 lower fits fresh undercuts.
 
+Repeated right after the 17:03 UTC snapshot (with fast polling on the VPS): in game Linen
+22, Wool 120, Copper 140; house 111 at 17:03:52 had exactly 22, 120 and 140 (114: 17, 188,
+189; 117: 53, 310, 202). C3 passed.
+
 ## 4. Wowhead (item metadata fallback)
 
 | Fact | Status |
