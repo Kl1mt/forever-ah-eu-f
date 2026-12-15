@@ -79,9 +79,11 @@ at a price wall; the sixth shows that the first 15% of units are always taken.
 ## 4. Cost to buy (book walk)
 
 `buy_cost(book, n)` = total cost of the cheapest `n` units, and the highest unit price
-paid. `buy_up_to(book, limit)` = units and total cost of all units priced at or below
-`limit`. Both return `complete = False` when the book holds fewer than `n` units. These
-are used by every strategy and by the shopping and crafting pages.
+paid. When the book holds fewer than `n` units it returns `complete = False` with the
+units and cost of the whole book. `buy_up_to(book, limit)` = units and total cost of all
+units priced at or below `limit`; it has no notion of incomplete and returns 0 units
+when nothing qualifies. These are used by every strategy and by the shopping and
+crafting pages.
 
 Example: book 100x2, 105x3, 110x5. `buy_cost(4)` = 2x100 + 2x105 = 410, highest price 105.
 `buy_up_to(105)` = 5 units, 515. `buy_cost(11)` = incomplete (10 units, 1,065).
@@ -104,7 +106,8 @@ recorded and the next poll retries with the same body from the raw archive.
 
 A day is a calendar day in `Europe/Paris`. For each house, sku and day with at least one
 `sku_hour` row: `open_mkt` and `close_mkt` are the first and last `mkt_price` of the day;
-`low_mkt`, `high_mkt` and `median_mkt` are the min, max and median of `mkt_price`;
+`low_mkt`, `high_mkt` and `median_mkt` are the min, max and median of `mkt_price` (for an
+even count, the mean of the two middle values rounded half up);
 `low_min` is the lowest `min_price`; `avg_qty` the mean `qty`; flow columns are sums;
 `n_snapshots` counts rows with a non-NULL price. The job recomputes yesterday and today
 every hour (idempotent upsert) and any day touched by a replay.

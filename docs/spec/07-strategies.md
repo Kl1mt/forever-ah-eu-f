@@ -13,9 +13,20 @@ pay, a price to list at and a time to do it.
 | tiers allowed | A | A, B | A, B, C |
 | `MAX_POSITION_PCT` (share of budget per sku) | 0.10 | 0.20 | 0.35 |
 
-Shared: `MIN_PROFIT` 10,000 (1 g) per opportunity; `MARKET_SHARE` 0.2; `HORIZON_DAYS` 2;
-`STALE_FILL` 0.6; `MAX_DAYS_TO_SELL` 7; `FALLING_KNIFE` -0.06 per day; `UNDERCUT` 1 copper;
+Shared: `MIN_PROFIT` 10,000 (1 g) per opportunity of the kinds `dip`, `route`, `cycle`
+and `craft`; `VENDOR_MIN_PROFIT` 2,000 for `vendor` (no selling risk, so a lower bar);
+`MARKET_SHARE` 0.2; `HORIZON_DAYS` 2; `STALE_FILL` 0.6; `MAX_DAYS_TO_SELL` 7;
+`FALLING_KNIFE` -0.06 per day; `UNDERCUT` 1 copper; `HOLD_RATE` 0.005 per day (spec 05);
 `budget` in copper; `home_house` (default 111). All are rows in `setting`.
+
+Arithmetic conventions for this spec and spec 08:
+
+- "Rounded" always means half up to a whole copper (`floor(x + 0.5)`), never Python's
+  `round()`, which rounds half to even.
+- A floor of a float expression is `floor(x + 1e-9)`, so that 0.2 x 30 x 2 gives 12 and
+  not 11 on a binary rounding error.
+- A division of copper by `1 + MIN_ROI` is done in integers with
+  `roi_bps = floor(MIN_ROI * 10000 + 0.5)`: `x * 10000 // (10000 + roi_bps)`.
 
 ## 2. The flip planner (used by dip buys and cross-house routes)
 
@@ -29,14 +40,16 @@ Eligibility, all required, otherwise no opportunity:
 
 Steps:
 
-1. `drift = exp(min(slope_7d, 0) * 2)` (a falling price is assumed to keep falling for the
-   two days it takes to resell). `s_fair = round(fv * drift)`,
-   `s_cons = round(fv_cons * drift)`, both from the sell house.
-2. `limit = floor(proceeds(s_fair, sell_house) / (1 + MIN_ROI))`.
+1. `drift = exp(min(slope_7d, 0) * HORIZON_DAYS)` (a falling price is assumed to keep
+   falling for the days it takes to resell). `s_fair = fv * drift` and
+   `s_cons = fv_cons * drift`, each rounded half up, both from the sell house.
+2. `limit = proceeds(s_fair, sell_house) * 10000 // (10000 + roi_bps)` (the per-unit
+   price at which a unit resold at `s_fair` still returns `MIN_ROI`).
 3. `(units, _) = buy_up_to(buy_book, limit)`. No units: stop.
 4. `n_cap = max(1, floor(MARKET_SHARE * sold_per_day * HORIZON_DAYS))`.
-   `n = min(units, n_cap)`, further reduced so that `buy_cost(n)` fits
-   `MAX_POSITION_PCT * budget` minus the value of an existing position in that sku.
+   `n = min(units, n_cap)`, then lowered to the largest `n` whose `buy_cost(buy_book, n)`
+   is at most `MAX_POSITION_PCT * budget` minus the cost basis of the open positions in
+   that sku on any house (ledger, spec 09; zero before P10). No such `n >= 1`: stop.
    `buy_cost = buy_cost(buy_book, n)` (the cheapest `n` units).
 5. Sale plan (spec 05 sections 4 and 5) at `s_fair` on the sell house with
    `ahead` = units in the sell house book priced below `s_fair`, excluding the `n` bought
@@ -44,10 +57,11 @@ Steps:
    gives duration, `q`, `days_to_sell`, `net_revenue`.
    `days_to_sell > MAX_DAYS_TO_SELL`: stop.
 6. `exp_profit = net_revenue - buy_cost`; `roi = exp_profit / buy_cost`.
-7. Conservative case: `n_c = floor(STALE_FILL * n)` (at least 1), cost = the **most
-   expensive** `n_c` of the `n` units (the cheapest are gone first), sale plan at `s_cons`
-   with `ahead` = units below `s_cons`, excluding every unit at or below `limit` when the
-   houses are equal (someone bought them). `cons_profit = net_revenue_c - cost_c`.
+7. Conservative case: `n_c = max(1, floor(STALE_FILL * n))`, `cost_c` = the cost of the
+   **most expensive** `n_c` of the `n` units (the cheapest are gone first), sale plan for
+   `n_c` units at `s_cons` with `ahead` = units in the sell house book priced below
+   `s_cons`, excluding the same `n` units as in step 5 when the houses are equal (the ones
+   we did not get were bought by someone else). `cons_profit = net_revenue_c - cost_c`.
 8. Emit when `exp_profit >= MIN_PROFIT`, `roi >= MIN_ROI` and `cons_profit > 0`.
 
 Fields: `qty = n`, `max_buy_price = limit`, `buy_cost`, `sell_price = s_fair`,
@@ -64,15 +78,19 @@ Book: 600x10, 700x15, 900x40, 1000x200. `fv` 1,000, `vol` 0.08, `slope_7d` +0.01
 |---|---|
 | `fv_cons`, `drift` | 961, 1 |
 | `s_fair`, `s_cons` | 1,000, 961 |
-| `limit` | floor(950 / 1.15) = 826 |
+| `limit` | 950 x 10000 // 11500 = 826 |
 | units at or below 826 | 25, costing 16,500 |
 | `n_cap`, `n` | 40, 25 |
 | `ahead` (units below 1,000 left) | 40 |
 | `days_to_sell` | (40 + 12.5) / 100 x 1.5 = 0.7875 |
 | best duration | 1440; `q` 0.7191; deposit 3,375; expected loss 1,318.21 |
-| `net_revenue` | 25 x 950 - 1,318.21 = 22,432 |
+| `net_revenue` | proceeds(25,000) - 1,318.21 = 23,750 - 1,318.21 = 22,432 |
 | `exp_profit`, `roi` | 5,932, 0.3595 |
-| conservative | `n_c` 15 at 700 = 10,500; sell at 961 (proceeds 913); `days_to_sell` 0.7125; `q` 0.7543; deposit 2,025; loss 659.73; net 13,035; `cons_profit` 2,535 |
+| conservative | `n_c` 15 at 700 = 10,500; sell at 961 (proceeds(14,415) = 13,695); `ahead` 40; `days_to_sell` 0.7125; `q` 0.7543; deposit 2,025; loss 659.73; net 13,035; `cons_profit` 2,535 |
+| emitted? | `roi` and `cons_profit` pass, but `exp_profit` 5,932 is under `MIN_PROFIT` 10,000: **not emitted** with the defaults. With `MIN_PROFIT` 5,000 it is emitted. |
+
+The test checks every row, then both emission outcomes. `q` and the losses must be
+computed from the inputs, not from the rounded figures shown.
 
 ## 3. Confidence and score
 
@@ -90,7 +108,8 @@ Book: 600x10, 700x15, 900x40, 1000x200. `fv` 1,000, `vol` 0.08, `slope_7d` +0.01
 `score = cons_profit / (buy_cost * max(days_to_sell, 0.25)) * confidence` — conservative
 profit per copper invested per day, weighted by confidence. Lists sort by score.
 
-Example continued: `days_seen` 9, tier B, certain share 0.7, `vol` 0.08:
+Example continued (taking `MIN_PROFIT` 5,000 so that the opportunity exists):
+`days_seen` 9, tier B, certain share 0.7, `vol` 0.08:
 `confidence` = 0.6429 x 0.8 x 0.85 x 1.0 = 0.4371;
 `score` = 2,535 / (16,500 x 0.7875) x 0.4371 = 0.0853.
 
@@ -106,15 +125,19 @@ Routes involving the other faction's house are not generated (spec 05 section 8)
 `(units, cost) = buy_up_to(book, vendor_sell - 1)`; `exp_profit = units * vendor_sell -
 cost`; `cons_profit = floor(STALE_FILL * exp_profit)`; `days_to_sell = 0`;
 `confidence` = 1.0, or 0.7 when `bonus_key` is not empty (the vendor price of a suffixed
-item can differ; the UI says "check the tooltip"). Emit when `exp_profit >= 2,000`.
+item can differ; the UI says "check the tooltip"). Emit when
+`exp_profit >= VENDOR_MIN_PROFIT`.
 `score = cons_profit / (cost * 0.25) * confidence`.
 Example: book 150x12, 200x8, 224x5, 230x40 with `vendor_sell` 225: 25 units, cost 4,520,
 `exp_profit` 1,105 (below the threshold: not emitted).
 
 **Cycle trade** (`cycle`). When the sku's cycle is tradable (spec 06) and the current hour
-of week lies in the buy window (window hours plus one hour either side): run the flip
-planner with `s_fair` replaced by `exp(l + effect[seas_sell_how])` and `s_cons` by that
-value times `exp(-0.5 * vol)`. `details` carries the sell window as a time.
+lies in the buy window (the three window hours plus one hour either side; hour of week
+for a `weekly` profile, hour of day for a `daily` one): run the flip planner with `s_fair`
+replaced by `exp(l + w_sell)` and `s_cons` by `exp(l + w_sell - 0.5 * vol)`, each rounded
+half up. `l` is the forecast level (spec 06 section 5; NULL: no cycle opportunity) and
+`w_sell` the mean `effect` over the three hours of the sell window, the same smoothed
+value that chose the window. `details` carries the sell window as a time.
 
 **Crafting** (`craft`). Spec 08 writes these rows.
 
@@ -130,8 +153,11 @@ evaluate options and recommend the one with the highest value:
 | `peak` | forecast `p25` at the sell window (tradable cycle) or at the best horizon with forecast skill | wait until then; only if such a forecast exists |
 | `vendor` | `vendor_sell`, no cut | if known |
 
-`value = net_revenue - HOLD_COST_PER_DAY * n * s * expected_days`, where `expected_days`
-includes the wait until the sell window for `peak`. Rules on top:
+`value = net_revenue - HOLD_RATE * n * s * expected_days`, with `s` the option's list
+price and `expected_days` that of its sale plan (spec 05 section 5, `(D / 1440) / q` of
+the chosen duration) plus, for `peak`, the days to wait until the sell window. For
+`vendor`: `value = n * vendor_sell`, no wait. Ties go to the earlier option in the table.
+Rules on top:
 
 - Regime `falling` with `slope_7d < -0.03`: recommend `now` unless another option's value
   exceeds 1.10 times the `now` value.
@@ -158,7 +184,7 @@ Input: active opportunities, `budget`, open positions.
 
 After every processed snapshot of a house: regenerate the opportunities whose buy or sell
 house is that house. Mark the previous set inactive in the same transaction. The page
-shows the snapshot time and its age; older than 75 minutes is shown as stale.
+shows the snapshot time and its age; an age of 75 minutes or more is shown as stale.
 
 ## 8. What the tool cannot do
 

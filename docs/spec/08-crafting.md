@@ -52,21 +52,27 @@ The item's own vendor list price is never used unless the item is in `vendor_ite
 For `k` crafts: reagent `r` with per-craft quantity `a_r` needs `k * a_r` units.
 
 - `cost(k) = sum_r acquire(r, k * a_r).cost`.
-- Product units `u = floor(k * expected_yield)`.
+- Product units `u(k) = floor(k * expected_yield)` (a batch is planned on whole units;
+  a fractional yield is rounded down).
 - Sell price `s = min(s_fair, min_price - UNDERCUT)` when the product is listed, else
   `s_fair` (spec 07 section 2 for `s_fair`; needs the product's `fv`).
-- `revenue(k) = net_revenue` of the sale plan for `u` units at `s` (spec 05), with
-  `ahead` = units below `s`.
-- `profit(k) = revenue(k) - cost(k)`.
+- `revenue(k) = net_revenue` of the sale plan for `u(k)` units at `s` (spec 05; the plan
+  and its duration are chosen again for every `k`), with `ahead` = units in the product's
+  book priced below `s`.
+- `profit(k) = revenue(k) - cost(k)`; `profit(0) = 0`.
+
+The arithmetic conventions of spec 07 section 1 apply (half-up rounding, guarded floors).
 
 Outputs stored in `craft_calc`:
 
-- `cost_one`, `revenue_one = proceeds(s)` x expected yield, `profit_one = revenue_one -
-  cost_one` (the headline per-craft figure, before deposit risk).
+- `cost_one = cost(1)`, `revenue_one = proceeds(s) * expected_yield` rounded half up,
+  `profit_one = revenue_one - cost_one`. This is the headline per-craft figure: the
+  long-run average of one craft, before deposit risk. With a fractional yield it differs
+  from `profit(1)` on purpose.
 - `best_qty` = the largest `k` such that every craft up to `k` adds profit
-  (`profit(j) > profit(j - 1)` for all `j <= k`), `cost(k)` is complete, and
-  `u <= max(1, floor(MARKET_SHARE * sold_per_day * HORIZON_DAYS))`. 0 when the first
-  craft loses money.
+  (`profit(j) > profit(j - 1)` for all `1 <= j <= k`), `cost(k)` is complete, and
+  `u(k) <= max(1, floor(MARKET_SHARE * sold_per_day * HORIZON_DAYS))`. 0 when the first
+  craft loses money. Search `k` upwards from 1 and stop at the first failure.
 - `profit_total = profit(best_qty)`; `profit_per_day = profit_total / HORIZON_DAYS`.
 - `details`: per reagent the source, unit cost at `best_qty` and quantity; the product's
   price, `fv`, `sold_per_day`; flags.
@@ -79,31 +85,51 @@ the row shows cost only, flagged `no_market`.
 Reagents: 3 x R1 (book 100x5, 120x10), 1 x R2 (vendor, 50). Product: book 600x2, 650x10,
 `s_fair` 640, `sold_per_day` 30, `vendor_sell` 40.
 
-| k | R1 units, cost | cost(k) | cost of this craft | proceeds 570 minus it |
-|---|---|---|---|---|
-| 1 | 3, 300 | 350 | 350 | 220 |
-| 2 | 6, 620 | 720 | 370 | 200 |
-| 3 | 9, 980 | 1,130 | 410 | 160 |
-| 4 | 12, 1,340 | 1,540 | 410 | 160 |
-| 5 | 15, 1,700 | 1,950 | 410 | 160 |
-| 6 | 18 needed, 15 listed | incomplete | | |
+`s = min(640, 600 - 1) = 599`; `ahead` = 0 (nothing is listed below 599). Cap =
+floor(0.2 x 30 x 2) = 12 units.
 
-`s = min(640, 600 - 1) = 599`, proceeds 570. Cap = floor(0.2 x 30 x 2) = 12. `best_qty`
-= 5 (reagents run out). Sale plan for 5 units, `ahead` 0: `days_to_sell` 0.125; totals
-(deposit loss plus hold cost) 13.12, 8.35, 17.73 for 120, 480, 1440 minutes; the 480
-posting wins with `q` 0.9305, deposit 40, expected loss 2.99. `revenue(5)` = 2,850 - 2.99
-= 2,847. `profit_total` = 897. `profit_one` = 220. `profit_per_day` = 448.5, stored 449.
+| k | R1 units, cost | cost(k) | best duration, deposit, loss | revenue(k) | profit(k) | added by this craft |
+|---|---|---|---|---|---|---|
+| 1 | 3, 300 | 350 | 120, 2, 0.07 | proceeds(599) = 570, less loss: 570 | 220 | 220 |
+| 2 | 6, 620 | 720 | 120, 4, 0.93 | proceeds(1,198) = 1,139: 1,138 | 418 | 198 |
+| 3 | 9, 980 | 1,130 | 480, 24, 0.49 | proceeds(1,797) = 1,708: 1,708 | 578 | 160 |
+| 4 | 12, 1,340 | 1,540 | 480, 32, 1.18 | proceeds(2,396) = 2,277: 2,276 | 736 | 158 |
+| 5 | 15, 1,700 | 1,950 | 480, 40, 2.99 | proceeds(2,995) = 2,846: 2,843 | 893 | 157 |
+| 6 | 18 needed, 15 listed | incomplete | | | | |
+
+Every craft up to 5 adds profit and the sixth cannot be supplied: `best_qty` = 5 (reagents
+run out before the cap of 12). For `k` = 5: `days_to_sell` 0.125; totals (deposit loss
+plus hold cost) 13.12, 8.35, 17.73 for 120, 480, 1440 minutes; the 480 posting wins with
+`q` 0.9305. `revenue(5)` = 2,846 - 2.99 = 2,843. `profit_total` = 893. `cost_one` = 350,
+`revenue_one` = 570, `profit_one` = 220. `profit_per_day` = 446.5, stored 447. (For
+`k` = 3, `q` is clipped at 0.98.)
 
 ## 4. Crafting opportunities
 
-For each recipe with `best_qty >= 1` and `profit_total >= MIN_PROFIT`, write an
+For each recipe with `best_qty >= 1`, `profit_total >= MIN_PROFIT` and
+`profit_total / cost(best_qty) >= MIN_ROI`, write an
 `opportunity` with `strategy='craft'`, `recipe_id`, `qty = best_qty`,
 `buy_cost = cost(best_qty)`, `sell_price = s`, `exp_profit = profit_total`.
 
-`cons_profit`: sell at `min(s_cons, min_price - UNDERCUT)` and reagents costing 5% more
-(books move before the user buys). Confidence as in spec 07 section 3 using the product's
-statistics, times 0.9 for each reagent sourced from the auction house whose book holds
-less than twice the needed quantity. Score as in spec 07.
+`cons_profit = revenue_c - cost_c` for the same `best_qty`:
+
+- `revenue_c` = `net_revenue` of the sale plan for `u(best_qty)` units at
+  `s_c = min(s_cons, min_price - UNDERCUT)` (`s_cons` alone when the product is not
+  listed), `ahead` = units priced below `s_c`. `STALE_FILL` is not applied: the user
+  crafts what they managed to buy, and the risk is the price paid, covered next.
+- `cost_c = cost(best_qty) + 5%` of the part of that cost paid on the auction house, at
+  any sub-craft depth, rounded half up (books move before the user buys). Vendor
+  purchases cost what they cost.
+
+Emit only when `cons_profit > 0` as well. Confidence as in spec 07 section 3 using the
+product's statistics, times 0.9 for each reagent sourced from the auction house whose
+book holds less than twice the needed quantity. Score as in spec 07, with
+`days_to_sell` of the base sale plan.
+
+Example continued with `s_cons` 615: `s_c` = min(615, 599) = 599, so `revenue_c` = 2,843.
+Auction-house part of the cost = 1,700, 5% = 85, `cost_c` = 2,035. `cons_profit` = 808.
+(`profit_total` 893 is under the default `MIN_PROFIT`, so this recipe is listed in the
+recipe table but writes no opportunity; the return of 893 / 1,950 = 0.458 would pass.)
 
 ## 5. Views the UI needs
 

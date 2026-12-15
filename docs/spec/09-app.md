@@ -41,7 +41,7 @@ Endpoints (each phase adds its own; names are fixed here):
 
 Dark theme, desktop first, usable on a phone. Shared components: gold amount
 (`12g 34s 56c`, coloured), item link with icon and quality colour, snapshot-age badge
-(green under 75 minutes, amber otherwise), confidence meter, "estimated" marker on every
+(green under 75 minutes, amber at 75 minutes or more), confidence meter, "estimated" marker on every
 sales-derived number, "not enough history" placeholder.
 
 | Page | Phase | Content |
@@ -73,8 +73,8 @@ consumed), `craft_out` (product received, valued at the reagents' cost), `deposi
 - **Realized profit** of a sale = proceeds (after the cut entered or computed with spec
   05) minus the cost of the units sold under first in, first out. Lost deposits are
   charged to the sku and day they occurred.
-- **Unrealized value**: two figures, liquidation (`proceeds(min_price - UNDERCUT)` per
-  unit) and fair (`proceeds(fv)`).
+- **Unrealized value** of `n` units held: two figures, liquidation
+  (`proceeds(n * (min_price - UNDERCUT))`) and fair (`proceeds(n * fv)`).
 - **Net worth** = wallet gold (a setting the user updates) + liquidation value of
   positions; one point per day.
 - Entry: a form (item search, side, quantity, unit price or total, time defaulting to
@@ -86,7 +86,8 @@ consumed), `craft_out` (product received, valued at the reagents' cost), `deposi
 Test: buy 10 at 100, buy 10 at 120, then sell 15 in one sale at 150 each on a faction
 house. Sale total 2,250, cut 112, proceeds 2,138. First in, first out cost of the 15 units
 = 10 x 100 + 5 x 120 = 1,600. Realized profit **538**. Left: 5 units, cost basis 600,
-average cost 120. The cut is computed on the sale total, not per unit.
+average cost 120. The cut is computed on the sale total, not per unit (spec 05 section 1;
+per unit it would be 105 and the proceeds 2,145).
 
 ## 4. Alerts (`fah.alerts`)
 

@@ -98,8 +98,10 @@ Flows per sku for this transition:
   `sold_value = sum(unit_price * qty)` over both; `ambiguous_qty`; `cancelled_qty`;
   `expired_qty`; `new_qty`; `gap_minutes = ts1 - ts0`.
 - The first snapshot of a stream has no flows (NULL), and so does a transition with
-  `gap_minutes > 180` (too much is unobserved); the state is rebuilt as if new, with
-  surviving auctions keeping their bounds.
+  `gap_minutes > 180` (too much is unobserved). After such a gap the state is rebuilt
+  from `C`: auctions that were already in `P` keep their row and bounds (tightened by the
+  new observation); auctions not in `P` are treated as on a first snapshot: `censored`,
+  bucket bounds only, no posting window, and not counted in D1.
 
 ### Worked example (commodity, P at 12:00, C at 13:00, `mkt_price` in P = 101)
 
@@ -144,12 +146,25 @@ tolerances until the numbers look acceptable.
 Derived values used everywhere else, per house and sku, as of time `t`, window `W` days
 (default 7):
 
-- `covered_hours` = sum of `gap_minutes` / 60 over transitions in the window that have
-  flows.
-- `sold_per_day = sum(sold_qty) / covered_hours * 24`. NULL when `covered_hours < 48`.
-- `gold_per_day = sum(sold_value) / covered_hours * 24`.
-- `avg_sale_price = sum(sold_value) / sum(sold_qty)` (NULL when no sales).
-- `sell_through = sold / (sold + expired + cancelled + ambiguous)` over quantities.
+- `covered_hours` = sum of `gap_minutes` / 60 over the transitions **of the sku's stream**
+  (`snapshot` rows of that house and kind, gap = `ts - prev_ts`) in the window that have
+  flows, that is all but a first snapshot and gaps over 180 minutes. It measures how long the market was
+  observed, not how long the sku was listed: an hour in which the sku had no row in
+  `sku_hour` is an observed hour with zero sales and stays in the denominator. A sku
+  whose first `sku_hour` row is younger than the window uses the transitions since that
+  row.
+- `sold_per_day = sum(sold_qty) / covered_hours * 24`.
+- `gold_per_day = sum(sold_value) / covered_hours * 24` (a float, copper per day).
+- `avg_sale_price = sum(sold_value) / sum(sold_qty)`, rounded half up (NULL when no
+  sales).
+- `sell_through = sold / (sold + expired + cancelled + ambiguous)` over quantities (NULL
+  when the denominator is 0).
+- With `covered_hours < 48` all four are NULL.
+
+Example: 7-day window, 160 transitions of 60 minutes with flows (8 snapshots missed):
+`covered_hours` = 160. The sku had rows in 90 of those hours, `sold_qty` summing to 400
+and `sold_value` to 41,000. `sold_per_day` = 400 / 160 x 24 = 60.0, `gold_per_day` =
+6,150.0, `avg_sale_price` = 102.5, stored 103.
 
 ## 7. Replay
 

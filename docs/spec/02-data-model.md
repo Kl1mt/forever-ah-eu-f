@@ -105,6 +105,9 @@ backtest_trade(run_id INT, strategy TEXT, sku_id INT, house_id SMALLINT, opened 
                closed timestamptz, qty INT, cost BIGINT, proceeds BIGINT, fees BIGINT)
 ```
 
+- `seas_buy_how` and `seas_sell_how` are hours of week (0 to 167) when `seas_kind` is
+  `weekly` and hours of day (0 to 23) when it is `daily` (spec 06 section 4).
+
 Each generation run marks the previous opportunities of the same house inactive and
 inserts the new set. Inactive rows are kept 90 days: they are the record of what the tool
 advised, used to score its advice later.

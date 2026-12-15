@@ -50,8 +50,16 @@ Filled in by P01 (tests, lint, local database, CLI commands) and kept current.
 
 ## Hand-off notes
 
-Nothing yet. Each session adds a dated entry: what was built, what deviates from the
-specs and why, what the next session must know, open problems.
+Each session adds a dated entry: what was built, what deviates from the specs and why,
+what the next session must know, open problems.
+
+- **2026-12-15, planning.** Every worked example in specs 03 to 09 was recomputed twice,
+  by the author's reference scripts and by an independent reviewer working from the
+  prose alone; all values agree. The examples are authoritative: if code disagrees with
+  one, the code is wrong. Where a formula could be read two ways the spec now states the
+  reading (one cut rule in spec 05 section 1, arithmetic conventions in spec 07
+  section 1, day and median conventions in spec 06). Nothing has been measured against
+  the live API yet; that is P01.
 
 ## Deviations from the plan
 

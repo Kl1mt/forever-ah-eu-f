@@ -10,8 +10,13 @@ Horde, 1500 on Blackwater (from the `house` table).
 
 `proceeds(total, house) = total - cut(total, house)`.
 
-The cut applies to the total of one sale. Per-unit estimates use the unit price as the
-total, which is slightly conservative for multi-unit sales.
+The cut applies to the total of one sale. **One rule everywhere:** the proceeds of `n`
+units sold at `s` each are `proceeds(n * s, house)`, never `n * proceeds(s, house)`. The
+planner, the crafting calculator, the backtest and the ledger all use the first form, so
+an estimate and the realized figure for the same sale agree. (A posting that sells in
+several parts is cut per part; each floor can only lower the cut, by under one copper per
+unit, so the rule is slightly conservative.) A per-unit figure such as a limit price uses
+`proceeds(s, house)` with `n` = 1.
 
 | Sale total | Faction cut | Proceeds | Blackwater cut | Proceeds |
 |---|---|---|---|---|
@@ -64,8 +69,8 @@ Blackwater.
 
 For a planned listing of `n` units of a sku at unit price `s` for duration `D` minutes:
 
-- `ahead` = units in the current book priced strictly below `s` (after removing the units
-  the plan itself buys).
+- `ahead` = units in the current book of the sell house priced strictly below `s`, after
+  removing the units the plan itself buys when it buys on that same house.
 - `rate` = `sold_per_day` of the sku in that house (spec 04 section 6).
 - `tau_days = (ahead + n / 2) / rate` — the expected days until the listing is reached.
   If `rate` is NULL or 0: `q = NULL` (unknown), and the strategy must not emit.
@@ -77,6 +82,8 @@ tau_days * COMPETITION`.
 Example: `ahead` 40, `n` 20, `rate` 100 per day: `tau_days` = 0.5, `days_to_sell` = 0.75,
 `q(1440)` = 1 - exp(-1.3333) = 0.7364, `q(480)` = 1 - exp(-0.4444) = 0.3588.
 
+`q` is never rounded in a calculation; the four decimals here are for reading only.
+
 ## 5. Expected net of a sale plan
 
 For `n` units listed at `s` each, duration `D`, deposit `dep` for the whole posting,
@@ -85,15 +92,21 @@ probability `q`:
 `expected_deposit_loss = dep * (1 - q) / q` (expected lost deposits before the posting
 that sells; a geometric number of failures).
 
-`net_revenue = n * proceeds(s, house) - expected_deposit_loss`, rounded half up.
+`net_revenue = proceeds(n * s, house) - expected_deposit_loss`, rounded half up.
+
+`expected_days = (D / 1440) / q` (the posting is renewed until it sells).
+`hold_cost = HOLD_RATE * n * s * expected_days`, with the setting `HOLD_RATE` = 0.005 per
+day (capital has a price: 0.5% of the listed value per day).
 
 Choosing the duration: evaluate the three durations and take the one with the smallest
-`expected_deposit_loss + HOLD_COST_PER_DAY * expected days` where expected days =
-`(D / 1440) / q`; `HOLD_COST_PER_DAY` = 0.5% of `n * s` (capital has a price). Report the
-chosen duration in the recommendation.
+`expected_deposit_loss + hold_cost`. On a tie take the longer duration. When the deposit
+is unknown (`deposit_unknown`, section 3) do not optimise: use 1440, the fewest renewals.
+Report the chosen duration in the recommendation. `net_revenue`, `q`, `days_to_sell` and
+`expected_days` of a plan are those of the chosen duration.
 
-Example: `n` 20, `s` 1,000, faction house, `vendor_sell` 225, `q(1440)` 0.7364,
-`q(480)` 0.3588, `q(120)` = 1 - exp(-0.1111) = 0.1052.
+Example: `n` 20, `s` 1,000, faction house, `vendor_sell` 225, and `ahead` 40, `rate` 100
+as in section 4, so `q(1440)` = 0.7364, `q(480)` = 0.3588 and
+`q(120)` = 1 - exp(-0.1111) = 0.1052.
 
 | D | dep | deposit loss | expected days | hold cost | total |
 |---|---|---|---|---|---|
@@ -101,10 +114,11 @@ Example: `n` 20, `s` 1,000, faction house, `vendor_sell` 225, `q(1440)` 0.7364,
 | 480 | 900 | 1,608.22 | 0.9290 | 92.90 | 1,701.12 |
 | 120 | 225 | 1,914.58 | 0.7924 | 79.24 | 1,993.83 |
 
-The 24 h posting wins (smallest total). `net_revenue` = 20 x 950 - 966.47 = 18,034 after
-rounding half up.
+The 24 h posting wins (smallest total). `net_revenue` = proceeds(20,000) - 966.47 =
+19,000 - 966.47 = 18,034 after rounding half up.
 
-Tests compare these values to two decimals.
+Tests compare these values to two decimals. They must compute `q` from `ahead`, `n` and
+`rate`; feeding in the four-decimal `q` printed above gives 966.49, not 966.47.
 
 ## 6. Profit of a flip
 
@@ -112,9 +126,9 @@ Buy `n` units for `buy_cost` (book walk, spec 03 section 4), sell as in section 
 
 - `exp_profit = net_revenue - buy_cost`.
 - `roi = exp_profit / buy_cost`.
-- `cons_profit` = the same with the conservative sell price (spec 07) and with only
-  `STALE_FILL` (default 0.6) of the quantity bought, the rest of the plan scaled down:
-  the cheapest units are the first to be gone by the time the user acts.
+- `cons_profit` = the same with the conservative sell price and with only `STALE_FILL`
+  (default 0.6) of the quantity bought: the cheapest units are the first to be gone by
+  the time the user acts. Spec 07 section 2 step 7 is the exact definition.
 
 ## 7. Vendor flip
 
