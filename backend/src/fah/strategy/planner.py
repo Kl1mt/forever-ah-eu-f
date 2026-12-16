@@ -271,6 +271,7 @@ def plan_flip(
             "fv": stats.fv,
             "regime": stats.regime,
             "ahead": ahead,
+            "units": units,
             "sold_per_day": stats.sold_per_day,
             "deposit": sale.deposit,
             "n_cons": n_c,

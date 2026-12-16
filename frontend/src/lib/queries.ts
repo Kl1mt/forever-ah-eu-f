@@ -9,6 +9,8 @@ import {
   type HistoryResponse,
   type HouseRow,
   type MarketResponse,
+  type OpportunitiesResponse,
+  type PlanResponse,
   type SearchItem,
   type SettingsResponse,
   type SkuDetail,
@@ -94,3 +96,16 @@ export const useSkuForecast = (sku: number, house: number | null) =>
     queryFn: () => api<ForecastResponse>(`/sku/${sku}/forecast?${houseQ(house)}`),
     refetchInterval: MARKET_REFRESH,
   })
+
+/** Opportunities are regenerated after each snapshot (spec 07 section 7). */
+export const useOpportunities = (params: string, enabled = true) =>
+  useQuery({
+    queryKey: ['opportunities', params],
+    queryFn: () => api<OpportunitiesResponse>(`/opportunities?${params}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: MARKET_REFRESH,
+    enabled,
+  })
+
+export const usePlan = () =>
+  useQuery({ queryKey: ['plan'], queryFn: () => api<PlanResponse>('/plan'), refetchInterval: MARKET_REFRESH })
