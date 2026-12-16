@@ -29,6 +29,7 @@ from fah.db.jobs import job
 from fah.db.migrate import migrate
 from fah.metadata import job as metadata
 from fah.metadata.wowhead import WowheadClient
+from fah.strategy import generate
 
 log = logging.getLogger(__name__)
 
@@ -159,6 +160,11 @@ class Worker:
                                 stats_job.run_stats(conn, s.houses, s.data_dir / "state")
                             except Exception:  # recorded in job_run; the cycle goes on
                                 log.exception("statistics run failed")
+                        if not self.stop.is_set():
+                            try:
+                                generate.run_generation(conn, s.houses)
+                            except Exception:  # recorded in job_run; the cycle goes on
+                                log.exception("opportunity generation failed")
                         if not self.stop.is_set() and maintenance.daily_due(
                             conn, datetime.now(UTC)
                         ):

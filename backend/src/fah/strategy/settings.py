@@ -46,6 +46,11 @@ class StrategySettings:
     def from_rows(cls, rows: dict[str, Any]) -> StrategySettings:
         """Build from `setting` rows: `profile` picks the defaults; any field name (lower
         or upper case) overrides one value."""
+        rows = dict(rows)
+        if "risk_profile" in rows:  # the Settings page's key (fah.api.usersettings)
+            rows.setdefault("profile", rows.pop("risk_profile"))
+        if rows.get("budget") == 0:  # 0 = not set: no budget limit
+            rows["budget"] = None
         profile = str(rows.get("profile", "balanced"))
         if profile not in PROFILES:
             profile = "balanced"
