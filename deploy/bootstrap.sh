@@ -173,11 +173,12 @@ In the Tailscale admin console, turn off key expiry for this machine, or it drop
 out of the tailnet when its key expires (180 days by default).
 Check it with:
   cd $APP_DIR && docker compose -f deploy/docker-compose.yml exec worker fah status
-The web app needs a login password (the api service restarts until it has one):
+The web app's admin account needs a first password (the user name is ADMIN_USERNAME, default admin):
   cd $APP_DIR && docker compose -f deploy/docker-compose.yml run --rm --no-deps api fah set-password
   # paste the APP_PASSWORD_HASH line into $ENV_FILE, then:
   docker compose -f deploy/docker-compose.yml up -d api
 Then open https://$TS_HOSTNAME.<your-tailnet>.ts.net (tailscale serve status shows the URL).
+Add other users on the Users page or with: docker compose -f deploy/docker-compose.yml exec worker fah users add <name>
 Update later with:
   cd $APP_DIR && git pull && docker compose -f deploy/docker-compose.yml up -d --build
 

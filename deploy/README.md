@@ -29,9 +29,10 @@ provider's web console.
 never published on another address). Once per tailnet, turn on MagicDNS and HTTPS
 certificates in the Tailscale admin console (DNS page). `bootstrap.sh` runs
 `tailscale serve --bg --https=443 http://127.0.0.1:8080`; the setting persists across
-reboots (`tailscale serve status` shows it). No firewall port is opened. Set the login
-password with `fah set-password` (see below); the `api` service restarts until
-`APP_PASSWORD_HASH` is in `deploy/.env`.
+reboots (`tailscale serve status` shows it). No firewall port is opened. Set the admin's
+first password with `fah set-password` (see below): `APP_PASSWORD_HASH` in `deploy/.env`
+is read only while the admin account has no password (P09B); the account is named by
+`ADMIN_USERNAME` (default `admin`). After that, passwords live in the database.
 
 Everyday commands (from `/opt/fah`):
 
@@ -42,13 +43,18 @@ git pull && docker compose -f deploy/docker-compose.yml up -d --build # update
 docker compose -f deploy/docker-compose.yml exec worker fah diagnostics   # D1-D4, gate
 docker compose -f deploy/docker-compose.yml exec worker fah replay --all  # after a PIPELINE_VERSION bump
 bash deploy/publish-dev-data.sh                                         # dev dataset to branch dev-data
-docker compose -f deploy/docker-compose.yml run --rm --no-deps api fah set-password  # new login password
+docker compose -f deploy/docker-compose.yml exec worker fah users list       # accounts (P09B)
+docker compose -f deploy/docker-compose.yml exec worker fah users add <name> # new account; asks the first password
+docker compose -f deploy/docker-compose.yml exec worker fah users reset <name>   # new password, ends their sessions
+docker compose -f deploy/docker-compose.yml exec worker fah users disable <name> # or enable
 docker stats --no-stream                                                # memory per service
 ```
 
-A new password: run `fah set-password` as above, replace the `APP_PASSWORD_HASH=` line
-in `deploy/.env` (keep the single quotes), then `docker compose -f
-deploy/docker-compose.yml up -d api`. This also logs out every browser.
+Passwords (P09B): each user changes their own under Settings; the admin resets one on
+the Users page or with `fah users reset <name>`. Either ends that user's sessions.
+`APP_PASSWORD_HASH` no longer changes a password once the admin account has one. Each
+new user also needs access to the app's Tailscale machine (share it with them in the
+Tailscale admin console).
 
 `publish-dev-data.sh` needs the deploy key `bootstrap.sh` creates
 (`/root/.ssh/fah_dev_data`): add `/root/.ssh/fah_dev_data.pub` in the repository under

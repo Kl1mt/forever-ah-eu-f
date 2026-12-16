@@ -19,7 +19,9 @@ Updated by every session. Newest notes at the top of each section.
   review waits for VPS history with tiers A to C, see hand-off)
 - [x] P09 Recipes and crafting (code done; the fifteen-recipe sanity review, task 12,
   waits for VPS history with statistics, see hand-off)
-- [ ] P09B Multiple users (added 2026-12-16 at the user's request; before P10)
+- [ ] P09B Multiple users (added 2026-12-16 at the user's request; before P10). Session 1
+  done (tasks 1, 2, 3, 6: accounts, login, scoping, admin; PR from
+  `claude/busy-goldberg-xnqun6`); tasks 4, 5, 6b, 7, 8, 9 left, see the Resume note
 - [ ] P10 Ledger, inventory, sell advisor
 - [ ] P11 Alerts, Discord, daily plan
 - [ ] P12 Backtest and calibration
@@ -271,6 +273,20 @@ PAGES="crafting=/crafting,recipe=/crafting/990010,recipe-subcraft=/crafting/9900
   node frontend/e2e/screens.cjs docs/plan/screens/P09
 ```
 
+Users (P09B). Accounts: `uv run fah users list|add|reset|disable|enable <name>` (`--stdin`
+for the password, `add --admin`). Page checks and screenshots (the P09 seed plus `bob`,
+50 g conservative, and `carol`, disabled; the admin logs in as `admin`):
+
+```bash
+cd backend && DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah DATA_DIR=../data \
+  uv run python -m tests.seed_users        # replaces database `fah`; then from the repo root:
+scripts/dev-stack.sh &                     # (npm run build first after frontend changes)
+SHOTS=docs/plan/screens/P09B node frontend/e2e/users.cjs
+```
+
+The e2e scripts log in as `DEV_USER` (default `admin`). Five wrong logins lock the
+username `admin` for 15 minutes; restart the API (`dev-stack.sh`) to clear the lockout.
+
 On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`
 (or `... exec worker fah items coverage`).
 Deploy files and first install: `deploy/README.md`.
@@ -280,6 +296,43 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, P09B first session (tasks 1, 2, 3, 6).**
+  - **Resume (start the next session with "Continue phase P09B"):** done: tasks 1
+    (migration 0011, data model), 2 (per-user login, sessions, lockout per address and
+    username, password change), 3 (settings, characters, watchlist, default house, plan,
+    opportunity settings view and crafting `mine`/`able` follow the session user), 6
+    (admin API and Users page with a read-only user view; `fah users`). Left: **4**
+    (generation once per house with the most permissive settings and no budget; filter
+    and re-size candidates per user in the API; spec 07 examples per profile), **5**
+    (crafting per user: `craft_calc` and craft opportunities keyed by `user_id`; one shared
+    run for users without professions), **6b** (the "in N other plans" counter; define
+    "active" in spec 09), **7** (extend `frontend/e2e/users.cjs`: different crafting rows,
+    the counter), **8** (CSRF on state-changing requests, rate limits per user, the public
+    domain move written down in spec 10; cookies are already Secure, HttpOnly, Lax and
+    passwords 12+), **9** (specs 07, 08 for tasks 4 and 5; check the P10 and P11 phase
+    files for `user_id`; spec 02 already says P10/P11 tables carry it).
+  - **Bridge until tasks 4 and 5:** the worker's generation and crafting jobs, `fah
+    opportunities`, `fah crafting` and `home_faction` in `fah recipes load` use the
+    settings of the first enabled admin (`users.generation_user_id`), as before the
+    upgrade. Every user therefore sees the same opportunity rows and `craft_calc`; only
+    the plan (budget, profile as the allocator's input), the settings view and the
+    "I can craft" filter are per user. Saving characters or sourcing switches recalculates
+    crafting at once only for that admin (`recalculated` false for others). Seen in the
+    screenshot `admin-user-bob-desktop.png`: bob (conservative) gets the aggressive
+    admin's vendor flip and craft rows in his plan.
+  - **Upgrade:** migration 0011 makes user 1 `admin` with an empty hash and moves every
+    user key, the `characters` JSON and the watchlist to it (test
+    `test_upgrade_from_p09_keeps_everything`). The empty hash is filled from
+    `APP_PASSWORD_HASH` at the API start, at every login and at `fah migrate`, and the
+    account is renamed to `ADMIN_USERNAME` (default `admin`). The login-time bootstrap
+    matters on the VPS: the worker applies migrations at its start, so the API can start
+    before 0011 exists. `APP_PASSWORD_HASH` is no longer required by the API.
+  - Session cookies from before the upgrade are invalid (new format): everyone logs in
+    once more, now with a username.
+  - Tests: 419 backend (`tests/test_users.py`, auth tests in `tests/test_api.py`), 33
+    frontend, P09 crafting page checks still pass (one locator made unique: Settings now
+    has two forms), 6 new P09B page checks. Screenshots in `docs/plan/screens/P09B/`.
 
 - **2026-12-16, P09 follow-ups after PR 23 (PRs 24 and 25, user reports on the live page).**
   - **Empty columns:** the live Crafting page showed "no market" everywhere: fair values
@@ -973,6 +1026,12 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P09B: `app_user.password_changed_at` and `character.position` (display order) beyond
+  the phase design; the admin's own account cannot be disabled or demoted, and the last
+  enabled admin stays (API and `fah users`); the System and Users routes render the
+  not-found page for non-admins; `fah users enable` added; usernames 1 to 32 of
+  `A-Z a-z 0-9 . _ -`. Specs 02, 09, 10 updated.
 
 - P09: per-craft estimate at today's lowest listing (spec 08 section 3a), at the user's
   request; display only, not a recommendation.

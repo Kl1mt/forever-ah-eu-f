@@ -193,12 +193,26 @@ not known (`no_market` rows have only `cost_one`). The job replaces a house's ro
 run; craft opportunities carry `recipe_id` and are replaced by the crafting job only (flip
 generation leaves them alone).
 
-## 5. User data (P05, P10, P11)
+## 5. User data (P05, P09B, P10, P11)
 
 ```sql
-setting(key TEXT PK, value JSONB, updated_at timestamptz)  -- spec 09 lists the keys
-watchlist(sku_id INT, house_id SMALLINT, note TEXT, added_at timestamptz,
-          PRIMARY KEY (sku_id, house_id))
+setting(key TEXT PK, value JSONB, updated_at timestamptz)  -- installation-wide: strategy
+                                     -- overrides (spec 07 section 1), collector state
+app_user(user_id SERIAL PK, username TEXT CHECK (~ '^[A-Za-z0-9_.-]{1,32}$'),
+         password_hash TEXT DEFAULT '', is_admin BOOL, disabled BOOL,
+         created_at timestamptz, last_login_at timestamptz,
+         password_changed_at timestamptz)  -- P09B; unique index on lower(username)
+user_setting(user_id INT FK app_user ON DELETE CASCADE, key TEXT, value JSONB,
+             updated_at timestamptz, PRIMARY KEY (user_id, key))
+                                     -- spec 09 Settings keys except `characters`
+character(character_id SERIAL PK, user_id INT FK app_user ON DELETE CASCADE, name TEXT,
+          house_id SMALLINT, note TEXT, position SMALLINT)
+                                     -- unique (user_id, lower(name)); position = order
+character_profession(character_id INT FK character ON DELETE CASCADE,
+                     profession_id INT, skill SMALLINT NULL CHECK (1..300),
+                     PRIMARY KEY (character_id, profession_id))
+watchlist(user_id INT FK app_user ON DELETE CASCADE, sku_id INT, house_id SMALLINT,
+          note TEXT, added_at timestamptz, PRIMARY KEY (user_id, sku_id, house_id))
 trade(trade_id BIGSERIAL PK, ts timestamptz, house_id SMALLINT, sku_id INT,
       side TEXT CHECK (side IN ('buy','sell','vendor_sell','craft_in','craft_out',
                                 'deposit_lost','adjust')),
@@ -213,6 +227,15 @@ job_run(job_run_id BIGSERIAL PK, job TEXT, started_at timestamptz, finished_at t
 diagnostic(diagnostic_id BIGSERIAL PK, name TEXT, run_at timestamptz, house_id INT,
            ok BOOL, result JSONB)          -- created in P01 (0001_base)
 ```
+
+Migration 0011 (P09B) creates user 1, `admin`, an admin with an empty password hash
+(no login until `APP_PASSWORD_HASH` fills it, spec 09 section 1), moves the user keys
+of `setting` (`home_house`, `budget`, `risk_profile`, `time_zone`, `allow_subcraft`,
+`cooldowns_ready`) to `user_setting` of user 1, the P09 `characters` JSON list to
+`character` and `character_profession` (skills merged per profession by the highest),
+and gives every watchlist row to user 1. Strategy overrides stay in `setting`; the
+strategy settings of a user are `setting` overlaid by that user's `user_setting`.
+P10 and P11 tables (`trade`, `alert_rule`, `alert_event`) carry `user_id` too.
 
 ## 6. Indexes
 
