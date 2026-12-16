@@ -3,9 +3,11 @@
 **Goal.** The tool tells you when something needs your attention, and you can trust that
 silence means the collector is running.
 
-**Prerequisites.** P10 merged. The user has a Discord webhook URL (or chooses in-app P09B merged: alert rules, webhooks and the daily plan are per
-user (`user_id`; each user may set their own Discord webhook).
+**Prerequisites.** P10 merged. The user has a Discord webhook URL (or chooses in-app
 alerts only); it goes into `deploy/.env` on the VPS, never into chat or the repository.
+P09B merged: alert rules and the daily plan are per user (`user_id`). Since P09B a user's
+own webhook may be a per-user secret setting instead of `deploy/.env`: decide in P11
+with the owner.
 
 **Read.** `docs/spec/09-app.md` (section 4 and P11 rows), `docs/spec/10-ops.md`
 (section 5), `docs/spec/02-data-model.md` (section 5).
