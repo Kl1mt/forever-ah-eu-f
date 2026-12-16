@@ -267,6 +267,23 @@ def _cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_model_quality(args: argparse.Namespace) -> int:
+    import json
+
+    from fah.analytics import stats_job
+    from fah.db import connect
+    from fah.db.jobs import job
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        for h in (args.house,) if args.house else settings.houses:
+            with job(conn, "model_quality") as jr:
+                jr.detail = {"house": h}
+                jr.detail.update(stats_job.run_quality(conn, h, settings.data_dir / "state"))
+            print(json.dumps(jr.detail, default=str))
+    return 0
+
+
 def _cmd_latest(_: argparse.Namespace) -> int:
     from fah.analytics.latest import refresh_all
     from fah.db import connect
@@ -462,6 +479,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="recompute walk-forward residuals (default: the schedule)",
     )
     p.set_defaults(func=_cmd_stats)
+
+    p = sub.add_parser("model-quality", help="forecast skill and band coverage per tier")
+    p.add_argument("--house", type=int, help="one house (default: all)")
+    p.set_defaults(func=_cmd_model_quality)
 
     p = sub.add_parser("import-dev", help="load a dev dataset into an empty database")
     p.add_argument("--src", help="dataset folder (default data/export/dev)")

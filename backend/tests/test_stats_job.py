@@ -76,3 +76,13 @@ def test_job_on_synthetic_house(db: psycopg.Connection, tmp_path: Path) -> None:
     assert cache2["r"].count() > n_resolved
     assert _stats(db)[1]["seas_kind"] == "weekly"  # carried from seasonal_summary
     assert not stats_job.stats_due(db, 111)
+
+    # weekly skill and calibration, then the next run reads the factors and flags
+    q = stats_job.run_quality(db, 111, tmp_path)
+    assert set(q["tiers"]["A"]) == {"6", "24", "72", "168"}
+    assert q["tiers"]["A"]["24"]["n"] > 0
+    row = db.execute(
+        "SELECT ok, result FROM diagnostic WHERE name = 'forecast_quality' AND house_id = 111"
+    ).fetchone()
+    assert row is not None and row[1]["tiers"]["A"]["6"]["n"] == q["tiers"]["A"]["6"]["n"]
+    assert not stats_job.quality_due(db, 111)

@@ -317,6 +317,70 @@ def _forecast_json(
     return out, skill
 
 
+TIER_CODE = {"A": 0, "B": 1, "C": 2, "D": 3}
+
+
+def pool_groups(conn: psycopg.Connection, ids: np.ndarray, tiers: np.ndarray) -> pl.DataFrame:
+    """`sku_id, grp`: the pooling group (house, tier and item class) as one integer; the
+    house is implied (one cache per house)."""
+    cls = read_frame(
+        conn,
+        "SELECT s.sku_id, coalesce(i.class_id, -1) FROM sku s JOIN item i USING (item_id)"
+        " WHERE s.sku_id = ANY(%s)",
+        (ids.tolist(),),
+        {"sku_id": pl.Int64, "class_id": pl.Int64},
+    )
+    return (
+        pl.DataFrame({"sku_id": ids.astype(np.int64), "tier": [TIER_CODE[str(t)] for t in tiers]})
+        .join(cls, on="sku_id", how="left")
+        .select(
+            "sku_id",
+            (pl.col("tier") * 100_000 + pl.col("class_id").fill_null(-1) + 1)
+            .cast(pl.Int32)
+            .alias("grp"),
+        )
+    )
+
+
+def run_quality(conn: psycopg.Connection, house_id: int, state_dir: Path) -> dict[str, Any]:
+    """Skill and calibration of the house's forecasts into `diagnostic`
+    ('forecast_quality'); tiers as in the current `sku_stats`."""
+    from fah.analytics import quality
+    from fah.analytics.series import slot_of
+    from fah.db.jobs import record_diagnostic
+
+    st = read_frame(
+        conn,
+        "SELECT sku_id, tier, as_of FROM sku_stats WHERE house_id = %s",
+        (house_id,),
+        {"sku_id": pl.Int64, "tier": pl.Utf8, "as_of": pl.Utf8},
+    )
+    if not st.height:
+        return {"skipped": "no sku_stats"}
+    row = conn.execute(
+        "SELECT max(as_of) FROM sku_stats WHERE house_id = %s", (house_id,)
+    ).fetchone()
+    assert row is not None
+    ids = st["sku_id"].to_numpy()
+    groups = pool_groups(conn, ids, st["tier"].to_numpy())
+    result = quality.evaluate(
+        load_cache(state_dir, house_id), groups, st.select("sku_id", "tier"), slot_of(row[0])
+    )
+    record_diagnostic(
+        conn, "forecast_quality", result, house_id=house_id, ok=quality.acceptable(result)
+    )
+    return result
+
+
+def quality_due(conn: psycopg.Connection, house_id: int) -> bool:
+    row = conn.execute(
+        "SELECT max(run_at) FROM diagnostic WHERE name = 'forecast_quality' AND house_id = %s",
+        (house_id,),
+    ).fetchone()
+    last = row[0] if row else None
+    return last is None or (datetime.now(last.tzinfo) - last) >= timedelta(days=7)
+
+
 def run_house(
     conn: psycopg.Connection,
     house_id: int,
@@ -461,25 +525,7 @@ def run_house(
     # the forecasts issued now replace any issued at this slot by the recompute
     cache = pl.concat([cache.filter(pl.col("u") != grid.last_slot), fc.pending_rows(grid, yhat)])
     save_cache(state_dir, house_id, cache)
-    cls = read_frame(
-        conn,
-        "SELECT s.sku_id, coalesce(i.class_id, -1) FROM sku s JOIN item i USING (item_id)"
-        " WHERE s.sku_id = ANY(%s)",
-        (ids.tolist(),),
-        {"sku_id": pl.Int64, "class_id": pl.Int64},
-    )
-    # pooling group: house (one file per house), tier and item class, as one integer
-    tier_code = {"A": 0, "B": 1, "C": 2, "D": 3}
-    groups = (
-        pl.DataFrame({"sku_id": ids, "tier": [tier_code[str(t)] for t in tiers_np]})
-        .join(cls, on="sku_id", how="left")
-        .select(
-            "sku_id",
-            (pl.col("tier") * 100_000 + pl.col("class_id").fill_null(-1) + 1)
-            .cast(pl.Int32)
-            .alias("grp"),
-        )
-    )
+    groups = pool_groups(conn, ids, tiers_np)
     q_model = fc.residual_quantiles(cache, groups, "r")
     q_naive = fc.residual_quantiles(cache, groups, "rn")
     quality = _quality(conn, house_id)
@@ -571,3 +617,6 @@ def run_stats(
         with job(conn, "stats") as jr:
             jr.detail = {"house": h}
             jr.detail.update(run_house(conn, h, state_dir, seasonal=seasonal, full=full))
+        if quality_due(conn, h):
+            with job(conn, "model_quality") as jq:
+                jq.detail = {"house": h, **run_quality(conn, h, state_dir)}
