@@ -337,8 +337,8 @@ what the next session must know, open problems.
     `/admin/users/:id/inventory`. As built in spec 09 section 2.
   - Tests: 476 backend (new: score_advice, advice-scores API, `take`, the units-taken API
     test), 40 frontend; `frontend/e2e/ledger.cjs` 11 checks; screenshots in
-    `docs/plan/screens/P10/`. The other e2e scripts were not re-run this session (their
-    seeds have no trades; only the disabled "I bought this" became a live button).
+    `docs/plan/screens/P10/`. `flips.cjs` (now expects "I bought this" enabled) and
+    `users.cjs` pass; `crafting.cjs` and `analytics.cjs` were not re-run.
   - **Deploy:** standard update (migration 0013 from session 1), then
     `docker compose -f deploy/docker-compose.yml exec worker fah rollup --from 2026-12-15`
     to fill `close_min`. Then ask every user to enter their holdings (Inventory, Log
