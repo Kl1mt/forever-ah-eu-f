@@ -256,4 +256,46 @@ def item_recipes(
             ),
             (h, item_id),
         ).fetchall()
-    return JSON({"house": h, "item_id": item_id, "made_by": made_by, "used_in": used_in})
+    return JSON(
+        {
+            "house": h,
+            "item_id": item_id,
+            "made_by": made_by,
+            "used_in": used_in,
+            "teaches": teaches(conn, item_id, h),
+        }
+    )
+
+
+def teaches(conn: psycopg.Connection, item_id: int, house: int) -> list[dict[str, Any]]:
+    """For a recipe item (class Recipe, `<Prefix>: <recipe name>`): the recipes it teaches,
+    its lowest price on the house and the crafts it takes to pay it back (spec 08
+    section 5)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        it = cur.execute(
+            "SELECT i.name, (SELECT min(b.unit_price) FROM book_level b JOIN sku s"
+            "  ON s.sku_id = b.sku_id AND s.bonus_key = ''"
+            "  WHERE b.house_id = %s AND s.item_id = i.item_id) AS min_price"
+            " FROM item i WHERE i.item_id = %s AND i.class_id = %s",
+            (house, item_id, RECIPE_CLASS),
+        ).fetchone()
+        if it is None or not it["name"]:
+            return []
+        prefix, sep, rest = str(it["name"]).partition(": ")
+        if not sep or prefix not in PAYBACK_PREFIXES:
+            return []
+        rows = cur.execute(
+            "SELECT r.recipe_id, r.name, p.name AS profession, c.profit_one"
+            " FROM recipe r JOIN profession p USING (profession_id)"
+            " LEFT JOIN craft_calc c ON c.recipe_id = r.recipe_id AND c.house_id = %s"
+            " WHERE r.status = 'ok' AND r.name = %s ORDER BY r.recipe_id",
+            (house, rest),
+        ).fetchall()
+    price = it["min_price"]
+    for r in rows:
+        p1 = r["profit_one"]
+        r["min_price"] = price
+        r["crafts_to_pay_back"] = (
+            math.ceil(price / p1) if price is not None and p1 is not None and p1 > 0 else None
+        )
+    return rows

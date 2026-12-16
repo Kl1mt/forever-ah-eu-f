@@ -728,4 +728,6 @@ export interface ItemRecipesResponse {
   item_id: number
   made_by: ItemRecipeRow[]
   used_in: ItemRecipeRow[]
+  /** A recipe item: the recipes it teaches and its payback (spec 08 section 5). */
+  teaches: { recipe_id: number; name: string; profession: string; profit_one: number | null; min_price: number | null; crafts_to_pay_back: number | null }[]
 }

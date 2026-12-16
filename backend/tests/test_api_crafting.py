@@ -17,7 +17,7 @@ from fah.api.app import create_app, make_pool
 from fah.db.migrate import migrate
 from fah.strategy import craft_job
 from tests import conftest
-from tests.craft_seed import PRODUCT, R1, R2, RECIPE, SUB_RECIPE, seed_example
+from tests.craft_seed import PRODUCT, R1, R2, RECIPE, SUB, SUB_RECIPE, seed_example
 from tests.test_api import BASE, PASSWORD, _settings
 from tests.test_craft_job import setting
 
@@ -103,6 +103,12 @@ def test_item_recipes(ctx: tuple[TestClient, psycopg.Connection]) -> None:
     assert d["used_in"][0]["profit_total"] == 893
     p = _get(c, f"/api/items/{PRODUCT}/recipes")
     assert [r["recipe_id"] for r in p["made_by"]] == [RECIPE] and p["used_in"] == []
+    assert d["teaches"] == [] and p["teaches"] == []
+    # the recipe item "Recipe: Synthetic Blade" teaches the recipe: 5,000 / 220 -> 23 crafts
+    t = _get(c, f"/api/items/{SUB}/recipes")["teaches"]
+    assert [(x["recipe_id"], x["min_price"], x["crafts_to_pay_back"]) for x in t] == [
+        (RECIPE, 5000, 23)
+    ]
 
 
 def test_plan_lists_crafts(ctx: tuple[TestClient, psycopg.Connection]) -> None:

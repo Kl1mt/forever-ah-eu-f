@@ -9,6 +9,7 @@ import { Chart } from '@/components/Chart'
 import { Estimated, NotEnoughHistory } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
 import { iconUrl, ItemTooltipHover, PLACEHOLDER_ICON, QUALITY_CLASS } from '@/components/ItemLink'
+import { ItemRecipes } from '@/components/ItemRecipes'
 import { ItemSearch } from '@/components/ItemSearch'
 import { OpportunityPlan, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { PageHeader } from '@/components/Layout'
@@ -95,6 +96,7 @@ export function ItemPage() {
         />
         <RawStats d={d} />
       </div>
+      <ItemRecipes itemId={d.sku.item_id} house={d.house.house_id} />
       <Slots />
     </div>
   )
@@ -799,7 +801,6 @@ function SlotNote({ phase, text }: { phase: string; text: string }) {
 function Slots() {
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      <SlotNote phase="P09" text="recipes that use this item and recipes that make it" />
       <SlotNote phase="P10" text="your position and trades in this item" />
     </div>
   )
