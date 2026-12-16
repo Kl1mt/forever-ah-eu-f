@@ -11,7 +11,8 @@ budget and risk profile at the start if STATUS.md does not have them.
 
 **Read.** `docs/spec/05-fees-profit.md`, `docs/spec/07-strategies.md`,
 `docs/spec/03-market-metrics.md` (section 4), `docs/spec/02-data-model.md` (section 3),
-`docs/spec/09-app.md` (P08 rows).
+`docs/spec/09-app.md` (P08 rows and section 2, item link), `docs/spec/01-data-sources.md`
+(section 5, the "Tooltips" rule only).
 
 ## Tasks
 
@@ -46,6 +47,17 @@ budget and risk profile at the start if STATUS.md does not have them.
     STATUS.md; fix rule errors, do not hide symptoms with thresholds.
 12. **Explain page** `/help/how-recommendations-work`: fees, how a plan is built, what
     confidence means, and the limits from spec 07 section 8, in plain words.
+13. **Item tooltips** (spec 01 section 5 "Tooltips"; decided 2026-12-16, STATUS.md
+    hand-off). Eye candy, so do it last and leave it out rather than squeeze the tasks
+    above. Store Wowhead's tooltip HTML for every item (Blizzard-sourced items need an
+    extra Wowhead call; Wowhead-sourced ones already have it in `item.raw`) and once per
+    bonus key (keep the `?bonus=` document the suffix job already fetches). Fill the gap
+    through the metadata job within its Wowhead budget, plus a one-off backfill command.
+    Serve the HTML with the item, sanitised (tables, `b`, `br`, `span`, `div`, `a`,
+    `class` only), and show it on hover of the item link with our own CSS for `q`,
+    `q0`-`q5`, `whtt-sellprice` and `money*`. Never load Wowhead's `tooltips.js`.
+    Tests: the sanitiser strips scripts and event attributes; a suffixed sku gets its
+    bonus tooltip, a plain one the item's; an item without a tooltip shows none.
 
 ## Acceptance criteria
 
@@ -55,6 +67,8 @@ budget and risk profile at the start if STATUS.md does not have them.
 - The sanity review is recorded with at least twenty checked opportunities.
 - Screenshots in `docs/plan/screens/P08/` of the Flips page, an expanded plan and the
   dashboard plan.
+- Task 13 (tooltips): a hovered item link shows its tooltip, including a suffixed item's;
+  or, if skipped, the reason is in STATUS.md.
 
 ## Out of scope
 
@@ -62,7 +76,7 @@ Crafting (P09), positions and sell advice (P10), alerts (P11), backtest (P12).
 
 ## Deploy
 
-Standard update commands. Tell the user to start with the conservative profile and
+Standard update commands, then the tooltip backfill (task 13) if it was built. Tell the user to start with the conservative profile and
 small amounts until P12 has measured the advice.
 
 ## Hand-off
