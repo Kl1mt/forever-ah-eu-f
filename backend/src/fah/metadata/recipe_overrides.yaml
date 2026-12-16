@@ -1,0 +1,11 @@
+# Per-recipe corrections to Blizzard's recipe data (spec 08 section 1).
+# Overrides win; a recipe with an override is stored with source 'override'.
+#
+# recipes:
+#   <recipe id>:
+#     crafted_item_id: <item id>   # the product, when the API has none or a wrong one
+#     yield: <n> or [<min>, <max>] # units per craft
+#     cooldown_s: <seconds>        # transmutes and similar (not in the API)
+#     exclude: true                # never calculate this recipe
+#     note: <free text>
+recipes: {}

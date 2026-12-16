@@ -116,6 +116,18 @@ class Worker:
         except Exception:
             log.exception("vendor list not loaded")
 
+    def _refresh_recipes(self, conn: psycopg.Connection, client: BlizzardClient) -> None:
+        """Weekly, after the daily job (spec 08 section 1): about 2,500 calls, 4 minutes."""
+        from fah.metadata import recipes
+
+        if self.stop.is_set() or not recipes.recipes_due(conn):
+            return
+        try:
+            with job(conn, "recipes") as jr:
+                jr.detail = recipes.load(conn, lambda p: client.get_json(p, recipes.STATIC))
+        except Exception:  # recorded in job_run; the cycle goes on
+            log.exception("recipe refresh failed")
+
     def run(self, *, once: bool = False) -> int:
         s = self.settings
         s.require_blizzard()
@@ -169,6 +181,7 @@ class Worker:
                             conn, datetime.now(UTC)
                         ):
                             maintenance.run_daily(conn, s)
+                            self._refresh_recipes(conn, client)
                         next_at = next_poll_at(started, newest_snapshots(conn, s.houses))
                         if not self.stop.is_set():
                             run_metadata(
