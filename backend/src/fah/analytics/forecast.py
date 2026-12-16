@@ -81,6 +81,16 @@ def levels(y: np.ndarray, eff_t: np.ndarray, cols: np.ndarray) -> np.ndarray:
     return np.where(cnt >= LEVEL_MIN, med, np.nan)
 
 
+def current_level(grid: HourGrid, effect: np.ndarray) -> np.ndarray:
+    """`l` at the grid's last slot (S,); NaN where the level is insufficient or the sku is
+    not priced in the last slot. Cycle trades (spec 07 section 4) price from it."""
+    y = grid.y
+    last = y.shape[1] - 1
+    lvl: np.ndarray = levels(y, _effect_at(effect, grid.how), np.array([last]))[:, 0]
+    lvl[np.isnan(y[:, last])] = np.nan
+    return lvl
+
+
 def point_forecast(
     grid: HourGrid, effect: np.ndarray, b: np.ndarray, horizons: Sequence[int] = HORIZONS
 ) -> np.ndarray:

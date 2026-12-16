@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -46,7 +47,8 @@ def test_job_on_synthetic_house(db: psycopg.Connection, tmp_path: Path) -> None:
     assert abs(a["fv"] - 2_000_000) / 2_000_000 < 0.03
     assert 0.17 <= a["seas_amp"] <= 0.21
     assert a["seas_consistency"] > 0.9
-    assert set(a["forecast"]) == {"6", "24", "72", "168", "naive"}
+    assert set(a["forecast"]) == {"6", "24", "72", "168", "naive", "level"}
+    assert abs(a["forecast"]["level"] - math.log(2_000_000)) < 0.25  # cycle trades price from it
     f6 = a["forecast"]["6"]
     assert f6["p10"] < f6["p25"] < f6["p50"] < f6["p75"] < f6["p90"]
     assert a["flags"]["insufficient"] == []
