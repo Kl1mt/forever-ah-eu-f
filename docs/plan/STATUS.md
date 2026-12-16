@@ -22,9 +22,9 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P09B Multiple users (added 2026-12-16 at the user's request; before P10). Session 1:
   tasks 1, 2, 3, 6 (PRs 26, 27); session 2: tasks 4, 5, 6b, 7, 8, 9 (branch
   `claude/focused-brahmagupta-3m05c9`). Deploy, then a VPS check, see hand-off
-- [x] P10 Ledger, inventory, sell advisor (session 1: tasks 1 to 4, PR 29; session 2:
-  tasks 5 to 9, the P09B purchase subtraction, page checks; branch `claude/keen-edison-6tky6i`). Session 1 (2026-12-16): tasks 1 to 4, the
-  backend (branch `claude/optimistic-volta-s562gk`); tasks 5 to 9 left, see the Resume note
+- [x] P10 Ledger, inventory, sell advisor (session 1: tasks 1 to 4, the backend, PR 29;
+  session 2: tasks 5 to 9, the P09B purchase subtraction, page checks, PR 30). VPS check
+  passed 2026-12-16
 - [ ] P11 Alerts, Discord, daily plan
 - [ ] P12 Backtest and calibration
 - [ ] P13 Hardening, backups, security review
@@ -315,6 +315,11 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, P10 VPS check passed.** Deployed (migration 0013, `fah rollup --from
+  2026-12-15` for `close_min`); the user checked Inventory, the trade form, wallet and
+  net worth, the Dashboard profit card and sell list, and "I bought this" on Flips: all
+  fine.
 
 - **2026-12-16, P10 second session (tasks 5 to 9; phase done).** The first session's
   Resume note is done. Built on top of PR 29's branch, so this branch holds both sessions:
