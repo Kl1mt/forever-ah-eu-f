@@ -6,6 +6,7 @@ import { api, setUnauthorizedHandler } from '@/lib/api'
 import { DashboardPage } from '@/pages/Dashboard'
 import { DevComponentsPage } from '@/pages/DevComponents'
 import { FlipsPage } from '@/pages/Flips'
+import { HelpRecommendationsPage } from '@/pages/HelpRecommendations'
 import { ItemPage } from '@/pages/Item'
 import { LoginPage } from '@/pages/Login'
 import { MarketPage } from '@/pages/Market'
@@ -47,6 +48,7 @@ export function App() {
             <Route index element={<DashboardPage />} />
             <Route path="market" element={<MarketPage />} />
             <Route path="flips" element={<FlipsPage />} />
+            <Route path="help/how-recommendations-work" element={<HelpRecommendationsPage />} />
             <Route path="item/:skuId" element={<ItemPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="system" element={<SystemPage />} />
