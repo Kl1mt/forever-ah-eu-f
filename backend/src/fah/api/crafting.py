@@ -52,8 +52,11 @@ def crafting(
     profitable: bool = Query(False),
     min_sold: float | None = Query(None, ge=0),
     q: str | None = Query(None, max_length=100),
+    basis: str = Query("fair", pattern="^(fair|today)$"),
 ) -> Response:
-    """The recipe table of one house (default the home house)."""
+    """The recipe table of one house (default the home house). `basis=today` filters
+    `profitable` and sorts by the estimate at today's lowest listing (spec 08 section 3a)
+    instead of the history-based figures."""
     h = _house(request, conn, house)
     where = ["c.house_id = %s"]
     args: list[Any] = [h]
@@ -64,8 +67,9 @@ def crafting(
     if mine:
         where.append("r.profession_id = ANY(%s)")
         args.append(list(mine_ids))
+    today_profit = "(c.details->'today'->>'profit_one')::bigint"
     if profitable:
-        where.append("c.best_qty > 0")
+        where.append(f"{today_profit} > 0" if basis == "today" else "c.best_qty > 0")
     if min_sold is not None:
         where.append("(c.details->'product'->>'sold_per_day')::float8 >= %s")
         args.append(min_sold)
@@ -82,13 +86,20 @@ def crafting(
             " (c.details->'product'->>'price')::bigint AS sell_price,"
             " (c.details->'product'->>'sold_per_day')::float8 AS sold_per_day,"
             " c.details->'product'->>'tier' AS tier,"
-            " c.details->'flags' AS flags"
+            " c.details->'flags' AS flags,"
+            " (c.details->'today'->>'price')::bigint AS today_price,"
+            " (c.details->'today'->>'revenue_one')::bigint AS today_revenue,"
+            f" {today_profit} AS today_profit"
             " FROM craft_calc c JOIN recipe r USING (recipe_id)"
             " JOIN profession p USING (profession_id)"
             " LEFT JOIN item i ON i.item_id = r.crafted_item_id"
             " LEFT JOIN sku s ON s.item_id = r.crafted_item_id AND s.bonus_key = ''"
-            f" WHERE {' AND '.join(where)}"
-            " ORDER BY c.profit_total DESC NULLS LAST, c.profit_one DESC NULLS LAST, r.name",
+            f" WHERE {' AND '.join(where)} ORDER BY "
+            + (
+                f"{today_profit} DESC NULLS LAST, r.name"
+                if basis == "today"
+                else "c.profit_total DESC NULLS LAST, c.profit_one DESC NULLS LAST, r.name"
+            ),
             args,
         ).fetchall()
     computed = max((r["computed_at"] for r in rows), default=None)

@@ -73,6 +73,14 @@ def test_recipe_table(ctx: tuple[TestClient, psycopg.Connection]) -> None:
     assert [r["recipe_id"] for r in _get(c, "/api/crafting?q=smelt")["rows"]] == [SUB_RECIPE]
     assert [r["recipe_id"] for r in _get(c, "/api/crafting?min_sold=10")["rows"]] == [RECIPE]
     _get(c, "/api/crafting?house=999", 400)
+    # today's prices: the no-market smelt recipe now has a profit and counts as profitable
+    today = _get(c, "/api/crafting?basis=today&profitable=true")["rows"]
+    assert [(r["recipe_id"], r["today_price"], r["today_profit"]) for r in today] == [
+        (RECIPE, 599, 220),
+        (SUB_RECIPE, 99, 35),
+    ]
+    assert rows[SUB_RECIPE]["today_revenue"] == 95
+    _get(c, "/api/crafting?basis=week", 422)
 
 
 def test_recipe_detail(ctx: tuple[TestClient, psycopg.Connection]) -> None:

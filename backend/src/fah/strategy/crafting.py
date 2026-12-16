@@ -189,6 +189,23 @@ def list_price(fair: int, book: Book, undercut: int) -> int:
     return min(fair, book[0][0] - undercut) if book else fair
 
 
+def today_estimate(
+    cost_one: int | None, product_book: Book, expected_yield: float, cut_bps: int, undercut: int
+) -> dict[str, int | None] | None:
+    """Per-craft figures at the product's lowest listing today (spec 08 section 3a): no
+    history, so no fair value, deposit loss, quantity or opportunity. None when the
+    product is not listed."""
+    if not product_book:
+        return None
+    price = max(1, product_book[0][0] - undercut)
+    revenue = fees.round_half_up(fees.proceeds(price, cut_bps) * expected_yield)
+    return {
+        "price": price,
+        "revenue_one": revenue,
+        "profit_one": None if cost_one is None else revenue - cost_one,
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class CraftCalc:
     recipe_id: int
