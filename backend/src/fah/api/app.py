@@ -86,7 +86,8 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
             if problem is not None:
                 log.warning("refused %s %s: %s", request.method, request.url.path, problem)
                 return error_response(403, "request refused: " + problem)
-        return await call_next(request)
+        response: Response = await call_next(request)
+        return response
 
     @app.middleware("http")
     async def timing(request: Request, call_next: Any) -> Response:

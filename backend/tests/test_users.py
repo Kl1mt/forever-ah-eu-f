@@ -377,7 +377,7 @@ def test_csrf_and_rate_limits(two: tuple[TestClient, TestClient, psycopg.Connect
     same = {"Origin": "https://testserver"}
     assert a.put("/api/settings", json={"budget": 5}, headers=same).status_code == 200
     # rate limits per user: bob's limit does not touch the admin
-    app = b._transport.app  # type: ignore[attr-defined]
+    app: Any = b.app
     app.state.write_rate = auth.RateLimit(2)
     assert b.put("/api/settings", json={"budget": 1}).status_code == 200
     assert b.put("/api/settings", json={"budget": 2}).status_code == 200
