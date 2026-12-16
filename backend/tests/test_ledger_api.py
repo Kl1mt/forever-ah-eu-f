@@ -216,3 +216,27 @@ def test_wallet_and_net_worth(pair: Two) -> None:
     pos = _get(a, "/api/positions")
     assert pos["wallet"]["estimated"] == 50_000
     assert a.put("/api/wallet", json={"copper": -1}).status_code == 400
+
+
+def test_positions_count_against_the_cap_and_the_plan_lists_sells(pair: Two) -> None:
+    """P10 task 4: bob (conservative, 30 g: 30,000 per sku) holds sku 1 for 6,000, so
+    the dip has 24,000 of room: 30 x 600 + 8 x 700 = 23,600."""
+    _, b, _ = pair
+    assert (
+        b.put("/api/settings", json={"budget": 300_000, "risk_profile": "conservative"}).status_code
+        == 200
+    )
+    plan = _get(b, "/api/plan")
+    assert {r["strategy"]: r["qty"] for r in plan["buys"]}["dip"] == 47
+    assert plan["sells"] == []
+    _post(b, "/api/trades", _trade("buy", 10, 600))
+    plan = _get(b, "/api/plan")
+    dip = {r["strategy"]: r for r in plan["buys"]}["dip"]
+    assert (dip["qty"], dip["buy_cost"]) == (38, 23_600)
+    (sell,) = plan["sells"]
+    assert (sell["sku_id"], sell["qty"]) == (1, 10) and sell["advice"]["option"]["name"]
+    listed = {r["strategy"]: r for r in _get(b, "/api/opportunities")["rows"]}
+    assert listed["dip"]["qty"] == 38
+    # holding the whole cap leaves no room: the dip is dropped
+    _post(b, "/api/trades", _trade("buy", 40, 600))
+    assert "dip" not in {r["strategy"] for r in _get(b, "/api/plan")["buys"]}

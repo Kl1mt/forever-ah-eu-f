@@ -39,14 +39,22 @@ def craft_fits(o: Opportunity, tier: str | None, settings: StrategySettings) -> 
     return o.exp_profit >= settings.min_profit and o.exp_profit / o.buy_cost >= settings.min_roi
 
 
-def size(o: Opportunity, settings: StrategySettings, replan: Replan) -> Opportunity | None:
+def size(
+    o: Opportunity, settings: StrategySettings, replan: Replan, position_cost: int = 0
+) -> Opportunity | None:
     """The opportunity as generation with the user's budget would have emitted it: a
-    flip over the position cap is re-planned with the cap (None when that plan is not
-    emitted). Vendor flips and crafts have no position cap."""
+    flip over the position cap, less the cost basis the user already holds in the sku
+    (`position_cost`, P10), is re-planned with that room (None when that plan is not
+    emitted, or no room is left). Vendor flips and crafts have no position cap."""
     cap = position_cap(settings)
-    if o.strategy not in SIZED or cap is None or o.buy_cost <= cap:
+    if o.strategy not in SIZED or cap is None:
         return o
-    return replan(o, cap, settings)
+    room = cap - position_cost
+    if o.buy_cost <= room:
+        return o
+    if room < 1:
+        return None
+    return replan(o, room, settings)
 
 
 def key(o: Opportunity, recipe_id: int | None = None) -> Key:
