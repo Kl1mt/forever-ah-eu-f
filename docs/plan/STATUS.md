@@ -78,8 +78,20 @@ Updated by every session. Newest notes at the top of each section.
   will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
   Discord webhook: not created.
 - VPS: being reinstalled fresh (2026-12-15) before the P02 install.
-- Professions: not given (asked again in P09; the Settings field arrives with P09's
-  frontend, the API already takes `professions` and `allow_subcraft`).
+- Professions (2026-12-16, P09): main Leatherworking 250 (165) and Skinning 300 (393);
+  first alt Tailoring 148 (197) and Enchanting 169 (333); second alt Herbalism 60 (182),
+  Alchemy planned (171). Profession ids in brackets. The Settings page (P09 frontend)
+  should take characters with their professions, not one flat list (see the next item);
+  the crafting job uses the union, highest skill per profession. Skill is stored but not
+  used: Blizzard's recipe data has no required skill (Wowhead recipe-item tooltips show
+  "Requires <Profession> (<skill>)", a possible later source).
+- **Several users (2026-12-16, P09):** the tool will be used by more people than the
+  owner; each needs their own login, settings (home house, budget, risk profile, time
+  zone) and characters with professions. Not decided yet: when (proposed: a phase between
+  P09 and P10, before the ledger, which is per-user data), how many users, admin role,
+  and how they reach the app (access is Tailscale-only today). Today's code is
+  single-user: one password (`APP_PASSWORD_HASH`), one `setting` table, opportunities and
+  craft calculations generated with one user's settings.
 - Budget and risk profile (2026-12-16, P08): the user has about 300 g; recommended and
   accepted: budget 300 g (3,000,000 copper) and the **conservative** profile (tier A only,
   `MIN_ROI` 0.25, at most 10% = 30 g per sku). To be set on the Settings page after the
