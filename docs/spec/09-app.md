@@ -73,7 +73,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P07 | `GET /api/sku/{id}/forecast?house=` | quantiles per horizon, skill flags |
 | P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, newest snapshot per house with age and `stale` (75 minutes or more) |
 | P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag), `crafts` (P09: craft opportunities share the budget with the buys) and `sells` (empty until P10), `totals` (budget, capital, expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
-| P09 | `GET /api/crafting?house=&profession=&mine=&profitable=&min_sold=&q=` | recipe table (`craft_calc` rows with recipe, profession and product), professions with recipe counts, the user's professions |
+| P09 | `GET /api/crafting?house=&profession=&mine=&profitable=&min_sold=&q=&basis=` | recipe table (`craft_calc` rows with recipe, profession and product, and `today_price`, `today_revenue`, `today_profit` from spec 08 section 3a), professions with recipe counts, the user's professions; `basis=today` makes `profitable` mean a positive today profit and sorts by it (default `fair`) |
 | P09 | `GET /api/recipes/{id}?house=` | recipe detail: recipe, reagents with item, lowest price, vendor price and the recipes that make them, product, `craft_calc` row, active craft opportunity, recipe-item payback |
 | P09 | `GET /api/items/{id}/recipes?house=` | Item page: `made_by` and `used_in` recipes with their numbers on the house; `teaches` for a recipe item (`<Prefix>: <recipe name>`, class Recipe): the recipes it teaches, its lowest price on the house and the crafts to pay it back |
 | P10 | `GET/POST/PUT/DELETE /api/trades`, `POST /api/trades/import` | ledger |
@@ -195,8 +195,16 @@ merged, quantities added, the higher limit kept) and lists vendor reagents after
 and `sku_id` to each craft shopping line. The dashboard plan lists crafts in their own
 table under the buys. The Item page's Crafting card lists "Made by" and the best 15 of
 "Used in", and for a recipe item what it teaches and its payback. Settings edits the
-characters (name, house, professions with optional skill) and `allow_subcraft`, and shows
-the union used for crafting.
+characters (name, house, professions with optional skill) and shows the union used for
+crafting. Later in P09: a "Prices from" select on the Crafting page (`basis` in the URL):
+"History (fair value)" shows sells for, profit per craft, crafts and total profit;
+"Today's lowest listing" swaps them for list price, revenue and profit per craft at
+today's lowest listing (spec 08 section 3a), under a warning that it is not a
+recommendation. When no recipe has a history-based price yet, a note says that prices need
+about 3 days of history and points to that select. The recipe page shows the today
+estimate in its Profit card. The two sourcing switches ("Craft reagents myself when that
+is cheaper" = `allow_subcraft`, "My cooldowns are up" = `cooldowns_ready`) sit at the top of
+the Crafting page and save at once; the Settings page no longer has them.
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 

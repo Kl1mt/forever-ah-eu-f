@@ -152,6 +152,32 @@ plus hold cost) 13.12, 8.35, 17.73 for 120, 480, 1440 minutes; the 480 posting w
 `revenue_one` = 570, `profit_one` = 220. `profit_per_day` = 446.5, stored 447. (For
 `k` = 3, `q` is clipped at 0.98.)
 
+## 3a. Estimate at today's lowest listing
+
+Section 3 needs the product's fair value and sales rate, so a recipe whose product has too
+little history shows cost only (`no_market`). For every recipe, the job also stores a
+per-craft estimate at the product's lowest listing on the house, `details.today` (the user
+asked for it on 2026-12-16, while the history was still too short):
+
+- `price = max(1, min_price - UNDERCUT)`;
+- `revenue_one = proceeds(price) * expected_yield`, rounded half up;
+- `profit_one = revenue_one - cost_one` (null when the reagents are incomplete);
+- null when the product is not listed on the house.
+
+It uses no history: no fair value check, no deposit loss, no quantity, no opportunity. The
+UI shows it only on request (the Crafting page's "Prices from: today's lowest listing",
+`/api/crafting?basis=today`) and on the recipe page, always labelled "not a
+recommendation".
+
+Worked examples (faction house, cut 5% floored, `UNDERCUT` 1):
+
+| Case | Product book | Yield | cost_one | price | proceeds | revenue_one | profit_one |
+|---|---|---|---|---|---|---|---|
+| Section 3 example | 600x2, 650x10 | 1 | 350 | 599 | 599 - 29 = 570 | 570 | 220 |
+| Range yield 1 to 4 | 1,000x1 | 2.5 | 1,500 | 999 | 999 - 49 = 950 | 2,375 | 875 |
+| Reagents incomplete | 1,000x1 | 1 | none | 999 | 950 | 950 | null |
+| Not listed | empty | 1 | 350 | | | | (no estimate) |
+
 ## 4. Crafting opportunities
 
 For each recipe with `best_qty >= 1`, `profit_total >= MIN_PROFIT` and
@@ -205,5 +231,5 @@ comparison, sub-craft tree), `shopping` (leaf purchases merged per item and sour
 k = 1 up to the first failing step, at most 100 points), `stop` (why the walk ended:
 `incomplete`, `market_share`, `unprofitable`, `no_added_profit`, `no_market`, `cooldown`), `flags`
 (`no_market`, `incomplete`, `deposit_unknown`, `cooldown`, `zero_qty_reagent`,
-`cap_below_one_craft`). With `best_qty` 0 the reagents and shopping list are those of one
+`cap_below_one_craft`), `today` (section 3a). With `best_qty` 0 the reagents and shopping list are those of one
 craft.

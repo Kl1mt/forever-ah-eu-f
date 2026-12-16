@@ -282,6 +282,36 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-16, P09 follow-ups after PR 23 (PRs 24 and 25, user reports on the live page).**
+  - **Empty columns:** the live Crafting page showed "no market" everywhere: fair values
+    need 3 covered days (12 or more priced snapshots each, `FV_MIN_DAYS`), sales rates 48
+    covered hours, and collection began 2026-12-15 13:26 UTC, so history-based numbers
+    should appear around midday 2026-12-18 and craft opportunities (5 days seen) around
+    2026-12-20. PR 24 added a note on the page while no recipe has a history-based price,
+    and the requested option to price on today's snapshot: `details.today` per recipe
+    (spec 08 section 3a, worked examples as tests), `basis=today` on `/api/crafting`, the
+    "Prices from" select, the estimate on the recipe page. Display only: no opportunity,
+    quantity or plan entry comes from it (hard rule: insufficient data means no
+    recommendation). PR 24's spec and STATUS edits were lost in that session (the command
+    that held them was refused) and were added in PR 25.
+  - **Settings took effect only at the next snapshot:** saving `characters`,
+    `allow_subcraft` or `cooldowns_ready` now recalculates at once from the API (advisory
+    transaction lock `CRAFT_LOCK`, so the worker and the API never write `craft_calc`
+    together).
+  - **Cooldown reagents (user's choice):** never sub-crafted by default; with "My
+    cooldowns are up" (`cooldowns_ready`) at most `cooldown_cap` crafts (spec 08 section 2,
+    examples as tests); a cooldown recipe's own quantity is capped the same way (stop
+    `cooldown`). The two sourcing switches moved from Settings to the Crafting page.
+  - Tests: 401 backend, 32 frontend, 9 page checks. Screenshots `crafting-today`,
+    `crafting-no-history`, `recipe-today` added to `docs/plan/screens/P09/`.
+  - **Open, for the user to decide: required skill.** The user asked that sub-crafts
+    respect the character's skill (their tailor is 148; Mooncloth needs Tailoring 230 per
+    its recipe item). Blizzard's recipe data has no required skill and Wowhead's spell
+    tooltip (18560 Mooncloth) has none either; only recipe items' tooltips do ("Pattern:
+    Mooncloth", item 14526: "Requires Tailoring (230)"). Trainer recipes have no recipe
+    item, so this covers only part of the recipes, and the ids of recipe items that never
+    reach the auction house (bind on pickup) need a search not yet built.
+
 - **2026-12-16, P09 second session (frontend: tasks 8 to 11; task 12 open).**
   The first session's Resume note is done. Built on branch `claude/vibrant-faraday-osykol`
   (it carries the first session's `claude/p09-crafting` commits; the PR goes from here).
@@ -938,6 +968,11 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P09: per-craft estimate at today's lowest listing (spec 08 section 3a), at the user's
+  request; display only, not a recommendation.
+- P09: cooldown recipes in sub-crafts gated by `cooldowns_ready` and `cooldown_cap`;
+  recipe quantity capped by the cooldown; sourcing switches on the Crafting page; saving
+  those settings recalculates crafting at once (specs 08 and 09 updated).
 - P09: setting `characters` (name, house, professions) instead of a flat `professions`
   list (the user's request: several characters); `teaches` on `/api/items/{id}/recipes`;
   the Crafting page has no house selector (only the home house is calculated); copied
