@@ -104,8 +104,10 @@ def main() -> None:
         db.execute(
             "INSERT INTO recipe_reagent (recipe_id, item_id, qty) VALUES"
             " (%s, %s, 4), (%s, %s, 2), (%s, %s, 1), (%s, %s, 2), (%s, %s, 1)",
-            [SWORD_RECIPE, BAR, SWORD_RECIPE, R2, HIDE_RECIPE, R1]
-            + [CIRCLET_RECIPE, BAR, CIRCLET_RECIPE, GEM],
+            (
+                *(SWORD_RECIPE, BAR, SWORD_RECIPE, R2, HIDE_RECIPE, R1),
+                *(CIRCLET_RECIPE, BAR, CIRCLET_RECIPE, GEM),
+            ),
         )
         db.execute(
             "INSERT INTO setting (key, value) VALUES ('characters', %s)"
