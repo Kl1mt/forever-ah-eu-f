@@ -22,7 +22,8 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P09B Multiple users (added 2026-12-16 at the user's request; before P10). Session 1:
   tasks 1, 2, 3, 6 (PRs 26, 27); session 2: tasks 4, 5, 6b, 7, 8, 9 (branch
   `claude/focused-brahmagupta-3m05c9`). Deploy, then a VPS check, see hand-off
-- [ ] P10 Ledger, inventory, sell advisor
+- [ ] P10 Ledger, inventory, sell advisor. Session 1 (2026-12-16): tasks 1 to 4, the
+  backend (branch `claude/optimistic-volta-s562gk`); tasks 5 to 9 left, see the Resume note
 - [ ] P11 Alerts, Discord, daily plan
 - [ ] P12 Backtest and calibration
 - [ ] P13 Hardening, backups, security review
@@ -301,6 +302,54 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, P10 first session (tasks 1 to 4, the backend).**
+  - **Resume:** done: tasks **1** (ledger core `fah.ledger.core`, migration 0013), **2**
+    (endpoints `fah.api.ledger`, CSV `fah.ledger.csvio`), **3** (sell advisor
+    `fah.strategy.advisor`, advice on `/api/positions`), **4** (positions count against
+    the per-sku cap in `user_advice` and the allocator's re-plan; `sells` in `/api/plan`).
+    Left: **5** (Inventory page), **6** (trade entry: "I bought this" on Flips and plan
+    rows with `opp_id`, and `move_to` = sell house for routes; "crafted k" on a recipe via
+    `POST /api/trades/craft`; "log trade" on the Item page), **7** (advice scoring: the
+    pairs are stored, `trade_advice` at "I bought this", and `core.outcomes` gives the
+    realized side per `opp_id`; still to do: an endpoint, e.g. `GET /api/advice-scores`,
+    joining the two, and the Inventory table), **8** (Item page: position, trades, average
+    cost line), **9** (Dashboard: profit today, 7 and 30 days from `/api/pnl`, net worth,
+    the plan's `sells`), then screenshots in `docs/plan/screens/P10/` with a seeded ledger
+    (write `tests/seed_ledger.py` on top of `tests.seed_crafting` and an e2e script) and
+    the frontend `Trade` types. Acceptance tests already in: ledger and advisor tests,
+    CSV round trip (`test_csv_round_trip_and_dry_run`), 500-trade reconciliation
+    (`test_pnl_groups_reconcile_on_500_generated_trades`), no user data in `export-dev`
+    (`test_export_has_no_user_data`; `alert` tables do not exist before P11).
+  - **Design decisions (judgment, recorded in specs 02, 07, 09):** a `move` side with
+    `to_house` (positions are per house; a route buys on one and sells on another); a
+    `batch` column ties a craft's `craft_in` rows to its `craft_out`, so the product's cost
+    follows edits of earlier reagent buys; a craft row edit keeps its side and a delete
+    removes the whole craft; `adjust` with a negative quantity books `total - cost` (a
+    write-off at 0); the wallet is a log of entries (`wallet_log`, `PUT /api/wallet`), not a
+    `user_setting`, and the net worth series follows the ledger's cash flows from the
+    entries; daily positions are priced at the new `sku_day.close_min`. Advisor: see spec
+    07 section 5 "As built" (peak horizon choice, `no_history` valuation, the price at
+    purchase taken from `sku_day.median_mkt`).
+  - **CSV layout** (`fah.ledger.csvio` docstring is the reference): `ts, house_id, sku_id,
+    item_id, item_name, side, qty, unit_price, total, cut, strategy, opp_id, batch,
+    to_house, note, source`. Header required; `sku_id` or `item_id`; `unit_price` or
+    `total`; empty `cut` on a sale is computed; `batch` is a label renumbered 1, 2, ... on
+    export (so export, import into an empty ledger, export gives the same text). Import
+    appends all rows or none; each row's errors are reported by line; the ledger check
+    (e.g. selling more than held) runs once every row parses.
+  - Every ledger write takes an advisory lock per user (`LEDGER_LOCK`) and replays the
+    whole ledger; fine for thousands of trades. The net worth series replays once per day
+    of the range (at most 400 days).
+  - `GET /api/plan` now runs the advisor for the user's positions (`with_sells=False` for
+    the counter of other plans).
+  - **Deploy (after the PR merges, optional before the frontend):** standard update; the
+    worker applies migration 0013. Then fill `close_min` on the days already rolled up:
+    `docker compose -f deploy/docker-compose.yml exec worker fah rollup --from 2026-12-15`.
+    Holdings and wallet entry wait for the Inventory page (next session), or use the API.
+  - Tests: 473 backend (new `test_ledger.py` 19, `test_ledger_api.py` 7, `test_advisor.py`
+    10, one each in `test_personal.py` and `test_devdata.py`; `test_rollup.py` checks
+    `close_min`).
 
 - **2026-12-16, P09B second session (tasks 4, 5, 6b, 7, 8, 9).** The first session's
   Resume note is done; the bridge (`users.generation_user_id`) is gone.
@@ -1093,6 +1142,11 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P10: trade side `move` with `to_house`, column `trade.batch`, tables `wallet_log` and
+  `trade_advice`, `sku_day.close_min` (specs 02, 03, 09 updated); the wallet is a log, not
+  a setting; extra endpoints `POST /api/trades/craft`, `GET /api/networth`,
+  `GET/PUT /api/wallet`, `GET /api/trades/export`, `?user=` for the admin.
 
 - P09B (second session): generation per house runs once per risk profile (three runs of
   the pure step, no budget), not once with the most permissive profile; per-user

@@ -175,6 +175,24 @@ Rules on top:
 Output per position: option, list price, duration, expected net, expected profit against
 cost, and a one-line reason built from the numbers.
 
+As built (P10, `fah.strategy.advisor`, pure; `GET /api/positions` and the plan's sells):
+
+- `now` with an empty book lists at `fv`; a price below 1 copper is raised to 1.
+- `peak`: with a tradable cycle, `p25` of the first forecast horizon (6, 24, 72, 168 h)
+  at or after the next sell window opens, waiting until the window; none when the window
+  is more than 168 h away. Without one, every horizon whose tier has forecast skill
+  (`sku_stats.flags.forecast_skill`) is tried, waiting the horizon, and the best value
+  is the `peak` option. `ahead` is the current book below the price.
+- `no_history` (no statistics, no `fv` or no sales rate): `now` is valued at
+  `proceeds(n * price)`, no sale plan; the vendor option is still offered.
+- The `falling` flag is set whenever the rule applies, also when `now` wins anyway.
+- `below_cost` compares the chosen option's per-unit return (`proceeds(price)`, or the
+  vendor price) with the average cost; the loss is the cost basis minus
+  `proceeds(n * price)`. "How far `fv` has moved since the purchase" compares `fv` with the
+  `sku_day.median_mkt` of the day the oldest lot was bought (the latest day before it if
+  that day has none), since the fair value at purchase is not stored.
+- Advice is given for skus of every tier, D included.
+
 ## 6. The daily plan (allocator)
 
 Input: active opportunities, `budget`, open positions.
@@ -186,6 +204,8 @@ Input: active opportunities, `budget`, open positions.
    section 2 step 8.
 3. Output: the buy list (item, quantity, limit price, cost), the craft list, the sell list
    from the sell advisor, totals (capital used, expected profit, conservative profit).
+   As built (P10): the sell list holds every open position with advice, the best
+   expected profit against cost first; it does not depend on the budget.
 
 As built (P08): "a sku is bought once" means across houses too: after step 1 the walk
 skips a sku already taken, so the next-best house's opportunity for it can only be taken
@@ -209,9 +229,12 @@ shared, so generation runs once per house, not once per user:
    user's profile (and the vendor flips) whose buy and sell houses are both reachable
    from the user's home house (home and Blackwater), plus the user's crafts (spec 08
    section 4).
-3. **Sizing**: a dip, route or cycle row whose `buy_cost` exceeds the user's position cap
-   `floor(MAX_POSITION_PCT * budget)` is re-planned with the user's settings and that cap
-   (the allocator's re-plan path); a row whose re-plan is not emitted is dropped. Vendor
+3. **Sizing**: a dip, route or cycle row whose `buy_cost` exceeds the user's room
+   `floor(MAX_POSITION_PCT * budget)` minus the cost basis of the user's open positions in
+   the sku on every house (P10; section 2 step 4) is re-planned with the user's settings
+   and that room; no room left drops it. The allocator's re-plan uses the smaller of its
+   own room and this one. Re-planning follows the allocator's re-plan path; a row whose
+   re-plan is not emitted is dropped. Vendor
    flips and crafts have no position cap. Without a budget nothing is sized.
 4. The allocator (section 6) runs on the sized rows with the user's budget.
 

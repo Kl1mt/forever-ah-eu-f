@@ -108,7 +108,7 @@ A day is a calendar day in `Europe/Paris`. For each house, sku and day with at l
 `sku_hour` row: `open_mkt` and `close_mkt` are the first and last `mkt_price` of the day;
 `low_mkt`, `high_mkt` and `median_mkt` are the min, max and median of `mkt_price` (for an
 even count, the mean of the two middle values rounded half up);
-`low_min` is the lowest `min_price`; `avg_qty` the mean `qty`; flow columns are sums;
+`low_min` is the lowest `min_price` and `close_min` (P10) the last non-NULL `min_price`; `avg_qty` the mean `qty`; flow columns are sums;
 `n_snapshots` counts rows with a non-NULL price. The job recomputes yesterday and today
 every hour (idempotent upsert) and any day touched by a replay.
 
