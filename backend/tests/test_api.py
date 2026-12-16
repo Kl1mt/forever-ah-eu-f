@@ -121,7 +121,29 @@ def test_settings_validation() -> None:
         "budget": 0,
         "risk_profile": "balanced",
         "time_zone": "Europe/Berlin",
+        "professions": [],
+        "allow_subcraft": True,
     }
+    profs = usersettings.validate_update(
+        {
+            "professions": [{"id": 197, "skill": 300}, {"id": 164}, {"id": 197}],
+            "allow_subcraft": False,
+        },
+        houses,
+    )
+    assert profs == {
+        "professions": [{"id": 164, "skill": None}, {"id": 197, "skill": None}],
+        "allow_subcraft": False,
+    }
+    for wrong in (
+        {"professions": "Tailoring"},
+        {"professions": [{"id": 197, "skill": 301}]},
+        {"professions": [{"id": "197"}]},
+        {"professions": [{"id": 197, "level": 3}]},
+        {"allow_subcraft": "yes"},
+    ):
+        with pytest.raises(usersettings.SettingError):
+            usersettings.validate_update(wrong, houses)
     ok = usersettings.validate_update(
         {
             "home_house": 114,

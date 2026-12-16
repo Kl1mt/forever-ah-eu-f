@@ -1,0 +1,115 @@
+"""P09 task 7: `/api/crafting`, `/api/recipes/{id}`, `/api/items/{id}/recipes`, the plan's
+craft list."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg_pool import ConnectionPool
+
+from fah.api.app import create_app, make_pool
+from fah.db.migrate import migrate
+from fah.strategy import craft_job
+from tests import conftest
+from tests.craft_seed import PRODUCT, R1, R2, RECIPE, SUB_RECIPE, seed_example
+from tests.test_api import BASE, PASSWORD, _settings
+from tests.test_craft_job import setting
+
+pytestmark = pytest.mark.db
+NOW = datetime.now(UTC).replace(microsecond=0)
+
+
+@pytest.fixture
+def ctx(tmp_path: Path) -> Iterator[tuple[TestClient, psycopg.Connection]]:
+    db_url = conftest.require_db_url()
+    with psycopg.connect(db_url, autocommit=True) as db:
+        db.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+        migrate(db)
+        seed_example(db, NOW)
+        setting(db, "min_profit", 500)
+        craft_job.run_house(db, 111, NOW)
+        pool: ConnectionPool = make_pool(_settings(tmp_path, db_url), open_now=True)
+        try:
+            with TestClient(create_app(_settings(tmp_path, db_url), pool=pool), base_url=BASE) as c:
+                assert c.post("/api/login", json={"password": PASSWORD}).status_code == 200
+                yield c, db
+        finally:
+            pool.close()
+
+
+def _get(c: TestClient, url: str, status: int = 200) -> Any:
+    r = c.get(url)
+    assert r.status_code == status, r.text
+    return r.json()
+
+
+def test_recipe_table(ctx: tuple[TestClient, psycopg.Connection]) -> None:
+    c, db = ctx
+    d = _get(c, "/api/crafting")
+    assert d["house"] == 111 and [p["name"] for p in d["professions"]] == ["Blacksmithing"]
+    rows = {r["recipe_id"]: r for r in d["rows"]}
+    blade = rows[RECIPE]
+    assert blade["name"] == "Synthetic Blade" and blade["profession"] == "Blacksmithing"
+    assert (blade["cost_one"], blade["profit_one"], blade["best_qty"], blade["profit_total"]) == (
+        350,
+        220,
+        5,
+        893,
+    )
+    assert blade["sell_price"] == 599 and blade["sold_per_day"] == 30 and blade["tier"] == "A"
+    assert rows[SUB_RECIPE]["flags"] == ["no_market"]
+    assert d["rows"][0]["recipe_id"] == RECIPE  # by total profit
+    assert [r["recipe_id"] for r in _get(c, "/api/crafting?profitable=true")["rows"]] == [RECIPE]
+    assert _get(c, "/api/crafting?mine=true")["rows"] == []
+    setting(db, "professions", [{"id": 164}])
+    assert len(_get(c, "/api/crafting?mine=true")["rows"]) == 2
+    assert len(_get(c, "/api/crafting?profession=171")["rows"]) == 0
+    assert [r["recipe_id"] for r in _get(c, "/api/crafting?q=smelt")["rows"]] == [SUB_RECIPE]
+    assert [r["recipe_id"] for r in _get(c, "/api/crafting?min_sold=10")["rows"]] == [RECIPE]
+    _get(c, "/api/crafting?house=999", 400)
+
+
+def test_recipe_detail(ctx: tuple[TestClient, psycopg.Connection]) -> None:
+    c, _ = ctx
+    d = _get(c, f"/api/recipes/{RECIPE}")
+    assert d["recipe"]["name"] == "Synthetic Blade" and d["product"]["name"] == "Synthetic Blade"
+    reag = {g["item_id"]: g for g in d["reagents"]}
+    assert reag[R1]["qty"] == 3 and reag[R1]["item"]["min_price"] == 100
+    assert [m["recipe_id"] for m in reag[R1]["made_by"]] == [SUB_RECIPE]
+    assert reag[R2]["item"]["vendor_price"] == 50
+    calc = d["calc"]
+    assert calc["best_qty"] == 5 and len(calc["details"]["curve"]) == 6
+    assert {s["item_id"]: s["qty"] for s in calc["details"]["shopping"]} == {R1: 15, R2: 5}
+    assert d["opportunity"]["qty"] == 5 and d["opportunity"]["cons_profit"] == 808
+    pb = d["payback"]
+    assert pb["name"] == "Recipe: Synthetic Blade" and pb["min_price"] == 5000
+    assert pb["crafts_to_pay_back"] == 23  # ceil(5000 / 220)
+    assert str(PRODUCT) in d["items"]
+    _get(c, "/api/recipes/1", 404)
+
+
+def test_item_recipes(ctx: tuple[TestClient, psycopg.Connection]) -> None:
+    c, _ = ctx
+    d = _get(c, f"/api/items/{R1}/recipes")
+    assert [r["recipe_id"] for r in d["made_by"]] == [SUB_RECIPE]
+    assert [(r["recipe_id"], r["qty"]) for r in d["used_in"]] == [(RECIPE, 3)]
+    assert d["used_in"][0]["product_name"] == "Synthetic Blade"
+    assert d["used_in"][0]["profit_total"] == 893
+    p = _get(c, f"/api/items/{PRODUCT}/recipes")
+    assert [r["recipe_id"] for r in p["made_by"]] == [RECIPE] and p["used_in"] == []
+
+
+def test_plan_lists_crafts(ctx: tuple[TestClient, psycopg.Connection]) -> None:
+    c, db = ctx
+    setting(db, "budget", 1_000_000)
+    d = _get(c, "/api/plan")
+    assert d["buys"] == [] and [r["recipe_id"] for r in d["crafts"]] == [RECIPE]
+    assert d["totals"]["capital"] == 1950
+    o = _get(c, "/api/opportunities?strategy=craft")
+    assert o["counts"] == {"craft": 1} and o["rows"][0]["details"]["recipe"] == "Synthetic Blade"

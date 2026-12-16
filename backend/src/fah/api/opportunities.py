@@ -29,7 +29,7 @@ MAX_ROWS = 1000
 
 _OPP_COLS = (
     "o.opp_id, o.generated_at, o.snapshot_ts, o.strategy, o.buy_house, o.sell_house,"
-    " o.sku_id, o.qty, o.max_buy_price, o.buy_cost, o.sell_price, o.exp_profit,"
+    " o.sku_id, o.recipe_id, o.qty, o.max_buy_price, o.buy_cost, o.sell_price, o.exp_profit,"
     " o.cons_profit, o.roi, o.days_to_sell, o.confidence, o.score, o.details"
 )
 
@@ -156,7 +156,8 @@ def _to_opp(r: dict[str, Any]) -> Opportunity:
 @private.get("/plan")
 def plan(request: Request, conn: Conn) -> Response:
     """The daily plan: the opportunities that fit the budget (spec 07 section 6). Craft
-    (P09) and sell (P10) lists are empty until those phases."""
+    opportunities (P09) share the budget and are listed under `crafts`; sells (P10) are
+    empty until that phase."""
     houses = _st(request).settings.houses
     settings = generate.load_settings(conn)
     base: dict[str, Any] = {
@@ -177,10 +178,11 @@ def plan(request: Request, conn: Conn) -> Response:
         return generate.replan(conn, o, room, settings, now)
 
     result = allocate([o for o, _ in pairs], settings.budget, classes.get, replan)
-    buys = []
+    buys: list[dict[str, Any]] = []
+    crafts: list[dict[str, Any]] = []
     for pick in result.buys:
         o = pick.opp
-        buys.append(
+        (crafts if o.strategy == "craft" else buys).append(
             {
                 **row_of[id(pick.source)],
                 "qty": o.qty,
@@ -202,6 +204,7 @@ def plan(request: Request, conn: Conn) -> Response:
             **base,
             "needs_budget": False,
             "buys": buys,
+            "crafts": crafts,
             "totals": {
                 "budget": settings.budget,
                 "capital": result.capital,

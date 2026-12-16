@@ -14,7 +14,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
 
-from fah.api import analytics, auth, market, opportunities, routes, tooltip
+from fah.api import analytics, auth, crafting, market, opportunities, routes, tooltip
 from fah.api.common import EXCEPTION_HANDLERS, JSON, error_response
 from fah.config import Settings
 
@@ -87,6 +87,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     assert analytics.WINDOW_HOURS  # and the P07 ones
     assert opportunities.STRATEGIES  # and the P08 ones
     assert tooltip.CACHE
+    assert crafting.RECIPE_CLASS  # and the P09 ones
     app.include_router(routes.public)
     app.include_router(routes.private)
 

@@ -18,7 +18,10 @@ DEFAULTS: dict[str, Any] = {
     "budget": 0,
     "risk_profile": "balanced",
     "time_zone": "Europe/Berlin",
+    "professions": [],  # [{"id": profession_id, "skill": 1..300 or null}] (P09)
+    "allow_subcraft": True,  # make reagents from sub-recipes when cheaper (spec 08)
 }
+MAX_SKILL = 300
 
 
 class SettingError(ValueError):
@@ -43,6 +46,12 @@ def validate_value(key: str, value: Any, houses: tuple[int, ...]) -> Any:
         if value not in RISK_PROFILES:
             raise SettingError(f"risk_profile must be one of {', '.join(RISK_PROFILES)}")
         return value
+    if key == "professions":
+        return _professions(value)
+    if key == "allow_subcraft":
+        if not isinstance(value, bool):
+            raise SettingError("allow_subcraft must be true or false")
+        return value
     if key == "time_zone":
         if not isinstance(value, str) or value not in _zones():
             raise SettingError("time_zone must be an IANA time zone name, e.g. Europe/Berlin")
@@ -52,6 +61,25 @@ def validate_value(key: str, value: Any, houses: tuple[int, ...]) -> Any:
             raise SettingError(f"unknown time zone {value!r}") from exc
         return value
     raise SettingError(f"unknown setting {key!r}")  # pragma: no cover
+
+
+def _professions(value: Any) -> list[dict[str, Any]]:
+    msg = "professions must be a list of {id, skill} with skill 1 to 300 or null"
+    if not isinstance(value, list) or len(value) > 20:
+        raise SettingError(msg)
+    out: dict[int, dict[str, Any]] = {}
+    for p in value:
+        if not isinstance(p, dict) or set(p) - {"id", "skill"}:
+            raise SettingError(msg)
+        pid, skill = p.get("id"), p.get("skill")
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+            raise SettingError(msg)
+        if skill is not None and (
+            not isinstance(skill, int) or isinstance(skill, bool) or not 1 <= skill <= MAX_SKILL
+        ):
+            raise SettingError(msg)
+        out[pid] = {"id": pid, "skill": skill}
+    return [out[k] for k in sorted(out)]
 
 
 def validate_update(body: Any, houses: tuple[int, ...]) -> dict[str, Any]:
