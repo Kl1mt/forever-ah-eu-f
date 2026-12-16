@@ -1,9 +1,9 @@
 """P06 acceptance: the numbers on an item page match direct SQL on the dev dataset.
 
-Needs the published dev dataset in `data/export/dev` (`scripts/seed-dev.sh` fetches it)
-and a database; skipped otherwise. Three skus: a commodity (Mooncloth on 111), a gear
-variant with a sibling sku (item 862 on 114) and an item with two snapshots (Frayed Robe
-on 117).
+Needs the published dev dataset in `data/export/dev` (`scripts/seed-dev.sh` fetches it;
+CI fetches branch `dev-data`) and a database; skipped otherwise. Three skus chosen by
+role, so a republished dataset still works: the most listed commodity on 111, a gear
+sku whose item has another sku, and the sku with the fewest hourly rows.
 """
 
 from __future__ import annotations
@@ -25,7 +25,16 @@ from tests.test_api import BASE, PASSWORD, _settings
 pytestmark = pytest.mark.db
 
 DEV = Path(__file__).resolve().parents[2] / "data" / "export" / "dev"
-CHOSEN = ((30516, 111), (34572, 114), (698, 117))
+ROLES = ("commodity", "variant", "thin")
+
+_PICK = {
+    "commodity": "SELECT l.sku_id, l.house_id FROM sku_latest l WHERE l.kind = 'commodities'"
+    " ORDER BY (l.house_id = 111) DESC, l.qty DESC, l.sku_id LIMIT 1",
+    "variant": "SELECT h.sku_id, h.house_id FROM sku_hour h JOIN sku s USING (sku_id)"
+    " WHERE (SELECT count(*) FROM sku x WHERE x.item_id = s.item_id) > 1"
+    " GROUP BY 1, 2 ORDER BY count(*) DESC, 1, 2 LIMIT 1",
+    "thin": "SELECT sku_id, house_id FROM sku_hour GROUP BY 1, 2 ORDER BY count(*), 1, 2 LIMIT 1",
+}
 
 
 @pytest.fixture
@@ -49,10 +58,11 @@ def _one(db: psycopg.Connection, sql: str, *args: Any) -> Any:
     return row
 
 
-@pytest.mark.parametrize(("sku", "house"), CHOSEN)
+@pytest.mark.parametrize("role", ROLES)
 def test_item_page_numbers_match_sql(
-    dev_api: TestClient, db: psycopg.Connection, sku: int, house: int
+    dev_api: TestClient, db: psycopg.Connection, role: str
 ) -> None:
+    sku, house = _one(db, _PICK[role])
     page = dev_api.get(f"/api/sku/{sku}?house={house}").json()
     # The newest snapshot of the sku's stream, and the sku's row in it.
     kind, ts = _one(
@@ -104,7 +114,7 @@ def test_item_page_numbers_match_sql(
         cancelled,
     )
     assert s7["n_hours"] == hours
-    assert s7["sufficient"] is False  # the dev dataset holds 9 covered hours
+    assert s7["sufficient"] is (s7["covered_hours"] >= 48)
     # History: every sku_hour row of the house, oldest first.
     hist = dev_api.get(f"/api/sku/{sku}/history?house={house}").json()
     mkts = [

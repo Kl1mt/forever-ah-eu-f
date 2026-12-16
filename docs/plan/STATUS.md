@@ -218,8 +218,9 @@ what the next session must know, open problems.
   **Checked in the session:** 231 backend tests (db tests on PostgreSQL 16), including
   every P06 endpoint (filters, sort, paging limits, unknown ids, empty results) and
   `tests/test_devdata_pages.py`, which compares the item page numbers with direct SQL
-  for three dev-dataset skus (Mooncloth 30516 on 111, a two-variant gear item 34572 on
-  114, Frayed Robe 698 on 117; skipped when `data/export/dev` is absent, as in CI). 13
+  for three dev-dataset skus picked by role (the most listed commodity, a gear sku with a
+  sibling variant, the sku with the fewest hourly rows). CI fetches branch `dev-data`
+  into `data/export/dev` so this test runs there too (the db job allows no skips). 13
   frontend tests. `frontend/e2e/market.cjs`: 12 page checks pass. Screenshots in
   `docs/plan/screens/P06/` at 1440 and 390 px.
   **Fixed from P05:** item icons were requested as `/icons/{icon}` but the files are
