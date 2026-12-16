@@ -14,6 +14,9 @@ import {
   type MarketResponse,
   type OpportunitiesResponse,
   type PlanResponse,
+  type SessionResponse,
+  type AdminUser,
+  type AdminUserView,
   type SearchItem,
   type SettingsResponse,
   type SkuDetail,
@@ -111,8 +114,18 @@ export const useOpportunities = (params: string, enabled = true) =>
     enabled,
   })
 
-export const usePlan = () =>
-  useQuery({ queryKey: ['plan'], queryFn: () => api<PlanResponse>('/plan'), refetchInterval: MARKET_REFRESH })
+export const usePlan = (enabled = true) =>
+  useQuery({ queryKey: ['plan'], queryFn: () => api<PlanResponse>('/plan'), refetchInterval: MARKET_REFRESH, enabled })
+
+/** The logged-in user; a 401 means not logged in. */
+export const useSession = () =>
+  useQuery({ queryKey: ['session'], queryFn: () => api<SessionResponse>('/session'), retry: false, staleTime: 60_000 })
+
+export const useAdminUsers = () =>
+  useQuery({ queryKey: ['admin-users'], queryFn: () => api<{ items: AdminUser[]; total: number }>('/admin/users') })
+
+export const useAdminUser = (id: number) =>
+  useQuery({ queryKey: ['admin-user', id], queryFn: () => api<AdminUserView>(`/admin/users/${id}`) })
 
 /** Fetched on the first hover of an item link; tooltips change rarely. */
 export const useTooltip = (sku: number, enabled: boolean) =>

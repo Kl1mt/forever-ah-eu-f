@@ -11,12 +11,14 @@ import {
   Menu,
   Settings,
   Store,
+  Users,
   X,
 } from 'lucide-react'
 import { useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
+import { useSession } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 interface NavItem {
@@ -25,6 +27,8 @@ interface NavItem {
   icon: typeof Activity
   /** Phase that builds the page; shown disabled until then. */
   phase?: string
+  /** Shown to admins only (P09B). */
+  admin?: boolean
 }
 
 export const NAV: NavItem[] = [
@@ -35,14 +39,16 @@ export const NAV: NavItem[] = [
   { to: '/inventory', label: 'Inventory', icon: Boxes, phase: 'P10' },
   { to: '/alerts', label: 'Alerts', icon: Bell, phase: 'P11' },
   { to: '/model', label: 'Model', icon: FlaskConical, phase: 'P12' },
-  { to: '/system', label: 'System', icon: Activity },
+  { to: '/system', label: 'System', icon: Activity, admin: true },
+  { to: '/admin', label: 'Users', icon: Users, admin: true },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
+  const isAdmin = useSession().data?.user.is_admin ?? false
   return (
     <nav className="flex flex-col gap-0.5" aria-label="Main">
-      {NAV.map(({ to, label, icon: Icon, phase }) =>
+      {NAV.filter((n) => isAdmin || !n.admin).map(({ to, label, icon: Icon, phase }) =>
         phase ? (
           <span
             key={to}
@@ -96,10 +102,18 @@ export function Layout() {
       navigate('/login', { replace: true })
     },
   })
+  const username = useSession().data?.user.username
   const logoutButton = (
-    <Button variant="ghost" size="sm" className="justify-start text-muted-foreground" onClick={() => logout.mutate()}>
-      <LogOut /> Log out
-    </Button>
+    <div className="flex flex-col gap-1">
+      {username && (
+        <span className="truncate px-2 text-xs text-muted-foreground" data-testid="session-user">
+          Signed in as <span className="font-medium text-foreground">{username}</span>
+        </span>
+      )}
+      <Button variant="ghost" size="sm" className="justify-start text-muted-foreground" onClick={() => logout.mutate()}>
+        <LogOut /> Log out
+      </Button>
+    </div>
   )
   return (
     <div className="min-h-screen md:grid md:grid-cols-[13rem_1fr]">

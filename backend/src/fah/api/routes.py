@@ -180,6 +180,11 @@ async def login(request: Request) -> Response:
     if wait:
         raise _locked(wait)
     with st.pool.connection() as conn:
+        if st.settings.app_password_hash:
+            # Also here, not only at start: the API may start before `fah migrate`.
+            users.bootstrap_admin(
+                conn, st.settings.app_password_hash.get(), st.settings.admin_username
+            )
         user = users.find_user(conn, username.strip())
         ok = auth.verify_password(user.password_hash if user else "", password)
         if not ok or user is None:

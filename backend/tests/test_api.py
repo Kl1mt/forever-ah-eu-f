@@ -373,6 +373,10 @@ def test_upgrade_bootstrap_and_disabled_user(api: TestClient, db: psycopg.Connec
     assert admin is not None and admin.username == "admin" and admin.password_hash == HASH
     # A set hash is never replaced by APP_PASSWORD_HASH again.
     assert not users.bootstrap_admin(db, auth.hash_password("other one 1234"), "x")
+    # A migration applied after the API started: the login bootstraps.
+    db.execute("UPDATE app_user SET password_hash = '' WHERE user_id = 1")
+    api.cookies.clear()
+    assert _login(api, "admin", PASSWORD).status_code == 200
 
     users.create_user(db, "carol", auth.hash_password("carol password"))
     c = api

@@ -1,8 +1,10 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Layout } from '@/components/Layout'
-import { api, setUnauthorizedHandler } from '@/lib/api'
+import { setUnauthorizedHandler } from '@/lib/api'
+import { useSession } from '@/lib/queries'
+import { AdminPage, AdminUserPage } from '@/pages/Admin'
 import { CraftingPage } from '@/pages/Crafting'
 import { DashboardPage } from '@/pages/Dashboard'
 import { DevComponentsPage } from '@/pages/DevComponents'
@@ -33,10 +35,16 @@ function UnauthorizedRedirect() {
 }
 
 function RequireSession() {
-  const session = useQuery({ queryKey: ['session'], queryFn: () => api<{ authenticated: boolean }>('/session'), retry: false })
+  const session = useSession()
   if (session.isPending) return <div className="p-8 text-sm text-muted-foreground">Loading…</div>
   if (session.isError) return <Navigate to="/login" replace />
   return <Outlet />
+}
+
+/** System and admin pages: other users get a "not found" page, as the API answers 403. */
+function RequireAdmin() {
+  const session = useSession()
+  return session.data?.user.is_admin ? <Outlet /> : <NotFoundPage />
 }
 
 export function App() {
@@ -55,7 +63,11 @@ export function App() {
             <Route path="help/how-recommendations-work" element={<HelpRecommendationsPage />} />
             <Route path="item/:skuId" element={<ItemPage />} />
             <Route path="settings" element={<SettingsPage />} />
-            <Route path="system" element={<SystemPage />} />
+            <Route element={<RequireAdmin />}>
+              <Route path="system" element={<SystemPage />} />
+              <Route path="admin" element={<AdminPage />} />
+              <Route path="admin/users/:userId" element={<AdminUserPage />} />
+            </Route>
             <Route path="dev/components" element={<DevComponentsPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

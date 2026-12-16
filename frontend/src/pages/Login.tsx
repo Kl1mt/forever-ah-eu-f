@@ -7,12 +7,13 @@ import { Input, Label } from '@/components/ui/input'
 import { api, ApiError } from '@/lib/api'
 
 export function LoginPage() {
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const login = useMutation({
-    mutationFn: (pw: string) => api('/login', { method: 'POST', json: { password: pw } }),
+    mutationFn: (body: { username: string; password: string }) => api('/login', { method: 'POST', json: body }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['session'] })
       const next = params.get('next')
@@ -33,24 +34,37 @@ export function LoginPage() {
             className="flex flex-col gap-3"
             onSubmit={(e) => {
               e.preventDefault()
-              if (password) login.mutate(password)
+              if (username.trim() && password) login.mutate({ username: username.trim(), password })
             }}
           >
+            <Label htmlFor="username">Username</Label>
+            <Input
+              id="username"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              autoFocus
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
             <Label htmlFor="password">Password</Label>
             <Input
               id="password"
               type="password"
               autoComplete="current-password"
-              autoFocus
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
             {error && (
               <p role="alert" className="text-sm text-destructive">
-                {error.status === 429 ? 'Too many failed attempts. Try again in 15 minutes.' : error.message}
+                {error.status === 429
+                  ? 'Too many failed attempts. Try again in 15 minutes.'
+                  : error.status === 403
+                    ? 'This account is disabled. Ask the admin.'
+                    : 'Wrong username or password.'}
               </p>
             )}
-            <Button type="submit" disabled={!password || login.isPending}>
+            <Button type="submit" disabled={!username.trim() || !password || login.isPending}>
               {login.isPending ? 'Signing in…' : 'Sign in'}
             </Button>
           </form>
