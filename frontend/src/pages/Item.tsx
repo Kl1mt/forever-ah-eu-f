@@ -23,6 +23,7 @@ import { formatDays, formatGold, formatInt, formatPct, formatRate, formatTime } 
 import { useNow } from '@/lib/hooks'
 import { useSettings, useSku, useSkuBook, useSkuHistory, useSkuHouses } from '@/lib/queries'
 import { cn } from '@/lib/utils'
+import { AnalyticsStats, ForecastCard, SeasonalityCard } from '@/pages/ItemAnalytics'
 
 const RANGES = [
   { key: '24h', label: '24 h', hours: 24 },
@@ -77,7 +78,11 @@ export function ItemPage() {
     <div className="flex min-w-0 flex-col gap-4 [&>*]:min-w-0">
       <Header d={d} house={d.house.house_id} onHouse={setHouse} houseOptions={settings.data?.options.home_house ?? [111, 114, 117]} />
       {d.variants.length > 1 && <Variants d={d} />}
-      <PriceChart sku={sku} house={d.house.house_id} />
+      <PriceChart sku={sku} house={d.house.house_id} fv={d.analytics?.fv ?? null} fvCons={d.analytics?.fv_cons ?? null} />
+      <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
+        <SeasonalityCard sku={sku} house={d.house.house_id} />
+        <ForecastCard sku={sku} house={d.house.house_id} lastPrice={d.latest?.mkt_price ?? null} />
+      </div>
       <Houses sku={sku} current={d.house.house_id} />
       <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
         <OrderBook sku={sku} house={d.house.house_id} />
@@ -207,7 +212,7 @@ function Header({
               <Stat label="Vendor sells for" value={<GoldAmount copper={it.vendor_sell} />} />
             </dl>
           )}
-          <SlotNote phase="P07" text="fair value, z-score, liquidity tier and regime" />
+          <AnalyticsStats a={d.analytics} />
         </CardContent>
       </Card>
     </>
@@ -325,7 +330,31 @@ function goldAxis(v: number): string {
   return formatGold(Math.round(v), { compact: true })
 }
 
-export function historyOption(points: HistoryPoint[], res: 'hour' | 'day'): EChartsOption {
+/** Fair value as a line and the band down to the conservative value (spec 06 section 1),
+ * drawn across the chart on the market price series. */
+function fvMarks(fv: number | null, fvCons: number | null) {
+  if (fv == null) return {}
+  const label = (name: string) => ({ show: true, position: 'insideEndTop' as const, formatter: name, color: '#c0c6cf', fontSize: 11 })
+  return {
+    markLine: {
+      symbol: 'none',
+      silent: true,
+      lineStyle: { color: '#3fb950', type: 'solid' as const, width: 1.5 },
+      data: [{ yAxis: fv, label: label('fair value') }],
+    },
+    ...(fvCons != null
+      ? {
+          markArea: {
+            silent: true,
+            itemStyle: { color: 'rgba(63,185,80,0.10)' },
+            data: [[{ yAxis: fvCons }, { yAxis: fv }]] as [{ yAxis: number }, { yAxis: number }][],
+          },
+        }
+      : {}),
+  }
+}
+
+export function historyOption(points: HistoryPoint[], res: 'hour' | 'day', fv: number | null = null, fvCons: number | null = null): EChartsOption {
   const t = points.map((p) => p.ts)
   const tip = (v: unknown) => (typeof v === 'number' ? formatGold(Math.round(v)) : '–')
   return {
@@ -352,7 +381,14 @@ export function historyOption(points: HistoryPoint[], res: 'hour' | 'day'): ECha
       { type: 'value', splitLine: { show: false }, axisLabel: { formatter: (v: number) => formatInt(v) } },
     ],
     series: [
-      { name: 'Market price', type: 'line', showSymbol: points.length < 40, data: t.map((x, i) => [x, points[i].mkt_price]), connectNulls: false },
+      {
+        name: 'Market price',
+        type: 'line',
+        showSymbol: points.length < 40,
+        data: t.map((x, i) => [x, points[i].mkt_price]),
+        connectNulls: false,
+        ...fvMarks(fv, fvCons),
+      },
       {
         name: 'Lowest',
         type: 'line',
@@ -382,7 +418,7 @@ export function historyOption(points: HistoryPoint[], res: 'hour' | 'day'): ECha
   }
 }
 
-function PriceChart({ sku, house }: { sku: number; house: number }) {
+function PriceChart({ sku, house, fv, fvCons }: { sku: number; house: number; fv: number | null; fvCons: number | null }) {
   const [range, setRange] = useState<RangeKey>('7d')
   const hours = RANGES.find((r) => r.key === range)?.hours ?? null
   // Rounded to the hour so the query key is stable between renders.
@@ -396,14 +432,15 @@ function PriceChart({ sku, house }: { sku: number; house: number }) {
   const history = useSkuHistory(sku, house, from)
   const data = history.data
   const pts = data?.points ?? NO_POINTS
-  const option = useMemo(() => historyOption(data?.points ?? NO_POINTS, data?.res ?? 'hour'), [data])
+  const option = useMemo(() => historyOption(data?.points ?? NO_POINTS, data?.res ?? 'hour', fv, fvCons), [data, fv, fvCons])
   return (
     <Card>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
         <div>
           <CardTitle>Price history</CardTitle>
           <CardDescription>
-            Market price, lowest price; sold<Estimated /> and listed quantity on the right axis
+            Market price, lowest price{fv != null ? ', fair value (green line) down to the conservative value (band)' : ''}; sold<Estimated /> and listed quantity on
+            the right axis
             {history.data && history.data.res === 'day' ? ' (daily)' : history.data && history.data.bucket_hours > 1 ? ` (${history.data.bucket_hours}-hour buckets)` : ''}
           </CardDescription>
         </div>
@@ -668,7 +705,6 @@ function SlotNote({ phase, text }: { phase: string; text: string }) {
 function Slots() {
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      <SlotNote phase="P07" text="hour-by-weekday heat map with the best buy and sell windows, and the forecast fan" />
       <SlotNote phase="P08" text="current opportunities for this item" />
       <SlotNote phase="P09" text="recipes that use this item and recipes that make it" />
       <SlotNote phase="P10" text="your position and trades in this item" />
