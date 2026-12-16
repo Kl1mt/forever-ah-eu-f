@@ -1,0 +1,246 @@
+"""Database side of the ledger: load a user's trades, apply a change after replaying the
+whole ledger with it, wallet entries, prices for valuation. Thin: the rules are in
+`fah.ledger.core`."""
+
+from __future__ import annotations
+
+from bisect import bisect_right
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
+from typing import Any
+
+import psycopg
+from psycopg.rows import dict_row
+
+from fah.ledger import core
+
+LEDGER_LOCK = 7310  # advisory lock class: one ledger write per user at a time
+CARRY_DAYS = 7  # a position's last daily price counts this long
+PROVISIONAL = 2**62  # ids of trades not yet inserted sort after every stored one
+
+TRADE_COLS = (
+    "trade_id, ts, house_id, sku_id, side, qty, unit_price, total, cut, strategy, opp_id,"
+    " batch, to_house, note, source"
+)
+ADVICE_COLS = (
+    "opp_id, strategy, profile, snapshot_ts, qty, buy_cost, sell_price, exp_profit,"
+    " cons_profit, days_to_sell"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class NewTrade:
+    """A trade to write, with the prediction it followed (`advice`, P10 task 7)."""
+
+    trade: core.Trade  # trade_id is ignored for an insert
+    advice: dict[str, Any] | None = None
+
+
+def to_trade(r: dict[str, Any] | tuple[Any, ...]) -> core.Trade:
+    if isinstance(r, dict):
+        r = tuple(r[c.strip()] for c in TRADE_COLS.split(","))
+    return core.Trade(
+        trade_id=int(r[0]),
+        ts=r[1],
+        house_id=int(r[2]),
+        sku_id=int(r[3]),
+        side=r[4],
+        qty=int(r[5]),
+        unit_price=int(r[6]),
+        total=int(r[7]),
+        cut=int(r[8]),
+        strategy=r[9],
+        opp_id=None if r[10] is None else int(r[10]),
+        batch=None if r[11] is None else int(r[11]),
+        to_house=None if r[12] is None else int(r[12]),
+        note=r[13] or "",
+        source=r[14] or "",
+    )
+
+
+def load_trades(conn: psycopg.Connection, uid: int) -> list[core.Trade]:
+    rows = conn.execute(
+        f"SELECT {TRADE_COLS} FROM trade WHERE user_id = %s ORDER BY ts, trade_id",  # noqa: S608
+        (uid,),
+    ).fetchall()
+    return [to_trade(r) for r in rows]
+
+
+def cut_map(conn: psycopg.Connection) -> dict[int, int]:
+    return {int(h): int(c) for h, c in conn.execute("SELECT house_id, cut_bps FROM house")}
+
+
+def next_batch(conn: psycopg.Connection) -> int:
+    row = conn.execute("SELECT nextval('trade_batch_seq')").fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def change(
+    conn: psycopg.Connection,
+    uid: int,
+    *,
+    add: list[NewTrade] | None = None,
+    update: dict[int, core.Trade] | None = None,
+    delete: set[int] | None = None,
+) -> list[int]:
+    """Apply a change to a user's ledger in one transaction, after replaying the whole
+    ledger with it (`core.LedgerError` when it would not hold; nothing is written then).
+    Returns the ids of the inserted trades. Unknown ids in `update` or `delete` raise
+    `KeyError`."""
+    add, update, delete = add or [], update or {}, delete or set()
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (LEDGER_LOCK, uid))
+        existing = load_trades(conn, uid)
+        ids = {t.trade_id for t in existing}
+        unknown = (set(update) | delete) - ids
+        if unknown:
+            raise KeyError(min(unknown))
+        cand = [update.get(t.trade_id, t) for t in existing if t.trade_id not in delete]
+        cand += [replace(n.trade, trade_id=PROVISIONAL + i) for i, n in enumerate(add)]
+        core.validate(cand)
+        if delete:
+            conn.execute(
+                "DELETE FROM trade WHERE user_id = %s AND trade_id = ANY(%s)",
+                (uid, sorted(delete)),
+            )
+        for tid, t in update.items():
+            conn.execute(
+                "UPDATE trade SET ts = %s, house_id = %s, sku_id = %s, side = %s, qty = %s,"
+                " unit_price = %s, total = %s, cut = %s, strategy = %s, opp_id = %s,"
+                " batch = %s, to_house = %s, note = %s, source = %s"
+                " WHERE user_id = %s AND trade_id = %s",
+                (*_values(t), uid, tid),
+            )
+        out: list[int] = []
+        for n in add:
+            row = conn.execute(
+                "INSERT INTO trade (ts, house_id, sku_id, side, qty, unit_price, total, cut,"
+                " strategy, opp_id, batch, to_house, note, source, user_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " RETURNING trade_id",
+                (*_values(n.trade), uid),
+            ).fetchone()
+            assert row is not None
+            out.append(int(row[0]))
+            if n.advice is not None:
+                a = n.advice
+                conn.execute(
+                    f"INSERT INTO trade_advice (trade_id, user_id, {ADVICE_COLS})"  # noqa: S608
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        row[0],
+                        uid,
+                        *(a.get(c.strip()) for c in ADVICE_COLS.split(",")),
+                    ),
+                )
+    return out
+
+
+def _values(t: core.Trade) -> tuple[Any, ...]:
+    return (
+        t.ts,
+        t.house_id,
+        t.sku_id,
+        t.side,
+        t.qty,
+        t.unit_price,
+        t.total,
+        t.cut,
+        t.strategy,
+        t.opp_id,
+        t.batch,
+        t.to_house,
+        t.note,
+        t.source,
+    )
+
+
+# -- wallet ------------------------------------------------------------------------------
+
+
+def anchors(conn: psycopg.Connection, uid: int) -> list[core.Anchor]:
+    return [
+        core.Anchor(ts, int(c))
+        for ts, c in conn.execute(
+            "SELECT ts, copper FROM wallet_log WHERE user_id = %s ORDER BY ts", (uid,)
+        )
+    ]
+
+
+def set_wallet(conn: psycopg.Connection, uid: int, copper: int, ts: datetime) -> None:
+    conn.execute(
+        "INSERT INTO wallet_log (user_id, ts, copper) VALUES (%s, %s, %s)"
+        " ON CONFLICT (user_id, ts) DO UPDATE SET copper = EXCLUDED.copper",
+        (uid, ts, copper),
+    )
+
+
+# -- prices ------------------------------------------------------------------------------
+
+
+def latest_prices(
+    conn: psycopg.Connection, keys: list[tuple[int, int]]
+) -> dict[tuple[int, int], dict[str, Any]]:
+    """`min_price` (sku_latest) and the statistics row (sku_stats) per (house, sku)."""
+    if not keys:
+        return {}
+    houses = [h for h, _ in keys]
+    skus = [s for _, s in keys]
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            "SELECT k.house_id, k.sku_id, l.min_price, l.ts AS price_ts, st.fv, st.fv_cons,"
+            " st.vol, st.slope_7d, st.sold_per_day, st.days_seen, st.tier, st.z,"
+            " st.flags->>'regime' AS regime, st.forecast, st.seas_kind,"
+            " st.seas_sell_how, st.seas_amp"
+            " FROM unnest(%s::int[], %s::int[]) AS k(house_id, sku_id)"
+            " LEFT JOIN sku_latest l ON l.house_id = k.house_id AND l.sku_id = k.sku_id"
+            " LEFT JOIN sku_stats st ON st.house_id = k.house_id AND st.sku_id = k.sku_id",
+            (houses, skus),
+        ).fetchall()
+    return {(int(r["house_id"]), int(r["sku_id"])): r for r in rows}
+
+
+def close_min_lookup(
+    conn: psycopg.Connection, skus: list[int], first: date, last: date
+) -> Callable[[date, int, int], int | None]:
+    """`sku_day.close_min` of (day, house, sku); a day without a price takes the latest
+    earlier day's (from up to `CARRY_DAYS` before `first`)."""
+    series: dict[tuple[int, int], tuple[list[date], list[int]]] = {}
+    if skus:
+        rows = conn.execute(
+            "SELECT day, house_id, sku_id, close_min FROM sku_day"
+            " WHERE sku_id = ANY(%s) AND day BETWEEN %s AND %s AND close_min IS NOT NULL"
+            " ORDER BY day",
+            (skus, first - timedelta(days=CARRY_DAYS), last),
+        ).fetchall()
+        for d, h, s, p in rows:
+            days, prices = series.setdefault((int(h), int(s)), ([], []))
+            days.append(d)
+            prices.append(int(p))
+
+    def lookup(day: date, house: int, sku: int) -> int | None:
+        got = series.get((house, sku))
+        if got is None:
+            return None
+        i = bisect_right(got[0], day) - 1
+        if i < 0 or (day - got[0][i]).days > CARRY_DAYS:
+            return None
+        return got[1][i]
+
+    return lookup
+
+
+def item_fields(conn: psycopg.Connection, skus: list[int]) -> dict[int, dict[str, Any]]:
+    """Name, quality, icon and class per sku for the pages."""
+    if not skus:
+        return {}
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            "SELECT s.sku_id, i.item_id, i.name, i.quality, i.icon, i.icon_status, i.class_id,"
+            " i.class_name, s.bonus_key, s.suffix_name, i.vendor_sell"
+            " FROM sku s JOIN item i ON i.item_id = s.item_id WHERE s.sku_id = ANY(%s)",
+            (skus,),
+        ).fetchall()
+    return {int(r["sku_id"]): r for r in rows}

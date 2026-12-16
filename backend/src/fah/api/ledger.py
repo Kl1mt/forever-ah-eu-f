@@ -1,0 +1,752 @@
+"""P10 endpoints: trades, CSV import and export, positions, profit and loss, net worth,
+wallet (spec 09 sections 1 and 3).
+
+Every write replays the user's whole ledger with the change first (`fah.ledger.store`);
+a change that would leave it inconsistent (selling more than held) is a 400 naming the
+trade. The GET endpoints take `user` for the admin's read-only view of another user's
+ledger (P09B decision 2).
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated, Any
+
+import orjson
+import psycopg
+from fastapi import Depends, Query, Request
+from fastapi.responses import Response
+from psycopg.rows import dict_row
+
+from fah.api.common import JSON, ApiError, Page, page_params, paged, utc_now
+from fah.api.market import _st, _uid
+from fah.api.routes import Conn, private
+from fah.ledger import core, csvio, store
+
+STRATEGIES = ("dip", "route", "vendor", "cycle", "craft")
+MAX_COPPER = 10**15
+MAX_QTY = 10**7
+NOTE_MAX = 500
+NETWORTH_MAX_DAYS = 400
+
+
+# -- helpers -----------------------------------------------------------------------------
+
+
+def target_user(request: Request, user: int | None) -> int:
+    """The session user, or (admins only) the user asked for, read-only."""
+    me = _uid(request)
+    if user is None or user == me:
+        return me
+    if not request.state.user.is_admin:
+        raise ApiError(403, "admin only")
+    return user
+
+
+def _body(raw: bytes) -> dict[str, Any]:
+    try:
+        body = orjson.loads(raw)
+    except orjson.JSONDecodeError as exc:
+        raise ApiError(400, "body must be a JSON object") from exc
+    if not isinstance(body, dict):
+        raise ApiError(400, "body must be a JSON object")
+    return body
+
+
+def _int(
+    body: dict[str, Any], key: str, *, required: bool = False, lo: int = 0, hi: int = MAX_COPPER
+) -> int | None:
+    v = body.get(key)
+    if v is None or v == "":
+        if required:
+            raise ApiError(400, f"{key} is required")
+        return None
+    if not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi:
+        raise ApiError(400, f"{key} must be a whole number from {lo} to {hi}")
+    return v
+
+
+def _ts(v: Any) -> datetime:
+    if v is None or v == "":
+        return utc_now()
+    if not isinstance(v, str):
+        raise ApiError(400, "ts must be an ISO 8601 time")
+    try:
+        ts = csvio.parse_ts(v)
+    except csvio.CsvError as exc:
+        raise ApiError(400, str(exc)) from exc
+    if ts > utc_now() + timedelta(minutes=5):
+        raise ApiError(400, "ts must not be in the future")
+    return ts
+
+
+def _base_sku(conn: psycopg.Connection, item_id: int) -> int | None:
+    row = conn.execute(
+        "SELECT sku_id FROM sku WHERE item_id = %s ORDER BY (bonus_key <> ''), sku_id LIMIT 1",
+        (item_id,),
+    ).fetchone()
+    return None if row is None else int(row[0])
+
+
+def _sku_exists(conn: psycopg.Connection, sku: int) -> bool:
+    return conn.execute("SELECT 1 FROM sku WHERE sku_id = %s", (sku,)).fetchone() is not None
+
+
+def _ledger_error(exc: core.LedgerError) -> ApiError:
+    return ApiError(400, exc.message)
+
+
+def parse_trade(
+    conn: psycopg.Connection,
+    body: dict[str, Any],
+    houses: tuple[int, ...],
+    cuts: dict[int, int],
+    *,
+    trade_id: int = 0,
+    batch: int | None = None,
+    source: str = "form",
+) -> core.Trade:
+    """A trade from a form body; money completed as `core.complete_money`."""
+    side = body.get("side")
+    if side not in core.SIDES:
+        raise ApiError(400, f"side must be one of: {', '.join(core.SIDES)}")
+    house = _int(body, "house_id", required=True, hi=10**5)
+    assert house is not None
+    if house not in houses:
+        raise ApiError(400, f"house_id must be one of: {', '.join(map(str, houses))}")
+    sku = _int(body, "sku_id", hi=2**31 - 1)
+    if sku is None:
+        item = _int(body, "item_id", hi=2**31 - 1)
+        if item is None:
+            raise ApiError(400, "sku_id or item_id is required")
+        sku = _base_sku(conn, item)
+        if sku is None:
+            raise ApiError(400, f"item {item} has never been listed (no sku)")
+    elif not _sku_exists(conn, sku):
+        raise ApiError(400, f"unknown sku {sku}")
+    qty = _int(body, "qty", required=True, lo=-MAX_QTY, hi=MAX_QTY)
+    assert qty is not None
+    to_house = _int(body, "to_house", hi=10**5)
+    if to_house is not None and to_house not in houses:
+        raise ApiError(400, f"to_house must be one of: {', '.join(map(str, houses))}")
+    strategy = body.get("strategy") or None
+    if strategy is not None and strategy not in STRATEGIES:
+        raise ApiError(400, f"strategy must be one of: {', '.join(STRATEGIES)}")
+    note = body.get("note") or ""
+    if not isinstance(note, str) or len(note) > NOTE_MAX:
+        raise ApiError(400, f"note must be text of at most {NOTE_MAX} characters")
+    try:
+        unit, total, cut = core.complete_money(
+            side,
+            qty,
+            _int(body, "unit_price"),
+            _int(body, "total"),
+            _int(body, "cut"),
+            cuts.get(house, 500),
+        )
+        t = core.Trade(
+            trade_id=trade_id,
+            ts=_ts(body.get("ts")),
+            house_id=house,
+            sku_id=sku,
+            side=side,
+            qty=qty,
+            unit_price=unit,
+            total=total,
+            cut=cut,
+            strategy=strategy,
+            opp_id=_int(body, "opp_id", hi=2**62),
+            batch=batch,
+            to_house=to_house,
+            note=note,
+            source=source,
+        )
+        core.check_shape(t)
+    except core.LedgerError as exc:
+        raise _ledger_error(exc) from exc
+    return t
+
+
+def _trade_json(t: core.Trade) -> dict[str, Any]:
+    return {
+        "trade_id": t.trade_id,
+        "ts": t.ts,
+        "house_id": t.house_id,
+        "sku_id": t.sku_id,
+        "side": t.side,
+        "qty": t.qty,
+        "unit_price": t.unit_price,
+        "total": t.total,
+        "cut": t.cut,
+        "strategy": t.strategy,
+        "opp_id": t.opp_id,
+        "batch": t.batch,
+        "to_house": t.to_house,
+        "note": t.note,
+        "source": t.source,
+    }
+
+
+def _advice_for(conn: psycopg.Connection, uid: int, opp_id: int) -> dict[str, Any] | None:
+    """The opportunity as this user saw it (selected and sized, P09B), else as stored."""
+    from fah.api.opportunities import user_advice  # late: opportunities imports market
+
+    with conn.cursor(row_factory=dict_row) as cur:
+        stored = cur.execute(
+            "SELECT opp_id, strategy, profile, snapshot_ts, qty, buy_cost, sell_price,"
+            " exp_profit, cons_profit, days_to_sell, sku_id, buy_house, sell_house"
+            " FROM opportunity WHERE opp_id = %s",
+            (opp_id,),
+        ).fetchone()
+    if stored is None:
+        return None
+    for r in user_advice(conn, uid, sku=stored["sku_id"]).rows:
+        if r["opp_id"] == opp_id:
+            return {
+                **stored,
+                **{
+                    k: r[k]
+                    for k in (
+                        "qty",
+                        "buy_cost",
+                        "sell_price",
+                        "exp_profit",
+                        "cons_profit",
+                        "days_to_sell",
+                    )
+                },
+            }
+    return stored
+
+
+# -- trades ------------------------------------------------------------------------------
+
+
+@private.get("/trades")
+def list_trades(
+    request: Request,
+    conn: Conn,
+    page: Annotated[Page, Depends(page_params)],
+    user: int | None = Query(None),
+    sku: int | None = Query(None),
+    house: int | None = Query(None),
+    side: str | None = Query(None),
+    strategy: str | None = Query(None),
+    date_from: Annotated[date | None, Query(alias="from")] = None,
+    date_to: Annotated[date | None, Query(alias="to")] = None,
+) -> Response:
+    """The ledger, newest first, with item fields and per trade the realized profit
+    (sales) or the computed cost (crafted products)."""
+    uid = target_user(request, user)
+    trades = store.load_trades(conn, uid)
+    led = core.replay(trades)
+    profit: dict[int, int] = {}
+    for r in led.realized:
+        profit[r.trade_id] = profit.get(r.trade_id, 0) + r.profit
+    sel = [
+        t
+        for t in trades
+        if (sku is None or t.sku_id == sku)
+        and (house is None or house in (t.house_id, t.to_house))
+        and (side is None or t.side == side)
+        and (strategy is None or t.strategy == strategy)
+        and (date_from is None or core.realm_day(t.ts) >= date_from)
+        and (date_to is None or core.realm_day(t.ts) <= date_to)
+    ]
+    sel.reverse()
+    total = len(sel)
+    sel = sel[page.offset : page.offset + page.limit]
+    items = store.item_fields(conn, sorted({t.sku_id for t in sel}))
+    out = []
+    for t in sel:
+        row = {**(items.get(t.sku_id) or {}), **_trade_json(t)}
+        row["realized"] = profit.get(t.trade_id)
+        row["craft_cost"] = led.craft_cost.get(t.trade_id)
+        out.append(row)
+    return JSON(paged(out, total, page, user_id=uid))
+
+
+async def _read(request: Request) -> dict[str, Any]:
+    return _body(await request.body())
+
+
+@private.post("/trades")
+async def create_trade(request: Request, conn: Conn) -> Response:
+    """Log a trade. With `opp_id` the prediction is kept for advice scoring; with
+    `move_to` a buy is followed by a move of the units to that house (a route)."""
+    body = await _read(request)
+    uid = _uid(request)
+    houses = _st(request).settings.houses
+    cuts = store.cut_map(conn)
+    t = parse_trade(conn, body, houses, cuts)
+    advice = None
+    if t.opp_id is not None:
+        advice = _advice_for(conn, uid, t.opp_id)
+        if advice is None:
+            raise ApiError(400, f"unknown opportunity {t.opp_id}")
+        if t.strategy is None:
+            t = replace(t, strategy=advice["strategy"])
+    adds = [store.NewTrade(t, advice)]
+    move_to = _int(body, "move_to", hi=10**5)
+    if move_to is not None:
+        if t.side != "buy" or move_to == t.house_id or move_to not in houses:
+            raise ApiError(400, "move_to needs a buy and another known house")
+        mv = replace(
+            t, side="move", to_house=move_to, unit_price=0, total=0, cut=0, opp_id=None, note=""
+        )
+        adds.append(store.NewTrade(mv))
+    try:
+        ids = store.change(conn, uid, add=adds)
+    except core.LedgerError as exc:
+        raise _ledger_error(exc) from exc
+    return JSON({"trade_ids": ids}, status_code=201)
+
+
+@private.put("/trades/{trade_id}")
+async def update_trade(request: Request, conn: Conn, trade_id: int) -> Response:
+    body = await _read(request)
+    uid = _uid(request)
+    old = next((t for t in store.load_trades(conn, uid) if t.trade_id == trade_id), None)
+    if old is None:
+        raise ApiError(404, "no such trade")
+    t = parse_trade(
+        conn,
+        body,
+        _st(request).settings.houses,
+        store.cut_map(conn),
+        trade_id=trade_id,
+        batch=old.batch,
+        source=old.source,
+    )
+    if old.batch is not None and t.side != old.side:
+        raise ApiError(400, "a craft row keeps its side; delete the craft instead")
+    try:
+        store.change(conn, uid, update={trade_id: t})
+    except core.LedgerError as exc:
+        raise _ledger_error(exc) from exc
+    return JSON({"trade_id": trade_id})
+
+
+@private.delete("/trades/{trade_id}")
+def delete_trade(request: Request, conn: Conn, trade_id: int) -> Response:
+    """Delete a trade; a craft row deletes its whole craft (the `batch`)."""
+    uid = _uid(request)
+    trades = store.load_trades(conn, uid)
+    old = next((t for t in trades if t.trade_id == trade_id), None)
+    if old is None:
+        raise ApiError(404, "no such trade")
+    ids = {trade_id}
+    if old.batch is not None:
+        ids |= {t.trade_id for t in trades if t.batch == old.batch}
+    try:
+        store.change(conn, uid, delete=ids)
+    except core.LedgerError as exc:
+        raise _ledger_error(exc) from exc
+    return JSON({"deleted": sorted(ids)})
+
+
+@private.post("/trades/craft")
+async def craft(request: Request, conn: Conn) -> Response:
+    """ "Crafted k": one `craft_in` row per reagent and one `craft_out` row, tied by a
+    batch. A vendor-sold reagent not held is bought at its vendor price first (a `buy`
+    row); a missing auction reagent is a 400 (log its purchase first)."""
+    body = await _read(request)
+    uid = _uid(request)
+    houses = _st(request).settings.houses
+    recipe = _int(body, "recipe_id", required=True, hi=2**31 - 1)
+    k = _int(body, "crafts", required=True, lo=1, hi=10_000)
+    assert recipe is not None and k is not None
+    from fah.strategy.generate import load_settings
+
+    house = _int(body, "house_id", hi=10**5) or load_settings(conn, uid).home_house
+    if house not in houses:
+        raise ApiError(400, f"house_id must be one of: {', '.join(map(str, houses))}")
+    ts = _ts(body.get("ts"))
+    row = conn.execute(
+        "SELECT crafted_item_id, yield_min FROM recipe WHERE recipe_id = %s", (recipe,)
+    ).fetchone()
+    if row is None or row[0] is None:
+        raise ApiError(400, "unknown recipe or a recipe without a product")
+    product = _base_sku(conn, int(row[0]))
+    if product is None:
+        raise ApiError(400, "the product has never been listed (no sku)")
+    out_qty = _int(body, "product_qty", lo=1, hi=MAX_QTY) or k * max(1, int(row[1] or 1))
+    reagents = conn.execute(
+        "SELECT r.item_id, r.qty, v.price, i.name FROM recipe_reagent r"
+        " LEFT JOIN vendor_item v ON v.item_id = r.item_id"
+        " LEFT JOIN item i ON i.item_id = r.item_id"
+        " WHERE r.recipe_id = %s AND r.qty > 0 ORDER BY r.item_id",
+        (recipe,),
+    ).fetchall()
+    held = core.replay(store.load_trades(conn, uid)).positions
+    batch = store.next_batch(conn)
+    adds: list[store.NewTrade] = []
+    short: list[str] = []
+    base = core.Trade(
+        0, ts, house, product, "craft_in", 1, 0, 0, strategy="craft", batch=batch, source="craft"
+    )
+    for item_id, per, vendor_price, name in reagents:
+        sku = _base_sku(conn, int(item_id))
+        need = int(per) * k
+        have = 0 if sku is None else (pos.qty if (pos := held.get((house, sku))) else 0)
+        if have < need:
+            if vendor_price is None or sku is None:
+                short.append(f"{name or item_id}: need {need}, hold {have}")
+                continue
+            adds.append(
+                store.NewTrade(
+                    replace(
+                        base,
+                        side="buy",
+                        sku_id=sku,
+                        qty=need - have,
+                        unit_price=int(vendor_price),
+                        total=int(vendor_price) * (need - have),
+                        batch=None,
+                        note="vendor reagent",
+                    )
+                )
+            )
+        assert sku is not None
+        adds.append(store.NewTrade(replace(base, sku_id=sku, qty=need)))
+    if short:
+        raise ApiError(
+            400, "not enough reagents held (log their purchase first): " + "; ".join(short)
+        )
+    adds.append(
+        store.NewTrade(
+            replace(
+                base,
+                side="craft_out",
+                sku_id=product,
+                qty=out_qty,
+                opp_id=_int(body, "opp_id", hi=2**62),
+            )
+        )
+    )
+    try:
+        ids = store.change(conn, uid, add=adds)
+    except core.LedgerError as exc:
+        raise _ledger_error(exc) from exc
+    return JSON({"trade_ids": ids, "batch": batch}, status_code=201)
+
+
+# -- CSV ---------------------------------------------------------------------------------
+
+
+def export_rows(conn: psycopg.Connection, uid: int) -> list[dict[str, Any]]:
+    trades = store.load_trades(conn, uid)
+    items = store.item_fields(conn, sorted({t.sku_id for t in trades}))
+    return [
+        {
+            **_trade_json(t),
+            "item_id": (items.get(t.sku_id) or {}).get("item_id"),
+            "item_name": (items.get(t.sku_id) or {}).get("name"),
+        }
+        for t in trades
+    ]
+
+
+@private.get("/trades/export")
+def export_trades(request: Request, conn: Conn, user: int | None = Query(None)) -> Response:
+    uid = target_user(request, user)
+    text = csvio.export(export_rows(conn, uid))
+    return Response(
+        text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="trades.csv"'},
+    )
+
+
+def import_csv(
+    conn: psycopg.Connection, uid: int, text: str, houses: tuple[int, ...], *, dry_run: bool
+) -> dict[str, Any]:
+    """Parse, check and (unless `dry_run`) append the rows to the user's ledger in one
+    transaction. Nothing is written when any row has an error."""
+    rows, errors = csvio.parse(text)
+    n_lines = len(rows) + sum(1 for e in errors if e["line"] > 1)  # data lines read
+    cuts = store.cut_map(conn)
+    labels: dict[str, int] = {}
+    adds: list[store.NewTrade] = []
+    lines: list[int] = []
+    for r in rows:
+        try:
+            if r.side not in core.SIDES:
+                raise ApiError(400, f"side must be one of: {', '.join(core.SIDES)}")
+            if r.house_id not in houses or (r.to_house is not None and r.to_house not in houses):
+                raise ApiError(400, f"houses must be among: {', '.join(map(str, houses))}")
+            sku = r.sku_id
+            if sku is None:
+                assert r.item_id is not None
+                sku = _base_sku(conn, r.item_id)
+                if sku is None:
+                    raise ApiError(400, f"item {r.item_id} has never been listed (no sku)")
+            elif not _sku_exists(conn, sku):
+                raise ApiError(400, f"unknown sku {sku}")
+            if r.strategy is not None and r.strategy not in STRATEGIES:
+                raise ApiError(400, f"strategy must be one of: {', '.join(STRATEGIES)}")
+            unit, total, cut = core.complete_money(
+                r.side, r.qty, r.unit_price, r.total, r.cut, cuts.get(r.house_id, 500)
+            )
+            batch = None
+            if r.batch is not None:
+                if r.batch not in labels:
+                    labels[r.batch] = 0 if dry_run else store.next_batch(conn)
+                    labels[r.batch] = labels[r.batch] or -len(labels)
+                batch = labels[r.batch]
+            t = core.Trade(
+                0,
+                r.ts,
+                r.house_id,
+                sku,
+                r.side,
+                r.qty,
+                unit,
+                total,
+                cut,
+                r.strategy,
+                r.opp_id,
+                batch,
+                r.to_house,
+                r.note[:NOTE_MAX],
+                r.source[:40],
+            )
+            core.check_shape(t)
+            adds.append(store.NewTrade(t))
+            lines.append(r.line)
+        except ApiError as exc:
+            errors.append({"line": r.line, "message": exc.detail})
+        except core.LedgerError as exc:
+            errors.append({"line": r.line, "message": exc.message})
+    result: dict[str, Any] = {
+        "dry_run": dry_run,
+        "rows": n_lines,
+        "valid": len(adds),
+        "errors": sorted(errors, key=lambda e: e["line"]),
+        "imported": 0,
+    }
+    if errors or not adds:
+        return result
+    if dry_run:
+        try:
+            existing = store.load_trades(conn, uid)
+            core.validate(
+                existing
+                + [replace(n.trade, trade_id=store.PROVISIONAL + i) for i, n in enumerate(adds)]
+            )
+        except core.LedgerError as exc:
+            result["errors"] = [_line_of(exc, lines, store.PROVISIONAL)]
+        return result
+    try:
+        ids = store.change(conn, uid, add=adds)
+    except core.LedgerError as exc:
+        result["errors"] = [_line_of(exc, lines, store.PROVISIONAL)]
+        return result
+    result["imported"] = len(ids)
+    return result
+
+
+def _line_of(exc: core.LedgerError, lines: list[int], base: int) -> dict[str, Any]:
+    tid = exc.trade_id or 0
+    if tid >= base and tid - base < len(lines):
+        return {"line": lines[tid - base], "message": exc.message}
+    return {"line": None, "message": f"an existing trade ({tid}): {exc.message}"}
+
+
+@private.post("/trades/import")
+async def import_trades(request: Request, conn: Conn, dry_run: bool = Query(False)) -> Response:
+    """Append trades from CSV text (the body; columns in `fah.ledger.csvio`). `dry_run`
+    reports what would be imported and writes nothing."""
+    raw = await request.body()
+    if len(raw) > 5_000_000:
+        raise ApiError(413, "CSV larger than 5 MB")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ApiError(400, "CSV must be UTF-8") from exc
+    res = import_csv(conn, _uid(request), text, _st(request).settings.houses, dry_run=dry_run)
+    return JSON(res, status_code=200 if not res["errors"] else 400)
+
+
+# -- positions, profit and loss, net worth, wallet ---------------------------------------
+
+
+def wallet_now(conn: psycopg.Connection, uid: int, led: core.Ledger) -> dict[str, Any]:
+    anchors = store.anchors(conn, uid)
+    last = anchors[-1] if anchors else None
+    return {
+        "set": None if last is None else {"copper": last.copper, "ts": last.ts},
+        "estimated": core.wallet_at(utc_now() + timedelta(seconds=1), anchors, led.cash),
+    }
+
+
+def positions_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
+    led = core.replay(store.load_trades(conn, uid))
+    opens = led.open_positions()
+    cuts = store.cut_map(conn)
+    keys = [(p.house_id, p.sku_id) for p in opens]
+    prices = store.latest_prices(conn, keys)
+    items = store.item_fields(conn, sorted({s for _, s in keys}))
+    rows = []
+    liq_total = fair_total = cost_total = 0
+    for p in opens:
+        pr = prices.get((p.house_id, p.sku_id)) or {}
+        v = core.value(p.qty, pr.get("min_price"), pr.get("fv"), cuts.get(p.house_id, 500))
+        cost_total += p.cost_basis
+        liq_total += p.cost_basis if v.liquidation is None else v.liquidation
+        fair_total += p.cost_basis if v.fair is None else v.fair
+        rows.append(
+            {
+                **(items.get(p.sku_id) or {}),
+                "house_id": p.house_id,
+                "sku_id": p.sku_id,
+                "qty": p.qty,
+                "avg_cost": p.avg_cost,
+                "cost_basis": p.cost_basis,
+                "first_ts": p.first_ts,
+                "strategies": sorted({lot.strategy for lot in p.lots if lot.strategy}),
+                "min_price": pr.get("min_price"),
+                "fv": pr.get("fv"),
+                "liquidation": v.liquidation,
+                "fair": v.fair,
+                "unrealized": None if v.liquidation is None else v.liquidation - p.cost_basis,
+            }
+        )
+    rows.sort(key=lambda r: -r["cost_basis"])
+    wallet = wallet_now(conn, uid, led)
+    return {
+        "user_id": uid,
+        "items": rows,
+        "totals": {"cost_basis": cost_total, "liquidation": liq_total, "fair": fair_total},
+        "wallet": wallet,
+        "net_worth": None if wallet["estimated"] is None else wallet["estimated"] + liq_total,
+    }
+
+
+@private.get("/positions")
+def positions(request: Request, conn: Conn, user: int | None = Query(None)) -> Response:
+    """Open positions (first in, first out) with value and sell advice."""
+    return JSON(positions_body(conn, target_user(request, user)))
+
+
+def _range(first: date | None, last: date | None, days: int) -> tuple[date, date]:
+    today = core.realm_day(utc_now())
+    last = last or today
+    first = first or last - timedelta(days=days - 1)
+    if first > last:
+        raise ApiError(400, "from must not be after to")
+    return first, last
+
+
+def pnl_body(
+    conn: psycopg.Connection, uid: int, group: str, first: date, last: date
+) -> dict[str, Any]:
+    led = core.replay(store.load_trades(conn, uid))
+    rows = core.pnl(led.realized, group, first, last)
+    out: list[dict[str, Any]] = [
+        {
+            "key": r.key,
+            "qty": r.qty,
+            "proceeds": r.proceeds,
+            "cost": r.cost,
+            "profit": r.profit,
+            "trades": r.trades,
+        }
+        for r in rows
+    ]
+    if group == "item":
+        items = store.item_fields(conn, sorted(int(r["key"]) for r in out if r["key"] is not None))
+        for r in out:
+            r.update(items.get(int(r["key"])) or {})
+    out.sort(key=lambda r: str(r["key"]) if group == "day" else -r["profit"])
+    return {
+        "group": group,
+        "from": first,
+        "to": last,
+        "rows": out,
+        "total": core.pnl_total(led.realized, first, last),
+    }
+
+
+@private.get("/pnl")
+def pnl(
+    request: Request,
+    conn: Conn,
+    group: str = Query("day"),
+    date_from: Annotated[date | None, Query(alias="from")] = None,
+    date_to: Annotated[date | None, Query(alias="to")] = None,
+    user: int | None = Query(None),
+) -> Response:
+    """Realized profit by realm day, item, strategy or house (default: the last 30 days);
+    the rows add up to `total`."""
+    if group not in core.GROUPS:
+        raise ApiError(400, f"group must be one of: {', '.join(core.GROUPS)}")
+    first, last = _range(date_from, date_to, 30)
+    return JSON(pnl_body(conn, target_user(request, user), group, first, last))
+
+
+def networth_body(
+    conn: psycopg.Connection, uid: int, first: date | None, last: date | None
+) -> dict[str, Any]:
+    trades = store.load_trades(conn, uid)
+    anchors = store.anchors(conn, uid)
+    starts = [core.realm_day(t.ts) for t in trades[:1]] + [
+        core.realm_day(a.ts) for a in anchors[:1]
+    ]
+    today = core.realm_day(utc_now())
+    if first is None:
+        first = min(starts) if starts else today
+    last = last or today
+    first = max(first, last - timedelta(days=NETWORTH_MAX_DAYS - 1))
+    if first > last:
+        raise ApiError(400, "from must not be after to")
+    lookup = store.close_min_lookup(conn, sorted({t.sku_id for t in trades}), first, last)
+    pts = core.net_worth_series(trades, anchors, lookup, store.cut_map(conn), first, last)
+    return {
+        "from": first,
+        "to": last,
+        "wallet_set": bool(anchors),
+        "points": [
+            {
+                "day": p.day,
+                "wallet": p.wallet,
+                "positions": p.positions,
+                "at_cost": p.at_cost,
+                "cost_basis": p.cost_basis,
+                "total": p.total,
+            }
+            for p in pts
+        ],
+    }
+
+
+@private.get("/networth")
+def networth(
+    request: Request,
+    conn: Conn,
+    date_from: Annotated[date | None, Query(alias="from")] = None,
+    date_to: Annotated[date | None, Query(alias="to")] = None,
+    user: int | None = Query(None),
+) -> Response:
+    """One point per realm day: wallet + liquidation value of the positions at the day's
+    last lowest price (spec 09 section 3)."""
+    return JSON(networth_body(conn, target_user(request, user), date_from, date_to))
+
+
+@private.get("/wallet")
+def get_wallet(request: Request, conn: Conn, user: int | None = Query(None)) -> Response:
+    uid = target_user(request, user)
+    return JSON(wallet_now(conn, uid, core.replay(store.load_trades(conn, uid))))
+
+
+@private.put("/wallet")
+async def put_wallet(request: Request, conn: Conn) -> Response:
+    """The gold on the user's characters now (copper); the net worth follows the ledger's
+    cash flows from here until the next entry."""
+    body = await _read(request)
+    copper = _int(body, "copper", required=True)
+    assert copper is not None
+    uid = _uid(request)
+    store.set_wallet(conn, uid, copper, datetime.now(UTC))
+    return JSON(wallet_now(conn, uid, core.replay(store.load_trades(conn, uid))))

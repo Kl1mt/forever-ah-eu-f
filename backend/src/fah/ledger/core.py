@@ -169,6 +169,27 @@ def check_shape(t: Trade) -> None:
         raise LedgerError(t.trade_id, "a craft_in row needs its craft's batch")
 
 
+def complete_money(
+    side: str, qty: int, unit_price: int | None, total: int | None, cut: int | None, cut_bps: int
+) -> tuple[int, int, int]:
+    """`(unit_price, total, cut)` from what was entered: the total is `unit_price * |qty|`
+    when not given, the unit price the total per unit rounded half up, and a sale's cut
+    `cut(total)` of the house when not given (spec 05 section 1; 0 for other sides)."""
+    n = abs(qty)
+    if n == 0:
+        raise LedgerError(None, "quantity must not be 0")
+    if total is None and unit_price is None:
+        raise LedgerError(None, "give a unit price or a total")
+    if total is None:
+        assert unit_price is not None
+        total = unit_price * n
+    if unit_price is None:
+        unit_price = (2 * total + n) // (2 * n)
+    if cut is None:
+        cut = fees.cut(total, cut_bps) if side == "sell" else 0
+    return unit_price, total, cut
+
+
 def order(trades: Iterable[Trade]) -> list[Trade]:
     return sorted(trades, key=lambda t: (t.ts, t.trade_id))
 
