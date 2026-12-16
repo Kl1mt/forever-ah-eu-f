@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { streamName, type StreamHealth } from '@/lib/api'
 import { ageMinutes, formatBytes, formatDuration, formatInt, formatPct, formatTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
-import { useHealth, useSystem } from '@/lib/queries'
+import { useHealth, useSession, useSystem } from '@/lib/queries'
 
 function NextExpected({ ts }: { ts?: string }) {
   const now = useNow()
@@ -60,7 +60,9 @@ function Later({ title, phase, text }: { title: string; phase: string; text: str
 
 export function DashboardPage() {
   const health = useHealth()
-  const system = useSystem()
+  // Coverage, disk and jobs come from the admin-only /api/system (P09B).
+  const isAdmin = useSession().data?.user.is_admin ?? false
+  const system = useSystem(isAdmin)
   const h = health.data
   const s = system.data
   const fresh = h?.streams.filter((x) => x.age_minutes != null && x.age_minutes < 75).length ?? 0
@@ -87,54 +89,58 @@ export function DashboardPage() {
             )}
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Item coverage</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {s ? (
-              <Stat
-                label={s.coverage.share_qty_named != null ? 'listed quantity with a name' : 'skus with a name'}
-                value={formatPct(s.coverage.share_qty_named ?? s.coverage.share_skus_named, 2)}
-                sub={`${formatInt(s.coverage.items.total)} items, ${formatInt(s.coverage.skus)} skus, ${formatPct(s.coverage.share_skus_named)} named`}
-              />
-            ) : (
-              <Skeleton className="h-12" />
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Disk</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {s ? (
-              <Stat
-                label={`${formatBytes(s.disk.free)} free of ${formatBytes(s.disk.total)}`}
-                value={`${s.disk.used_pct ?? '–'}% used`}
-                sub={`database ${formatBytes(s.database_bytes)}, archive ${formatBytes(s.archive_bytes.json + s.archive_bytes.norm)}`}
-              />
-            ) : (
-              <Skeleton className="h-12" />
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Jobs</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {s ? (
-              <Stat
-                label="failed runs in 24 h"
-                value={s.jobs.reduce((n, j) => n + j.failed_24h, 0)}
-                sub={`pipeline version ${s.pipeline_version}`}
-              />
-            ) : (
-              <Skeleton className="h-12" />
-            )}
-          </CardContent>
-        </Card>
+        {isAdmin && (
+          <>
+            <Card>
+              <CardHeader>
+                <CardTitle>Item coverage</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {s ? (
+                  <Stat
+                    label={s.coverage.share_qty_named != null ? 'listed quantity with a name' : 'skus with a name'}
+                    value={formatPct(s.coverage.share_qty_named ?? s.coverage.share_skus_named, 2)}
+                    sub={`${formatInt(s.coverage.items.total)} items, ${formatInt(s.coverage.skus)} skus, ${formatPct(s.coverage.share_skus_named)} named`}
+                  />
+                ) : (
+                  <Skeleton className="h-12" />
+                )}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>Disk</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {s ? (
+                  <Stat
+                    label={`${formatBytes(s.disk.free)} free of ${formatBytes(s.disk.total)}`}
+                    value={`${s.disk.used_pct ?? '–'}% used`}
+                    sub={`database ${formatBytes(s.database_bytes)}, archive ${formatBytes(s.archive_bytes.json + s.archive_bytes.norm)}`}
+                  />
+                ) : (
+                  <Skeleton className="h-12" />
+                )}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>Jobs</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {s ? (
+                  <Stat
+                    label="failed runs in 24 h"
+                    value={s.jobs.reduce((n, j) => n + j.failed_24h, 0)}
+                    sub={`pipeline version ${s.pipeline_version}`}
+                  />
+                ) : (
+                  <Skeleton className="h-12" />
+                )}
+              </CardContent>
+            </Card>
+          </>
+        )}
       </div>
 
       <DailyPlan />
