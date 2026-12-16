@@ -62,7 +62,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P05 | `GET /api/system` | pipeline version, snapshots per pipeline version, disk, archive and database size, table sizes, last run per job with failures in 24 h, item coverage (cached 10 min), retention |
 | P05 | `GET /api/jobs?job=&status=` | `job_run` rows, paged; sort `started_at`, `job`, `status`, `duration` |
 | P06 | `GET /api/items/search?q=&house=&limit=` | items by name (substring or trigram) or id, at most 50; each with the sku to open |
-| P06 | `GET /api/market?house=&class=&subclass=&quality=&q=&kind=&min_sold=&watch=` | market table rows: item, min, market price, quantity, change 24 h and 7 d, sold per day, days of supply; P07 adds `tier`, fair value, z |
+| P06 | `GET /api/market?house=&class=&subclass=&quality=&q=&kind=&min_sold=&watch=` (P07: `&max_z=&tier=&cycle=`) | market table rows: item, min, market price, quantity, change 24 h and 7 d, sold per day, days of supply; P07 adds `fv`, `fv_cons`, `vol`, `z`, `tier`, `regime`, `slope_7d`, `seas_kind`, `seas_amp`, `seas_consistency`, `tradable`, `insufficient` |
 | P06 | `GET /api/market/classes?house=` | item classes and subclasses listed on the house (filter options) |
 | P06 | `GET /api/sku/{id}?house=` | metadata, latest metrics (or last seen), statistics for 7 and 30 days, variants of the item, watched |
 | P06 | `GET /api/sku/{id}/history?house=&from=&to=&res=auto\|hour\|day` | series: min, market, median, quantity, sold, expired, cancelled (hour: also ambiguous, new) |
@@ -127,6 +127,25 @@ the header, a variant picker and table when the item has several skus, the price
 first 25 levels), raw statistics and dashed slots for P07 to P10. Every "est." marker
 opens the spec 04 section 8 biases. Item icons are `/icons/{icon}.jpg`. A search box
 (name or id) sits in the Market and Item headers.
+As built in P07: statistics come from `sku_stats` (spec 06), LEFT JOINed, so a sku the
+job has not seen has NULL `tier` and values. Market filters `max_z` (z below), `tier`
+(letters, `AB` = A or B), `cycle` (`any`, `daily`, `weekly`: a tradable cycle, spec 06
+section 4); sorts `fv`, `z`, `tier`, `seas_amp` put rows without the value last in both
+directions. Presets "Cheap against fair value" (`max_z=-1.5&tier=AB`, sorted by z
+ascending) and "Strong weekly cycle" (`cycle=weekly`, sorted by `seas_amp`). Columns fair
+value, z, tier (with ∿ for a tradable cycle) and cycle swing (shown with the cycle
+filter). Sku detail has `analytics` (the `sku_stats` row with `regime`, `tradable`,
+`insufficient`, `forecast_skill`; null when not computed). `seasonality` returns the 168
+effects (log units, index 0 = Monday 00:00 realm time) with `n`, `kind`, `cycle_hours`,
+`buy_how`, `sell_how`, `window_hours`, `amp`, `consistency`, `tradable`; `kind` null and no
+effects when there is no profile. `forecast` returns per horizon `target_ts`, `model`,
+`naive` and `skill`. Item page: tier, z and regime chips, fair and conservative value
+("not enough history" per failed rule); fair value line and band on the price chart; the
+heat map (diverging blue to orange, buy window outlined blue, sell orange) shifted into
+the browser's time zone when it differs from realm time by whole hours, else in realm
+time, labelled "Weekly pattern" or "Daily pattern"; the fan uses the model's quantiles
+only for horizons with skill and the naive band elsewhere, with the "no forecast skill"
+note when no horizon has skill.
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 
