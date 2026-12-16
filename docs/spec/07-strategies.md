@@ -141,6 +141,12 @@ value that chose the window. `details` carries the sell window as a time.
 
 **Crafting** (`craft`). Spec 08 writes these rows.
 
+As built (P08): houses per strategy. Dip and cycle trades run on the home house. Vendor
+flips run on the home house and on Blackwater (both open to the user's character).
+Routes run home -> Blackwater and Blackwater -> home. Nothing is generated on the other
+faction's house. A plan that is not emitted is returned as a reason (`Reject`), counted
+in the job's detail.
+
 ## 5. Sell advisor
 
 For each open position (house, sku, `n` units, average cost) from the ledger (spec 09),

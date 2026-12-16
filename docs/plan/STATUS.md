@@ -15,7 +15,8 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P06 Market and item pages (PR 14; VPS check passed 2026-12-16)
 - [x] P07 Statistics, seasonality, forecast (code done; real-data checks, task 9 and the
   tier A band coverage wait for history until about 2027-01-12, see hand-off)
-- [ ] P08 Fees, opportunity engine, Flips page
+- [ ] P08 Fees, opportunity engine, Flips page (in progress: tasks 1 to 7 done, see the
+  Resume note in hand-off)
 - [ ] P09 Recipes and crafting
 - [ ] P10 Ledger, inventory, sell advisor
 - [ ] P11 Alerts, Discord, daily plan
@@ -74,7 +75,12 @@ Updated by every session. Newest notes at the top of each section.
   will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
   Discord webhook: not created.
 - VPS: being reinstalled fresh (2026-12-15) before the P02 install.
-- Professions: not given. Budget and risk profile: not given.
+- Professions: not given.
+- Budget and risk profile (2026-12-16, P08): the user has about 300 g; recommended and
+  accepted: budget 300 g (3,000,000 copper) and the **conservative** profile (tier A only,
+  `MIN_ROI` 0.25, at most 10% = 30 g per sku). To be set on the Settings page after the
+  P08 deploy (`budget` 3000000, `risk_profile` conservative); the repository defaults
+  stay balanced and 0 (0 = not set).
 - Item tooltips (2026-12-16): show Wowhead's tooltip HTML, stored on our server and styled
   with our own CSS (option 1). Not Wowhead's `tooltips.js` embed: the browser never calls
   Wowhead. Eye candy; scheduled as P08 task 13 (see hand-off 2026-12-16, tooltips).
@@ -201,6 +207,12 @@ PAGES="item-weekly=/item/1?house=111,item-daily=/item/2?house=111" node frontend
 
 `frontend/e2e/market.cjs` needs the dev dataset (`scripts/seed-dev.sh`).
 
+Opportunities (P08):
+
+```bash
+uv run fah opportunities [--house 111]  # regenerate now (the worker runs it after the statistics)
+```
+
 SQL: `SELECT * FROM sales_rates(111, now(), 7)` (spec 04 section 6; one sku: add its id).
 
 On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`
@@ -212,6 +224,49 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, P08 first session (tasks 1 to 7 of 13).**
+  **Resume:** start a new session with "Continue phase P08". Done and committed on
+  branch `claude/cool-goldberg-l81t80`: task 1 fees, task 2 flip planner, task 3
+  confidence and score, task 4 strategies, task 5 generation job, task 6 allocator,
+  task 7 endpoints. Left: task 8 Flips page, 9 dashboard plan, 10 Item page
+  (opportunities for the item and the break-even line on the book; use
+  `/api/opportunities?sku=` and `fees.break_even`), 11 sanity review on the dev dataset
+  (`fah opportunities` after `scripts/seed-dev.sh`; note the dev dataset has 9 hours, so
+  every sku is tier D and only vendor flips can appear: say so in the review and check
+  those, or the review waits for VPS data), 12 explain page, 13 tooltips; then
+  screenshots, STATUS and the PR.
+  Built: `fah.strategy.fees` (spec 05 complete; `sale_plan` chooses the duration),
+  `settings` (`StrategySettings`, profiles, `from_rows` reads `risk_profile` and
+  `budget` from `setting`), `planner` (`plan_flip` returns `FlipPlan` or `Reject(reason)`,
+  `eligible`, `confidence`, `score`), `strategies` (`dip`, `route`, `vendor`, `cycle`,
+  the `Opportunity` row, realm-time window helpers), `generate` (pure `generate` plus the
+  db layer, `run_house`, `run_generation` in the worker after the statistics job,
+  `replan` for the allocator, `prune` in daily maintenance), `allocator`, API module
+  `fah.api.opportunities`; migration `0007_opportunity`; CLI `fah opportunities`.
+  Tests: 350 backend (db tests on PostgreSQL 16): every spec 05 table row, the break-even
+  and deposit properties, the spec 07 worked example at every step with its confidence
+  0.4371 and score 0.0853 (all passed first time, no expected value changed), the vendor
+  example, eligibility per rule, budget, position, max-cost, falling knife, days to sell,
+  conservative loss, empty and single-unit books, cycle windows across DST, allocator
+  walk, sku-once, class cap and re-plan, generation replace and prune, both endpoints.
+  **Timing:** generation on a synthetic house of 32,000 skus all tiers allowed (book of
+  96,000 levels, aggressive profile, 2 cores): 3.0 to 4.6 s for house 111 (load 0.5 to
+  0.8, generate 2 to 3, write 0.5), 2.3 s for 117; peak RSS 171 MB. Target one minute.
+  Not yet measured with 7 days of `sku_hour` (the 7-day sold sums); expect seconds.
+  **Houses:** dip and cycle on the home house; vendor flips on the home house and
+  Blackwater; routes home to Blackwater and back; nothing on the other faction's house
+  (spec 07 section 4 "As built"). A run for a house deactivates every active row whose
+  buy or sell house is that house.
+  **Added to P07's output:** `sku_stats.forecast.level` (spec 02 section 3), the level `l`
+  cycle trades price from; written by the next hourly statistics run after deploy.
+  **Today on the VPS** every sku is tier D (rates need 48 covered hours, tiers A to C
+  need history): expect only vendor flips until tiers appear; the conservative profile
+  needs tier A.
+  **Open question for the user (FACTS.md C2, second half):** which deposit belongs to
+  which length is still `ASSUMED` (5% for 2 h, 20% for 8 h, 60% for 24 h on faction
+  houses). The code follows that order (`fees.DEPOSIT_RATE_PCT`). Please read the three
+  deposits in game for one item with a known vendor price.
 
 - **2026-12-16, P07 (code done; tasks 6 to 8 in the second session).** Built: endpoints
   `GET /api/sku/{id}/seasonality` and `/forecast` (module `fah.api.analytics`); `sku_stats`

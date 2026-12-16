@@ -71,8 +71,8 @@ Endpoints (each phase adds its own; names are fixed here):
 | P06 | `GET/PUT/DELETE /api/watchlist` | watchlist |
 | P07 | `GET /api/sku/{id}/seasonality?house=` | 168 effects, windows, kind, consistency |
 | P07 | `GET /api/sku/{id}/forecast?house=` | quantiles per horizon, skill flags |
-| P08 | `GET /api/opportunities?strategy=&house=&min_conf=` | active opportunities |
-| P08 | `GET /api/plan` | the daily plan (spec 07 section 6) |
+| P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, newest snapshot per house with age and `stale` (75 minutes or more) |
+| P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag), `crafts` and `sells` (empty until P09, P10), `totals` (budget, capital, expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
 | P09 | `GET /api/crafting?house=&profession=&mine=` | recipe table |
 | P09 | `GET /api/recipes/{id}?house=` | recipe detail |
 | P10 | `GET/POST/PUT/DELETE /api/trades`, `POST /api/trades/import` | ledger |
