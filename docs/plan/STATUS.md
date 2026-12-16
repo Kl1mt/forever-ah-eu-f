@@ -25,7 +25,8 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P10 Ledger, inventory, sell advisor (session 1: tasks 1 to 4, the backend, PR 29;
   session 2: tasks 5 to 9, the P09B purchase subtraction, page checks, PR 30). VPS check
   passed 2026-12-16
-- [ ] P11 Alerts, Discord, daily plan
+- [ ] P11 Alerts, Discord, daily plan (session 1: backend, tasks 1 to 5 and the task 6
+  endpoints; session 2 left: pages, see the Resume note)
 - [ ] P12 Backtest and calibration
 - [ ] P13 Hardening, backups, security review
 - [ ] P14 Optional: in-game companion addon
@@ -82,6 +83,9 @@ Updated by every session. Newest notes at the top of each section.
 - Access: Tailscale only, no port open to the internet (2026-12-15). The app's hostname
   will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
   Discord webhook: not created.
+- **Alerts (2026-12-16, P11):** one Discord webhook in `deploy/.env`
+  (`DISCORD_WEBHOOK_URL`), a channel shared by all users (no per-user webhooks); built-in
+  system alerts go to the admin only, other users see a "data may be stale" banner.
 - VPS: being reinstalled fresh (2026-12-15) before the P02 install.
 - Professions (2026-12-16, P09): main Leatherworking 250 (165) and Skinning 300 (393);
   first alt Tailoring 148 (197) and Enchanting 169 (333); second alt Herbalism 60 (182),
@@ -315,6 +319,42 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, P11 first session (backend).**
+  - **Resume:** done: tasks **1** (rule engine, `fah.alerts.rules`, `engine`), **2**
+    (channels: `fah.alerts.channels`, Discord with retry and batching, fake channel),
+    **3** (built-ins on the api timer `fah.alerts.timer`; stale test simulates 100
+    minutes), **4** (briefing, `engine.run_briefings`, from the api timer), **5** (digest,
+    `engine.run_digests`, from the worker), and the task **6** endpoints
+    (`fah.api.alerts`). Migration 0014, settings keys, `env.example`, specs 02, 09 and 10
+    "As built". Left: **6** frontend: Alerts page (rules table with create, edit,
+    enable, delete; event history paged by `before`; "send test message" showing
+    `sent`/`failed`/`off`; admins: built-in rules and active ones), quick "alert me"
+    actions on the Item page (price below/above with min or market, z below) and on
+    Inventory positions (take profit `gain_pct`, stop loss `loss_pct`, falling);
+    Settings page fields for the six alert keys (`quiet_hours`, `briefing_times`,
+    `digest`, `digest_min_profit` in gold, `digest_min_confidence`, `discord`);
+    **7** Dashboard: recent alerts (`GET /api/alerts/events?limit=5`) and a banner while
+    `active` is non-empty (admins) or `stale` is true (everyone); nav entry "Alerts";
+    frontend types; e2e script and screenshots in `docs/plan/screens/P11/` (seed a few
+    rules and events, e.g. `tests/seed_alerts.py` on top of `tests.seed_ledger`); the
+    hand-off numbers (events per day with the defaults on the dev dataset: run
+    `engine.run_user_rules` with a default opportunity rule over the dev data); then
+    the PR with the deploy commands below.
+  - **Judgment calls (in spec 09 "As built"):** quiet hours and briefing times are in the
+    user's `time_zone`, not realm time; quiet hours hold in-app events too; the briefing
+    goes to enabled users seen within seven days; digest thresholds are user settings
+    (`digest_min_profit` 1 g, `digest_min_confidence` 0.6), the same defaults as a new
+    opportunity rule; `collector_stale` is per stream; `discord` user setting (default
+    on) lets a user keep their events off the shared channel.
+  - **Found:** httpx logs each request URL at INFO (visible with `fah -v`), which would
+    print the webhook token; `fah.alerts.channels` adds a redacting log filter (tested).
+  - **Deploy (after session 2):** add `DISCORD_WEBHOOK_URL=...` and
+    `APP_URL=https://<the app's tailnet address>` to `deploy/.env` on the VPS (never in
+    chat), standard update (migration 0014 runs at worker start), then Alerts, "send test
+    message". Acceptance left for the VPS: the test message reaches Discord;
+    `docker compose -f deploy/docker-compose.yml stop worker` for two hours gives a
+    `collector_stale` message, then `start worker`.
 
 - **2026-12-16, P10 VPS check passed.** Deployed (migration 0013, `fah rollup --from
   2026-12-15` for `close_min`); the user checked Inventory, the trade form, wallet and
@@ -1190,6 +1230,11 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P11: `alert_rule.user_id` NULL for built-in rules (seeded rows), new table
+  `alert_state`, `alert_event` gains `user_id`, `kind`, `subject`, `attempts`, `sent_at`
+  (spec 02); briefing times and quiet hours in the user's time zone (spec 09); new env
+  `APP_URL`, `ALERT_TIMER` (spec 10, `env.example`).
 
 - P10: trade side `move` with `to_house`, column `trade.batch`, tables `wallet_log` and
   `trade_advice`, `sku_day.close_min` (specs 02, 03, 09 updated); the wallet is a log, not
