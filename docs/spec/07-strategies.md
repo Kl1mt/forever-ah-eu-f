@@ -180,6 +180,14 @@ Input: active opportunities, `budget`, open positions.
 3. Output: the buy list (item, quantity, limit price, cost), the craft list, the sell list
    from the sell advisor, totals (capital used, expected profit, conservative profit).
 
+As built (P08): "a sku is bought once" means across houses too: after step 1 the walk
+skips a sku already taken, so the next-best house's opportunity for it can only be taken
+when the first did not fit. The class rule reads "after taking it, the class holds at
+most `floor(0.5 * budget)`"; the room for a re-plan is the smaller of the remaining
+budget and the class's remaining room. Vendor flips count against the budget like any
+buy. A budget of 0 (the Settings default) means "not set": generation applies no
+per-sku cap and the plan asks for a budget.
+
 ## 7. When opportunities are generated
 
 After every processed snapshot of a house: regenerate the opportunities whose buy or sell
