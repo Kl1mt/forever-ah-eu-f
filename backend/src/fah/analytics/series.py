@@ -105,6 +105,7 @@ class HourGrid:
 def build_grid(hours: pl.DataFrame, sku_ids: np.ndarray, as_of: datetime, n_slots: int) -> HourGrid:
     """Grid of the `n_slots` hour slots ending with the slot of `as_of`, for `sku_ids`
     (rows in that order). Rows after `as_of` are ignored."""
+    as_of = to_utc(as_of)  # a server zone such as 'Etc/UTC' would not compare with 'UTC'
     last = slot_of(as_of)
     first = last - n_slots + 1
     mkt = np.full((len(sku_ids), n_slots), np.nan)

@@ -230,6 +230,11 @@ what the next session must know, open problems.
   `tests/seed_screens.py` (items named "Synthetic ..."): weekly cycle (raid evenings
   Wednesday and Sunday), daily cycle only, not enough history, and the Market page with
   both presets, at 1440 and 390 px.
+  **Fixed after CI failed on PR 20:** PostgreSQL returns `timestamptz` in the session's
+  zone; CI and the official Docker image use `Etc/UTC`, which polars refuses to compare
+  with the `UTC` columns, so the statistics job crashed there (it passed locally, where the
+  dev database used `UTC`). `as_of` is now made UTC in `build_grid` and `run_house`, and
+  `scripts/dev-db.sh` runs PostgreSQL with `timezone=Etc/UTC` like production.
   **Fixed (P06 bug):** `DataTable`'s `initialHidden` was handed to TanStack as visibility
   (true = visible), so the iLvl column and the phone layout's hidden columns were shown.
   **Note for the forecast:** a sku with only two days still gets a forecast when its

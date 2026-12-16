@@ -35,7 +35,7 @@ from psycopg.types.json import Jsonb
 from fah.analytics import forecast as fc
 from fah.analytics import seasonality as seas
 from fah.analytics import stats
-from fah.analytics.series import HourGrid, build_grid, day_start, realm_day, slot_time
+from fah.analytics.series import HourGrid, build_grid, day_start, realm_day, slot_time, to_utc
 from fah.db.jobs import job
 
 log = logging.getLogger(__name__)
@@ -412,7 +412,9 @@ def run_house(
     ).fetchall()
     if not streams:
         return {"skipped": "no snapshot"}
-    as_of: datetime = max(s[2] for s in streams)
+    # PostgreSQL returns timestamptz in the session's zone (the Docker image: 'Etc/UTC'),
+    # which polars will not compare with the 'UTC' columns: work in UTC.
+    as_of: datetime = to_utc(max(s[2] for s in streams))
     latest = (
         pl.concat(
             [
