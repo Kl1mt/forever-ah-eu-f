@@ -19,6 +19,7 @@ from fah.collector.maintenance import disk_use
 from fah.collector.poller import STALE_AFTER, collector_stale, streams
 from fah.metadata.coverage import coverage
 from fah.pipeline.run import PIPELINE_VERSION
+from fah.strategy import craft_job
 
 SNAPSHOT_INTERVAL = timedelta(hours=1)
 COVERAGE_TTL_S = 600.0
@@ -239,10 +240,16 @@ async def put_settings(request: Request, conn: Conn) -> Response:
                 (key, Jsonb(value)),
             )
     settings = _read_settings(conn, houses_)
+    recalculated = False
+    if craft_job.RECALC_KEYS & values.keys():
+        # Recipes otherwise wait for the next snapshot (up to an hour) to see the change.
+        craft_job.run_crafting(conn, settings["home_house"], force=True)
+        recalculated = True
     return JSON(
         {
             "settings": settings,
             "professions": usersettings.professions_of(settings["characters"]),
+            "recalculated": recalculated,
         }
     )
 

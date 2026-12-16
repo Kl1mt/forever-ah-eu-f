@@ -131,3 +131,20 @@ def test_plan_lists_crafts(ctx: tuple[TestClient, psycopg.Connection]) -> None:
     assert shop[R1]["name"] == "Synthetic Ore" and shop[R1]["sku_id"] is not None
     assert shop[R2]["name"] == "Synthetic Flux" and shop[R2]["source"] == "vendor"
     assert d["crafts"][0]["details"]["shopping"][0]["name"] is not None
+
+
+def test_settings_save_recalculates(ctx: tuple[TestClient, psycopg.Connection]) -> None:
+    """Saving characters or allow_subcraft recalculates at once, not at the next snapshot."""
+    c, _ = ctx
+
+    def r1_source() -> str:
+        return str(_get(c, f"/api/recipes/{RECIPE}")["calc"]["details"]["reagents"][0]["source"])
+
+    assert r1_source() == "ah"  # no characters yet: no sub-crafts
+    chars = [{"name": "Smith", "house_id": 111, "professions": [{"id": 164, "skill": None}]}]
+    r = c.put("/api/settings", json={"characters": chars})
+    assert r.status_code == 200 and r.json()["recalculated"] is True
+    assert r1_source() == "craft"  # smelting R1 from vendor sand beats the book
+    r = c.put("/api/settings", json={"allow_subcraft": False})
+    assert r.json()["recalculated"] is True and r1_source() == "ah"
+    assert c.put("/api/settings", json={"budget": 5}).json()["recalculated"] is False

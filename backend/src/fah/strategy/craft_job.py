@@ -25,6 +25,12 @@ from fah.strategy.planner import Book, House, SellStats
 ALL_TIERS = ("A", "B", "C", "D")
 
 
+CRAFT_LOCK = 0x0C4AF7  # advisory lock class for writing one house's craft_calc
+
+# Settings whose change makes the API recalculate at once instead of at the next snapshot.
+RECALC_KEYS = frozenset({"characters", "allow_subcraft"})
+
+
 @dataclass
 class CraftSettings:
     professions: dict[int, int | None] = field(default_factory=dict)  # id -> skill or None
@@ -221,6 +227,8 @@ def write(
     sku_of: dict[int, int],
 ) -> None:
     with conn.transaction(), conn.cursor() as cur:
+        # The worker and a settings save (API) may both recalculate; one writer at a time.
+        cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CRAFT_LOCK, house_id))
         cur.execute("DELETE FROM craft_calc WHERE house_id = %s", (house_id,))
         cur.executemany(
             "INSERT INTO craft_calc (house_id, recipe_id, computed_at, cost_one, revenue_one,"
