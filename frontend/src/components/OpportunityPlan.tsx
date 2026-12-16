@@ -1,4 +1,5 @@
-import { AlertTriangle, ArrowRight, Plane } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, ClipboardList, Plane } from 'lucide-react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { Estimated } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
@@ -8,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import type { HouseSnapshot, Opportunity } from '@/lib/api'
 import { zWord } from '@/lib/analytics'
 import { formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
-import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName } from '@/lib/opportunities'
+import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, shoppingList } from '@/lib/opportunities'
 
 /** The strategy as a small badge; a route also names its houses. */
 export function StrategyBadge({ o }: { o: Opportunity }) {
@@ -174,5 +175,25 @@ export function OpportunityPlan({ o, showItemLink = true }: { o: Opportunity; sh
         )}
       </div>
     </div>
+  )
+}
+
+/** Copies `Item name; quantity; max price` lines for the rows shown. */
+export function CopyShoppingList({ rows }: { rows: Opportunity[] }) {
+  const [done, setDone] = useState(false)
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={rows.length === 0}
+      title="Plain text: Item name; quantity; max price"
+      onClick={async () => {
+        await navigator.clipboard.writeText(shoppingList(rows))
+        setDone(true)
+        setTimeout(() => setDone(false), 2000)
+      }}
+    >
+      {done ? <Check /> : <ClipboardList />} {done ? 'Copied' : 'Copy shopping list'}
+    </Button>
   )
 }

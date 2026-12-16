@@ -1,18 +1,17 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { Check, ChevronRight, ClipboardList, HelpCircle } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { ChevronRight, HelpCircle } from 'lucide-react'
+import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ConfidenceMeter, Estimated } from '@/components/Confidence'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
-import { OpportunityPlan, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
-import { Button } from '@/components/ui/button'
+import { CopyShoppingList, OpportunityPlan, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { Input, Label, NativeSelect } from '@/components/ui/input'
 import { HOUSE_NAMES, type Opportunity, type Strategy } from '@/lib/api'
 import { formatGold, formatPct } from '@/lib/format'
-import { STRATEGY_HELP, STRATEGY_LABEL, STRATEGY_TABS, formatDaysToSell, itemLabel, shoppingList } from '@/lib/opportunities'
+import { STRATEGY_HELP, STRATEGY_LABEL, STRATEGY_TABS, formatDaysToSell, itemLabel } from '@/lib/opportunities'
 import { useOpportunities } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
@@ -96,25 +95,6 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
 
 /** Phones start with item, quantity, buy price and conservative profit. */
 const NARROW_HIDDEN = { buy_cost: true, sell_price: true, exp_profit: true, roi: true, days_to_sell: true, score: true }
-
-function CopyShoppingList({ rows }: { rows: Opportunity[] }) {
-  const [done, setDone] = useState(false)
-  return (
-    <Button
-      size="sm"
-      variant="outline"
-      disabled={rows.length === 0}
-      title="Plain text: Item name; quantity; max price"
-      onClick={async () => {
-        await navigator.clipboard.writeText(shoppingList(rows))
-        setDone(true)
-        setTimeout(() => setDone(false), 2000)
-      }}
-    >
-      {done ? <Check /> : <ClipboardList />} {done ? 'Copied' : 'Copy shopping list'}
-    </Button>
-  )
-}
 
 export function FlipsPage() {
   const [params, setParams] = useSearchParams()
