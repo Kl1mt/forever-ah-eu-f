@@ -11,7 +11,7 @@ import { SourcingSwitches } from '@/components/SourcingSwitches'
 import { Badge } from '@/components/ui/badge'
 import { Input, Label, NativeSelect } from '@/components/ui/input'
 import type { CraftingRow } from '@/lib/api'
-import { formatCooldown } from '@/lib/crafting'
+import { formatCooldown, skillText } from '@/lib/crafting'
 import { formatRate } from '@/lib/format'
 import { flagLabel, houseName } from '@/lib/opportunities'
 import { useCrafting } from '@/lib/queries'
@@ -49,7 +49,21 @@ function columns(house: string): ColumnDef<CraftingRow, unknown>[] {
         </div>
       ),
     },
-    { id: 'profession', accessorKey: 'profession', header: 'Profession' },
+    {
+      id: 'profession',
+      accessorKey: 'profession',
+      header: 'Profession',
+      cell: ({ row }) => {
+        const r = row.original
+        const skill = skillText(r.required_skill, r.able)
+        return (
+          <div className="flex flex-col">
+            <span>{r.profession}</span>
+            {skill && <span className={r.able === false ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{skill}</span>}
+          </div>
+        )
+      },
+    },
     {
       id: 'cost_one',
       accessorKey: 'cost_one',
@@ -241,7 +255,7 @@ export function CraftingPage() {
         </div>
         <label className="flex h-9 items-center gap-2 text-sm">
           <input type="checkbox" checked={mine} onChange={(e) => update({ mine: e.target.checked ? 'true' : '' })} />
-          My professions
+          <span title="Recipes of your characters' professions that one of them has the skill for (when the recipe item names a skill)">I can craft</span>
         </label>
         <label className="flex h-9 items-center gap-2 text-sm">
           <input type="checkbox" checked={profitable} onChange={(e) => update({ profitable: e.target.checked ? 'true' : '' })} />

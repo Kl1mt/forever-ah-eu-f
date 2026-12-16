@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CraftPart } from '@/lib/api'
-import { formatCooldown, formatYield, makeOrBuy, paybackText } from '@/lib/crafting'
+import { formatCooldown, formatYield, makeOrBuy, paybackText, skillText } from '@/lib/crafting'
 import { shoppingText } from '@/lib/opportunities'
 
 const part = (options: CraftPart['options']): CraftPart => ({
@@ -57,5 +57,14 @@ describe('characterErrors', () => {
     expect(characterErrors([{ ...main, name: '' }])).toEqual(['Character 1: a name is needed'])
     expect(characterErrors([{ ...main, professions: [{ id: 165, skill: 301 }] }])).toEqual(['Main: skill must be 1 to 300 or empty'])
     expect(characterErrors([{ ...main, professions: [{ id: 165, skill: 1 }, { id: 165, skill: 2 }] }])).toEqual(['Main: a profession is listed twice'])
+  })
+})
+
+describe('skillText', () => {
+  it('says the skill, and when yours is too low', () => {
+    expect(skillText(null, false)).toBeNull()
+    expect(skillText(230, true)).toBe('skill 230')
+    expect(skillText(230, null)).toBe('skill 230')
+    expect(skillText(230, false)).toBe('needs 230, yours is lower')
   })
 })

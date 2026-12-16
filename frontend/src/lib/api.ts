@@ -584,6 +584,10 @@ export interface CraftingRow {
   today_price: number | null
   today_revenue: number | null
   today_profit: number | null
+  /** Skill named by the recipe item (spec 08 section 2b); null when unknown. */
+  required_skill: number | null
+  /** A character of yours can craft it; null when none has the profession. */
+  able: boolean | null
 }
 
 export interface ProfessionCount {
@@ -674,6 +678,7 @@ export interface RecipeDetail {
     status: string
     product_by: string | null
     flags: string[] | null
+    required_skill: number | null
   }
   reagents: { item_id: number; qty: number; item: RecipeItem | null; made_by: { recipe_id: number; name: string; profession: string }[] }[]
   product: RecipeItem | null
@@ -711,6 +716,7 @@ export interface RecipeDetail {
     crafts_to_pay_back: number | null
   } | null
   mine: boolean
+  able: boolean | null
 }
 
 export interface ItemRecipeRow {

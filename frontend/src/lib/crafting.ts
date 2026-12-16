@@ -53,3 +53,10 @@ export function paybackText(crafts: number | null): string {
   if (crafts == null) return 'never at today’s prices (a craft makes no profit)'
   return `${crafts.toLocaleString('en-US')} craft${crafts === 1 ? '' : 's'}`
 }
+
+/** The required-skill note (spec 08 section 2b): null when the skill is unknown. */
+export function skillText(required: number | null, able: boolean | null): string | null {
+  if (required == null) return null
+  if (able === false) return `needs ${required}, yours is lower`
+  return `skill ${required}`
+}

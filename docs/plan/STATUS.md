@@ -83,9 +83,8 @@ Updated by every session. Newest notes at the top of each section.
   first alt Tailoring 148 (197) and Enchanting 169 (333); second alt Herbalism 60 (182),
   Alchemy planned (171). Profession ids in brackets. The Settings page (P09 frontend)
   should take characters with their professions, not one flat list (see the next item);
-  the crafting job uses the union, highest skill per profession. Skill is stored but not
-  used: Blizzard's recipe data has no required skill (Wowhead recipe-item tooltips show
-  "Requires <Profession> (<skill>)", a possible later source).
+  the crafting job uses the union, highest skill per profession. Skill is checked against
+  the recipe item's "Requires <Profession> (<skill>)" (spec 08 section 2b, PR 25).
 - **Several users (2026-12-16, P09):** the tool will be used by more people than the
   owner; each needs their own login, settings (home house, budget, risk profile, time
   zone) and characters with professions. Answers: about 10 users now, maybe more; same
@@ -304,13 +303,20 @@ what the next session must know, open problems.
     `cooldown`). The two sourcing switches moved from Settings to the Crafting page.
   - Tests: 401 backend, 32 frontend, 9 page checks. Screenshots `crafting-today`,
     `crafting-no-history`, `recipe-today` added to `docs/plan/screens/P09/`.
-  - **Open, for the user to decide: required skill.** The user asked that sub-crafts
-    respect the character's skill (their tailor is 148; Mooncloth needs Tailoring 230 per
-    its recipe item). Blizzard's recipe data has no required skill and Wowhead's spell
-    tooltip (18560 Mooncloth) has none either; only recipe items' tooltips do ("Pattern:
-    Mooncloth", item 14526: "Requires Tailoring (230)"). Trainer recipes have no recipe
-    item, so this covers only part of the recipes, and the ids of recipe items that never
-    reach the auction house (bind on pickup) need a search not yet built.
+  - **Required skill (the user asked: "Build skill check").** Blizzard's item document of a
+    recipe item has `preview_item.requirements.skill` (Pattern: Mooncloth 14526: Tailoring
+    230; FACTS.md, fixture). `fah recipes load` now also pages the class-9 item search by
+    id (1,972 items), queues the `<Prefix>: <recipe>` items for the metadata job, and
+    migration 0010 adds `item.skill_profession_id`, `item.skill_level` (backfilled from
+    `raw`) and view `recipe_skill`. A character is able when its skill reaches the
+    required skill; an unknown side counts as able (spec 08 section 2b, examples as
+    tests). Gates sub-crafts, the cooldown count `c`, opportunities (reject `skill too
+    low`) and the "I can craft" filter (renamed from "My professions"); the table and the
+    recipe page show "skill N" or, in red, "needs N, yours is lower". Trainer recipes and
+    Wowhead-only recipe items stay unknown. **After the deploy run `fah recipes load` once**
+    (queues about 1,900 recipe items; the metadata job fetches them over the next runs, so
+    required skills appear gradually), then `fah crafting`. Tests: 410 backend, 33
+    frontend, 10 page checks; screenshot `recipe-skill`.
 
 - **2026-12-16, P09 second session (frontend: tasks 8 to 11; task 12 open).**
   The first session's Resume note is done. Built on branch `claude/vibrant-faraday-osykol`

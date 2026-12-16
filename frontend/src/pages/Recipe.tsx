@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { CraftPart, RecipeDetail, RecipeItem, ShoppingLine } from '@/lib/api'
-import { SOURCE_LABEL, STOP_LABEL, formatCooldown, formatYield, makeOrBuy, paybackText } from '@/lib/crafting'
+import { SOURCE_LABEL, STOP_LABEL, formatCooldown, formatYield, makeOrBuy, paybackText, skillText } from '@/lib/crafting'
 import { formatGold, formatInt, formatPct, formatRate } from '@/lib/format'
 import { durationLabel, flagLabel, formatDaysToSell, houseName, shoppingText } from '@/lib/opportunities'
 import { useRecipe } from '@/lib/queries'
@@ -183,6 +183,11 @@ export function RecipePage() {
         <Badge variant="outline">{r.profession}</Badge>
         {r.category && <span className="text-muted-foreground">{r.category}</span>}
         {d.mine ? <Badge>your profession</Badge> : <span className="text-xs text-muted-foreground">not one of your professions</span>}
+        {r.required_skill != null && (
+          <Badge variant="outline" className={d.able === false ? 'text-destructive' : undefined} title="From the recipe item's “Requires” line">
+            {skillText(r.required_skill, d.able)}
+          </Badge>
+        )}
         <span className="text-muted-foreground">yield {formatYield(r.yield_min, r.yield_max)} per craft</span>
         {r.cooldown_s ? (
           <Badge variant="outline" className="text-warn" title="One craft per cooldown">
