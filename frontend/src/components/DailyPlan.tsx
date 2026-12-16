@@ -1,3 +1,7 @@
+import { useState } from 'react'
+import { TradeDialog } from '@/components/TradeForm'
+import { PositionsTable, soldInit } from '@/pages/Inventory'
+import type { PositionRow } from '@/lib/api'
 import type { ColumnDef } from '@tanstack/react-table'
 import { ChevronRight } from 'lucide-react'
 import { Link } from 'react-router'
@@ -93,6 +97,7 @@ function Total({ label, children }: { label: string; children: React.ReactNode }
 export function DailyPlan({ given, owner }: { given?: PlanResponse; owner?: string } = {}) {
   const plan = usePlan(given === undefined)
   const p = given ?? plan.data
+  const [sold, setSold] = useState<PositionRow | null>(null)
   const skipped = p ? Object.entries(p.skipped).filter(([, n]) => n > 0) : []
   return (
     <Card data-testid="daily-plan">
@@ -178,9 +183,15 @@ export function DailyPlan({ given, owner }: { given?: PlanResponse; owner?: stri
                 empty="No craft passes the rules today or fits the budget. The Crafting page lists every recipe; your professions are set in Settings."
               />
             </div>
-            <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">Sell list: arrives with the inventory (P10).</p>
           </>
         )}
+        {p && (
+          <div className="flex flex-col gap-2" data-testid="plan-sells">
+            <h4 className="text-sm font-medium">Sell</h4>
+            <PositionsTable rows={p.sells} onSold={given !== undefined ? undefined : (r) => setSold(r)} />
+          </div>
+        )}
+        {sold && <TradeDialog init={soldInit(sold)} onClose={() => setSold(null)} />}
       </CardContent>
     </Card>
   )
