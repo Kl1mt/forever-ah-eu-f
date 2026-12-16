@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import type { CraftPart } from '@/lib/api'
+import { formatCooldown, formatYield, makeOrBuy, paybackText } from '@/lib/crafting'
+import { shoppingText } from '@/lib/opportunities'
+
+const part = (options: CraftPart['options']): CraftPart => ({
+  item_id: 1,
+  qty: 15,
+  source: 'ah',
+  cost: 1700,
+  unit_cost: 113.3,
+  limit: 120,
+  options,
+})
+
+describe('crafting helpers', () => {
+  it('formats cooldowns and yields', () => {
+    expect(formatCooldown(null)).toBe('–')
+    expect(formatCooldown(72_000)).toBe('20 h')
+    expect(formatCooldown(331_200)).toBe('3 d 20 h')
+    expect(formatCooldown(2_700)).toBe('45 min')
+    expect(formatYield(1, 1)).toBe('1')
+    expect(formatYield(1, 4)).toBe('1–4')
+  })
+  it('orders make-or-buy options by cost, vendor first on a tie', () => {
+    expect(makeOrBuy(part({ ah: 1700, craft: 900 }))).toEqual({
+      options: [
+        { source: 'craft', cost: 900 },
+        { source: 'ah', cost: 1700 },
+      ],
+      saving: 800,
+    })
+    expect(makeOrBuy(part({ ah: 50, vendor: 50 })).options[0].source).toBe('vendor')
+    expect(makeOrBuy(part({ ah: 1700 })).saving).toBeNull()
+  })
+  it('words the payback', () => {
+    expect(paybackText(23)).toBe('23 crafts')
+    expect(paybackText(1)).toBe('1 craft')
+    expect(paybackText(null)).toMatch(/^never/)
+  })
+  it('copies a recipe shopping list', () => {
+    expect(
+      shoppingText([
+        { item_id: 1, source: 'ah', qty: 15, cost: 1700, limit: 120, name: 'Synthetic Ore' },
+        { item_id: 2, source: 'vendor', qty: 5, cost: 250, limit: null, name: 'Synthetic Flux' },
+      ]),
+    ).toBe('Synthetic Ore; 15; 1s 20c\n\n# Vendor\nSynthetic Flux; 5; 50c')
+  })
+})

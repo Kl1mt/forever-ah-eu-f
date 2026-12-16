@@ -47,6 +47,18 @@ describe('shoppingList', () => {
     const rows = [opp({}), opp({ buy_house: 117, sell_house: 111, qty: 3 })]
     expect(shoppingList(rows)).toBe('# Alliance\nLinen Cloth; 25; 8s 26c\n\n# Blackwater\nLinen Cloth; 3; 8s 26c')
   })
+  it('expands craft rows into their reagents, merges shared ones and lists vendor goods last', () => {
+    const shopping = [
+      { item_id: 1, source: 'ah' as const, qty: 15, cost: 1700, limit: 120, name: 'Synthetic Ore' },
+      { item_id: 2, source: 'vendor' as const, qty: 5, cost: 250, limit: null, name: 'Synthetic Flux' },
+    ]
+    const craft = opp({ strategy: 'craft', name: 'Synthetic Blade', qty: 5, details: { recipe: 'Synthetic Blade', shopping } })
+    expect(shoppingList([craft])).toBe('Synthetic Ore; 15; 1s 20c\n\n# Vendor\nSynthetic Flux; 5; 50c')
+    const other = opp({ strategy: 'craft', details: { shopping: [{ ...shopping[0], qty: 3, limit: 130 }] } })
+    expect(shoppingList([craft, other, opp({})])).toBe(
+      'Synthetic Ore; 18; 1s 30c\nLinen Cloth; 25; 8s 26c\n\n# Vendor\nSynthetic Flux; 5; 50c',
+    )
+  })
   it('is empty for no rows', () => {
     expect(shoppingList([])).toBe('')
   })

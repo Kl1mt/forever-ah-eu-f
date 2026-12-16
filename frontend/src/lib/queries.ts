@@ -5,6 +5,9 @@ import {
   type ForecastResponse,
   type SeasonalityResponse,
   type ClassOption,
+  type CraftingResponse,
+  type ItemRecipesResponse,
+  type RecipeDetail,
   type Health,
   type HistoryResponse,
   type HouseRow,
@@ -118,4 +121,28 @@ export const useTooltip = (sku: number, enabled: boolean) =>
     queryFn: () => api<TooltipResponse>(`/sku/${sku}/tooltip`),
     enabled,
     staleTime: 60 * 60_000,
+  })
+
+/** The crafting job runs after each snapshot of the home house (spec 08 section 4). */
+export const useCrafting = (params: string) =>
+  useQuery({
+    queryKey: ['crafting', params],
+    queryFn: () => api<CraftingResponse>(`/crafting?${params}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: MARKET_REFRESH,
+  })
+
+export const useRecipe = (id: number, house: number | null) =>
+  useQuery({
+    queryKey: ['recipe', id, house],
+    queryFn: () => api<RecipeDetail>(`/recipes/${id}?${houseQ(house)}`),
+    refetchInterval: MARKET_REFRESH,
+  })
+
+export const useItemRecipes = (itemId: number | null, house: number | null) =>
+  useQuery({
+    queryKey: ['item-recipes', itemId, house],
+    queryFn: () => api<ItemRecipesResponse>(`/items/${itemId}/recipes?${houseQ(house)}`),
+    enabled: itemId != null,
+    staleTime: MARKET_REFRESH,
   })

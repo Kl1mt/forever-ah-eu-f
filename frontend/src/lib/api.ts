@@ -86,17 +86,34 @@ export interface Paged<T> {
 
 export type RiskProfile = 'conservative' | 'balanced' | 'aggressive'
 
+export interface ProfessionSkill {
+  id: number
+  /** 1 to 300, or null when not entered. */
+  skill: number | null
+}
+
+/** A character with its professions (P09; per user from P09B). */
+export interface Character {
+  name: string
+  house_id: number
+  professions: ProfessionSkill[]
+}
+
 export interface UserSettings {
   home_house: number
   budget: number
   risk_profile: RiskProfile
   time_zone: string
+  characters: Character[]
+  allow_subcraft: boolean
 }
 
 export interface SettingsResponse {
   settings: UserSettings
+  /** The union of the characters' professions, highest skill each. */
+  professions: ProfessionSkill[]
   defaults: UserSettings
-  options: { home_house: number[]; risk_profile: RiskProfile[] }
+  options: { home_house: number[]; risk_profile: RiskProfile[]; professions: { id: number; name: string }[] }
 }
 
 export interface Diagnostic {
@@ -440,6 +457,23 @@ export interface OpportunityDetails {
   vendor_sell?: number
   sell_window?: string
   cycle?: 'daily' | 'weekly'
+  /** Craft opportunities (P09): the recipe name and the leaf purchases. */
+  recipe?: string
+  shopping?: ShoppingLine[]
+}
+
+/** One purchase of a craft's shopping list (spec 08 section 5), with item fields. */
+export interface ShoppingLine {
+  item_id: number
+  source: 'ah' | 'vendor'
+  qty: number
+  cost: number
+  /** Highest book price used; null for vendor purchases. */
+  limit: number | null
+  name?: string | null
+  quality?: number | null
+  icon?: string | null
+  sku_id?: number | null
 }
 
 /** An `opportunity` row (spec 02 section 3) with the item fields. */
@@ -451,6 +485,7 @@ export interface Opportunity extends ItemCols {
   buy_house: number
   sell_house: number
   sku_id: number
+  recipe_id?: number | null
   qty: number
   max_buy_price: number
   buy_cost: number
@@ -496,7 +531,7 @@ export interface PlanResponse {
   snapshots: HouseSnapshot[]
   needs_budget: boolean
   buys: Opportunity[]
-  crafts: unknown[]
+  crafts: Opportunity[]
   sells: unknown[]
   totals: { budget: number; capital: number; exp_profit: number; cons_profit: number } | null
   skipped: Record<string, number>
@@ -508,4 +543,189 @@ export interface TooltipResponse {
   html: string | null
   source: 'bonus' | 'item' | null
   suffix: string | null
+}
+
+// ------------------------------------------------------------------ P09 crafting
+
+export type CraftFlag = 'no_market' | 'incomplete' | 'deposit_unknown' | 'cooldown' | 'zero_qty_reagent' | 'cap_below_one_craft'
+export type CraftStop = 'incomplete' | 'market_share' | 'unprofitable' | 'no_added_profit' | 'no_market'
+
+/** A `craft_calc` row with its recipe, profession and product (`GET /api/crafting`). */
+export interface CraftingRow {
+  recipe_id: number
+  recipe: string
+  profession_id: number
+  profession: string
+  category: string | null
+  cooldown_s: number | null
+  yield_min: number
+  yield_max: number
+  item_id: number | null
+  name: string | null
+  quality: number | null
+  icon: string | null
+  icon_status: string | null
+  sku_id: number | null
+  computed_at: string
+  cost_one: number | null
+  revenue_one: number | null
+  profit_one: number | null
+  best_qty: number
+  profit_total: number | null
+  profit_per_day: number | null
+  complete: boolean
+  sell_price: number | null
+  sold_per_day: number | null
+  tier: Tier | null
+  flags: CraftFlag[] | null
+}
+
+export interface ProfessionCount {
+  profession_id: number
+  name: string
+  recipes: number
+}
+
+export interface CraftingResponse {
+  house: number
+  computed_at: string | null
+  professions: ProfessionCount[]
+  mine: ProfessionSkill[]
+  snapshot: string | null
+  rows: CraftingRow[]
+}
+
+/** A reagent line of `craft_calc.details` (spec 08 section 5); `parts` for a sub-craft. */
+export interface CraftPart {
+  item_id: number
+  qty: number
+  source: 'ah' | 'vendor' | 'craft' | null
+  cost: number | null
+  unit_cost: number | null
+  limit: number | null
+  /** Cost of all `qty` units per available source: the make-or-buy comparison. */
+  options: Partial<Record<'ah' | 'vendor' | 'craft', number>>
+  recipe_id?: number
+  crafts?: number
+  parts?: CraftPart[]
+}
+
+export interface CraftDetails {
+  product: {
+    item_id: number
+    sku_id: number | null
+    price: number | null
+    fv: number | null
+    tier: Tier | null
+    sold_per_day: number | null
+    units: number
+    vendor_sell: number | null
+  }
+  reagents: CraftPart[]
+  shopping: ShoppingLine[]
+  sale: { duration: number; q: number; days_to_sell: number; deposit: number; net_revenue: number } | null
+  /** `[k, cost, revenue, profit]` for k = 1 up to the first failing step. */
+  curve: [number, number | null, number | null, number | null][]
+  stop: CraftStop | null
+  flags: CraftFlag[]
+  yield: [number, number]
+  cooldown_s: number | null
+  ahead?: number
+  cap?: number
+  fv?: number
+  s_fair?: number
+}
+
+export interface RecipeItem {
+  item_id: number
+  name: string | null
+  quality: number | null
+  icon: string | null
+  icon_status: string | null
+  vendor_sell: number | null
+  sku_id: number | null
+  vendor_price: number | null
+  min_price: number | null
+  listed: number | null
+}
+
+export interface RecipeDetail {
+  house: number
+  recipe: {
+    recipe_id: number
+    name: string
+    profession_id: number
+    profession: string
+    tier: string | null
+    category: string | null
+    crafted_item_id: number | null
+    yield_min: number
+    yield_max: number
+    cooldown_s: number | null
+    source: string
+    status: string
+    product_by: string | null
+    flags: string[] | null
+  }
+  reagents: { item_id: number; qty: number; item: RecipeItem | null; made_by: { recipe_id: number; name: string; profession: string }[] }[]
+  product: RecipeItem | null
+  items: Record<string, RecipeItem>
+  calc: {
+    computed_at: string
+    cost_one: number | null
+    revenue_one: number | null
+    profit_one: number | null
+    best_qty: number
+    profit_total: number | null
+    profit_per_day: number | null
+    complete: boolean
+    details: CraftDetails
+  } | null
+  opportunity: {
+    opp_id: number
+    qty: number
+    buy_cost: number
+    sell_price: number
+    exp_profit: number
+    cons_profit: number
+    roi: number
+    days_to_sell: number
+    confidence: number
+    score: number
+  } | null
+  payback: {
+    item_id: number
+    name: string
+    quality: number | null
+    icon: string | null
+    sku_id: number
+    min_price: number
+    crafts_to_pay_back: number | null
+  } | null
+  mine: boolean
+}
+
+export interface ItemRecipeRow {
+  recipe_id: number
+  name: string
+  profession: string
+  profession_id: number
+  crafted_item_id: number | null
+  qty: number | null
+  cost_one: number | null
+  profit_one: number | null
+  best_qty: number | null
+  profit_total: number | null
+  flags: CraftFlag[] | null
+  product_name: string | null
+  product_quality: number | null
+  product_icon: string | null
+  product_icon_status: string | null
+}
+
+export interface ItemRecipesResponse {
+  house: number
+  item_id: number
+  made_by: ItemRecipeRow[]
+  used_in: ItemRecipeRow[]
 }

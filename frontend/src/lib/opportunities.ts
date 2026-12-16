@@ -1,5 +1,5 @@
 // Pure helpers for the Flips page, the dashboard plan and the Item page (P08, spec 07).
-import { HOUSE_NAMES, type Opportunity, type Strategy } from '@/lib/api'
+import { HOUSE_NAMES, type Opportunity, type ShoppingLine, type Strategy } from '@/lib/api'
 import { formatGold } from '@/lib/format'
 
 export const STRATEGY_LABEL: Record<Strategy, string> = {
@@ -10,8 +10,8 @@ export const STRATEGY_LABEL: Record<Strategy, string> = {
   craft: 'Crafting',
 }
 
-/** The tabs of the Flips page; crafting arrives with P09. */
-export const STRATEGY_TABS: Strategy[] = ['dip', 'route', 'vendor', 'cycle']
+/** The tabs of the Flips page. */
+export const STRATEGY_TABS: Strategy[] = ['dip', 'route', 'vendor', 'cycle', 'craft']
 
 export const STRATEGY_HELP: Record<Strategy, string> = {
   dip: 'Bought below its fair value on your house, resold there when the price recovers.',
@@ -24,6 +24,11 @@ export const STRATEGY_HELP: Record<Strategy, string> = {
 export const FLAG_LABEL: Record<string, string> = {
   deposit_unknown: 'Deposit unknown (no vendor price): the expected loss on an unsold listing is a guess.',
   check_tooltip: 'Random-suffix item: check the vendor price in its tooltip before buying.',
+  no_market: 'No market for the product (no fair value or under one sold a day): cost only.',
+  incomplete: 'Not every reagent can be bought: the books hold too few and no vendor or recipe supplies it.',
+  cooldown: 'The recipe has a cooldown: one craft per cooldown, whatever the quantity says.',
+  zero_qty_reagent: 'The game lists a reagent with quantity 0; it is not counted as a cost.',
+  cap_below_one_craft: 'One craft makes more units than the market takes in two days.',
 }
 
 export function flagLabel(flag: string): string {
@@ -44,18 +49,62 @@ export function itemLabel(o: Pick<Opportunity, 'name' | 'item_id' | 'suffix_name
   return `${o.name ?? `item ${o.item_id}`}${o.suffix_name ? ` ${o.suffix_name}` : ''}`
 }
 
+interface ListLine {
+  label: string
+  qty: number
+  price: number
+}
+
+function shopLines(shop: ShoppingLine[]): { ah: ListLine[]; vendor: ListLine[] } {
+  const line = (s: ShoppingLine): ListLine => ({
+    label: s.name ?? `item ${s.item_id}`,
+    qty: s.qty,
+    price: s.limit ?? (s.qty ? Math.round(s.cost / s.qty) : 0),
+  })
+  return { ah: shop.filter((s) => s.source === 'ah').map(line), vendor: shop.filter((s) => s.source === 'vendor').map(line) }
+}
+
+/** What a row buys: the item itself, or for a craft the reagents of its shopping list. */
+function purchases(o: Opportunity): { ah: ListLine[]; vendor: ListLine[] } {
+  const shop = o.strategy === 'craft' ? o.details.shopping : undefined
+  if (!shop) return { ah: [{ label: itemLabel(o), qty: o.qty, price: o.max_buy_price }], vendor: [] }
+  return shopLines(shop)
+}
+
+function listText(all: { ah: ListLine[]; vendor: ListLine[] }[]): string {
+  const text = (l: ListLine) => `${l.label}; ${l.qty}; ${formatGold(l.price)}`
+  const ah = merge(all.flatMap((p) => p.ah)).map(text)
+  const vendor = merge(all.flatMap((p) => p.vendor)).map(text)
+  return [...ah, ...(vendor.length ? [...(ah.length ? [''] : []), '# Vendor', ...vendor] : [])].join('\n')
+}
+
+/** One recipe's shopping list as copied from the recipe page (same format). */
+export function shoppingText(shop: ShoppingLine[]): string {
+  return listText([shopLines(shop)])
+}
+
+/** The same item twice (two crafts sharing a reagent) becomes one line: quantities add,
+ * the limit is the higher one. */
+function merge(lines: ListLine[]): ListLine[] {
+  const out = new Map<string, ListLine>()
+  for (const l of lines) {
+    const had = out.get(l.label)
+    out.set(l.label, had ? { label: l.label, qty: had.qty + l.qty, price: Math.max(had.price, l.price) } : { ...l })
+  }
+  return [...out.values()]
+}
+
 /**
- * "Copy shopping list": one line per opportunity, `Item name; quantity; max price`.
- * When the rows buy on more than one house, each house's lines follow a `# House` line,
- * so a list never mixes the auction houses it is bought on.
+ * "Copy shopping list": one line per item, `Item name; quantity; max price`. A craft row
+ * contributes the auction-house reagents of its shopping list; its vendor reagents follow
+ * a `# Vendor` line. When the rows buy on more than one house, each house's lines follow a
+ * `# House` line, so a list never mixes the auction houses it is bought on.
  */
 export function shoppingList(rows: Opportunity[]): string {
-  const line = (o: Opportunity) => `${itemLabel(o)}; ${o.qty}; ${formatGold(o.max_buy_price)}`
+  const block = (rs: Opportunity[]) => listText(rs.map(purchases))
   const houses = [...new Set(rows.map((o) => o.buy_house))]
-  if (houses.length <= 1) return rows.map(line).join('\n')
-  return houses
-    .map((h) => [`# ${houseName(h)}`, ...rows.filter((o) => o.buy_house === h).map(line)].join('\n'))
-    .join('\n\n')
+  if (houses.length <= 1) return block(rows)
+  return houses.map((h) => `# ${houseName(h)}\n${block(rows.filter((o) => o.buy_house === h))}`).join('\n\n')
 }
 
 /** Days to sell in words: hours under a day. Vendor flips sell at once. */

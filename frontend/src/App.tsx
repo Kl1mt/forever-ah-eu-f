@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Layout } from '@/components/Layout'
 import { api, setUnauthorizedHandler } from '@/lib/api'
+import { CraftingPage } from '@/pages/Crafting'
 import { DashboardPage } from '@/pages/Dashboard'
 import { DevComponentsPage } from '@/pages/DevComponents'
 import { FlipsPage } from '@/pages/Flips'
@@ -11,6 +12,7 @@ import { ItemPage } from '@/pages/Item'
 import { LoginPage } from '@/pages/Login'
 import { MarketPage } from '@/pages/Market'
 import { NotFoundPage } from '@/pages/NotFound'
+import { RecipePage } from '@/pages/Recipe'
 import { SettingsPage } from '@/pages/Settings'
 import { SystemPage } from '@/pages/System'
 
@@ -48,6 +50,8 @@ export function App() {
             <Route index element={<DashboardPage />} />
             <Route path="market" element={<MarketPage />} />
             <Route path="flips" element={<FlipsPage />} />
+            <Route path="crafting" element={<CraftingPage />} />
+            <Route path="crafting/:recipeId" element={<RecipePage />} />
             <Route path="help/how-recommendations-work" element={<HelpRecommendationsPage />} />
             <Route path="item/:skuId" element={<ItemPage />} />
             <Route path="settings" element={<SettingsPage />} />
