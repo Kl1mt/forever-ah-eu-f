@@ -1,8 +1,12 @@
-"""The crafting calculation job (spec 08 sections 3 and 4; P09 task 6).
+"""The crafting calculation job (spec 08 sections 3 and 4; P09 task 6; per user in P09B).
 
-After each snapshot of the home house: load every calculable recipe, the house's books,
-vendor prices and product statistics once, evaluate all recipes in one pass, replace the
-house's `craft_calc` rows and its `craft` opportunities.
+After each snapshot of a home house: load every calculable recipe, the house's books,
+vendor prices and product statistics once, then evaluate all recipes once per crafting
+owner (a user with professions whose home house it is; owner 0 is the shared run of the
+users without professions, which has no sub-crafts) and replace that owner's
+`craft_calc` rows and `craft` opportunities on the house. Users whose characters and
+sourcing switches are the same share one evaluation. Craft opportunities are emitted
+with the most permissive profile; the API filters them per user (spec 08 section 4).
 """
 
 from __future__ import annotations
@@ -20,7 +24,13 @@ from fah.api.usersettings import professions_of
 from fah.db import users
 from fah.db.jobs import job
 from fah.strategy import crafting as cr
-from fah.strategy.generate import load_houses, load_settings, load_stats, newest_snapshot
+from fah.strategy.generate import (
+    load_houses,
+    load_settings,
+    load_stats,
+    newest_snapshot,
+    profile_settings,
+)
 from fah.strategy.planner import Book, House, SellStats
 
 ALL_TIERS = ("A", "B", "C", "D")
@@ -29,7 +39,8 @@ ALL_TIERS = ("A", "B", "C", "D")
 CRAFT_LOCK = 0x0C4AF7  # advisory lock class for writing one house's craft_calc
 
 # Settings whose change makes the API recalculate at once instead of at the next snapshot.
-RECALC_KEYS = frozenset({"characters", "allow_subcraft", "cooldowns_ready"})
+RECALC_KEYS = frozenset({"characters", "allow_subcraft", "cooldowns_ready", "home_house"})
+SHARED = 0  # the crafting owner of every user without professions
 
 
 @dataclass
@@ -52,12 +63,23 @@ class CraftSettings:
             return None
         return cr.able_characters(required, skills) > 0
 
+    def fingerprint(self) -> tuple[Any, ...]:
+        """Equal for settings that give the same calculation."""
+        return (
+            tuple(sorted(self.professions.items(), key=lambda kv: kv[0])),
+            self.allow_subcraft,
+            self.cooldowns_ready,
+            tuple(sorted((k, tuple(sorted(v, key=_skill_key))) for k, v in self.skills.items())),
+        )
 
-def load_craft_settings(conn: psycopg.Connection, user_id: int | None = None) -> CraftSettings:
-    """The user's characters and sourcing switches (P09B: per user). No `user_id`: the
-    user the shared job runs for (the first admin)."""
-    uid = users.generation_user_id(conn) if user_id is None else user_id
-    rows: dict[str, Any] = {} if uid is None else users.stored_settings(conn, uid)
+
+def _skill_key(s: int | None) -> int:
+    return -1 if s is None else s
+
+
+def load_craft_settings(conn: psycopg.Connection, user_id: int) -> CraftSettings:
+    """The user's characters and sourcing switches (P09B: per user)."""
+    rows: dict[str, Any] = users.stored_settings(conn, user_id)
     chars = rows.get("characters")
     profs = {p["id"]: p["skill"] for p in professions_of(chars)}
     skills: dict[int, list[int | None]] = {}
@@ -77,6 +99,31 @@ def load_craft_settings(conn: psycopg.Connection, user_id: int | None = None) ->
         rows.get("cooldowns_ready") is True,
         skills,
     )
+
+
+def craft_owner(cs: CraftSettings, user_id: int) -> int:
+    """Whose `craft_calc` rows a user reads: their own with professions, else the shared
+    run's."""
+    return user_id if cs.professions else SHARED
+
+
+def owners_of_house(conn: psycopg.Connection, house_id: int) -> dict[int, CraftSettings]:
+    """The crafting owners whose home house is `house_id`, with their settings. The shared
+    run is always included, so every house calculated has rows for users without
+    professions."""
+    default = load_settings(conn).home_house
+    out: dict[int, CraftSettings] = {SHARED: CraftSettings()}
+    for (uid,) in conn.execute(
+        "SELECT u.user_id FROM app_user u"
+        " LEFT JOIN user_setting s ON s.user_id = u.user_id AND s.key = 'home_house'"
+        " WHERE NOT u.disabled AND coalesce((s.value #>> '{}')::int, %s) = %s"
+        " ORDER BY u.user_id",
+        (default, house_id),
+    ).fetchall():
+        cs = load_craft_settings(conn, int(uid))
+        if cs.professions:
+            out[int(uid)] = cs
+    return out
 
 
 def load_recipes(conn: psycopg.Connection) -> list[cr.RecipeDef]:
@@ -135,7 +182,7 @@ def load_inputs(
         (house.house_id, sorted(item_of)),
     ).fetchall():
         books.setdefault(item_of[int(sku)], []).append((int(price), int(qty)))
-    settings = replace(load_settings(conn), tiers=ALL_TIERS)
+    settings = replace(load_settings(conn), tiers=ALL_TIERS)  # installation settings
     by_sku, _ = load_stats(conn, house, settings, now, sorted(item_of))
     vendor = {int(i): int(p) for i, p in conn.execute("SELECT item_id, price FROM vendor_item")}
     vendor_sell = {
@@ -274,6 +321,7 @@ def calculate(
 def write(
     conn: psycopg.Connection,
     house_id: int,
+    owner: int,
     snapshot_ts: datetime,
     now: datetime,
     res: Result,
@@ -283,13 +331,16 @@ def write(
     with conn.transaction(), conn.cursor() as cur:
         # The worker and a settings save (API) may both recalculate; one writer at a time.
         cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CRAFT_LOCK, house_id))
-        cur.execute("DELETE FROM craft_calc WHERE house_id = %s", (house_id,))
+        cur.execute(
+            "DELETE FROM craft_calc WHERE house_id = %s AND user_id = %s", (house_id, owner)
+        )
         cur.executemany(
-            "INSERT INTO craft_calc (house_id, recipe_id, computed_at, cost_one, revenue_one,"
-            " profit_one, best_qty, profit_total, profit_per_day, complete, details)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "INSERT INTO craft_calc (user_id, house_id, recipe_id, computed_at, cost_one,"
+            " revenue_one, profit_one, best_qty, profit_total, profit_per_day, complete,"
+            " details) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             [
                 (
+                    owner,
                     house_id,
                     c.recipe_id,
                     now,
@@ -307,8 +358,8 @@ def write(
         )
         cur.execute(
             "UPDATE opportunity SET active = false WHERE active AND strategy = 'craft'"
-            " AND buy_house = %s",
-            (house_id,),
+            " AND buy_house = %s AND user_id = %s",
+            (house_id, owner),
         )
         rows = []
         for o, d in res.opportunities:
@@ -342,6 +393,7 @@ def write(
                             "s_cons": o.s_cons,
                             "cost_cons": o.cost_cons,
                             "fv": d["product"]["fv"],
+                            "tier": d["product"]["tier"],
                             "sold_per_day": d["product"]["sold_per_day"],
                             "shopping": d["shopping"],
                             "flags": d["flags"],
@@ -352,16 +404,37 @@ def write(
         cur.executemany(
             "INSERT INTO opportunity (generated_at, snapshot_ts, strategy, buy_house, sell_house,"
             " sku_id, recipe_id, qty, max_buy_price, buy_cost, sell_price, exp_profit,"
-            " cons_profit, roi, days_to_sell, confidence, score, details)"
+            " cons_profit, roi, days_to_sell, confidence, score, details, user_id)"
             " VALUES (%s, %s, 'craft', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-            " %s)",
-            rows,
+            " %s, %s)",
+            [(*r, owner) for r in rows],
+        )
+
+
+def cleanup(conn: psycopg.Connection, house_id: int, owners: list[int]) -> None:
+    """Drop the rows of owners no longer calculated on the house (home house moved,
+    professions removed, account disabled)."""
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CRAFT_LOCK, house_id))
+        conn.execute(
+            "DELETE FROM craft_calc WHERE house_id = %s AND NOT user_id = ANY(%s)",
+            (house_id, owners),
+        )
+        conn.execute(
+            "UPDATE opportunity SET active = false WHERE active AND strategy = 'craft'"
+            " AND buy_house = %s AND NOT user_id = ANY(%s)",
+            (house_id, owners),
         )
 
 
 def run_house(
-    conn: psycopg.Connection, house_id: int, now: datetime | None = None
+    conn: psycopg.Connection,
+    house_id: int,
+    now: datetime | None = None,
+    only: set[int] | None = None,
 ) -> dict[str, Any]:
+    """Calculate every crafting owner of the house (`only`: just these owners, after a
+    settings save; no cleanup then)."""
     t0 = time.perf_counter()
     now = now or datetime.now(UTC)
     snap = newest_snapshot(conn, house_id)
@@ -369,30 +442,58 @@ def run_house(
     houses = load_houses(conn)
     if snap is None or house_id not in houses:
         return detail
-    settings = load_settings(conn)
-    cs = load_craft_settings(conn)
+    settings = profile_settings(conn, house_id)["aggressive"]  # the API filters per user
+    owners = owners_of_house(conn, house_id)
+    if only is not None:
+        owners = {o: cs for o, cs in owners.items() if o in only}
+    groups: dict[tuple[Any, ...], list[int]] = {}
+    for o, cs in owners.items():
+        groups.setdefault(cs.fingerprint(), []).append(o)
     recipes = load_recipes(conn)
     items = {r.product for r in recipes} | {i for r in recipes for i, _ in r.reagents}
     inp = load_inputs(conn, houses[house_id][0], items, now)
+    by_id = {r.recipe_id: r for r in recipes}
     t_load = time.perf_counter()
-    res = calculate(recipes, inp, cs, settings)
-    t_calc = time.perf_counter()
-    write(conn, house_id, snap, now, res, {r.recipe_id: r for r in recipes}, inp.sku_of)
-    t_write = time.perf_counter()
+    runs: list[dict[str, Any]] = []
+    t_calc = 0.0
+    for ids in groups.values():
+        t = time.perf_counter()
+        res = calculate(recipes, inp, owners[ids[0]], settings)
+        t_calc += time.perf_counter() - t
+        for o in ids:
+            write(conn, house_id, o, snap, now, res, by_id, inp.sku_of)
+        runs.append(
+            {
+                "owners": ids,
+                "profitable": sum(1 for c in res.calcs if c.best_qty > 0),
+                "emitted": len(res.opportunities),
+                "stops": dict(res.counts.most_common(8)),
+            }
+        )
+    if only is None:
+        cleanup(conn, house_id, sorted(owners))
     detail.update(
         {
             "recipes": len(recipes),
-            "profitable": sum(1 for c in res.calcs if c.best_qty > 0),
-            "emitted": len(res.opportunities),
-            "stops": dict(res.counts.most_common(12)),
+            "runs": runs,
             "seconds": {
                 "load": round(t_load - t0, 2),
-                "calculate": round(t_calc - t_load, 2),
-                "write": round(t_write - t_calc, 2),
+                "calculate": round(t_calc, 2),
+                "write": round(time.perf_counter() - t_load - t_calc, 2),
             },
         }
     )
     return detail
+
+
+def run_user(conn: psycopg.Connection, user_id: int) -> dict[str, Any]:
+    """Recalculate one user's crafting at once (a settings save, spec 09)."""
+    home = load_settings(conn, user_id).home_house
+    owner = craft_owner(load_craft_settings(conn, user_id), user_id)
+    with job(conn, "crafting") as jr:
+        jr.detail = {"house": home, "user": user_id}
+        jr.detail.update(run_house(conn, home, only={owner}))
+    return jr.detail
 
 
 def craft_due(conn: psycopg.Connection, house_id: int) -> bool:
@@ -401,14 +502,15 @@ def craft_due(conn: psycopg.Connection, house_id: int) -> bool:
         return False
     row = conn.execute(
         "SELECT max((detail->>'snapshot_ts')::timestamptz) FROM job_run"
-        " WHERE job = 'crafting' AND status = 'ok' AND (detail->>'house')::int = %s",
+        " WHERE job = 'crafting' AND status = 'ok' AND (detail->>'house')::int = %s"
+        " AND NOT detail ? 'user'",  # a one-user run (settings save) is not the full run
         (house_id,),
     ).fetchone()
     return row is None or row[0] is None or snap > row[0]
 
 
 def run_crafting(conn: psycopg.Connection, house_id: int, *, force: bool = False) -> None:
-    """The worker's job after opportunity generation, home house only."""
+    """The worker's job after opportunity generation, for each home house in use."""
     if not force and not craft_due(conn, house_id):
         return
     if conn.execute("SELECT 1 FROM recipe WHERE status = 'ok' LIMIT 1").fetchone() is None:

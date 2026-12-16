@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -23,11 +23,10 @@ from psycopg.types.json import Jsonb
 
 from fah.analytics import seasonality as seas
 from fah.analytics import stats as astats
-from fah.db import users
 from fah.db.jobs import job
 from fah.strategy import strategies as st
 from fah.strategy.planner import Book, House, Reject, SellStats, eligible
-from fah.strategy.settings import StrategySettings
+from fah.strategy.settings import PROFILES, StrategySettings
 
 log = logging.getLogger(__name__)
 
@@ -175,16 +174,38 @@ def generate(
 
 def load_settings(conn: psycopg.Connection, user_id: int | None = None) -> StrategySettings:
     """Installation-wide `setting` rows (strategy overrides) overlaid by the user's own
-    settings (P09B). No `user_id`: the user the shared jobs run for (the first admin)."""
+    settings (P09B). No `user_id`: the installation rows alone (balanced, no budget)."""
     rows = {k: v for k, v in conn.execute("SELECT key, value FROM setting").fetchall()}
-    uid = users.generation_user_id(conn) if user_id is None else user_id
-    if uid is not None:
+    if user_id is not None:
         rows.update(
             conn.execute(
-                "SELECT key, value FROM user_setting WHERE user_id = %s", (uid,)
+                "SELECT key, value FROM user_setting WHERE user_id = %s", (user_id,)
             ).fetchall()
         )
     return StrategySettings.from_rows(rows)
+
+
+def profile_settings(conn: psycopg.Connection, home: int) -> dict[str, StrategySettings]:
+    """The settings generation runs with: every risk profile, no budget (P09B)."""
+    rows = {k: v for k, v in conn.execute("SELECT key, value FROM setting").fetchall()}
+    rows.update({"home_house": home, "budget": None})
+    return {p: StrategySettings.from_rows({**rows, "profile": p}) for p in PROFILES}
+
+
+def home_houses(conn: psycopg.Connection) -> list[int]:
+    """The home houses of the enabled users (the default home house if there are none);
+    generation and crafting run for each (P09B)."""
+    default = load_settings(conn).home_house
+    homes = {
+        int(h)
+        for (h,) in conn.execute(
+            "SELECT coalesce((s.value #>> '{}')::int, %s) FROM app_user u"
+            " LEFT JOIN user_setting s ON s.user_id = u.user_id AND s.key = 'home_house'"
+            " WHERE NOT u.disabled",
+            (default,),
+        ).fetchall()
+    }
+    return sorted(homes) or [default]
 
 
 def load_houses(conn: psycopg.Connection) -> dict[int, tuple[House, str]]:
@@ -320,45 +341,68 @@ def generation_due(conn: psycopg.Connection, house_id: int) -> bool:
     return row is None or row[0] is None or snap > row[0]
 
 
+ALL_PROFILE_TIERS = ("A", "B", "C")  # the tiers of the most permissive profile
+
+
 def run_house(
     conn: psycopg.Connection, house_id: int, now: datetime | None = None
 ) -> dict[str, Any]:
-    """Regenerate the opportunities of one house; returns timings and counts."""
+    """Regenerate the opportunities of one house; returns timings and counts.
+
+    P09B: once for every home house in use that reaches `house_id`, and for each risk
+    profile, without a budget. Vendor flips do not depend on the profile and are stored
+    once (`profile` NULL); the API selects and sizes the rows per user."""
     t0 = time.perf_counter()
     now = now or datetime.now(UTC)
-    settings = load_settings(conn)
     houses = load_houses(conn)
-    home = settings.home_house
     bw = blackwater(houses)
+    homes = [h for h in home_houses(conn) if house_id in reachable(h, bw)]
     snap = newest_snapshot(conn, house_id)
     detail: dict[str, Any] = {"house": house_id, "snapshot_ts": snap.isoformat() if snap else None}
     if snap is None:
         return detail
     data: dict[int, HouseData] = {}
-    if house_id in reachable(home, bw):
+    loader = replace(StrategySettings(), tiers=ALL_PROFILE_TIERS)
+    for home in homes:
         for h in reachable(home, bw):
-            if h not in houses:
+            if h not in houses or h in data:
                 continue
             hd = HouseData(houses[h][0], books=load_books(conn, h))
-            hd.stats, hd.cycles = load_stats(conn, hd.house, settings, now)
-            if h == home:
-                hd.effects = load_effects(conn, h, [s for s, c in hd.cycles.items() if c.tradable])
+            hd.stats, hd.cycles = load_stats(conn, hd.house, loader, now)
             data[h] = hd
+        if home in data and not data[home].effects:
+            data[home].effects = load_effects(
+                conn, home, [s for s, c in data[home].cycles.items() if c.tradable]
+            )
     skus: set[int] = set()
     for hd in data.values():
         skus.update(hd.books)
     items = load_items(conn, skus)
     t_load = time.perf_counter()
-    res = generate(house_id, home=home, bw=bw, data=data, items=items, settings=settings, now=now)
+    found: dict[tuple[str | None, str, int, int, int], st.Opportunity] = {}
+    rejects: Counter[str] = Counter()
+    emitted: dict[str, Counter[str]] = {}
+    for home in homes:
+        for profile, settings in profile_settings(conn, home).items():
+            res = generate(
+                house_id, home=home, bw=bw, data=data, items=items, settings=settings, now=now
+            )
+            if profile == "balanced":
+                rejects.update(res.rejects)
+            for o in res.opportunities:
+                p = None if o.strategy == "vendor" else profile
+                found.setdefault((p, o.strategy, o.buy_house, o.sell_house, o.sku_id), o)
+                emitted.setdefault(profile, Counter())[o.strategy] += 1
+    opps = [(k[0], o) for k, o in found.items()]
     t_gen = time.perf_counter()
-    write(conn, house_id, snap, now, res.opportunities)
+    write(conn, house_id, snap, now, opps)
     t_write = time.perf_counter()
-    by = Counter(o.strategy for o in res.opportunities)
     detail.update(
         {
-            "profile": settings.profile,
-            "emitted": dict(by),
-            "rejects": dict(res.rejects.most_common(12)),
+            "homes": homes,
+            "rows": len(opps),
+            "emitted": {p: dict(c) for p, c in emitted.items()},
+            "rejects": dict(rejects.most_common(12)),
             "seconds": {
                 "load": round(t_load - t0, 2),
                 "generate": round(t_gen - t_load, 2),
@@ -374,9 +418,10 @@ def write(
     house_id: int,
     snapshot_ts: datetime,
     now: datetime,
-    opps: list[st.Opportunity],
+    opps: list[tuple[str | None, st.Opportunity]],
 ) -> None:
-    """Mark the house's previous set inactive and insert the new one, in one transaction."""
+    """Mark the house's previous set inactive and insert the new one, in one transaction.
+    `opps`: (profile or None, opportunity)."""
     with conn.transaction():
         conn.execute(
             "UPDATE opportunity SET active = false WHERE active AND strategy <> 'craft'"
@@ -388,8 +433,9 @@ def write(
                 cur.executemany(
                     "INSERT INTO opportunity (generated_at, snapshot_ts, strategy, buy_house,"
                     " sell_house, sku_id, qty, max_buy_price, buy_cost, sell_price, exp_profit,"
-                    " cons_profit, roi, days_to_sell, confidence, score, details)"
-                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    " cons_profit, roi, days_to_sell, confidence, score, details, profile)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+                    " %s)",
                     [
                         (
                             now,
@@ -409,8 +455,9 @@ def write(
                             o.confidence,
                             o.score,
                             Jsonb(o.details),
+                            profile,
                         )
-                        for o in opps
+                        for profile, o in opps
                     ],
                 )
 
@@ -427,6 +474,134 @@ def run_generation(
             jr.detail.update(run_house(conn, h))
 
 
+class Replanner:
+    """Re-plans stored opportunities with other settings or a capped buy cost (the
+    allocator, spec 07 section 6, and the per-user sizing, P09B). Books, statistics and
+    item data are loaded once per call of `prefetch` (or lazily per sku), not per plan."""
+
+    def __init__(self, conn: psycopg.Connection, now: datetime | None = None) -> None:
+        self.conn = conn
+        self.now = now or datetime.now(UTC)
+        self.houses = load_houses(conn)
+        self._books: dict[tuple[int, int], Book] = {}
+        self._stats: dict[tuple[int, int], SellStats] = {}
+        self._cycles: dict[tuple[int, int], Cycle] = {}
+        self._effects: dict[tuple[int, int], list[float] | None] = {}
+        self._items: dict[int, ItemInfo | None] = {}
+        self._loaded: set[tuple[str, int, int]] = set()
+
+    def prefetch(self, opps: list[st.Opportunity]) -> None:
+        books: dict[int, set[int]] = {}
+        stats: dict[int, set[int]] = {}
+        for o in opps:
+            if o.strategy == "craft":
+                continue
+            books.setdefault(o.buy_house, set()).add(o.sku_id)
+            if o.strategy == "route":
+                books.setdefault(o.sell_house, set()).add(o.sku_id)
+            if o.strategy != "vendor":
+                stats.setdefault(o.sell_house, set()).add(o.sku_id)
+        for h, skus in books.items():
+            self._load_books(h, skus)
+        for h, skus in stats.items():
+            self._load_stats(h, skus)
+        self._load_items({o.sku_id for o in opps})
+
+    def _load_books(self, h: int, skus: set[int]) -> None:
+        want = sorted(s for s in skus if ("b", h, s) not in self._loaded)
+        if not want:
+            return
+        got = load_books(self.conn, h, want)
+        for s in want:
+            self._books[(h, s)] = got.get(s, [])
+            self._loaded.add(("b", h, s))
+
+    def _load_stats(self, h: int, skus: set[int]) -> None:
+        want = sorted(s for s in skus if ("s", h, s) not in self._loaded)
+        if not want or h not in self.houses:
+            return
+        loader = replace(StrategySettings(), tiers=ALL_PROFILE_TIERS)
+        stats, cycles = load_stats(self.conn, self.houses[h][0], loader, self.now, want)
+        for s in want:
+            self._loaded.add(("s", h, s))
+            if s in stats:
+                self._stats[(h, s)] = stats[s]
+            if s in cycles:
+                self._cycles[(h, s)] = cycles[s]
+
+    def _load_items(self, skus: set[int]) -> None:
+        want = {s for s in skus if s not in self._items}
+        if want:
+            got = load_items(self.conn, want)
+            for s in want:
+                self._items[s] = got.get(s)
+
+    def _effect(self, h: int, sku: int) -> list[float] | None:
+        if (h, sku) not in self._effects:
+            self._effects[(h, sku)] = load_effects(self.conn, h, [sku]).get(sku)
+        return self._effects[(h, sku)]
+
+    def replan(
+        self, o: st.Opportunity, max_cost: int | None, settings: StrategySettings
+    ) -> st.Opportunity | None:
+        """The same opportunity planned with `settings` and the buy cost capped at
+        `max_cost` (None: no extra cap), or None when that plan is not emitted."""
+        if o.buy_house not in self.houses or o.sell_house not in self.houses:
+            return None
+        if o.strategy == "craft":
+            return None
+        sku = o.sku_id
+        buy_h, sell_h = self.houses[o.buy_house][0], self.houses[o.sell_house][0]
+        self._load_books(o.buy_house, {sku})
+        self._load_items({sku})
+        buy_book = self._books[(o.buy_house, sku)]
+        info = self._items[sku]
+        vs = info.vendor_sell if info else None
+        kw: dict[str, Any] = {} if max_cost is None else {"max_cost": max_cost}
+        r: st.Opportunity | Reject
+        if o.strategy == "vendor":
+            r = st.vendor(
+                sku, buy_book, buy_h, vs, info.bonus_key if info else None, settings, **kw
+            )
+            return None if isinstance(r, Reject) else r
+        self._load_stats(o.sell_house, {sku})
+        stats = self._stats.get((o.sell_house, sku))
+        if stats is None or eligible(stats, settings) is not None:
+            return None
+        if o.strategy == "dip":
+            r = st.dip(sku, buy_book, stats, buy_h, vs, settings, **kw)
+        elif o.strategy == "route":
+            self._load_books(o.sell_house, {sku})
+            sell_book = self._books[(o.sell_house, sku)]
+            r = st.route(sku, buy_book, buy_h, sell_book, stats, sell_h, vs, settings, **kw)
+        elif o.strategy == "cycle" and (o.sell_house, sku) in self._cycles:
+            c = self._cycles[(o.sell_house, sku)]
+            r = st.cycle(
+                sku,
+                buy_book,
+                stats,
+                buy_h,
+                vs,
+                settings,
+                now=self.now,
+                kind=c.kind,
+                tradable=c.tradable,
+                buy_start=c.buy_start,
+                sell_start=c.sell_start,
+                effect=self._effect(o.buy_house, sku),
+                level=c.level,
+                **kw,
+            )
+        else:
+            return None
+        if isinstance(r, Reject):
+            return None
+        for k in ("sell_window",):
+            if k in o.details and k not in r.details:
+                r.details[k] = o.details[k]
+        return r
+
+
 def replan(
     conn: psycopg.Connection,
     o: st.Opportunity,
@@ -436,57 +611,7 @@ def replan(
 ) -> st.Opportunity | None:
     """The same opportunity with the buy cost capped at `max_cost` (allocator, spec 07
     section 6), or None when the smaller plan no longer meets the emission rules."""
-    now = now or datetime.now(UTC)
-    houses = load_houses(conn)
-    if o.buy_house not in houses or o.sell_house not in houses:
-        return None
-    sku = o.sku_id
-    buy_h, sell_h = houses[o.buy_house][0], houses[o.sell_house][0]
-    buy_book = load_books(conn, o.buy_house, [sku]).get(sku, [])
-    info = load_items(conn, {sku}).get(sku)
-    vs = info.vendor_sell if info else None
-    r: st.Opportunity | Reject
-    if o.strategy == "vendor":
-        r = st.vendor(
-            sku, buy_book, buy_h, vs, info.bonus_key if info else None, settings, max_cost=max_cost
-        )
-        return None if isinstance(r, Reject) else r
-    stats, cycles = load_stats(conn, sell_h, settings, now, [sku])
-    if sku not in stats:
-        return None
-    if o.strategy == "dip":
-        r = st.dip(sku, buy_book, stats[sku], buy_h, vs, settings, max_cost=max_cost)
-    elif o.strategy == "route":
-        sell_book = load_books(conn, o.sell_house, [sku]).get(sku, [])
-        r = st.route(
-            sku, buy_book, buy_h, sell_book, stats[sku], sell_h, vs, settings, max_cost=max_cost
-        )
-    elif o.strategy == "cycle" and sku in cycles:
-        c = cycles[sku]
-        r = st.cycle(
-            sku,
-            buy_book,
-            stats[sku],
-            buy_h,
-            vs,
-            settings,
-            now=now,
-            kind=c.kind,
-            tradable=c.tradable,
-            buy_start=c.buy_start,
-            sell_start=c.sell_start,
-            effect=load_effects(conn, o.buy_house, [sku]).get(sku),
-            level=c.level,
-            max_cost=max_cost,
-        )
-    else:
-        return None
-    if isinstance(r, Reject):
-        return None
-    for k in ("sell_window",):
-        if k in o.details and k not in r.details:
-            r.details[k] = o.details[k]
-    return r
+    return Replanner(conn, now).replan(o, max_cost, settings)
 
 
 def prune(conn: psycopg.Connection, now: datetime) -> int:

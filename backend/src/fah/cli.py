@@ -365,11 +365,11 @@ def _cmd_crafting(args: argparse.Namespace) -> int:
 
     settings = load_settings()
     with connect(settings) as conn:
-        h = args.house or generate.load_settings(conn).home_house
-        with job(conn, "crafting") as jr:
-            jr.detail = {"house": h}
-            jr.detail.update(craft_job.run_house(conn, h))
-    print(json.dumps(jr.detail, default=str))
+        for h in (args.house,) if args.house else tuple(generate.home_houses(conn)):
+            with job(conn, "crafting") as jr:
+                jr.detail = {"house": h}
+                jr.detail.update(craft_job.run_house(conn, h))
+            print(json.dumps(jr.detail, default=str))
     return 0
 
 

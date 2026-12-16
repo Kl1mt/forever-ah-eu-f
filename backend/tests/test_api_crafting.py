@@ -72,18 +72,20 @@ def test_recipe_table(ctx: tuple[TestClient, psycopg.Connection]) -> None:
     assert d["rows"][0]["recipe_id"] == RECIPE  # by total profit
     assert [r["recipe_id"] for r in _get(c, "/api/crafting?profitable=true")["rows"]] == [RECIPE]
     assert _get(c, "/api/crafting?mine=true")["rows"] == []
-    setting(db, "characters", [{"name": "A", "house_id": 111, "professions": [{"id": 164}]}])
-    assert len(_get(c, "/api/crafting?mine=true")["rows"]) == 2
-    assert len(_get(c, "/api/crafting?profession=171")["rows"]) == 0
-    assert [r["recipe_id"] for r in _get(c, "/api/crafting?q=smelt")["rows"]] == [SUB_RECIPE]
-    assert [r["recipe_id"] for r in _get(c, "/api/crafting?min_sold=10")["rows"]] == [RECIPE]
-    _get(c, "/api/crafting?house=999", 400)
-    # today's prices: the no-market smelt recipe now has a profit and counts as profitable
+    # today's prices: the no-market smelt recipe has a profit and counts as profitable
     today = _get(c, "/api/crafting?basis=today&profitable=true")["rows"]
     assert [(r["recipe_id"], r["today_price"], r["today_profit"]) for r in today] == [
         (RECIPE, 599, 220),
         (SUB_RECIPE, 99, 35),
     ]
+    setting(db, "characters", [{"name": "A", "house_id": 111, "professions": [{"id": 164}]}])
+    assert _get(c, "/api/crafting")["rows"] == []  # the user's own run has not run yet
+    craft_job.run_house(db, 111, NOW)
+    assert len(_get(c, "/api/crafting?mine=true")["rows"]) == 2
+    assert len(_get(c, "/api/crafting?profession=171")["rows"]) == 0
+    assert [r["recipe_id"] for r in _get(c, "/api/crafting?q=smelt")["rows"]] == [SUB_RECIPE]
+    assert [r["recipe_id"] for r in _get(c, "/api/crafting?min_sold=10")["rows"]] == [RECIPE]
+    _get(c, "/api/crafting?house=999", 400)
     assert rows[SUB_RECIPE]["today_revenue"] == 95
     _get(c, "/api/crafting?basis=week", 422)
 
@@ -168,6 +170,7 @@ def test_skill_on_table_and_detail(ctx: tuple[TestClient, psycopg.Connection]) -
     assert rows[SUB_RECIPE]["required_skill"] is None
     smith = {"name": "A", "house_id": 111, "professions": [{"id": 164, "skill": 270}]}
     setting(db, "characters", [smith])
+    craft_job.run_house(db, 111, NOW)
     rows = {r["recipe_id"]: r for r in _get(c, "/api/crafting")["rows"]}
     assert rows[RECIPE]["able"] is False and rows[SUB_RECIPE]["able"] is True
     assert [r["recipe_id"] for r in _get(c, "/api/crafting?mine=true")["rows"]] == [SUB_RECIPE]

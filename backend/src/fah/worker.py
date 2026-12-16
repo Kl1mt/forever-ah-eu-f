@@ -179,8 +179,8 @@ class Worker:
                                 log.exception("opportunity generation failed")
                         if not self.stop.is_set():
                             try:
-                                home = generate.load_settings(conn).home_house
-                                craft_job.run_crafting(conn, home)
+                                for home in generate.home_houses(conn):
+                                    craft_job.run_crafting(conn, home)
                             except Exception:  # recorded in job_run; the cycle goes on
                                 log.exception("crafting calculation failed")
                         if not self.stop.is_set() and maintenance.daily_due(

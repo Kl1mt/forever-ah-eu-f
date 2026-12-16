@@ -28,10 +28,6 @@ _ITEM = (
 )
 
 
-def _mine(conn: psycopg.Connection, user_id: int) -> dict[int, int | None]:
-    return craft_job.load_craft_settings(conn, user_id).professions
-
-
 def _able(rows: list[dict[str, Any]], cs: craft_job.CraftSettings) -> list[dict[str, Any]]:
     """Add `able` to rows with `profession_id` and `required_skill` (spec 08 section 2b)."""
     for row in rows:
@@ -65,9 +61,10 @@ def crafting(
     `profitable` and sorts by the estimate at today's lowest listing (spec 08 section 3a)
     instead of the history-based figures."""
     h = _house(request, conn, house)
-    where = ["c.house_id = %s"]
-    args: list[Any] = [h]
     cs = craft_job.load_craft_settings(conn, _uid(request))
+    owner = craft_job.craft_owner(cs, _uid(request))
+    where = ["c.house_id = %s", "c.user_id = %s"]
+    args: list[Any] = [h, owner]
     mine_ids = cs.professions
     if profession is not None:
         where.append("r.profession_id = %s")
@@ -181,6 +178,8 @@ def recipe_detail(
     """One recipe on one house: product, reagents with sources and the make-or-buy
     comparison, cost curve, shopping list, recipe-item payback."""
     h = _house(request, conn, house)
+    cs = craft_job.load_craft_settings(conn, _uid(request))
+    owner = craft_job.craft_owner(cs, _uid(request))
     with conn.cursor(row_factory=dict_row) as cur:
         r = cur.execute(
             "SELECT r.recipe_id, r.name, r.profession_id, p.name AS profession, r.tier,"
@@ -199,14 +198,15 @@ def recipe_detail(
         calc = cur.execute(
             "SELECT computed_at, cost_one, revenue_one, profit_one, best_qty, profit_total,"
             " profit_per_day, complete, details FROM craft_calc"
-            " WHERE house_id = %s AND recipe_id = %s",
-            (h, recipe_id),
+            " WHERE house_id = %s AND recipe_id = %s AND user_id = %s",
+            (h, recipe_id, owner),
         ).fetchone()
         opp = cur.execute(
             "SELECT opp_id, qty, buy_cost, sell_price, exp_profit, cons_profit, roi,"
             " days_to_sell, confidence, score FROM opportunity"
-            " WHERE active AND strategy = 'craft' AND recipe_id = %s AND buy_house = %s",
-            (recipe_id, h),
+            " WHERE active AND strategy = 'craft' AND recipe_id = %s AND buy_house = %s"
+            " AND user_id = %s",
+            (recipe_id, h, owner),
         ).fetchone()
         makers = cur.execute(
             "SELECT r.crafted_item_id AS item_id, r.recipe_id, r.name, p.name AS profession"
@@ -240,10 +240,8 @@ def recipe_detail(
             "calc": calc,
             "opportunity": opp,
             "payback": payback(conn, r["name"], h, calc["profit_one"] if calc else None),
-            "mine": r["profession_id"] in _mine(conn, _uid(request)),
-            "able": craft_job.load_craft_settings(conn, _uid(request)).able_for(
-                int(r["profession_id"]), r["required_skill"]
-            ),
+            "mine": r["profession_id"] in cs.professions,
+            "able": cs.able_for(int(r["profession_id"]), r["required_skill"]),
         }
     )
 
@@ -255,6 +253,7 @@ def item_recipes(
     """Recipes that make the item and recipes that use it, with their numbers on the
     house (Item page, spec 08 section 5)."""
     h = _house(request, conn, house)
+    owner = craft_job.craft_owner(craft_job.load_craft_settings(conn, _uid(request)), _uid(request))
     sql = (
         "SELECT r.recipe_id, r.name, p.name AS profession, r.profession_id,"  # noqa: S608
         " r.crafted_item_id, {qty}, c.cost_one, c.profit_one, c.best_qty, c.profit_total,"
@@ -264,13 +263,14 @@ def item_recipes(
         " {join}"
         " LEFT JOIN item i ON i.item_id = r.crafted_item_id"
         " LEFT JOIN craft_calc c ON c.recipe_id = r.recipe_id AND c.house_id = %s"
+        " AND c.user_id = %s"
         " WHERE r.status = 'ok' AND {where} ORDER BY c.profit_total DESC NULLS LAST, r.name"
         " LIMIT 200"
     )
     with conn.cursor(row_factory=dict_row) as cur:
         made_by = cur.execute(
             sql.format(qty="NULL::int AS qty", join="", where="r.crafted_item_id = %s"),
-            (h, item_id),
+            (h, owner, item_id),
         ).fetchall()
         used_in = cur.execute(
             sql.format(
@@ -278,7 +278,7 @@ def item_recipes(
                 join="JOIN recipe_reagent g ON g.recipe_id = r.recipe_id",
                 where="g.item_id = %s",
             ),
-            (h, item_id),
+            (h, owner, item_id),
         ).fetchall()
     return JSON(
         {
@@ -286,12 +286,14 @@ def item_recipes(
             "item_id": item_id,
             "made_by": made_by,
             "used_in": used_in,
-            "teaches": teaches(conn, item_id, h),
+            "teaches": teaches(conn, item_id, h, owner),
         }
     )
 
 
-def teaches(conn: psycopg.Connection, item_id: int, house: int) -> list[dict[str, Any]]:
+def teaches(
+    conn: psycopg.Connection, item_id: int, house: int, owner: int = craft_job.SHARED
+) -> list[dict[str, Any]]:
     """For a recipe item (class Recipe, `<Prefix>: <recipe name>`): the recipes it teaches,
     its lowest price on the house and the crafts it takes to pay it back (spec 08
     section 5)."""
@@ -312,8 +314,9 @@ def teaches(conn: psycopg.Connection, item_id: int, house: int) -> list[dict[str
             "SELECT r.recipe_id, r.name, p.name AS profession, c.profit_one"
             " FROM recipe r JOIN profession p USING (profession_id)"
             " LEFT JOIN craft_calc c ON c.recipe_id = r.recipe_id AND c.house_id = %s"
+            " AND c.user_id = %s"
             " WHERE r.status = 'ok' AND r.name = %s ORDER BY r.recipe_id",
-            (house, rest),
+            (house, owner, rest),
         ).fetchall()
     price = it["min_price"]
     for r in rows:
