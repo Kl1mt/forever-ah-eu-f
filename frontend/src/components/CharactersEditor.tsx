@@ -53,7 +53,7 @@ export function CharactersEditor({
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor={`char-${i}-house`}>House</Label>
-              <NativeSelect id={`char-${i}-house`} value={c.house_id} onChange={(e) => set(i, { ...c, house_id: Number(e.target.value) })}>
+              <NativeSelect id={`char-${i}-house`} className="w-36" value={c.house_id} onChange={(e) => set(i, { ...c, house_id: Number(e.target.value) })}>
                 {houses.map((h) => (
                   <option key={h} value={h}>
                     {HOUSE_NAMES[h] ?? h}
@@ -70,6 +70,7 @@ export function CharactersEditor({
               <div key={k} className="flex flex-wrap items-center gap-2">
                 <NativeSelect
                   aria-label="Profession"
+                  className="w-48"
                   value={p.id}
                   onChange={(e) => set(i, { ...c, professions: c.professions.map((x, m) => (m === k ? { ...x, id: Number(e.target.value) } : x)) })}
                 >

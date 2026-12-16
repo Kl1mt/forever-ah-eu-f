@@ -116,14 +116,14 @@ function curveOption(curve: [number, number | null, number | null, number | null
     legend: { data: ['Cost', 'Revenue', 'Profit'] },
     xAxis: { type: 'value', name: 'crafts', nameLocation: 'middle', nameGap: 24, minInterval: 1, min: 1 },
     yAxis: { type: 'value', axisLabel: { formatter: (v: number) => `${v.toLocaleString('en-US')}g` } },
-    grid: { bottom: 28 },
+    grid: { top: 48, right: 40, bottom: 28 },
     series: [
       series('Cost', 1),
       series('Revenue', 2),
       series('Profit', 3, {
         lineStyle: { width: 3 },
         markLine: best
-          ? { symbol: 'none', label: { formatter: `best ${best}` }, lineStyle: { type: 'dashed', color: '#9aa3b2' }, data: [{ xAxis: best }] }
+          ? { symbol: 'none', label: { formatter: `best ${best}`, position: 'end', color: '#9aa3b2' }, lineStyle: { type: 'dashed', color: '#9aa3b2' }, data: [{ xAxis: best }] }
           : undefined,
       }),
     ],
