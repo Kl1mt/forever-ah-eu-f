@@ -82,7 +82,7 @@ Updated by every session. Newest notes at the top of each section.
 | D1 time-left buckets and durations | first live transition only (cloud session, 20:04 to 21:04 UTC 2026-12-15, all six streams): 0 anomalies, no new auction first seen as SHORT. The gate needs three days of VPS data (task 11) | 0 of 201,107 new auctions without a feasible duration; first time_left LONG 59%, MEDIUM 24%, VERY_LONG 17% |
 | D2 cheapest first | C1 passed in game; first live transition: no violation. Gate on VPS data pending | 0 of 1,096 commodity partial fills behind a cheaper untouched survivor |
 | D3 commodity or not | none in both streams (P03, 18:04 UTC 2026-12-15, all houses); runs daily in maintenance (`diagnostic` name `D3`) | 0 of 7,805 item ids |
-| D4 snapshot cadence | hourly at :03 for five hours (11:03 to 15:03 UTC 2026-12-15); a 20-s poll of all six streams from 13:51 to 15:51 saw nothing between rebuilds, and new snapshots were downloadable 2 to 25 s after `Last-Modified`. Still open: does the minute drift (:19 seen 2026-11-14)? The worker's own snapshot table answers this over days | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
+| D4 snapshot cadence | hourly at :03 for five hours (11:03 to 15:03 UTC 2026-12-15); a 20-s poll of all six streams from 13:51 to 15:51 saw nothing between rebuilds, and new snapshots were downloadable 2 to 25 s after `Last-Modified`. The minute drifts: after the 2026-12-16 maintenance gap it moved from :03-:04 to :02:30. Weekly maintenance skips snapshots (gap 01:03 to 04:02 UTC on Wednesday 2026-12-16, FACTS.md section 2) | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
 
 ## How to run
 
@@ -188,6 +188,8 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, snapshot gap investigated (no phase).** Three-hour gap in all six streams on Wednesday 2026-12-16: last snapshot 01:03 UTC, next 04:02 UTC. The worker ran normally (20 to 50 `poll` jobs an hour, all `ok`, every stream answered 304 Not Modified, no errors, no restart; daily maintenance at 04:01 UTC took 2.9 s). Blizzard published nothing during that time; their page listed WoW Forever EU maintenance 16/12/2026 03:00 to 04:00 (time zone not shown). Missed snapshots cannot be fetched later. Consequences for later phases: (1) expect a gap of about 2 to 3 hours every Wednesday morning; (2) the flows computed across a gap cover the whole gap (here 3 h), so P07 sales rates and hour-of-week bins must weight by the real interval (`snapshot.ts - prev_ts`), not treat it as one hour, and must not read the missing hours as zero sales; (3) after maintenance the publishing minute can move (:03 to :02:30 here); `next_poll_at` already follows the newest snapshot.
 
 - **2026-12-15, P06 (done).**
   **VPS check 2026-12-16 (user):** deployed; three items the user knows opened on the
