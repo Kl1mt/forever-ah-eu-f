@@ -49,8 +49,16 @@ def require_session(request: Request) -> users.User:
     uid, fp = got
     with st.pool.connection() as conn:
         user = users.get_user(conn, uid)
-    if user is None or user.disabled or not auth.SessionCodec.matches(fp, user.password_hash):
-        raise ApiError(401, "not logged in")
+        if user is None or user.disabled or not auth.SessionCodec.matches(fp, user.password_hash):
+            raise ApiError(401, "not logged in")
+        users.touch_seen(conn, uid)
+    wait = st.rate.hit(uid)
+    if not wait and request.method in auth.UNSAFE_METHODS:
+        wait = st.write_rate.hit(uid)
+    if wait:
+        raise ApiError(
+            429, "too many requests; try again shortly", headers={"Retry-After": str(wait)}
+        )
     request.state.user = user
     return user
 
@@ -312,10 +320,12 @@ async def put_settings(request: Request, conn: Conn) -> Response:
     users.write_settings(conn, uid, values)
     settings = users.read_settings(conn, uid, houses_)
     recalculated = False
-    if craft_job.RECALC_KEYS & values.keys() and uid == users.generation_user_id(conn):
+    if (
+        craft_job.RECALC_KEYS & values.keys()
+        and conn.execute("SELECT 1 FROM recipe WHERE status = 'ok' LIMIT 1").fetchone()
+    ):
         # Recipes otherwise wait for the next snapshot (up to an hour) to see the change.
-        # Until crafting runs per user (P09B task 5) only the admin's settings drive it.
-        craft_job.run_crafting(conn, settings["home_house"], force=True)
+        craft_job.run_user(conn, uid)
         recalculated = True
     return JSON(
         {

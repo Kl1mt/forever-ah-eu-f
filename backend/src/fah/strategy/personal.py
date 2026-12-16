@@ -1,0 +1,63 @@
+"""Advice per user (P09B; spec 07 section 6b).
+
+Generation stores, per house, the opportunities of every risk profile without a budget,
+and the crafting job stores craft opportunities per crafting owner with the most
+permissive profile. These pure functions pick a user's rows and size them to the user's
+budget, so that the result equals what generation with the user's own settings would
+have emitted.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterable, Set
+
+from fah.strategy.planner import EPS
+from fah.strategy.settings import StrategySettings
+from fah.strategy.strategies import Opportunity
+
+# (opportunity, max cost or None, settings) -> the re-planned opportunity or None
+Replan = Callable[[Opportunity, int | None, StrategySettings], Opportunity | None]
+
+SIZED = ("dip", "route", "cycle")  # the strategies with a position cap (spec 07 section 2)
+Key = tuple[str, int, int, int, int | None]
+
+
+def position_cap(settings: StrategySettings) -> int | None:
+    """`MAX_POSITION_PCT * budget` (spec 07 section 2 step 4); None without a budget."""
+    if not settings.budget:
+        return None
+    return math.floor(settings.max_position_pct * settings.budget + EPS)
+
+
+def craft_fits(o: Opportunity, tier: str | None, settings: StrategySettings) -> bool:
+    """A craft opportunity stored with the most permissive profile passes the user's
+    profile: the product's tier allowed, `MIN_ROI` and `MIN_PROFIT` (spec 08 section 4).
+    The return is recomputed from the integers, not read from the stored REAL."""
+    if tier is None or tier not in settings.tiers or o.buy_cost <= 0:
+        return False
+    return o.exp_profit >= settings.min_profit and o.exp_profit / o.buy_cost >= settings.min_roi
+
+
+def size(o: Opportunity, settings: StrategySettings, replan: Replan) -> Opportunity | None:
+    """The opportunity as generation with the user's budget would have emitted it: a
+    flip over the position cap is re-planned with the cap (None when that plan is not
+    emitted). Vendor flips and crafts have no position cap."""
+    cap = position_cap(settings)
+    if o.strategy not in SIZED or cap is None or o.buy_cost <= cap:
+        return o
+    return replan(o, cap, settings)
+
+
+def key(o: Opportunity, recipe_id: int | None = None) -> Key:
+    """What makes two users' rows the same deal (the counter of other plans)."""
+    return (o.strategy, o.buy_house, o.sell_house, o.sku_id, recipe_id)
+
+
+def count_others(plans: Iterable[Set[Key]]) -> dict[Key, int]:
+    """In how many of the given plans (the other active users') each key appears."""
+    out: dict[Key, int] = {}
+    for keys in plans:
+        for k in keys:
+            out[k] = out.get(k, 0) + 1
+    return out

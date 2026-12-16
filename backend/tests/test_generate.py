@@ -97,10 +97,11 @@ def _seed(db: psycopg.Connection) -> None:
             )
 
 
-def _active(db: psycopg.Connection) -> list[tuple[Any, ...]]:
+def _active(db: psycopg.Connection, profile: str = "balanced") -> list[tuple[Any, ...]]:
     return db.execute(
         "SELECT strategy, buy_house, sell_house, sku_id, qty FROM opportunity WHERE active"
-        " ORDER BY strategy, sku_id"
+        " AND (profile IS NULL OR profile = %s) ORDER BY strategy, sku_id",
+        (profile,),
     ).fetchall()
 
 
@@ -108,12 +109,18 @@ def test_generation_rules_and_replace(db: psycopg.Connection) -> None:
     _seed(db)
     assert generate.generation_due(db, 111)
     d = generate.run_house(db, 111, NOW)
-    assert d["emitted"] == {"dip": 1, "vendor": 1, "route": 1}
-    assert _active(db) == [
-        ("dip", 111, 111, 1, 60),
-        ("route", 111, 117, 6, 20),
-        ("vendor", 111, 111, 5, 10),
-    ]
+    # every profile, no budget; the vendor flip is stored once for all of them
+    assert d["homes"] == [111] and d["rows"] == 7
+    for p in ("conservative", "balanced", "aggressive"):
+        assert d["emitted"][p] == {"dip": 1, "vendor": 1, "route": 1}
+        assert _active(db, p) == [
+            ("dip", 111, 111, 1, 60),
+            ("route", 111, 117, 6, 20),
+            ("vendor", 111, 111, 5, 10),
+        ]
+    assert db.execute(
+        "SELECT count(*) FROM opportunity WHERE active AND strategy = 'vendor' AND profile IS NULL"
+    ).fetchone() == (1,)
     rej = d["rejects"]
     assert rej["dip: falling knife"] == 1
     assert rej["dip: fewer than 5 days seen"] == 1
@@ -122,44 +129,50 @@ def test_generation_rules_and_replace(db: psycopg.Connection) -> None:
     generate.run_house(db, 117, NOW)
     assert db.execute(
         "SELECT count(*) FROM opportunity WHERE active AND strategy = 'route'"
-    ).fetchone() == (1,)
+    ).fetchone() == (3,)
     # the other faction's house: nothing
     d114 = generate.run_house(db, 114, NOW)
-    assert d114["emitted"] == {}
+    assert d114["emitted"] == {} and d114["homes"] == []
     # a second run on 111 replaces its set
     n_before = db.execute("SELECT count(*) FROM opportunity").fetchone()
     generate.run_house(db, 111, NOW + timedelta(hours=1))
     assert len(_active(db)) == 3
     total = db.execute("SELECT count(*) FROM opportunity").fetchone()
-    assert n_before is not None and total is not None and total[0] == n_before[0] + 3
+    assert n_before is not None and total is not None and total[0] == n_before[0] + 7
     # the job only runs again after a newer snapshot
     with job(db, "opportunities") as jr:
         jr.detail = generate.run_house(db, 111, NOW)
     assert not generate.generation_due(db, 111)
 
 
-def test_conservative_profile_and_budget(db: psycopg.Connection) -> None:
+def test_rows_do_not_depend_on_the_budget(db: psycopg.Connection) -> None:
+    """P09B: generation ignores every user's budget; the API sizes per user."""
     _seed(db)
-    db.execute(
-        "UPDATE user_setting SET value = %s WHERE user_id = 1 AND key = 'risk_profile'",
-        (Jsonb("conservative"),),
-    )
     db.execute(
         "UPDATE user_setting SET value = %s WHERE user_id = 1 AND key = 'budget'", (Jsonb(300_000),)
     )
     generate.run_house(db, 111, NOW)
-    rows = db.execute(
-        "SELECT strategy, sku_id, qty, buy_cost FROM opportunity WHERE active ORDER BY sku_id"
-    ).fetchall()
-    # 10% of 30 g = 30,000 copper per sku: 30 x 600 + 17 x 700 = 29,900
-    dip = [r for r in rows if r[0] == "dip"]
-    assert dip == [("dip", 1, 47, 29_900)]
-    assert all(r[3] <= 30_000 for r in rows if r[0] != "vendor")
+    assert ("dip", 111, 111, 1, 60) in _active(db, "conservative")
+
+
+def test_home_houses(db: psycopg.Connection) -> None:
+    _seed(db)
+    assert generate.home_houses(db) == [111]
+    db.execute("INSERT INTO app_user (user_id, username) VALUES (2, 'h'), (3, 'off')")
+    db.execute(
+        "INSERT INTO user_setting (user_id, key, value) VALUES (2, 'home_house', '114'),"
+        " (3, 'home_house', '117')"
+    )
+    db.execute("UPDATE app_user SET disabled = true WHERE user_id = 3")
+    assert generate.home_houses(db) == [111, 114]
+    # 114 is now a home house: dip on it, routes 114 <-> Blackwater, vendor flips
+    d = generate.run_house(db, 114, NOW)
+    assert d["homes"] == [114] and d["emitted"]["balanced"] == {"vendor": 1}
 
 
 def test_prune(db: psycopg.Connection) -> None:
     _seed(db)
     generate.run_house(db, 111, NOW - timedelta(days=100))
     generate.run_house(db, 111, NOW)
-    assert generate.prune(db, NOW) == 3
+    assert generate.prune(db, NOW) == 7
     assert len(_active(db)) == 3

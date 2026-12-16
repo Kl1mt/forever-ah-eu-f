@@ -71,6 +71,31 @@ The options below are kept for reference only.
 
 The app has its own login (spec 09). Caddy adds security headers and rate-limits `/api/login`.
 
+**Several users (P09B).** The owner shares the app's Tailscale machine with each user
+(Tailscale admin console, "Share"); accounts are created in the Users page or with
+`fah users add <name>`. What the app already does for a later public address: session
+cookies `Secure`, `HttpOnly`, `SameSite=Lax`; a CSRF check on every state-changing API
+request (the `X-Requested-With: fah` header and an `Origin`/`Host` match, spec 09
+section 1); rate limits per user (600 requests a minute, 60 of them writes) on top of
+the login lockout per address and per username and Caddy's login limit; passwords of 12
+characters or more; no sign-up.
+
+**Moving to a public domain (a later phase, not done).** In this order:
+
+1. Backups first (P13): a tested restore of the database and `.env` off the VPS.
+2. DNS: an A (and AAAA) record of the chosen name to the VPS; low TTL during the move.
+3. Caddy: `SITE_ADDRESS=<name>`, publish 80 and 443 on the public interface so Caddy
+   gets a Let's Encrypt certificate and redirects HTTP to HTTPS; keep the security
+   headers, add `Strict-Transport-Security` once HTTPS works. Caddy must keep passing the
+   client's `Host` to the API unchanged (its default), or the CSRF origin check refuses
+   every write. `X-Real-IP` must come from Caddy's own view of the client (no trusted
+   proxies in front), since the lockout keys on it.
+4. Firewall: `ufw allow 80,443/tcp` only; SSH stays on Tailscale; the API, PostgreSQL
+   and the worker stay unpublished.
+5. Reconsider two-factor login (decision 3 of P09B) and a stricter login limit; rotate
+   `SESSION_SECRET` (ends every session) and have every user change their password.
+6. Re-run the security checklist (section 8) against the public address.
+
 ## 4. Backups
 
 Daily job: `pg_dump` in custom format of everything except `book_level` and the oldest
@@ -130,7 +155,8 @@ values in its environment. Never ask the user to paste a secret into the chat.
 ## 8. Security checklist (verified in P13)
 
 - No secret in the repository, the images or the logs. `.env` is mode 600.
-- Session cookie flags as in spec 09; login rate limit; argon2 hash.
+- Session cookie flags as in spec 09; login rate limit; argon2 hash; CSRF header and
+  origin check on writes; rate limits per user (P09B).
 - No port open to the internet (`ufw status`: only `tailscale0` allowed); no Docker port
   published on `0.0.0.0`; SSH by key only (the user confirms); Tailscale key expiry is
   off for the server.

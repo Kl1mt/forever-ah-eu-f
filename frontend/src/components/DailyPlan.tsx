@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
-import { CopyShoppingList, OpportunityPlan, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
+import { CopyShoppingList, OpportunityPlan, OthersBadge, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -32,6 +32,7 @@ const buyColumns: ColumnDef<Opportunity, unknown>[] = [
               resized
             </Badge>
           )}
+          <OthersBadge n={o.others} />
         </span>
       </div>
     ),
@@ -60,13 +61,14 @@ const craftColumns: ColumnDef<Opportunity, unknown>[] = [
           <span>{o.details.recipe ?? itemLabel(o)}</span>
         )}
         <ItemLink skuId={o.sku_id} name={o.name ?? `item ${o.item_id}`} quality={o.quality} icon={o.icon} className="max-w-64 text-xs" />
-        {o.replanned && (
-          <span>
+        <span className="flex flex-wrap gap-1">
+          {o.replanned && (
             <Badge variant="warn" title="Re-planned with a smaller quantity to fit the budget">
               resized
             </Badge>
-          </span>
-        )}
+          )}
+          <OthersBadge n={o.others} />
+        </span>
       </div>
     ),
   },

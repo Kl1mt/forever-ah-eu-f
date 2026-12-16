@@ -17,7 +17,8 @@ Shared: `MIN_PROFIT` 10,000 (1 g) per opportunity of the kinds `dip`, `route`, `
 and `craft`; `VENDOR_MIN_PROFIT` 2,000 for `vendor` (no selling risk, so a lower bar);
 `MARKET_SHARE` 0.2; `HORIZON_DAYS` 2; `STALE_FILL` 0.6; `MAX_DAYS_TO_SELL` 7;
 `FALLING_KNIFE` -0.06 per day; `UNDERCUT` 1 copper; `HOLD_RATE` 0.005 per day (spec 05);
-`budget` in copper; `home_house` (default 111). All are rows in `setting`.
+`budget` in copper; `home_house` (default 111). All are rows in `setting`; since P09B the
+user keys (`home_house`, `risk_profile`, `budget`) are per user (section 6b).
 
 Arithmetic conventions for this spec and spec 08:
 
@@ -191,13 +192,53 @@ skips a sku already taken, so the next-best house's opportunity for it can only 
 when the first did not fit. The class rule reads "after taking it, the class holds at
 most `floor(0.5 * budget)`"; the room for a re-plan is the smaller of the remaining
 budget and the class's remaining room. Vendor flips count against the budget like any
-buy. A budget of 0 (the Settings default) means "not set": generation applies no
-per-sku cap and the plan asks for a budget.
+buy. A budget of 0 (the Settings default) means "not set": no per-sku cap applies and
+the plan asks for a budget.
+
+## 6b. Several users (P09B)
+
+`setting` holds installation-wide strategy overrides; each user's `home_house`,
+`risk_profile` and `budget` are in `user_setting` (spec 02 section 5). Market data is
+shared, so generation runs once per house, not once per user:
+
+1. **Generation** (section 7) runs for every home house in use (the home houses of the
+   enabled users; the default 111 when there are none) and, for each, with each of the
+   three risk profiles and **no budget**. Rows carry `profile`; a vendor flip does not
+   depend on the profile and is stored once with `profile` NULL.
+2. **Selection** (the API, per request): the user's rows are the active flips of the
+   user's profile (and the vendor flips) whose buy and sell houses are both reachable
+   from the user's home house (home and Blackwater), plus the user's crafts (spec 08
+   section 4).
+3. **Sizing**: a dip, route or cycle row whose `buy_cost` exceeds the user's position cap
+   `floor(MAX_POSITION_PCT * budget)` is re-planned with the user's settings and that cap
+   (the allocator's re-plan path); a row whose re-plan is not emitted is dropped. Vendor
+   flips and crafts have no position cap. Without a budget nothing is sized.
+4. The allocator (section 6) runs on the sized rows with the user's budget.
+
+A sized row equals what generation with the user's own settings (budget included) emits:
+generation caps `n` at the largest count whose cost fits the cap, and when the uncapped
+cost already fits, the cap does not change `n`. Tests: the section 2 example for every
+profile and budgets from 50,000 to 1,000,000 (`tests/test_personal.py`).
+
+Why not one run with the most permissive profile, filtered per user (the first design):
+the limit price `proceeds(s_fair) * 10000 // (10000 + roi_bps)` depends on `MIN_ROI`, so
+the aggressive run buys units a stricter user must not. Example: book 600x10, 700x15,
+850x40, 1000x200, the section 2 statistics at tier A: aggressive limit 879 gives 40 units
+(the `n_cap`), balanced limit 826 gives 25. The aggressive row's return passes 0.15, but
+with the wrong quantity, and no filter recovers the balanced plan.
+
+**Counter of other plans.** Each row the API returns carries `others`: the number of
+other **active** users whose current plan (section 6, after sizing) contains the same
+deal, keyed by (strategy, buy house, sell house, sku, recipe). Active: enabled, seen in
+the last 7 days (`app_user.last_seen_at`) and a budget set. No names are shown. Plans
+of other users are cached in the API process until the active opportunities or that
+user's settings change, at most 15 minutes.
 
 ## 7. When opportunities are generated
 
 After every processed snapshot of a house: regenerate the opportunities whose buy or sell
-house is that house. Mark the previous set inactive in the same transaction. The page
+house is that house, for every home house in use that reaches it and every risk profile
+(section 6b). Mark the previous set inactive in the same transaction. The page
 shows the snapshot time and its age; an age of 75 minutes or more is shown as stale.
 
 ## 8. What the tool cannot do

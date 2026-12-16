@@ -7,7 +7,10 @@ import { defineConfig } from 'vite'
 // Dev and preview proxy /api and /icons to the API (`fah api`, port 8000; start it with
 // SERVE_ICONS=true for icons). In production Caddy does both (deploy/Caddyfile).
 const backend = process.env.FAH_API_URL ?? 'http://127.0.0.1:8000'
-const proxy = { '/api': backend, '/icons': backend }
+// Keep the Host header: the API compares it with Origin on state-changing requests (CSRF
+// check, spec 10), as Caddy does by default.
+const target = { target: backend, changeOrigin: false }
+const proxy = { '/api': target, '/icons': target }
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

@@ -149,7 +149,20 @@ def update_flags(
 
 
 def touch_login(conn: psycopg.Connection, user_id: int) -> None:
-    conn.execute("UPDATE app_user SET last_login_at = now() WHERE user_id = %s", (user_id,))
+    conn.execute(
+        "UPDATE app_user SET last_login_at = now(), last_seen_at = now() WHERE user_id = %s",
+        (user_id,),
+    )
+
+
+def touch_seen(conn: psycopg.Connection, user_id: int) -> None:
+    """Record that the user used the app (at most one write per hour): "active" users
+    are counted in other users' plans (spec 09)."""
+    conn.execute(
+        "UPDATE app_user SET last_seen_at = now() WHERE user_id = %s"
+        " AND (last_seen_at IS NULL OR last_seen_at < now() - interval '1 hour')",
+        (user_id,),
+    )
 
 
 def bootstrap_admin(conn: psycopg.Connection, password_hash: str, username: str) -> bool:
@@ -175,15 +188,6 @@ def bootstrap_admin(conn: psycopg.Connection, password_hash: str, username: str)
         set_password_hash(conn, uid, password_hash)
     log.info("admin account %d bootstrapped from APP_PASSWORD_HASH", uid)
     return True
-
-
-def generation_user_id(conn: psycopg.Connection) -> int | None:
-    """Whose settings the shared generation jobs use until they run per user: the first
-    enabled admin."""
-    row = conn.execute(
-        "SELECT min(user_id) FROM app_user WHERE is_admin AND NOT disabled"
-    ).fetchone()
-    return None if row is None or row[0] is None else int(row[0])
 
 
 # ---------------------------------------------------------------- settings, characters

@@ -21,6 +21,8 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     ...rest,
     headers: {
       Accept: 'application/json',
+      // Required by the API on state-changing requests (CSRF protection, spec 10)
+      'X-Requested-With': 'fah',
       ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...headers,
     },
@@ -536,6 +538,10 @@ export interface Opportunity extends ItemCols {
   details: OpportunityDetails
   /** Plan rows only: the allocator re-planned the quantity to fit. */
   replanned?: boolean
+  /** Re-planned to the user's position cap (P09B). */
+  sized?: boolean
+  /** Other active users whose current plan has this row (P09B). */
+  others?: number
 }
 
 export interface StrategySettingsView {
@@ -623,6 +629,8 @@ export interface CraftingRow {
   required_skill: number | null
   /** A character of yours can craft it; null when none has the profession. */
   able: boolean | null
+  /** Other active users whose current plan has this craft (P09B). */
+  others?: number
 }
 
 export interface ProfessionCount {

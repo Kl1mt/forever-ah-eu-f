@@ -1,3 +1,4 @@
+import { OthersBadge } from '@/components/OpportunityPlan'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Clock } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
@@ -45,6 +46,11 @@ function columns(house: string): ColumnDef<CraftingRow, unknown>[] {
           </Link>
           {r.sku_id != null && r.name && (
             <ItemLink skuId={r.sku_id} name={r.name} quality={r.quality} icon={r.icon} className="max-w-64 text-xs" />
+          )}
+          {!!r.others && (
+            <span>
+              <OthersBadge n={r.others} />
+            </span>
           )}
         </div>
       ),

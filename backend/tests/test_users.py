@@ -20,7 +20,7 @@ from fah.db import users
 from fah.db.migrate import MIGRATIONS_DIR, migrate
 from fah.strategy import craft_job, generate
 from tests import conftest
-from tests.test_api import BASE, HASH, PASSWORD, _settings
+from tests.test_api import BASE, CSRF, HASH, PASSWORD, _settings
 from tests.test_generate import NOW, _seed
 
 pytestmark = pytest.mark.db
@@ -67,7 +67,7 @@ def test_upgrade_from_p09_keeps_everything(db: psycopg.Connection, tmp_path: Pat
         " (now(), now(), 'dip', 111, 111, 5, 3, 100, 300, 200, 150, 100, 0.5, 1, 0.8, 9)"
     )
 
-    assert migrate(db) == [11]
+    assert migrate(db) == [11, 12]
 
     houses = (111, 114, 117)
     got = users.read_settings(db, 1, houses)
@@ -76,16 +76,19 @@ def test_upgrade_from_p09_keeps_everything(db: psycopg.Connection, tmp_path: Pat
     left: dict[str, Any] = dict(db.execute("SELECT key, value FROM setting").fetchall())
     assert left == {"min_profit": 500, "collector": {"newest_ts": None}}
     assert db.execute("SELECT user_id, sku_id, note FROM watchlist").fetchall() == [(1, 5, "farm")]
-    assert db.execute("SELECT count(*) FROM opportunity WHERE active").fetchone() == (1,)
+    # the flip row keeps its place, as the admin's profile's (migration 0012)
+    assert db.execute("SELECT profile FROM opportunity WHERE active").fetchall() == [
+        ("conservative",)
+    ]
     # The strategy settings in effect are the same as before the upgrade.
-    s = generate.load_settings(db)
+    s = generate.load_settings(db, 1)
     assert (s.profile, s.budget, s.home_house, s.min_profit) == (
         "conservative",
         3_000_000,
         114,
         500,
     )
-    cs = craft_job.load_craft_settings(db)
+    cs = craft_job.load_craft_settings(db, 1)
     assert cs.professions == {165: 250, 197: None, 393: 300}
     assert (cs.allow_subcraft, cs.cooldowns_ready) == (False, True)
 
@@ -136,7 +139,10 @@ def two(tmp_path: Path) -> Iterator[tuple[TestClient, TestClient, psycopg.Connec
         pool: ConnectionPool = make_pool(settings, open_now=True)
         try:
             app = create_app(settings, pool=pool)
-            with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
+            with (
+                TestClient(app, base_url=BASE, headers=CSRF) as a,
+                TestClient(app, base_url=BASE, headers=CSRF) as b,
+            ):
                 for c, name, pw in ((a, "admin", PASSWORD), (b, "bob", BOB_PW)):
                     r = c.post("/api/login", json={"username": name, "password": pw})
                     assert r.status_code == 200, r.text
@@ -280,3 +286,116 @@ def test_cli_users(
     assert cli.main(["users", "list"]) == 0
     out = capsys.readouterr().out
     assert "dave" in out and "bob" in out and "admin" in out
+
+
+# ---------------------------------------------------------------- tasks 4 and 6b: advice
+
+
+def _plan_rows(c: TestClient) -> dict[str, tuple[int, int, int]]:
+    """strategy -> (qty, buy cost, others) of the plan's buys."""
+    return {
+        r["strategy"]: (r["qty"], r["buy_cost"], r["others"]) for r in _get(c, "/api/plan")["buys"]
+    }
+
+
+def test_two_users_get_their_own_plans(
+    two: tuple[TestClient, TestClient, psycopg.Connection],
+) -> None:
+    """Same market data, different budgets and profiles: different plans. The counter
+    shows how many other active users have a row in their plan."""
+    a, b, db = two
+    assert (
+        a.put("/api/settings", json={"budget": 1_000_000, "risk_profile": "aggressive"}).status_code
+        == 200
+    )
+    assert (
+        b.put("/api/settings", json={"budget": 300_000, "risk_profile": "conservative"}).status_code
+        == 200
+    )
+    # the admin (aggressive, 100 g): the dip unsized, 60 units for 39,000
+    assert _plan_rows(a) == {
+        "dip": (60, 39_000, 1),
+        "route": (20, 24_000, 1),
+        "vendor": (10, 10_000, 1),
+    }
+    # bob (conservative, 30 g): 10% = 30,000 per sku -> 30 x 600 + 17 x 700 = 29,900
+    assert _plan_rows(b) == {
+        "dip": (47, 29_900, 1),
+        "route": (20, 24_000, 1),
+        "vendor": (10, 10_000, 1),
+    }
+    listed = {r["strategy"]: r for r in _get(b, "/api/opportunities")["rows"]}
+    assert listed["dip"]["qty"] == 47 and listed["dip"]["sized"] is True
+    assert listed["dip"]["others"] == 1
+    assert _get(b, "/api/opportunities")["settings"]["profile"] == "conservative"
+    # an inactive user (not seen for 8 days) is not counted
+    db.execute("UPDATE app_user SET last_seen_at = now() - interval '8 days' WHERE user_id = 1")
+    assert {k: v[2] for k, v in _plan_rows(b).items()} == {"dip": 0, "route": 0, "vendor": 0}
+    # nor is one without a budget
+    db.execute("UPDATE app_user SET last_seen_at = now() WHERE user_id = 1")
+    assert _plan_rows(b)["dip"][2] == 1
+    assert a.put("/api/settings", json={"budget": 0}).status_code == 200
+    assert _plan_rows(b)["dip"][2] == 0
+    # the admin reads bob's plan with bob's counter
+    bob = users.find_user(db, "bob")
+    assert bob is not None
+    view = _get(a, f"/api/admin/users/{bob.user_id}")["plan"]
+    assert [(r["strategy"], r["qty"], r["others"]) for r in view["buys"]] == [
+        (r["strategy"], r["qty"], r["others"]) for r in _get(b, "/api/plan")["buys"]
+    ]
+
+
+def test_home_house_selects_houses(
+    two: tuple[TestClient, TestClient, psycopg.Connection],
+) -> None:
+    """A user whose home house is the other faction's sees nothing generated for 111."""
+    _, b, db = two
+    assert b.put("/api/settings", json={"budget": 300_000, "home_house": 114}).status_code == 200
+    rows = _get(b, "/api/opportunities")["rows"]
+    assert rows == []
+    generate.run_house(db, 114, NOW)  # 114 is now a home house: its vendor flip appears
+    rows = _get(b, "/api/opportunities")["rows"]
+    assert [(r["strategy"], r["buy_house"]) for r in rows] == [("vendor", 114)]
+
+
+# ---------------------------------------------------------------- task 8: public-domain readiness
+
+
+def test_csrf_and_rate_limits(two: tuple[TestClient, TestClient, psycopg.Connection]) -> None:
+    a, b, _ = two
+    # a state-changing request without the header, or from another origin, is refused
+    a.headers.pop("X-Requested-With")
+    r = a.put("/api/settings", json={"budget": 5})
+    assert r.status_code == 403 and "X-Requested-With" in r.json()["error"]
+    r = a.post("/api/login", json={"username": "admin", "password": PASSWORD})
+    assert r.status_code == 403  # the login too (login CSRF)
+    assert a.get("/api/settings").status_code == 200  # reads need no header
+    a.headers["X-Requested-With"] = "fah"
+    evil = {"Origin": "https://evil.example"}
+    assert a.put("/api/settings", json={"budget": 5}, headers=evil).status_code == 403
+    assert a.put("/api/settings", json={"budget": 5}, headers={"Origin": "null"}).status_code == 403
+    same = {"Origin": "https://testserver"}
+    assert a.put("/api/settings", json={"budget": 5}, headers=same).status_code == 200
+    # rate limits per user: bob's limit does not touch the admin
+    app: Any = b.app
+    app.state.write_rate = auth.RateLimit(2)
+    assert b.put("/api/settings", json={"budget": 1}).status_code == 200
+    assert b.put("/api/settings", json={"budget": 2}).status_code == 200
+    r = b.put("/api/settings", json={"budget": 3})
+    assert r.status_code == 429 and int(r.headers["Retry-After"]) >= 1
+    assert b.get("/api/settings").status_code == 200  # reads have their own limit
+    assert a.put("/api/settings", json={"budget": 4}).status_code == 200
+    app.state.rate = auth.RateLimit(1)
+    assert b.get("/api/settings").status_code == 200
+    assert b.get("/api/settings").status_code == 429
+
+
+def test_rate_limit_window() -> None:
+    t = [0.0]
+    rl = auth.RateLimit(2, now=lambda: t[0])
+    assert (rl.hit(1), rl.hit(1), rl.hit(2)) == (0, 0, 0)
+    assert rl.hit(1) == 60
+    t[0] = 59.5
+    assert rl.hit(1) == 1
+    t[0] = 60.0
+    assert rl.hit(1) == 0

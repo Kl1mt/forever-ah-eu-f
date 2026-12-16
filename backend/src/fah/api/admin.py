@@ -15,7 +15,7 @@ from fastapi.responses import Response
 
 from fah.api import auth
 from fah.api.common import JSON, ApiError
-from fah.api.opportunities import build_plan
+from fah.api.opportunities import plan_with_others
 from fah.api.routes import Conn, admin, settings_body, user_id
 from fah.db import users
 
@@ -126,6 +126,6 @@ def user_insight(request: Request, conn: Conn, uid: int) -> Response:
             "settings": body["settings"],
             "professions": body["professions"],
             "options": body["options"],
-            "plan": build_plan(conn, houses, uid),
+            "plan": plan_with_others(conn, houses, uid),
         }
     )

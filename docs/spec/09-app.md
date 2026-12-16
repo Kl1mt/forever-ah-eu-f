@@ -32,9 +32,21 @@ the `admin` router: `/api/system`, `/api/jobs`, `/api/diagnostics` and `/api/adm
 answer 403 `admin only` to other users. Every user-data endpoint reads and writes the
 session user's rows: settings, characters, watchlist, the default house (the user's
 `home_house`), the plan (the user's budget and profile), `/api/opportunities`
-`settings`, and `mine`/`able` on the crafting endpoints. Until P09B task 4 and 5,
-opportunities and `craft_calc` are still generated once with the first enabled admin's
-settings (`users.generation_user_id`), so every user sees the same candidate rows. The client address is Caddy's `X-Real-IP` (spec 10 section 3). An
+`settings`, and `mine`/`able` on the crafting endpoints. Opportunities are generated per
+house and profile and selected and sized per user (spec 07 section 6b); `craft_calc` and
+craft opportunities are read for the user's crafting owner (spec 08 section 4), on the
+crafting table, the recipe page and the item's recipe lists. The client address is Caddy's `X-Real-IP` (spec 10 section 3).
+
+**CSRF and rate limits (P09B task 8).** Every `POST`, `PUT`, `PATCH` and `DELETE` under
+`/api`, the login included, must carry the header `X-Requested-With: fah` (the web app
+sends it on every call); without it the answer is 403 `request refused: missing
+X-Requested-With header`. A cross-site form cannot set the header, and a cross-site script
+cannot send it without a CORS preflight, which the API never answers. When the request
+has an `Origin` header, its host must equal the `Host` header (Caddy passes the client's
+`Host` through; the Vite dev proxy is set to keep it), else 403 `request refused:
+cross-origin request`. Each logged-in user may make 600 API requests a minute, of which 60
+state-changing; over that the answer is 429 with `Retry-After` (counted in memory per
+user, fixed one-minute windows). An
 unknown `/api/...` path is a JSON 404. List endpoints answer
 `{"items", "total", "limit", "offset"}`; `limit` defaults to 50, `order` to `desc`, and
 an unknown `sort` is a 400. Times are serialized as UTC with a `Z`.
@@ -91,8 +103,8 @@ Endpoints (each phase adds its own; names are fixed here):
 | P06 | `GET/PUT/DELETE /api/watchlist` | watchlist |
 | P07 | `GET /api/sku/{id}/seasonality?house=` | 168 effects, windows, kind, consistency |
 | P07 | `GET /api/sku/{id}/forecast?house=` | quantiles per horizon, skill flags |
-| P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, newest snapshot per house with age and `stale` (75 minutes or more) |
-| P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag), `crafts` (P09: craft opportunities share the budget with the buys) and `sells` (empty until P10), `totals` (budget, capital, expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
+| P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, newest snapshot per house with age and `stale` (75 minutes or more). P09B: the session user's rows, selected and sized as in spec 07 section 6b (`sized` true on a row re-planned to the position cap), each with `others` (the counter of other plans) |
+| P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag; P09B: the user's sized rows, each with `others`), `crafts` (P09: craft opportunities share the budget with the buys) and `sells` (empty until P10), `totals` (budget, capital, expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
 | P09 | `GET /api/crafting?house=&profession=&mine=&profitable=&min_sold=&q=&basis=` | recipe table (`craft_calc` rows with recipe, profession and product, and `today_price`, `today_revenue`, `today_profit` from spec 08 section 3a, `required_skill` and `able` from spec 08 section 2b; `mine=true` keeps rows with `able`), professions with recipe counts, the user's professions; `basis=today` makes `profitable` mean a positive today profit and sorts by it (default `fair`) |
 | P09 | `GET /api/recipes/{id}?house=` | recipe detail: recipe, reagents with item, lowest price, vendor price and the recipes that make them, product, `craft_calc` row, active craft opportunity, recipe-item payback, `recipe.required_skill` and `able` (spec 08 section 2b) |
 | P09 | `GET /api/items/{id}/recipes?house=` | Item page: `made_by` and `used_in` recipes with their numbers on the house; `teaches` for a recipe item (`<Prefix>: <recipe name>`, class Recipe): the recipes it teaches, its lowest price on the house and the crafts to pay it back |
@@ -234,6 +246,9 @@ accounts (state badges, budget, profile, home house, characters, last login) wit
 row cannot be demoted or disabled) and a "New account" form; a name opens
 `/admin/users/:id`, the read-only settings, characters and daily plan of that user.
 Settings has a Password card (current, new, repeat; 12 characters or more).
+P09B, second session: rows on Flips, the daily plan (Dashboard and the admin's view) and
+the Crafting table show a badge "in N other plans" when other active users have the same
+deal in their plan (`others` > 0, spec 07 section 6b); nothing when N is 0.
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 

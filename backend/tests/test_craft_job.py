@@ -35,7 +35,10 @@ def test_job_writes_calc_and_opportunity(db: psycopg.Connection) -> None:
     seed_example(db, NOW)
     setting(db, "min_profit", 500)
     detail = craft_job.run_house(db, 111, NOW)
-    assert detail["recipes"] == 2 and detail["profitable"] == 1 and detail["emitted"] == 1
+    assert detail["recipes"] == 2
+    # nobody has professions: only the shared run (owner 0)
+    [run] = detail["runs"]
+    assert run["owners"] == [0] and run["profitable"] == 1 and run["emitted"] == 1
     row = db.execute(
         "SELECT cost_one, revenue_one, profit_one, best_qty, profit_total, profit_per_day,"
         " complete, details FROM craft_calc WHERE house_id = 111 AND recipe_id = %s",
@@ -61,9 +64,9 @@ def test_job_writes_calc_and_opportunity(db: psycopg.Connection) -> None:
     assert today == ({"price": 99, "revenue_one": 95, "profit_one": 35},)
     opp = db.execute(
         "SELECT strategy, recipe_id, qty, buy_cost, sell_price, exp_profit, cons_profit,"
-        " max_buy_price, details->>'units' FROM opportunity WHERE active"
+        " max_buy_price, details->>'units', user_id, profile FROM opportunity WHERE active"
     ).fetchall()
-    assert opp == [("craft", RECIPE, 5, 1950, 599, 893, 808, 120, "5")]
+    assert opp == [("craft", RECIPE, 5, 1950, 599, 893, 808, 120, "5", 0, None)]
     # a second run replaces the rows and the opportunity
     craft_job.run_house(db, 111, NOW)
     assert db.execute("SELECT count(*) FROM opportunity WHERE active").fetchone() == (1,)
@@ -80,9 +83,16 @@ def test_subcraft_with_profession(db: psycopg.Connection) -> None:
         [{"name": "A", "house_id": 111, "professions": [{"id": 164, "skill": 300}]}],
     )
     craft_job.run_house(db, 111, NOW)
-    d = db.execute("SELECT details FROM craft_calc WHERE recipe_id = %s", (RECIPE,)).fetchone()
+    d = db.execute(
+        "SELECT details FROM craft_calc WHERE recipe_id = %s AND user_id = 1", (RECIPE,)
+    ).fetchone()
     assert d is not None
     r1 = d[0]["reagents"][0]
+    # the shared run (users without professions) has no sub-crafts
+    d0 = db.execute(
+        "SELECT details FROM craft_calc WHERE recipe_id = %s AND user_id = 0", (RECIPE,)
+    ).fetchone()
+    assert d0 is not None and d0[0]["reagents"][0]["source"] == "ah"
     # R1 is smelted from 2 x R3 at 30: 60 each, so the walk reaches the market-share cap
     # of 12 crafts (36 R1, more than the book's 15)
     assert r1["source"] == "craft" and r1["recipe_id"] == SUB_RECIPE
@@ -91,7 +101,9 @@ def test_subcraft_with_profession(db: psycopg.Connection) -> None:
     assert {s["item_id"] for s in d[0]["shopping"]} == {R2, R3}
     setting(db, "allow_subcraft", False)
     craft_job.run_house(db, 111, NOW)
-    d = db.execute("SELECT details FROM craft_calc WHERE recipe_id = %s", (RECIPE,)).fetchone()
+    d = db.execute(
+        "SELECT details FROM craft_calc WHERE recipe_id = %s AND user_id = 1", (RECIPE,)
+    ).fetchone()
     assert d is not None and d[0]["reagents"][0]["source"] == "ah"
 
 
@@ -102,8 +114,9 @@ def test_profession_filter_on_opportunities(db: psycopg.Connection) -> None:
     setting(db, "min_profit", 500)
     setting(db, "characters", [{"name": "A", "house_id": 111, "professions": [{"id": 171}]}])
     detail = craft_job.run_house(db, 111, NOW)
-    assert detail["emitted"] == 0
-    assert detail["stops"]["reject: profession not set"] == 1
+    runs = {tuple(r["owners"]): r for r in detail["runs"]}
+    assert runs[(1,)]["emitted"] == 0 and runs[(0,)]["emitted"] == 1
+    assert runs[(1,)]["stops"]["reject: profession not set"] == 1
     assert PRODUCT and R3  # names used by the seed
 
 
@@ -133,7 +146,9 @@ def test_cooldown_recipes(db: psycopg.Connection) -> None:
 
     def r1_source() -> str:
         craft_job.run_house(db, 111, NOW)
-        d = db.execute("SELECT details FROM craft_calc WHERE recipe_id = %s", (RECIPE,)).fetchone()
+        d = db.execute(
+            "SELECT details FROM craft_calc WHERE recipe_id = %s AND user_id = 1", (RECIPE,)
+        ).fetchone()
         assert d is not None
         return str(d[0]["reagents"][0]["source"])
 
@@ -146,7 +161,8 @@ def test_cooldown_recipes(db: psycopg.Connection) -> None:
     db.execute("UPDATE recipe SET cooldown_s = 342000 WHERE recipe_id = %s", (RECIPE,))
     craft_job.run_house(db, 111, NOW)
     row = db.execute(
-        "SELECT best_qty, details->>'stop' FROM craft_calc WHERE recipe_id = %s", (RECIPE,)
+        "SELECT best_qty, details->>'stop' FROM craft_calc WHERE recipe_id = %s AND user_id = 1",
+        (RECIPE,),
     ).fetchone()
     assert row == (1, "cooldown")
 
@@ -181,10 +197,12 @@ def test_skill_check(db: psycopg.Connection) -> None:
         ]
         setting(db, "characters", chars)
         craft_job.run_house(db, 111, NOW)
-        d = db.execute("SELECT details FROM craft_calc WHERE recipe_id = %s", (RECIPE,)).fetchone()
+        d = db.execute(
+            "SELECT details FROM craft_calc WHERE recipe_id = %s AND user_id = 1", (RECIPE,)
+        ).fetchone()
         assert d is not None
         n = db.execute(
-            "SELECT count(*) FROM opportunity WHERE active AND strategy = 'craft'"
+            "SELECT count(*) FROM opportunity WHERE active AND strategy = 'craft' AND user_id = 1"
         ).fetchone()
         assert n is not None
         return str(d[0]["reagents"][0]["source"]), int(n[0])
@@ -200,8 +218,51 @@ def test_skill_check(db: psycopg.Connection) -> None:
     assert run([300])[1] == 1
     assert run([270])[1] == 0
     detail = craft_job.run_house(db, 111, NOW)
-    assert detail["stops"]["reject: skill too low"] == 1
-    cs = craft_job.load_craft_settings(db)
+    runs = {tuple(r["owners"]): r for r in detail["runs"]}
+    assert runs[(1,)]["stops"]["reject: skill too low"] == 1
+    cs = craft_job.load_craft_settings(db, 1)
     assert cs.skills == {164: [270]}
     assert cs.able_for(164, 280) is False and cs.able_for(164, None) is True
     assert cs.able_for(197, 1) is None
+
+
+@pytest.mark.db
+def test_crafting_per_user(db: psycopg.Connection) -> None:
+    """P09B task 5: one evaluation per distinct crafting setup; users without professions
+    share owner 0; rows of owners no longer calculated on the house are removed."""
+    migrate(db)
+    seed_example(db, NOW)
+    setting(db, "min_profit", 500)
+    smith = [{"name": "A", "house_id": 111, "professions": [{"id": 164, "skill": 300}]}]
+    for name in ("bob", "carol", "dave"):
+        users.create_user(db, name, "x")
+    setting(db, "characters", smith, user_id=1)
+    setting(db, "characters", smith, user_id=2)  # bob: the same setup as the admin
+    setting(db, "characters", smith, user_id=4)
+    setting(db, "home_house", 114, user_id=4)  # dave crafts on 114, not here
+    detail = craft_job.run_house(db, 111, NOW)
+    assert sorted(r["owners"] for r in detail["runs"]) == [[0], [1, 2]]
+
+    def source(owner: int) -> str | None:
+        d = db.execute(
+            "SELECT details FROM craft_calc WHERE house_id = 111 AND recipe_id = %s"
+            " AND user_id = %s",
+            (RECIPE, owner),
+        ).fetchone()
+        return None if d is None else str(d[0]["reagents"][0]["source"])
+
+    assert (source(0), source(1), source(2), source(4)) == ("ah", "craft", "craft", None)
+    owners = db.execute(
+        "SELECT user_id FROM opportunity WHERE active AND strategy = 'craft' ORDER BY 1"
+    ).fetchall()
+    assert owners == [(0,), (1,), (2,)]
+    # bob drops his professions: his rows go at the next full run; a one-user run of the
+    # admin leaves everyone else alone
+    setting(db, "characters", [], user_id=2)
+    craft_job.run_user(db, 1)
+    assert source(2) == "craft"
+    assert craft_job.craft_due(db, 111)  # a one-user run is not the house's run
+    craft_job.run_house(db, 111, NOW)
+    assert (source(0), source(1), source(2)) == ("ah", "craft", None)
+    assert craft_job.craft_owner(craft_job.load_craft_settings(db, 2), 2) == 0
+    assert craft_job.craft_owner(craft_job.load_craft_settings(db, 1), 1) == 1

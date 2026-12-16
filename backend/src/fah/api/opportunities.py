@@ -7,6 +7,9 @@ current book (spec 07 section 6).
 
 from __future__ import annotations
 
+import threading
+import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -18,7 +21,7 @@ from psycopg.rows import dict_row
 from fah.api.common import JSON, ApiError
 from fah.api.market import _ITEM_COLS, _st, _uid
 from fah.api.routes import Conn, private
-from fah.strategy import generate
+from fah.strategy import craft_job, generate, personal
 from fah.strategy.allocator import allocate
 from fah.strategy.settings import StrategySettings
 from fah.strategy.strategies import Opportunity
@@ -68,14 +71,25 @@ def settings_view(s: StrategySettings) -> dict[str, Any]:
 def _rows(
     conn: psycopg.Connection,
     *,
+    profile: str,
+    owner: int,
+    reach: tuple[int, ...],
     strategy: str | None = None,
     house: int | None = None,
     min_conf: float | None = None,
     sku: int | None = None,
-    ids: list[int] | None = None,
 ) -> list[dict[str, Any]]:
-    where = ["o.active"]
-    args: list[Any] = []
+    """Stored candidates for one user: flips of the user's profile (vendor flips fit
+    every profile) and the crafts of the user's crafting owner, on houses the user's home
+    house reaches (P09B)."""
+    where = [
+        "o.active",
+        "o.buy_house = ANY(%s)",
+        "o.sell_house = ANY(%s)",
+        "((o.strategy <> 'craft' AND (o.profile IS NULL OR o.profile = %s))"
+        " OR (o.strategy = 'craft' AND o.user_id = %s))",
+    ]
+    args: list[Any] = [list(reach), list(reach), profile, owner]
     if strategy:
         where.append("o.strategy = %s")
         args.append(strategy)
@@ -88,19 +102,79 @@ def _rows(
     if sku is not None:
         where.append("o.sku_id = %s")
         args.append(sku)
-    if ids is not None:
-        where.append("o.opp_id = ANY(%s)")
-        args.append(ids)
     with conn.cursor(row_factory=dict_row) as cur:
-        rows = cur.execute(
+        return cur.execute(
             f"SELECT {_OPP_COLS}, {_ITEM_COLS}"  # noqa: S608 - fixed column lists
             " FROM opportunity o JOIN sku s ON s.sku_id = o.sku_id"
             " JOIN item i ON i.item_id = s.item_id"
             f" WHERE {' AND '.join(where)} ORDER BY o.score DESC, o.opp_id LIMIT {MAX_ROWS}",
             args,
         ).fetchall()
-    _name_shopping(conn, rows)
-    return rows
+
+
+@dataclass
+class Advice:
+    """One user's opportunities, selected and sized (P09B, spec 07 section 6b)."""
+
+    settings: StrategySettings
+    rows: list[dict[str, Any]]  # with the sized numbers
+    opps: list[Opportunity]  # the sized plans, in the order of `rows`
+    replanner: generate.Replanner
+
+
+def user_settings(conn: psycopg.Connection, uid: int) -> tuple[StrategySettings, int]:
+    """The user's strategy settings and crafting owner."""
+    cs = craft_job.load_craft_settings(conn, uid)
+    return generate.load_settings(conn, uid), craft_job.craft_owner(cs, uid)
+
+
+def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
+    settings, owner = user_settings(conn, uid)
+    houses = generate.load_houses(conn)
+    reach = generate.reachable(settings.home_house, generate.blackwater(houses))
+    rows = _rows(conn, profile=settings.profile, owner=owner, reach=reach, **filters)
+    rp = generate.Replanner(conn)
+    picked: list[tuple[dict[str, Any], Opportunity]] = []
+    cands: list[tuple[dict[str, Any], Opportunity]] = []
+    for r in rows:
+        o = _to_opp(r)
+        if o.strategy == "craft" and not personal.craft_fits(
+            o, (r["details"] or {}).get("tier"), settings
+        ):
+            continue
+        cands.append((r, o))
+    cap = personal.position_cap(settings)
+    rp.prefetch([o for _, o in cands if cap is not None and o.buy_cost > cap])
+    for r, o in cands:
+        sized = personal.size(o, settings, rp.replan)
+        if sized is None:
+            continue
+        if sized is not o:
+            r = {**r, **_numbers(sized), "sized": True}
+        picked.append((r, sized))
+    picked.sort(key=lambda p: (-p[1].score, p[0]["opp_id"]))
+    _name_shopping(conn, [r for r, _ in picked])
+    return Advice(settings, [r for r, _ in picked], [o for _, o in picked], rp)
+
+
+def _numbers(o: Opportunity) -> dict[str, Any]:
+    return {
+        "qty": o.qty,
+        "max_buy_price": o.max_buy_price,
+        "buy_cost": o.buy_cost,
+        "sell_price": o.sell_price,
+        "exp_profit": o.exp_profit,
+        "cons_profit": o.cons_profit,
+        "roi": o.roi,
+        "days_to_sell": o.days_to_sell,
+        "confidence": o.confidence,
+        "score": o.score,
+        "details": o.details,
+    }
+
+
+def row_key(r: dict[str, Any]) -> personal.Key:
+    return (r["strategy"], r["buy_house"], r["sell_house"], r["sku_id"], r.get("recipe_id"))
 
 
 def _name_shopping(conn: psycopg.Connection, rows: list[dict[str, Any]]) -> None:
@@ -138,18 +212,20 @@ def opportunities(
     houses = _st(request).settings.houses
     if house is not None and house not in houses:
         raise ApiError(400, f"house must be one of: {', '.join(map(str, houses))}")
-    rows = _rows(conn, strategy=strategy, house=house, min_conf=min_conf, sku=sku)
-    counts = dict(
-        conn.execute(
-            "SELECT strategy, count(*) FROM opportunity WHERE active GROUP BY strategy"
-        ).fetchall()
-    )
+    uid = _uid(request)
+    adv = user_advice(conn, uid, strategy=strategy, house=house, min_conf=min_conf, sku=sku)
+    others = other_plans(conn, houses, uid)
+    for r in adv.rows:
+        r["others"] = others.get(row_key(r), 0)
+    counts: dict[str, int] = {}
+    for r in user_advice(conn, uid).rows if (strategy or house or min_conf or sku) else adv.rows:
+        counts[r["strategy"]] = counts.get(r["strategy"], 0) + 1
     return JSON(
         {
-            "settings": settings_view(generate.load_settings(conn, _uid(request))),
+            "settings": settings_view(adv.settings),
             "snapshots": snapshots(conn, houses),
             "counts": counts,
-            "rows": rows,
+            "rows": adv.rows,
         }
     )
 
@@ -178,13 +254,24 @@ def _to_opp(r: dict[str, Any]) -> Opportunity:
 def plan(request: Request, conn: Conn) -> Response:
     """The daily plan: the opportunities that fit the budget (spec 07 section 6). Craft
     opportunities (P09) share the budget and are listed under `crafts`; sells (P10) are
-    empty until that phase. P09B: with the session user's budget and profile."""
-    return JSON(build_plan(conn, _st(request).settings.houses, _uid(request)))
+    empty until that phase. P09B: the session user's rows, budget and profile, and on each
+    row the number of other active users whose plan has it."""
+    return JSON(plan_with_others(conn, _st(request).settings.houses, _uid(request)))
+
+
+def plan_with_others(conn: psycopg.Connection, houses: tuple[int, ...], uid: int) -> dict[str, Any]:
+    """The user's plan with the counter of other plans on each row (also the admin's
+    read-only view of it)."""
+    body = build_plan(conn, houses, uid)
+    others = other_plans(conn, houses, uid)
+    for r in body["buys"] + body["crafts"]:
+        r["others"] = others.get(row_key(r), 0)
+    return body
 
 
 def build_plan(conn: psycopg.Connection, houses: tuple[int, ...], user_id: int) -> dict[str, Any]:
     """The plan of one user (also the admin's read-only view of it)."""
-    settings = generate.load_settings(conn, user_id)
+    settings, _ = user_settings(conn, user_id)
     base: dict[str, Any] = {
         "settings": settings_view(settings),
         "snapshots": snapshots(conn, houses),
@@ -193,36 +280,20 @@ def build_plan(conn: psycopg.Connection, houses: tuple[int, ...], user_id: int) 
     }
     if not settings.budget:
         return {**base, "needs_budget": True, "buys": [], "totals": None, "skipped": {}}
-    rows = _rows(conn)
-    pairs = [(_to_opp(r), r) for r in rows]
-    row_of = {id(o): r for o, r in pairs}
-    classes = {r["sku_id"]: r["class_id"] for r in rows}
-    now = datetime.now(UTC)
+    adv = user_advice(conn, user_id)
+    row_of = {id(o): r for o, r in zip(adv.opps, adv.rows, strict=True)}
+    classes = {r["sku_id"]: r["class_id"] for r in adv.rows}
 
     def replan(o: Opportunity, room: int) -> Opportunity | None:
-        return generate.replan(conn, o, room, settings, now)
+        return adv.replanner.replan(o, room, settings)
 
-    result = allocate([o for o, _ in pairs], settings.budget, classes.get, replan)
+    result = allocate(adv.opps, settings.budget, classes.get, replan)
     buys: list[dict[str, Any]] = []
     crafts: list[dict[str, Any]] = []
     for pick in result.buys:
         o = pick.opp
         (crafts if o.strategy == "craft" else buys).append(
-            {
-                **row_of[id(pick.source)],
-                "qty": o.qty,
-                "max_buy_price": o.max_buy_price,
-                "buy_cost": o.buy_cost,
-                "sell_price": o.sell_price,
-                "exp_profit": o.exp_profit,
-                "cons_profit": o.cons_profit,
-                "roi": o.roi,
-                "days_to_sell": o.days_to_sell,
-                "confidence": o.confidence,
-                "score": o.score,
-                "details": o.details,
-                "replanned": pick.replanned,
-            }
+            {**row_of[id(pick.source)], **_numbers(o), "replanned": pick.replanned}
         )
     return {
         **base,
@@ -237,3 +308,63 @@ def build_plan(conn: psycopg.Connection, houses: tuple[int, ...], user_id: int) 
         },
         "skipped": result.skipped,
     }
+
+
+# -- the counter of other plans (P09B decision 1, spec 09) -------------------------------
+
+ACTIVE_DAYS = 7
+PLAN_CACHE_S = 900.0
+_plan_cache: dict[int, tuple[tuple[Any, ...], float, frozenset[personal.Key]]] = {}
+_cache_lock = threading.Lock()
+
+
+def active_users(conn: psycopg.Connection) -> list[int]:
+    """Users counted in other users' rows: enabled, seen within `ACTIVE_DAYS` days and a
+    budget set (a user without a budget has no plan)."""
+    return [
+        int(u)
+        for (u,) in conn.execute(
+            "SELECT u.user_id FROM app_user u JOIN user_setting b"
+            " ON b.user_id = u.user_id AND b.key = 'budget'"
+            " WHERE NOT u.disabled AND u.last_seen_at > now() - make_interval(days => %s)"
+            " AND jsonb_typeof(b.value) = 'number' AND (b.value #>> '{}')::numeric > 0"
+            " ORDER BY u.user_id",
+            (ACTIVE_DAYS,),
+        ).fetchall()
+    ]
+
+
+def _stamp(conn: psycopg.Connection, uid: int) -> tuple[Any, ...]:
+    row = conn.execute(
+        "SELECT (SELECT count(*) FROM opportunity WHERE active),"
+        " (SELECT max(opp_id) FROM opportunity WHERE active),"
+        " (SELECT max(updated_at) FROM user_setting WHERE user_id = %s),"
+        " (SELECT count(*) FROM user_setting WHERE user_id = %s)",
+        (uid, uid),
+    ).fetchone()
+    return tuple(row) if row else ()
+
+
+def plan_keys(
+    conn: psycopg.Connection, houses: tuple[int, ...], uid: int
+) -> frozenset[personal.Key]:
+    """The rows of a user's current plan, cached until the opportunities or the user's
+    settings change (or `PLAN_CACHE_S` passes)."""
+    stamp = _stamp(conn, uid)
+    now = time.monotonic()
+    with _cache_lock:
+        hit = _plan_cache.get(uid)
+    if hit is not None and hit[0] == stamp and now - hit[1] < PLAN_CACHE_S:
+        return hit[2]
+    body = build_plan(conn, houses, uid)
+    keys = frozenset(row_key(r) for r in body["buys"] + body["crafts"])
+    with _cache_lock:
+        _plan_cache[uid] = (stamp, now, keys)
+    return keys
+
+
+def other_plans(
+    conn: psycopg.Connection, houses: tuple[int, ...], uid: int
+) -> dict[personal.Key, int]:
+    """For each row key, how many other active users have it in their current plan."""
+    return personal.count_others(plan_keys(conn, houses, u) for u in active_users(conn) if u != uid)
