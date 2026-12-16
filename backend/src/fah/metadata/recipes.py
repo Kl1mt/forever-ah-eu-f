@@ -111,7 +111,7 @@ def parse_recipe(
         qty = r.get("quantity") if isinstance(r, dict) else None
         if rid is None or not isinstance(qty, int) or qty < 0:
             raise RecipeLoadError(f"recipe {doc['id']}: bad reagent {r!r}")
-        if qty == 0:  # seen on 30 Forever tailoring recipes (P09): not counted as a cost
+        if qty == 0:  # 30 Forever tailoring recipes; Wowhead lists no such reagent (P09)
             if "zero_qty_reagent" not in flags:
                 flags.append("zero_qty_reagent")
             continue

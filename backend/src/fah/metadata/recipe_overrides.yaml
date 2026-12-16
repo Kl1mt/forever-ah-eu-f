@@ -2,10 +2,28 @@
 # Overrides win; a recipe with an override is stored with source 'override'.
 #
 # recipes:
-#   <recipe id>:
+#   <recipe id>:                   # Blizzard recipe id (not the Wowhead spell id)
 #     crafted_item_id: <item id>   # the product, when the API has none or a wrong one
 #     yield: <n> or [<min>, <max>] # units per craft
 #     cooldown_s: <seconds>        # transmutes and similar (not in the API)
 #     exclude: true                # never calculate this recipe
 #     note: <free text>
-recipes: {}
+#
+# Cooldowns: Wowhead Forever spell tooltips (nether.wowhead.com/forever/tooltip/spell/<id>),
+# read 2026-12-16 (P09). They differ from Classic (Iron to Gold is 1 hour, not 1 day).
+# Tooltips round: "1.958 days" is 47 h, "3.958 days" is 95 h.
+recipes:
+  6020: {cooldown_s: 3600, note: "Transmute: Iron to Gold, spell 11479, 1 hour"}
+  6021: {cooldown_s: 3600, note: "Transmute: Mithril to Truesilver, spell 11480, 1 hour"}
+  9840: {cooldown_s: 169200, note: "Transmute: Arcanite, spell 17187, 1.958 days"}
+  9943: {cooldown_s: 82800, note: "Transmute: Air to Fire, spell 17559, 23 hours"}
+  9944: {cooldown_s: 82800, note: "Transmute: Earth to Water, spell 17561, 23 hours"}
+  9945: {cooldown_s: 82800, note: "Transmute: Earth to Life, spell 17566, 23 hours"}
+  9946: {cooldown_s: 82800, note: "Transmute: Fire to Earth, spell 17560, 23 hours"}
+  9947: {cooldown_s: 82800, note: "Transmute: Undeath to Water, spell 17563, 23 hours"}
+  9948: {cooldown_s: 82800, note: "Transmute: Water to Air, spell 17562, 23 hours"}
+  9949: {cooldown_s: 82800, note: "Transmute: Water to Undeath, spell 17564, 23 hours"}
+  9950: {cooldown_s: 82800, note: "Transmute: Life to Earth, spell 17565, 23 hours"}
+  10487: {cooldown_s: 342000, note: "Mooncloth, spell 18560, 3.958 days"}
+  13146: {cooldown_s: 600, note: "Transmute: Elemental Fire, spell 25146, 10 minutes"}
+  59405: {cooldown_s: 169200, note: "Transmute: Legionite, spell 1317279, 1.958 days"}

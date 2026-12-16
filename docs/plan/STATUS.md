@@ -281,7 +281,12 @@ what the next session must know, open problems.
   183 have no `crafted_item` (180 enchants, 3 tinkers: status `service`). 9 recipes have a
   range yield (bombs and dynamite, e.g. 1 to 4), 29 yield 5, 8 yield 200. 30 Forever
   tailoring recipes list Greater Astral or Nether Essence with quantity 0 (flag
-  `zero_qty_reagent`; not counted as a cost; ask the user whether it is consumed).
+  `zero_qty_reagent`; not counted as a cost). Checked on Wowhead (spells 1257406 Pristine
+  Gown, 1257450 Nethergeld Shoulders): the essence is not a reagent there, and the products
+  bind on pickup, so these recipes never sell anyway.
+  **Cooldowns (user asked to check on Wowhead):** 14 overrides in
+  `recipe_overrides.yaml` from the Forever spell tooltips (see FACTS.md); Forever's
+  transmute cooldowns are much shorter than Classic's.
   **Coverage (task 2, dev database with every product and reagent backfilled):**
 
   | Profession | Recipes | Services | With product | Product and reagents named | Calculable |
@@ -311,6 +316,12 @@ what the next session must know, open problems.
   lists 194 reagents (119 listed above three times the API list price, 75 not listed on
   house 111, mostly raid materials not released yet). The API's list price exists for
   nearly every item, so the rule flags many non-vendor goods; the user marks the real ones.
+  Wowhead was tried for 20 likely ones: the item pages load, but the fetch drops the
+  "Sold by" rows (no vendor, price or stock). Only zone-level "Vendor Locations" text
+  showed for Rhapsody Malt, Pristine Scale and Drinkable Stratholme Holy Water. Light
+  Feather showed nothing, although reagent vendors sell it in Classic, so "nothing shown"
+  does not prove an item has no vendor. `vendor_items.yaml` stays unchanged until the user
+  confirms.
   **Timing:** all 2,311 calculable recipes with synthetic 40-level books for every item
   and 100 sold a day: 0.4 s (0.7 s with sub-crafts over six professions); on the dev
   dataset the job takes 0.2 s in all.

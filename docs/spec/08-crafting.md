@@ -19,9 +19,10 @@ For each recipe:
   name starts with `Enchant ` or `Tinker: `: enchants and tinkers have no tradable
   product by nature, out of scope), `no_reagents`, `excluded` (override). `product_by`
   records how the product was found (`api`, `faction`, `name`, `override`).
-- A reagent listed with `quantity` 0 (30 Forever tailoring recipes list Greater Astral or
-  Nether Essence so, measured in P09) is not counted as a cost; the recipe carries the
-  flag `zero_qty_reagent`, shown in the UI.
+- A reagent listed with `quantity` 0 is not counted as a cost; the recipe carries the flag
+  `zero_qty_reagent`. 30 Forever tailoring recipes list Greater Astral or Nether Essence
+  so; Wowhead's spell tooltips for them (e.g. Pristine Gown, spell 1257406) list no
+  essence at all (checked in P09). Their products bind on pickup, so they never sell.
 - Professions whose name contains `[DNT]` (the test profession 2933) are skipped.
 
 Products and reagents missing from `item` are queued for metadata (status `pending`).
@@ -38,8 +39,11 @@ and get overrides first). If Blizzard's coverage of a profession is under 80%, t
 user before going further: the fallback would be reading recipes from Wowhead spell
 tooltips (`https://nether.wowhead.com/forever/tooltip/spell/{id}`, to be explored in P09).
 
-Cooldowns (transmutes and similar) are not in the API. Fill `cooldown_s` through
-overrides for recipes the user asks about; the UI marks cooldown recipes and shows profit
+Cooldowns (transmutes and similar) are not in the API. `cooldown_s` comes from overrides,
+read from Wowhead's Forever spell tooltips (`<!--cooldownText-->`; the spell id is found
+through the recipe item's tooltip, which links the spell). Forever's cooldowns differ from
+Classic's: P09 recorded 14 (transmutes 1 hour, 23 hours or 47 hours, Elemental Fire 10
+minutes, Mooncloth 95 hours); the UI marks cooldown recipes and shows profit
 per cooldown.
 
 ## 2. Cost of reagents

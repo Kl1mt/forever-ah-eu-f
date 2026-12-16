@@ -131,7 +131,9 @@ def test_overrides() -> None:
         rl.parse_overrides("recipes:\n  1: {colour: red}\n")
     with pytest.raises(rl.RecipeLoadError):
         rl.parse_overrides("recipes:\n  1: {yield: [1]}\n")
-    assert rl.parse_overrides(rl.OVERRIDES_PATH.read_text()) == {}
+    shipped = rl.parse_overrides(rl.OVERRIDES_PATH.read_text())
+    assert shipped[6020]["cooldown_s"] == 3600 and shipped[10487]["cooldown_s"] == 95 * 3600
+    assert all(set(o) == {"cooldown_s", "note"} for o in shipped.values())
 
 
 def fake_api() -> dict[str, Any]:
