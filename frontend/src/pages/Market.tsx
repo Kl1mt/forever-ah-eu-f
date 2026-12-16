@@ -216,7 +216,8 @@ export function MarketPage() {
         <Field label="Quality" id="f-quality">
           <NativeSelect id="f-quality" value={params.get('quality') ?? ''} onChange={(e) => update({ quality: e.target.value })}>
             <option value="">Any</option>
-            {QUALITY_NAMES.map((n, i) => (
+            {/* Forever items are Poor..Legendary (0-5); 6 Artifact and 7 Heirloom are retail-only. */}
+            {QUALITY_NAMES.slice(0, 6).map((n, i) => (
               <option key={n} value={i}>
                 {n}
               </option>
