@@ -51,6 +51,7 @@ class Recipe:
     product_by: str | None
     source: str = "blizzard"
     cooldown_s: int | None = None
+    flags: tuple[str, ...] = ()
     raw: dict[str, Any] = field(default_factory=dict, compare=False)
 
     @property
@@ -104,11 +105,16 @@ def parse_recipe(
             product, by = ids[0], "name"
     lo, hi = parse_yield(doc.get("crafted_quantity"))
     reagents: dict[int, int] = {}
+    flags: list[str] = []
     for r in doc.get("reagents") or []:
         rid = _id(r.get("reagent")) if isinstance(r, dict) else None
         qty = r.get("quantity") if isinstance(r, dict) else None
-        if rid is None or not isinstance(qty, int) or qty <= 0:
+        if rid is None or not isinstance(qty, int) or qty < 0:
             raise RecipeLoadError(f"recipe {doc['id']}: bad reagent {r!r}")
+        if qty == 0:  # seen on 30 Forever tailoring recipes (P09): not counted as a cost
+            if "zero_qty_reagent" not in flags:
+                flags.append("zero_qty_reagent")
+            continue
         reagents[rid] = reagents.get(rid, 0) + qty
     if product is None:
         status = "service" if name.startswith(SERVICE_PREFIXES) else "no_product"
@@ -128,6 +134,7 @@ def parse_recipe(
         reagents=tuple(sorted(reagents.items())),
         status=status,
         product_by=by,
+        flags=tuple(flags),
         raw=doc,
     )
 
@@ -276,8 +283,8 @@ def store(conn: psycopg.Connection, professions: dict[int, str], recipes: list[R
         )
         cur.executemany(
             "INSERT INTO recipe (recipe_id, profession_id, tier, category, name,"
-            " crafted_item_id, yield_min, yield_max, cooldown_s, source, status, product_by, raw)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            " crafted_item_id, yield_min, yield_max, cooldown_s, source, status, product_by,"
+            " flags, raw) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             [
                 (
                     r.recipe_id,
@@ -292,6 +299,7 @@ def store(conn: psycopg.Connection, professions: dict[int, str], recipes: list[R
                     r.source,
                     r.status,
                     r.product_by,
+                    list(r.flags),
                     Jsonb(r.raw),
                 )
                 for r in recipes

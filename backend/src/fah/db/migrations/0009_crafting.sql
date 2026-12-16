@@ -23,6 +23,7 @@ CREATE TABLE recipe (
     status          TEXT NOT NULL
         CHECK (status IN ('ok', 'no_product', 'service', 'no_reagents', 'excluded')),
     product_by      TEXT,            -- how the product was found: 'api', 'faction', 'name', 'override'
+    flags           TEXT[] NOT NULL DEFAULT '{}',  -- e.g. 'zero_qty_reagent' (listed with quantity 0)
     loaded_at       timestamptz NOT NULL DEFAULT now(),
     raw             JSONB
 );

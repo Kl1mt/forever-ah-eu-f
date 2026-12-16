@@ -101,8 +101,12 @@ def test_no_reagents_and_duplicate_reagents() -> None:
         )
     )
     assert r.reagents == ((5, 3),)
+    z = parse(
+        doc(reagents=[{"reagent": {"id": 5}, "quantity": 0}, {"reagent": {"id": 6}, "quantity": 1}])
+    )
+    assert (z.reagents, z.flags) == (((6, 1),), ("zero_qty_reagent",))
     with pytest.raises(rl.RecipeLoadError):
-        parse(doc(reagents=[{"reagent": {"id": 5}, "quantity": 0}]))
+        parse(doc(reagents=[{"reagent": {"id": 5}, "quantity": -1}]))
 
 
 def test_overrides() -> None:
