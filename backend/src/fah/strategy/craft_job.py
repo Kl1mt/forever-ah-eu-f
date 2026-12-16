@@ -181,7 +181,11 @@ def calculate(
             vendor_sell=vs,
             settings=settings,
         )
-        calc = replace(calc, details=calc_details(calc, r, inp))
+        details = calc_details(calc, r, inp)
+        details["today"] = cr.today_estimate(
+            calc.cost_one, book, r.expected_yield, inp.house.cut_bps, settings.undercut
+        )
+        calc = replace(calc, details=details)
         calcs.append(calc)
         counts[calc.stop or "?"] += 1
         if stats is None or r.product not in inp.sku_of:

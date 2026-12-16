@@ -578,6 +578,10 @@ export interface CraftingRow {
   sold_per_day: number | null
   tier: Tier | null
   flags: CraftFlag[] | null
+  /** Estimate at today's lowest listing (spec 08 section 3a); null when not listed. */
+  today_price: number | null
+  today_revenue: number | null
+  today_profit: number | null
 }
 
 export interface ProfessionCount {
@@ -634,6 +638,8 @@ export interface CraftDetails {
   cap?: number
   fv?: number
   s_fair?: number
+  /** Estimate at today's lowest listing (spec 08 section 3a); null when not listed. */
+  today?: { price: number; revenue_one: number; profit_one: number | null } | null
 }
 
 export interface RecipeItem {

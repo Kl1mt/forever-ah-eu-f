@@ -99,6 +99,30 @@ function columns(house: string): ColumnDef<CraftingRow, unknown>[] {
         ),
     },
     {
+      id: 'today_price',
+      accessorKey: 'today_price',
+      header: 'Lowest listed −1c',
+      meta: { numeric: true, label: 'Today: list at (lowest listing minus 1c)' },
+      sortUndefined: 'last',
+      cell: ({ row }) => <GoldAmount copper={row.original.today_price} />,
+    },
+    {
+      id: 'today_revenue',
+      accessorKey: 'today_revenue',
+      header: 'Revenue per craft',
+      meta: { numeric: true, label: 'Today: revenue per craft after the cut' },
+      sortUndefined: 'last',
+      cell: ({ row }) => <GoldAmount copper={row.original.today_revenue} />,
+    },
+    {
+      id: 'today_profit',
+      accessorKey: 'today_profit',
+      header: 'Profit per craft (today)',
+      meta: { numeric: true, label: 'Today: profit per craft' },
+      sortUndefined: 'last',
+      cell: ({ row }) => <GoldAmount copper={row.original.today_profit} signed />,
+    },
+    {
       id: 'flags',
       header: 'Flags',
       enableSorting: false,
@@ -118,7 +142,15 @@ function columns(house: string): ColumnDef<CraftingRow, unknown>[] {
   ]
 }
 
-const NARROW_HIDDEN = { profession: true, cost_one: true, sell_price: true, sold_per_day: true, flags: true }
+const NARROW_HIDDEN = { profession: true, cost_one: true, sell_price: true, sold_per_day: true, flags: true, today_revenue: true }
+/** The history-based columns and today's columns are shown one set at a time. */
+const FAIR_ONLY = { sell_price: true, profit_one: true, best_qty: true, profit_total: true }
+const TODAY_ONLY = { today_price: true, today_revenue: true, today_profit: true }
+
+function hiddenFor(today: boolean): Record<string, boolean> {
+  const base = today ? FAIR_ONLY : TODAY_ONLY
+  return NARROW ? { ...NARROW_HIDDEN, ...base, ...(today ? { today_price: false } : {}) } : base
+}
 
 export function CraftingPage() {
   const [params, setParams] = useSearchParams()
@@ -129,9 +161,10 @@ export function CraftingPage() {
   const profitable = get('profitable') === 'true'
   const minSold = get('min_sold')
   const q = get('q')
+  const today = get('basis') === 'today'
 
   const apiParams = new URLSearchParams()
-  for (const k of ['house', 'profession', 'min_sold', 'q']) if (get(k)) apiParams.set(k, get(k))
+  for (const k of ['house', 'profession', 'min_sold', 'q', 'basis']) if (get(k)) apiParams.set(k, get(k))
   if (mine) apiParams.set('mine', 'true')
   if (profitable) apiParams.set('profitable', 'true')
   const data = useCrafting(apiParams.toString())
@@ -148,6 +181,8 @@ export function CraftingPage() {
   const d = data.data
   const professions = (d?.professions ?? []).filter((p) => p.recipes > 0)
   const noMine = d != null && d.mine.length === 0
+  // No recipe has a history-based price yet: the product statistics need days of data.
+  const noHistory = d != null && d.computed_at != null && !d.rows.some((r) => r.sell_price != null)
 
   return (
     <div>
@@ -157,7 +192,27 @@ export function CraftingPage() {
         what one craft costs, what the product sells for after the cut, deposit and expected unsold listings, and how many crafts still add profit
         without flooding the market. Recalculated after each snapshot.
       </p>
+      {noHistory && !today && (
+        <p className="mb-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn" data-testid="no-history">
+          Prices and sales rates need about 3 days of history: a product gets its fair value after 3 days with 12 or more hourly snapshots,
+          and its sales rate after 2 days. Until then, recipes show cost only (“no market”). Switch <b>Prices from</b> to <b>today’s lowest
+          listing</b> for an estimate at the current prices.
+        </p>
+      )}
+      {today && (
+        <p className="mb-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn" data-testid="today-note">
+          Estimate at today’s lowest listing, minus 1c, after the cut. It uses no history: nothing says whether that price is normal, how fast the
+          product sells or how many to make, and it ignores deposits lost on unsold listings. A guide for a single craft, not a recommendation.
+        </p>
+      )}
       <div className="mb-3 flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="craft-basis">Prices from</Label>
+          <NativeSelect id="craft-basis" value={today ? 'today' : ''} onChange={(e) => update({ basis: e.target.value })}>
+            <option value="">History (fair value)</option>
+            <option value="today">Today’s lowest listing</option>
+          </NativeSelect>
+        </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="craft-prof">Profession</Label>
           <NativeSelect id="craft-prof" value={profession} onChange={(e) => update({ profession: e.target.value })}>
@@ -204,12 +259,13 @@ export function CraftingPage() {
         <p className="text-sm text-destructive">Could not load recipes: {String(data.error.message)}</p>
       ) : (
         <DataTable
+          key={today ? 'today' : 'fair'}
           columns={columns(house)}
           data={d?.rows ?? []}
           pageSize={50}
           showFilter={false}
           getRowId={(r) => String(r.recipe_id)}
-          initialHidden={NARROW ? NARROW_HIDDEN : {}}
+          initialHidden={hiddenFor(today)}
           empty={
             data.isPending
               ? 'Loading…'
@@ -220,8 +276,10 @@ export function CraftingPage() {
         />
       )}
       <p className="mt-2 text-xs text-muted-foreground">
-        Sorted by total profit. Profit per craft is the long-run average of one craft; total profit is for the number of crafts shown, with every
-        reagent bought at today’s prices. Prices are limits: buy only at or below them.
+        {today
+          ? 'Sorted by profit per craft at today’s lowest listing. '
+          : 'Sorted by total profit. Profit per craft is the long-run average of one craft; total profit is for the number of crafts shown, with every reagent bought at today’s prices. '}
+        Prices are limits: buy only at or below them.
       </p>
     </div>
   )

@@ -46,6 +46,13 @@ def test_job_writes_calc_and_opportunity(db: psycopg.Connection) -> None:
         "SELECT best_qty, details->'flags' FROM craft_calc WHERE recipe_id = %s", (SUB_RECIPE,)
     ).fetchone()
     assert sub == (0, ["no_market"])
+    assert d["today"] == {"price": 599, "revenue_one": 570, "profit_one": 220}
+    # a no_market recipe still gets today's estimate: R1 listed from 100 -> 99, cut 4,
+    # proceeds 95; two Synthetic Sand from a vendor at 30 cost 60
+    today = db.execute(
+        "SELECT details->'today' FROM craft_calc WHERE recipe_id = %s", (SUB_RECIPE,)
+    ).fetchone()
+    assert today == ({"price": 99, "revenue_one": 95, "profit_one": 35},)
     opp = db.execute(
         "SELECT strategy, recipe_id, qty, buy_cost, sell_price, exp_profit, cons_profit,"
         " max_buy_price, details->>'units' FROM opportunity WHERE active"

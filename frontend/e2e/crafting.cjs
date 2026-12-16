@@ -61,6 +61,21 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     assert.match(await rows.first().innerText(), /Cure Synthetic Hide[\s\S]*cooldown/)
   })
 
+  await check("crafting: today's prices mode, columns swap, no-market recipes get an estimate", async () => {
+    await go('/crafting?basis=today&profitable=true')
+    await page.getByTestId('today-note').waitFor()
+    const head = await page.locator('thead').innerText()
+    assert.match(head, /Profit per craft \(today\)/)
+    assert.doesNotMatch(head, /Total profit/)
+    const want = table.rows.filter((r) => r.today_profit > 0).sort((a, b) => b.today_profit - a.today_profit)
+    const rows = page.locator('tbody tr')
+    await count(rows, want.length)
+    assert.ok(want.some((r) => r.flags?.includes('no_market')), 'a no-market recipe is profitable today')
+    assert.match(await rows.first().innerText(), new RegExp(want[0].recipe))
+    await go(`/crafting/${byName['Smelt Synthetic Ore'].recipe_id}`)
+    assert.match(await page.getByTestId('today-estimate').innerText(), /At today’s lowest listing/)
+  })
+
   await check('recipe: product, profit, reagents, curve, shopping list copy', async () => {
     await go(`/crafting/${sword.recipe_id}`)
     await page.getByRole('heading', { name: 'Synthetic Greatsword' }).first().waitFor()

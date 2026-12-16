@@ -308,3 +308,27 @@ def test_shopping_list_expands_subcrafts() -> None:
     assert (5, "ah") not in lst
     j = cr.part_json(c.parts[0])
     assert j["source"] == "craft" and j["parts"][0]["item_id"] == 6
+
+
+def test_today_estimate_examples() -> None:
+    """Spec 08 section 3a worked examples (faction house, cut 5%, undercut 1)."""
+    # the section 3 example: lowest listing 600 -> 599; cut floor(29.95) = 29 -> 570
+    assert cr.today_estimate(350, [(600, 2), (650, 10)], 1.0, 500, 1) == {
+        "price": 599,
+        "revenue_one": 570,
+        "profit_one": 220,
+    }
+    # yield 1 to 4 (2.5): 999, cut 49, proceeds 950, x 2.5 = 2,375; cost 1,500 -> 875
+    assert cr.today_estimate(1500, [(1000, 1)], 2.5, 500, 1) == {
+        "price": 999,
+        "revenue_one": 2375,
+        "profit_one": 875,
+    }
+    # reagents incomplete: price and revenue, no profit
+    assert cr.today_estimate(None, [(1000, 1)], 1.0, 500, 1) == {
+        "price": 999,
+        "revenue_one": 950,
+        "profit_one": None,
+    }
+    # product not listed: nothing
+    assert cr.today_estimate(350, [], 1.0, 500, 1) is None
