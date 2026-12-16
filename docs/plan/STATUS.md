@@ -328,6 +328,11 @@ what the next session must know, open problems.
     account is renamed to `ADMIN_USERNAME` (default `admin`). The login-time bootstrap
     matters on the VPS: the worker applies migrations at its start, so the API can start
     before 0011 exists. `APP_PASSWORD_HASH` is no longer required by the API.
+  - Fix after PR 26 (user report): the dashboard fetched the admin-only `/api/system`
+    for every user, so non-admins saw an "admin only" toast. The coverage, disk and
+    jobs cards now show (and fetch) for admins only; `users.cjs` checks that a user's
+    dashboard makes no 403 call. The earlier page check missed it because it ignored
+    every 403 in the console.
   - Session cookies from before the upgrade are invalid (new format): everyone logs in
     once more, now with a username.
   - Tests: 419 backend (`tests/test_users.py`, auth tests in `tests/test_api.py`), 33

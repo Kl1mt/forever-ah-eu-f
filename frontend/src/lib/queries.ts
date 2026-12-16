@@ -27,8 +27,9 @@ import {
 export const useHealth = () =>
   useQuery({ queryKey: ['health'], queryFn: () => api<Health>('/health'), refetchInterval: 60_000 })
 
-export const useSystem = () =>
-  useQuery({ queryKey: ['system'], queryFn: () => api<SystemInfo>('/system'), refetchInterval: 120_000 })
+/** Admins only (P09B): other users get 403, so they pass `enabled` false. */
+export const useSystem = (enabled = true) =>
+  useQuery({ queryKey: ['system'], queryFn: () => api<SystemInfo>('/system'), refetchInterval: 120_000, enabled })
 
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => api<SettingsResponse>('/settings') })
 

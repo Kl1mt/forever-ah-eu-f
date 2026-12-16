@@ -69,6 +69,19 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     await shot(bob, 'dashboard-bob')
   })
 
+  await check('dashboard: system cards for the admin only, no 403 for a user', async () => {
+    const calls = []
+    bob.on('response', (r) => r.url().includes('/api/') && r.status() === 403 && calls.push(r.url()))
+    await bob.goto(`${base}/`)
+    await budgetOf(bob)
+    await bob.waitForLoadState('networkidle')
+    assert.deepEqual(calls, [])
+    assert.equal(await bob.getByText('admin only').count(), 0)
+    assert.equal(await bob.getByText('Disk', { exact: true }).count(), 0)
+    await admin.goto(`${base}/`)
+    await admin.getByText('Disk', { exact: true }).waitFor()
+  })
+
   await check('a non-admin has no System or Users page', async () => {
     assert.equal(await nav(bob).getByRole('link', { name: 'System' }).count(), 0)
     assert.equal(await nav(bob).getByRole('link', { name: 'Users' }).count(), 0)
