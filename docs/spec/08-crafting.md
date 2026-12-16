@@ -232,7 +232,21 @@ For each recipe with `best_qty >= 1`, `profit_total >= MIN_PROFIT` and
 Emit only when `cons_profit > 0` as well, the product passes the flip eligibility rules
 of spec 07 section 2 (tier allowed by the risk profile, fair value, at least 5 days seen,
 not a falling knife), and, when the user's professions (above) are not empty, the recipe's
-profession is in it and a character is able to craft it (section 2b). `max_buy_price` of a craft opportunity is the highest limit price of
+profession is in it and a character is able to craft it (section 2b).
+
+Several users (P09B). The calculation depends on the user's characters and sourcing
+switches, not on the risk profile, so the job runs once per **crafting owner** on each
+home house in use: every enabled user with professions whose home house it is, and owner
+0, the shared run for users without professions (no professions: no sub-crafts, every
+recipe listed). Owners with identical characters and switches share one evaluation. The
+job writes `craft_calc` and craft opportunities keyed by the owner (`user_id`), with the
+most permissive profile (tiers A to C, `MIN_ROI` 0.08); `details.tier` holds the
+product's tier. The API keeps a craft opportunity for a user when the tier is allowed by
+the user's profile, `exp_profit >= MIN_PROFIT` and `exp_profit / buy_cost >= MIN_ROI`
+(from the integers): the same rule as above, so the result equals a calculation with the
+user's profile. Saving characters, sourcing switches or the home house recalculates that
+user's owner at once; the next full run of the house drops rows of owners no longer
+calculated there. `max_buy_price` of a craft opportunity is the highest limit price of
 its shopping list; `details` carries the shopping list. Confidence as in spec 07 section 3 using the
 product's statistics, times 0.9 for each reagent sourced from the auction house whose
 book holds less than twice the needed quantity. Score as in spec 07, with

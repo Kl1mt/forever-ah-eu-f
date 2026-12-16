@@ -140,7 +140,10 @@ opportunity(opp_id BIGSERIAL PK, generated_at timestamptz, snapshot_ts timestamp
             recipe_id INT, qty INT, max_buy_price BIGINT, buy_cost BIGINT,
             sell_price BIGINT, exp_profit BIGINT, cons_profit BIGINT, roi REAL,
             days_to_sell REAL, confidence REAL, score REAL, details JSONB,
-            active BOOL)
+            active BOOL,
+            profile TEXT NULL,   -- P09B: the risk profile a flip was generated for;
+                                 -- NULL for vendor flips (no profile changes them) and crafts
+            user_id INT NULL)    -- P09B: crafts only, the crafting owner (0 = shared run)
 
 backtest_run(run_id SERIAL PK, started_at timestamptz, params JSONB, window TSTZRANGE,
              metrics JSONB, pipeline_version INT)
@@ -182,16 +185,18 @@ recipe(recipe_id INT PK, profession_id INT, tier TEXT, category TEXT, name TEXT,
        source TEXT, status TEXT, product_by TEXT, flags TEXT[], loaded_at timestamptz,
        raw JSONB)
 recipe_reagent(recipe_id INT, item_id INT, qty INT, PRIMARY KEY (recipe_id, item_id))
-craft_calc(house_id SMALLINT, recipe_id INT, computed_at timestamptz, cost_one BIGINT,
-           revenue_one BIGINT, profit_one BIGINT, best_qty INT, profit_total BIGINT,
-           profit_per_day BIGINT, complete BOOL, details JSONB,
-           PRIMARY KEY (house_id, recipe_id))
+craft_calc(user_id INT, house_id SMALLINT, recipe_id INT, computed_at timestamptz,
+           cost_one BIGINT, revenue_one BIGINT, profit_one BIGINT, best_qty INT,
+           profit_total BIGINT, profit_per_day BIGINT, complete BOOL, details JSONB,
+           PRIMARY KEY (user_id, house_id, recipe_id))
+           -- user_id (P09B): the crafting owner, a user with professions or 0 for the
+           -- shared run of the users without (spec 08 section 4); no foreign key
 ```
 
 Status values and `details` are in spec 08. Money columns of `craft_calc` are NULL when
-not known (`no_market` rows have only `cost_one`). The job replaces a house's rows each
-run; craft opportunities carry `recipe_id` and are replaced by the crafting job only (flip
-generation leaves them alone).
+not known (`no_market` rows have only `cost_one`). The job replaces an owner's rows on a
+house each run; craft opportunities carry `recipe_id` and `user_id` and are replaced by
+the crafting job only (flip generation leaves them alone).
 
 ## 5. User data (P05, P09B, P10, P11)
 
@@ -201,7 +206,9 @@ setting(key TEXT PK, value JSONB, updated_at timestamptz)  -- installation-wide:
 app_user(user_id SERIAL PK, username TEXT CHECK (~ '^[A-Za-z0-9_.-]{1,32}$'),
          password_hash TEXT DEFAULT '', is_admin BOOL, disabled BOOL,
          created_at timestamptz, last_login_at timestamptz,
-         password_changed_at timestamptz)  -- P09B; unique index on lower(username)
+         password_changed_at timestamptz,
+         last_seen_at timestamptz)  -- P09B; unique index on lower(username); last_seen_at:
+                                    -- last authenticated request, written at most hourly
 user_setting(user_id INT FK app_user ON DELETE CASCADE, key TEXT, value JSONB,
              updated_at timestamptz, PRIMARY KEY (user_id, key))
                                      -- spec 09 Settings keys except `characters`
@@ -236,6 +243,11 @@ of `setting` (`home_house`, `budget`, `risk_profile`, `time_zone`, `allow_subcra
 and gives every watchlist row to user 1. Strategy overrides stay in `setting`; the
 strategy settings of a user are `setting` overlaid by that user's `user_setting`.
 P10 and P11 tables (`trade`, `alert_rule`, `alert_event`) carry `user_id` too.
+
+Migration 0012 (P09B, second session) adds `opportunity.profile` (today's flip rows get the
+admin's profile, vendor rows NULL) and `opportunity.user_id`, `craft_calc.user_id` (today's
+rows go to user 1 when the admin has professions, else to 0) and `app_user.last_seen_at`
+(from `last_login_at`).
 
 ## 6. Indexes
 

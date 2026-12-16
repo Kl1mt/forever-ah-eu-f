@@ -10,8 +10,16 @@ user (`user_id`, scoped by the session; P09B). Two additions decided with P09B
 subtracted from the quantity recommended to everyone else; (b) the admin can view any
 user's trades, positions and profit read-only.
 
+Notes from P09B's second session (spec 07 section 6b): opportunities are stored per risk
+profile, so the same deal has a different `opp_id` for each profile. Match a logged
+purchase to "the same deal" for (a) by the key (strategy, buy house, sell house, sku,
+recipe) that the counter of other plans uses (`fah.strategy.personal.key`), not by
+`opp_id`. The position cost of spec 07 section 2 step 4 (zero until now) is per user:
+pass it into the per-user sizing (`personal.size`, `position_cap` minus the user's open
+cost basis in the sku) and into the allocator's re-plan.
+
 **Read.** `docs/spec/09-app.md` (section 3 and P10 rows), `docs/spec/07-strategies.md`
-(sections 5 and 6), `docs/spec/05-fees-profit.md`, `docs/spec/02-data-model.md`
+(sections 5, 6 and 6b), `docs/spec/05-fees-profit.md`, `docs/spec/02-data-model.md`
 (section 5).
 
 ## Tasks

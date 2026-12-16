@@ -19,9 +19,9 @@ Updated by every session. Newest notes at the top of each section.
   review waits for VPS history with tiers A to C, see hand-off)
 - [x] P09 Recipes and crafting (code done; the fifteen-recipe sanity review, task 12,
   waits for VPS history with statistics, see hand-off)
-- [ ] P09B Multiple users (added 2026-12-16 at the user's request; before P10). Session 1
-  done (tasks 1, 2, 3, 6: accounts, login, scoping, admin; PR from
-  `claude/busy-goldberg-xnqun6`); tasks 4, 5, 6b, 7, 8, 9 left, see the Resume note
+- [x] P09B Multiple users (added 2026-12-16 at the user's request; before P10). Session 1:
+  tasks 1, 2, 3, 6 (PRs 26, 27); session 2: tasks 4, 5, 6b, 7, 8, 9 (branch
+  `claude/focused-brahmagupta-3m05c9`). Deploy, then a VPS check, see hand-off
 - [ ] P10 Ledger, inventory, sell advisor
 - [ ] P11 Alerts, Discord, daily plan
 - [ ] P12 Backtest and calibration
@@ -284,6 +284,11 @@ scripts/dev-stack.sh &                     # (npm run build first after frontend
 SHOTS=docs/plan/screens/P09B node frontend/e2e/users.cjs
 ```
 
+Since P09B every state-changing API call needs the header `X-Requested-With: fah` (the
+web app sends it; add `-H 'X-Requested-With: fah'` to curl, `headers=CSRF` to test
+clients). `frontend/e2e/flips.cjs` needs the plain P08 seed (`tests.seed_flips`), not the
+P09/P09B seeds (it counts rows).
+
 The e2e scripts log in as `DEV_USER` (default `admin`). Five wrong logins lock the
 username `admin` for 15 minutes; restart the API (`dev-stack.sh`) to clear the lockout.
 
@@ -297,8 +302,65 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-16, P09B second session (tasks 4, 5, 6b, 7, 8, 9).** The first session's
+  Resume note is done; the bridge (`users.generation_user_id`) is gone.
+  - **Task 4, a deviation from the phase design (recorded under Deviations):** one run
+    with the most permissive profile, filtered per user, cannot equal a stricter user's
+    plan, because the limit price depends on `MIN_ROI` (spec 07 section 6b has the
+    example; `tests/test_personal.py::test_why_one_permissive_run_is_not_enough`). So
+    generation runs per house for every home house in use and **each of the three
+    profiles**, without a budget (`opportunity.profile`; vendor flips once with NULL).
+    The house's data is loaded once; only the pure `generate` step runs three times
+    (P08 measured it at 2 to 3 s per house on 32,000 skus, so expect about +5 s per
+    house per hour on the VPS; check the `opportunities` job seconds on the System page).
+    The API selects the user's rows (profile, houses reachable from the home house) and
+    re-plans those over the user's position cap through a batched `Replanner`
+    (`fah.strategy.generate`), then runs the allocator. Proven equal to generation with
+    the user's settings on the spec 07 example for every profile and seven budgets.
+  - **Task 5:** crafting runs per crafting owner (a user with professions, or 0 for the
+    shared run of everyone without); identical setups share one evaluation; rows keyed by
+    `craft_calc.user_id` and `opportunity.user_id`. Craft opportunities are emitted with
+    the aggressive profile and filtered per user (tier, `MIN_ROI`, `MIN_PROFIT`): exact,
+    since the calculation does not depend on the profile. A settings save recalculates
+    only that user's owner (`craft_job.run_user`, job detail has `user`, which
+    `craft_due` ignores); `home_house` now also triggers it. The worker and `fah crafting`
+    run every home house in use.
+  - **Task 6b:** `others` on rows of `/api/opportunities`, `/api/plan`, the admin's plan
+    view and `/api/crafting`; badge "in N other plans" in the UI. Active = enabled, seen
+    within 7 days (new `app_user.last_seen_at`, written at most hourly by the session
+    check) and a budget set. Other users' plans are cached in the API process (key: the
+    active opportunities' count and max id, the user's settings; at most 15 minutes).
+  - **Task 8:** CSRF: header `X-Requested-With: fah` required on every POST, PUT, PATCH,
+    DELETE under `/api` (login included) and an `Origin` that, when present, matches
+    `Host`. The Vite proxy now keeps `Host` (`changeOrigin: false`); Caddy does by
+    default. Rate limits per user in memory: 600 requests a minute, 60 writes (429 with
+    `Retry-After`). Spec 10 section 3 lists what the public-domain move needs.
+  - **Task 9:** specs 02, 07 (new section 6b), 08 (section 4), 09, 10 updated; P10 gets a
+    note: match "the same deal" by the key, not `opp_id`, and pass the user's position
+    cost into the per-user sizing. P11 already had `user_id`.
+  - Migration 0012: `opportunity.profile`, `opportunity.user_id`, `craft_calc.user_id`
+    (primary key now user, house, recipe), `app_user.last_seen_at`. Today's rows are kept
+    (flips get the admin's profile; crafts go to user 1 if the admin has professions).
+    Until the first generation after the deploy, users with another profile than the
+    admin's see no flips (one snapshot, up to an hour).
+  - `home_faction` of `fah recipes load` still uses the first admin's home house (product
+    resolution by faction is installation-wide; fine while everyone is Alliance).
+  - A user who moves their home house to one nobody else uses sees flips there only
+    after that house's next snapshot (generation follows the home houses in use).
+  - `frontend/e2e/flips.cjs` "daily plan" check was stale since P09 (it counted the empty
+    Crafts table's row); now counts the buy table only.
+  - Tests: 435 backend (new `tests/test_personal.py`; per-user crafting in
+    `test_craft_job.py`; two-user plans, counter, CSRF and rate limits in
+    `test_users.py`), 33 frontend; `users.cjs` 10 checks (new: different plans and
+    crafting rows, the counter, the CSRF refusal), `crafting.cjs` and `flips.cjs` pass.
+    New screenshots: `crafting-bob`, `dashboard-bob-counter`.
+  - **VPS check after the deploy:** log in as the admin and as a second user with
+    another profile and budget; their Dashboard plans differ; a deal in both plans
+    shows "in 1 other plan"; the `opportunities` job detail lists `homes` and per-profile
+    `emitted`; the `crafting` job lists `runs` with owners.
+
 - **2026-12-16, P09B first session (tasks 1, 2, 3, 6).**
-  - **Resume (start the next session with "Continue phase P09B"):** done: tasks 1
+  - **Resume (done by the second session, see above):** done: tasks 1
     (migration 0011, data model), 2 (per-user login, sessions, lockout per address and
     username, password change), 3 (settings, characters, watchlist, default house, plan,
     opportunity settings view and crafting `mine`/`able` follow the session user), 6
@@ -1032,6 +1094,13 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P09B (second session): generation per house runs once per risk profile (three runs of
+  the pure step, no budget), not once with the most permissive profile; per-user
+  selection and sizing in the API (spec 07 section 6b, with the reason). Crafts follow
+  the phase design (permissive, filtered per user). CSRF by a required request header
+  plus an Origin check rather than a token (no server-side state; spec 09 section 1).
+  `app_user.last_seen_at` defines "active" (the phase proposed "logged in within 7
+  days"; sessions last 30 days, so the last login says little).
 - P09B: `app_user.password_changed_at` and `character.position` (display order) beyond
   the phase design; the admin's own account cannot be disabled or demoted, and the last
   enabled admin stays (API and `fah users`); the System and Users routes render the
