@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { CharactersEditor, characterErrors } from '@/components/CharactersEditor'
 import { GoldAmount } from '@/components/GoldAmount'
 import { PageHeader } from '@/components/Layout'
 import { Button } from '@/components/ui/button'
@@ -28,23 +29,31 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
   const [budgetText, setBudgetText] = useState(formatGold(data.settings.budget))
   const budget = parseGold(budgetText)
   const save = useMutation({
-    mutationFn: (body: Partial<UserSettings>) => api<{ settings: UserSettings }>('/settings', { method: 'PUT', json: body }),
+    mutationFn: (body: Partial<UserSettings>) =>
+      api<Pick<SettingsResponse, 'settings' | 'professions'>>('/settings', { method: 'PUT', json: body }),
     onSuccess: (res) => {
-      qc.setQueryData<SettingsResponse>(['settings'], (old) => (old ? { ...old, settings: res.settings } : old))
+      qc.setQueryData<SettingsResponse>(['settings'], (old) => (old ? { ...old, settings: res.settings, professions: res.professions } : old))
+      void qc.invalidateQueries({ queryKey: ['crafting'] })
+      void qc.invalidateQueries({ queryKey: ['recipe'] })
       setForm(res.settings)
       setBudgetText(formatGold(res.settings.budget))
       toast.success('Settings saved')
     },
+    onError: (e) => toast.error(`Not saved: ${e.message}`),
   })
-  const dirty = budget !== data.settings.budget || (Object.keys(form) as (keyof UserSettings)[]).some((k) => k !== 'budget' && form[k] !== data.settings[k])
+  const errors = characterErrors(form.characters)
+  const dirty =
+    budget !== data.settings.budget ||
+    (Object.keys(form) as (keyof UserSettings)[]).some((k) => k !== 'budget' && JSON.stringify(form[k]) !== JSON.stringify(data.settings[k]))
+  const profName = new Map(data.options.professions.map((p) => [p.id, p.name]))
 
   return (
     <form
       className="flex max-w-2xl flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault()
-        if (budget == null) return
-        save.mutate({ ...form, budget })
+        if (budget == null || errors.length > 0) return
+        save.mutate({ ...form, budget, characters: form.characters.map((c) => ({ ...c, name: c.name.trim() })) })
       }}
     >
       <Card>
@@ -101,14 +110,55 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
           </div>
         </CardContent>
       </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Characters and professions</CardTitle>
+          <CardDescription>
+            Crafting recommendations use every profession your characters have (the highest skill when two share one). Skill is optional and
+            not used yet: Blizzard’s recipe data does not say which skill a recipe needs.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <CharactersEditor
+            value={form.characters}
+            onChange={(characters) => setForm({ ...form, characters })}
+            houses={data.options.home_house}
+            professions={data.options.professions}
+          />
+          {data.options.professions.length === 0 && (
+            <p className="text-xs text-muted-foreground">No professions loaded yet: run `fah recipes load` on the server.</p>
+          )}
+          {errors.length > 0 && (
+            <ul className="text-xs text-destructive">
+              {errors.map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+            </ul>
+          )}
+          <p className="text-xs text-muted-foreground" data-testid="professions-union">
+            Used for crafting:{' '}
+            {data.professions.length
+              ? data.professions.map((p) => `${profName.get(p.id) ?? p.id}${p.skill != null ? ` ${p.skill}` : ''}`).join(', ')
+              : 'none (every profession counts until you add one)'}
+            {dirty ? ' (before your unsaved changes)' : ''}
+          </p>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={form.allow_subcraft} onChange={(e) => setForm({ ...form, allow_subcraft: e.target.checked })} />
+            <span>
+              Craft reagents myself when that is cheaper than buying them
+              <span className="block text-xs text-muted-foreground">Only with recipes of your professions, up to three levels deep.</span>
+            </span>
+          </label>
+        </CardContent>
+      </Card>
       <Card className="border-dashed">
         <CardHeader className="pb-4">
           <CardTitle className="text-muted-foreground">Later</CardTitle>
-          <CardDescription>Professions (P09) and the Discord webhook (P11) are added here by their phases.</CardDescription>
+          <CardDescription>The Discord webhook (P11) is added here by its phase.</CardDescription>
         </CardHeader>
       </Card>
       <div className="flex gap-2">
-        <Button type="submit" disabled={!dirty || budget == null || save.isPending}>
+        <Button type="submit" disabled={!dirty || budget == null || errors.length > 0 || save.isPending}>
           {save.isPending ? 'Saving…' : 'Save'}
         </Button>
         <Button

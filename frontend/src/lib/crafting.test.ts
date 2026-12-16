@@ -47,3 +47,15 @@ describe('crafting helpers', () => {
     ).toBe('Synthetic Ore; 15; 1s 20c\n\n# Vendor\nSynthetic Flux; 5; 50c')
   })
 })
+
+describe('characterErrors', () => {
+  it('accepts a valid list and names each problem', async () => {
+    const { characterErrors } = await import('@/components/CharactersEditor')
+    const main = { name: 'Main', house_id: 111, professions: [{ id: 165, skill: 250 }, { id: 393, skill: null }] }
+    expect(characterErrors([main])).toEqual([])
+    expect(characterErrors([main, { ...main, name: ' main ' }])).toEqual(['main: the name is used twice'])
+    expect(characterErrors([{ ...main, name: '' }])).toEqual(['Character 1: a name is needed'])
+    expect(characterErrors([{ ...main, professions: [{ id: 165, skill: 301 }] }])).toEqual(['Main: skill must be 1 to 300 or empty'])
+    expect(characterErrors([{ ...main, professions: [{ id: 165, skill: 1 }, { id: 165, skill: 2 }] }])).toEqual(['Main: a profession is listed twice'])
+  })
+})
