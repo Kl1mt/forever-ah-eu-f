@@ -322,6 +322,11 @@ what the next session must know, open problems.
   Feather showed nothing, although reagent vendors sell it in Classic, so "nothing shown"
   does not prove an item has no vendor. `vendor_items.yaml` stays unchanged until the user
   confirms.
+  www.wowhead.com refuses requests from the session (CloudFront 403), so the "Sold by" tab
+  must be read by the user. Drinkable Stratholme Holy Water (user's screenshot,
+  2026-12-16): sold by three Argent Dawn quartermasters, unlimited, stack of 10, for 1 of
+  a currency item (not gold) and with a reputation requirement, so it stays off the list
+  (`vendor_items.yaml` is for items bought with gold, open to anyone).
   **Timing:** all 2,311 calculable recipes with synthetic 40-level books for every item
   and 100 sold a day: 0.4 s (0.7 s with sub-crafts over six professions); on the dev
   dataset the job takes 0.2 s in all.
