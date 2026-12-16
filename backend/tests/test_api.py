@@ -25,6 +25,7 @@ PASSWORD = "correct horse battery staple"
 HASH = auth.hash_password(PASSWORD)
 SECRET = "s" * 48
 BASE = "https://testserver"  # the cookie is Secure: httpx only sends it over https
+CSRF = {"X-Requested-With": "fah"}  # required on state-changing requests (P09B)
 PUBLIC = {("/api/health", "GET"), ("/api/login", "POST")}
 
 
@@ -257,7 +258,7 @@ def test_require_api_settings(tmp_path: Path) -> None:
 @pytest.fixture
 def nodb_client(tmp_path: Path) -> Iterator[TestClient]:
     app = create_app(_settings(tmp_path, "postgresql://unused"), pool=_NoPool())  # type: ignore[arg-type]
-    with TestClient(app, base_url=BASE) as client:
+    with TestClient(app, base_url=BASE, headers=CSRF) as client:
         yield client
 
 
@@ -310,7 +311,7 @@ def test_unknown_api_path_is_json_404(nodb_client: TestClient) -> None:
 
 def test_health_without_database_is_503(tmp_path: Path) -> None:
     app = create_app(_settings(tmp_path, "postgresql://unused"), pool=_NoPool())  # type: ignore[arg-type]
-    with TestClient(app, base_url=BASE, raise_server_exceptions=False) as client:
+    with TestClient(app, base_url=BASE, headers=CSRF, raise_server_exceptions=False) as client:
         r = client.get("/api/health")
     assert r.status_code == 503
     assert r.json()["database"] is False
@@ -415,7 +416,7 @@ def api(db: psycopg.Connection, db_url: str, tmp_path: Path) -> Iterator[TestCli
     settings = _settings(tmp_path, db_url)
     pool: ConnectionPool = make_pool(settings, open_now=True)
     try:
-        with TestClient(create_app(settings, pool=pool), base_url=BASE) as client:
+        with TestClient(create_app(settings, pool=pool), base_url=BASE, headers=CSRF) as client:
             assert (
                 client.post(
                     "/api/login", json={"username": "admin", "password": PASSWORD}

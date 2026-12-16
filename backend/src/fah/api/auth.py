@@ -31,6 +31,8 @@ SESSION_SECONDS = SESSION_DAYS * 24 * 3600
 MAX_FAILURES = 5
 LOCKOUT_SECONDS = 15 * 60
 MAX_PASSWORD_BYTES = 1024
+RATE_PER_MINUTE = 600  # API requests per user and minute (a page makes about ten)
+WRITE_RATE_PER_MINUTE = 60  # of which state-changing
 
 _hasher = PasswordHasher()
 
@@ -156,6 +158,55 @@ class Lockout:
         ]
         for a in stale:
             del self._entries[a]
+
+
+class RateLimit:
+    """Requests per key (a user id) in a fixed one-minute window, in memory (P09B task 8:
+    one user cannot flood the API). `hit` returns the seconds to wait, 0 when allowed."""
+
+    def __init__(self, per_minute: int, now: Callable[[], float] = time.monotonic) -> None:
+        self.per_minute = per_minute
+        self._now = now
+        self._lock = threading.Lock()
+        self._windows: dict[object, tuple[float, int]] = {}
+
+    def hit(self, key: object) -> int:
+        with self._lock:
+            now = self._now()
+            start, n = self._windows.get(key, (now, 0))
+            if now - start >= 60:
+                start, n = now, 0
+            if n >= self.per_minute:
+                return max(1, int(start + 60 - now + 0.999))
+            self._windows[key] = (start, n + 1)
+            if len(self._windows) > 10_000:
+                self._windows = {k: v for k, v in self._windows.items() if now - v[0] < 60}
+            return 0
+
+
+# State-changing requests must carry this header (P09B task 8). A cross-site form or
+# image cannot set it, and a cross-site script cannot send it without a CORS preflight,
+# which the API never answers.
+CSRF_HEADER = "x-requested-with"
+CSRF_VALUE = "fah"
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def csrf_problem(request: Request) -> str | None:
+    """Why a state-changing API request is refused as a possible cross-site request
+    forgery, or None. Needs the header above; an `Origin` header, when sent, must name
+    the host the request went to."""
+    if request.method not in UNSAFE_METHODS:
+        return None
+    if request.headers.get(CSRF_HEADER, "").lower() != CSRF_VALUE:
+        return "missing X-Requested-With header"
+    origin = request.headers.get("origin")
+    if origin is not None:
+        host = request.headers.get("host", "")
+        netloc = origin.split("://", 1)[-1].rstrip("/")
+        if origin == "null" or netloc.lower() != host.lower():
+            return "cross-origin request"
+    return None
 
 
 def client_addr(request: Request) -> str:

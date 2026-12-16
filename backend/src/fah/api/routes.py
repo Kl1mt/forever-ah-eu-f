@@ -52,6 +52,13 @@ def require_session(request: Request) -> users.User:
         if user is None or user.disabled or not auth.SessionCodec.matches(fp, user.password_hash):
             raise ApiError(401, "not logged in")
         users.touch_seen(conn, uid)
+    wait = st.rate.hit(uid)
+    if not wait and request.method in auth.UNSAFE_METHODS:
+        wait = st.write_rate.hit(uid)
+    if wait:
+        raise ApiError(
+            429, "too many requests; try again shortly", headers={"Retry-After": str(wait)}
+        )
     request.state.user = user
     return user
 

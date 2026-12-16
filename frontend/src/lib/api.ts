@@ -21,6 +21,8 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     ...rest,
     headers: {
       Accept: 'application/json',
+      // Required by the API on state-changing requests (CSRF protection, spec 10)
+      'X-Requested-With': 'fah',
       ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...headers,
     },

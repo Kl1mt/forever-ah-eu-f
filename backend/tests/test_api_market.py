@@ -15,7 +15,7 @@ from psycopg_pool import ConnectionPool
 from fah.analytics.latest import refresh_all
 from fah.api.app import create_app, make_pool
 from fah.db.migrate import migrate
-from tests.test_api import BASE, PASSWORD, _settings
+from tests.test_api import BASE, CSRF, PASSWORD, _settings
 
 pytestmark = pytest.mark.db
 
@@ -118,7 +118,7 @@ def mapi(db: psycopg.Connection, db_url: str, tmp_path: Path) -> Iterator[TestCl
     settings = _settings(tmp_path, db_url)
     pool: ConnectionPool = make_pool(settings, open_now=True)
     try:
-        with TestClient(create_app(settings, pool=pool), base_url=BASE) as client:
+        with TestClient(create_app(settings, pool=pool), base_url=BASE, headers=CSRF) as client:
             assert (
                 client.post(
                     "/api/login", json={"username": "admin", "password": PASSWORD}

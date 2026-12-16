@@ -79,6 +79,16 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     )
 
     @app.middleware("http")
+    async def csrf(request: Request, call_next: Any) -> Response:
+        # Every state-changing API call, the login included (P09B task 8, spec 10).
+        if request.url.path.startswith("/api/"):
+            problem = auth.csrf_problem(request)
+            if problem is not None:
+                log.warning("refused %s %s: %s", request.method, request.url.path, problem)
+                return error_response(403, "request refused: " + problem)
+        return await call_next(request)
+
+    @app.middleware("http")
     async def timing(request: Request, call_next: Any) -> Response:
         # Server-Timing on every response, and a log line for slow API calls (P06).
         t0 = time.perf_counter()
@@ -94,6 +104,8 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     app.state.pool = the_pool
     app.state.sessions = auth.SessionCodec(settings.session_secret.get())
     app.state.lockout = auth.Lockout()
+    app.state.rate = auth.RateLimit(auth.RATE_PER_MINUTE)
+    app.state.write_rate = auth.RateLimit(auth.WRITE_RATE_PER_MINUTE)
     assert market.MAX_POINTS  # the P06 routes register on routes.private at import
     assert analytics.WINDOW_HOURS  # and the P07 ones
     assert opportunities.STRATEGIES  # and the P08 ones

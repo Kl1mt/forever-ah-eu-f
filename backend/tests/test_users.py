@@ -20,7 +20,7 @@ from fah.db import users
 from fah.db.migrate import MIGRATIONS_DIR, migrate
 from fah.strategy import craft_job, generate
 from tests import conftest
-from tests.test_api import BASE, HASH, PASSWORD, _settings
+from tests.test_api import BASE, CSRF, HASH, PASSWORD, _settings
 from tests.test_generate import NOW, _seed
 
 pytestmark = pytest.mark.db
@@ -139,7 +139,10 @@ def two(tmp_path: Path) -> Iterator[tuple[TestClient, TestClient, psycopg.Connec
         pool: ConnectionPool = make_pool(settings, open_now=True)
         try:
             app = create_app(settings, pool=pool)
-            with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
+            with (
+                TestClient(app, base_url=BASE, headers=CSRF) as a,
+                TestClient(app, base_url=BASE, headers=CSRF) as b,
+            ):
                 for c, name, pw in ((a, "admin", PASSWORD), (b, "bob", BOB_PW)):
                     r = c.post("/api/login", json={"username": name, "password": pw})
                     assert r.status_code == 200, r.text
@@ -353,3 +356,46 @@ def test_home_house_selects_houses(
     generate.run_house(db, 114, NOW)  # 114 is now a home house: its vendor flip appears
     rows = _get(b, "/api/opportunities")["rows"]
     assert [(r["strategy"], r["buy_house"]) for r in rows] == [("vendor", 114)]
+
+
+# ---------------------------------------------------------------- task 8: public-domain readiness
+
+
+def test_csrf_and_rate_limits(two: tuple[TestClient, TestClient, psycopg.Connection]) -> None:
+    a, b, _ = two
+    # a state-changing request without the header, or from another origin, is refused
+    a.headers.pop("X-Requested-With")
+    r = a.put("/api/settings", json={"budget": 5})
+    assert r.status_code == 403 and "X-Requested-With" in r.json()["error"]
+    r = a.post("/api/login", json={"username": "admin", "password": PASSWORD})
+    assert r.status_code == 403  # the login too (login CSRF)
+    assert a.get("/api/settings").status_code == 200  # reads need no header
+    a.headers["X-Requested-With"] = "fah"
+    evil = {"Origin": "https://evil.example"}
+    assert a.put("/api/settings", json={"budget": 5}, headers=evil).status_code == 403
+    assert a.put("/api/settings", json={"budget": 5}, headers={"Origin": "null"}).status_code == 403
+    same = {"Origin": "https://testserver"}
+    assert a.put("/api/settings", json={"budget": 5}, headers=same).status_code == 200
+    # rate limits per user: bob's limit does not touch the admin
+    app = b._transport.app  # type: ignore[attr-defined]
+    app.state.write_rate = auth.RateLimit(2)
+    assert b.put("/api/settings", json={"budget": 1}).status_code == 200
+    assert b.put("/api/settings", json={"budget": 2}).status_code == 200
+    r = b.put("/api/settings", json={"budget": 3})
+    assert r.status_code == 429 and int(r.headers["Retry-After"]) >= 1
+    assert b.get("/api/settings").status_code == 200  # reads have their own limit
+    assert a.put("/api/settings", json={"budget": 4}).status_code == 200
+    app.state.rate = auth.RateLimit(1)
+    assert b.get("/api/settings").status_code == 200
+    assert b.get("/api/settings").status_code == 429
+
+
+def test_rate_limit_window() -> None:
+    t = [0.0]
+    rl = auth.RateLimit(2, now=lambda: t[0])
+    assert (rl.hit(1), rl.hit(1), rl.hit(2)) == (0, 0, 0)
+    assert rl.hit(1) == 60
+    t[0] = 59.5
+    assert rl.hit(1) == 1
+    t[0] = 60.0
+    assert rl.hit(1) == 0

@@ -87,7 +87,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     assert.match(text, /Budget[\s\S]*2,000g 00s 00c/)
     assert.match(text, /Capital used/)
     assert.match(text, /Conservative profit/)
-    assert.equal(await plan.locator('tbody tr').count(), 2)
+    assert.equal(await plan.locator('table').first().locator('tbody tr').count(), 2) // the buy table
   })
 
   await check('item: opportunities and the break-even on the order book', async () => {

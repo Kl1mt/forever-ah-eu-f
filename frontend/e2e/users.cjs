@@ -1,7 +1,9 @@
 // P09B page checks (backend/tests/seed_users.py, then scripts/dev-stack.sh): two users
-// with different budgets see different plans; a non-admin has no System or Users page
-// and gets 403 from the admin API; the admin panel lists, creates and shows a user's
-// plan read-only; a disabled account cannot log in. Screenshots with SHOTS=dir.
+// with different budgets, profiles and characters see different plans and crafting rows;
+// a row in the other user's plan shows "in 1 other plan"; a non-admin has no System or
+// Users page and gets 403 from the admin API; a write without the CSRF header is refused;
+// the admin panel lists, creates and shows a user's plan read-only; a disabled account
+// cannot log in. Screenshots with SHOTS=dir.
 //
 //   SHOTS=docs/plan/screens/P09B node frontend/e2e/users.cjs   # exits 1 on a failure
 //
@@ -69,6 +71,49 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     await shot(bob, 'dashboard-bob')
   })
 
+  const api = async (page, url) => {
+    const r = await page.request.get(`${base}${url}`)
+    assert.equal(r.status(), 200, url)
+    return r.json()
+  }
+  const planKeys = (p) => [...p.buys, ...p.crafts].map((r) => `${r.strategy}:${r.sku_id}:${r.recipe_id ?? ''}:${r.qty}`).sort()
+
+  await check('different profiles and characters: different plans and crafting rows', async () => {
+    const [pa, pb] = [await api(admin, '/api/plan'), await api(bob, '/api/plan')]
+    assert.equal(pa.settings.profile, 'aggressive')
+    assert.equal(pb.settings.profile, 'conservative')
+    assert.notDeepEqual(planKeys(pa), planKeys(pb))
+    const [ca, cb] = [await api(admin, '/api/crafting'), await api(bob, '/api/crafting')]
+    const rows = (c) => c.rows.map((r) => `${r.recipe_id}:${r.best_qty}:${r.cost_one}:${r.able}`).sort()
+    assert.notDeepEqual(rows(ca), rows(cb))
+    await bob.goto(`${base}/crafting`)
+    await bob.getByRole('table').first().waitFor()
+    await shot(bob, 'crafting-bob')
+  })
+
+  await check('a row in the other user\'s plan shows "in 1 other plan"', async () => {
+    // both users have logged in (active) and have a budget; the vendor flip is in both plans
+    const pb = await api(bob, '/api/plan')
+    const shared = pb.buys.filter((r) => r.others === 1)
+    assert.ok(shared.length >= 1, JSON.stringify(pb.buys.map((r) => [r.strategy, r.others])))
+    await bob.goto(`${base}/`)
+    await bob.getByTestId('daily-plan').getByTestId('others').first().waitFor()
+    assert.match(await bob.getByTestId('others').first().innerText(), /in 1 other plan/)
+    await shot(bob, 'dashboard-bob-counter')
+    await bob.goto(`${base}/crafting`)
+    await bob.getByTestId('others').first().waitFor()
+    await admin.goto(`${base}/flips`)
+    await admin.getByTestId('others').first().waitFor()
+  })
+
+  await check('a write without the CSRF header is refused', async () => {
+    const r = await bob.request.put(`${base}/api/settings`, { data: { budget: 1 } })
+    assert.equal(r.status(), 403)
+    assert.match((await r.json()).error, /X-Requested-With/)
+    const ok = await bob.request.put(`${base}/api/settings`, { data: { budget: 500000 }, headers: { 'X-Requested-With': 'fah' } })
+    assert.equal(ok.status(), 200)
+  })
+
   await check('dashboard: system cards for the admin only, no 403 for a user', async () => {
     const calls = []
     bob.on('response', (r) => r.url().includes('/api/') && r.status() === 403 && calls.push(r.url()))
@@ -94,8 +139,12 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
       const r = await bob.request.get(`${base}${url}`)
       assert.equal(r.status(), 403, url)
     }
-    const r = await bob.request.post(`${base}/api/admin/users`, { data: { username: 'x', password: 'y'.repeat(12) } })
+    const r = await bob.request.post(`${base}/api/admin/users`, {
+      data: { username: 'x', password: 'y'.repeat(12) },
+      headers: { 'X-Requested-With': 'fah' },
+    })
     assert.equal(r.status(), 403)
+    assert.equal((await r.json()).error, 'admin only')
   })
 
   await check('bob settings: own characters, password card', async () => {
@@ -123,6 +172,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     await admin.getByTestId('user-bob').getByRole('link', { name: 'bob' }).click()
     await admin.getByText('Daily plan of bob').waitFor()
     assert.match(await budgetOf(admin), /50g/)
+    await admin.getByTestId('daily-plan').getByTestId('others').first().waitFor()
     await admin.getByTestId('admin-user-settings').getByText(/Bobtail/).waitFor()
     await shot(admin, 'admin-user-bob')
   })

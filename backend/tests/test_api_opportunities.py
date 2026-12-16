@@ -15,7 +15,7 @@ from psycopg_pool import ConnectionPool
 from fah.api.app import create_app, make_pool
 from fah.strategy import generate
 from tests import conftest
-from tests.test_api import BASE, PASSWORD, _settings
+from tests.test_api import BASE, CSRF, PASSWORD, _settings
 from tests.test_generate import NOW, _seed
 
 pytestmark = pytest.mark.db
@@ -30,7 +30,9 @@ def ctx(tmp_path: Path) -> Iterator[tuple[TestClient, psycopg.Connection]]:
         generate.run_house(db, 111, NOW)
         pool: ConnectionPool = make_pool(_settings(tmp_path, db_url), open_now=True)
         try:
-            with TestClient(create_app(_settings(tmp_path, db_url), pool=pool), base_url=BASE) as c:
+            with TestClient(
+                create_app(_settings(tmp_path, db_url), pool=pool), base_url=BASE, headers=CSRF
+            ) as c:
                 assert (
                     c.post(
                         "/api/login", json={"username": "admin", "password": PASSWORD}
