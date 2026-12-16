@@ -19,7 +19,7 @@ from types import FrameType
 import httpx
 import psycopg
 
-from fah.analytics import latest, rollup
+from fah.analytics import latest, rollup, stats_job
 from fah.blizzard import BlizzardClient
 from fah.collector import maintenance
 from fah.collector.poller import SLOW_INTERVAL, newest_snapshots, next_poll_at, poll_all
@@ -154,6 +154,11 @@ class Worker:
                                 log.exception("sales rates refresh failed")
                         if not self.stop.is_set() and rollup.rollup_due(conn, datetime.now(UTC)):
                             rollup.run_rollup(conn)
+                        if not self.stop.is_set():
+                            try:
+                                stats_job.run_stats(conn, s.houses, s.data_dir / "state")
+                            except Exception:  # recorded in job_run; the cycle goes on
+                                log.exception("statistics run failed")
                         if not self.stop.is_set() and maintenance.daily_due(
                             conn, datetime.now(UTC)
                         ):

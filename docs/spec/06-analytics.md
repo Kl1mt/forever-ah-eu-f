@@ -156,3 +156,44 @@ schedule so the hourly job finishes within 5 minutes on the 2-core VPS.
 4. Seasonality (once a day at 05:00 realm time; hourly runs reuse the stored profile).
 5. Forecast.
 6. Write `sku_stats` (replace per house).
+
+## 7. As built (P07)
+
+Modules: `fah.analytics.series` (hour grid, medians), `stats` (sections 1 to 3),
+`seasonality` (4), `forecast` (5), `quality` (skill and calibration), `stats_job` (the
+runs; `fah stats`, `fah model-quality`). Decisions the sections above left open:
+
+- **Hour slots.** A snapshot belongs to the clock hour (UTC) it was published in; "the
+  last 24 hours" are the 24 slots ending with the slot of `as_of`, a missed snapshot is
+  an empty slot. If two snapshots fall in one hour, the later one wins.
+- **`mkt_now`** (for `z`) is the newest priced row no older than 2 hours; else `z` is NULL.
+- **`days_of_supply`** is NULL when `sold_per_day` is 0 or NULL.
+- **Detrending window**: slots `t-84 .. t+83`; trailing `t-167 .. t` for the latest 84
+  slots. Effects use only slots on covered days of the last 30 days; an hour of day with
+  no point has `e_hod` = 0.
+- **Consistency cycles**: every slot in the last 30 days whose hour (of day or week) is
+  the buy start begins a cycle; its sell window starts `(sell - buy) mod L` hours later
+  and must end by `as_of`.
+- **Forecast issue slots**: forecasts are issued only at slots where the sku is priced,
+  for the model and the naive forecast alike. Residual quantiles are numpy's linear
+  percentiles; the pooling group is (house, tier, item class), unknown class its own
+  group.
+- **`forecast` JSON**: `{"6": {"p10".."p90"}, "24": .., "72": .., "168": .., "naive":
+  {"6": .., ...}}` (copper). A horizon is absent when its quantiles are insufficient;
+  `naive` carries the naive band the UI shows where `flags.forecast_skill[h]` is false.
+- **Walk-forward recompute**: issue slots of the last 28 days in four 7-day segments,
+  each with the seasonal profile computed as of its first slot (the live forecast uses
+  the daily profile). Nothing after the issue slot is read. Hourly runs resolve pending
+  forecasts and append the new ones; the full recompute runs at the first run from 05:00
+  realm time for tiers A and B, and for every sku on Mondays.
+- **Skill and calibration** (`quality`, weekly per house, `diagnostic` name
+  `forecast_quality`): scored on forecasts whose target hour is in the last 7 days, with
+  quantiles from residuals whose target precedes the window start minus the horizon.
+  Pinball loss averaged over the five quantiles; `skill` when the model's loss is at
+  least 3% below the naive loss with at least 100 forecasts. `coverage` of the 10-90
+  band; outside 70% to 90%, `factor` = the 80th percentile of `|r - q50|` over the band's
+  half-width on that side (clipped to 0.5 to 3), applied around the median by the next
+  live forecasts. Each week's factor is measured on the raw quantiles.
+- **Loads.** The hourly run reads `sku_day` for 38 days and `sku_hour` for 8 days for skus
+  with two covered days in the last six (the rest: 26 hours), all through COPY. The daily
+  runs read 38 or 68 days of `sku_hour` in chunks of 100 skus.

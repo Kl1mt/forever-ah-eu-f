@@ -13,7 +13,8 @@ Updated by every session. Newest notes at the top of each section.
   hand-off: replay, gate, sanity check, timing, dev dataset)
 - [x] P05 API, login, web shell, HTTPS (PR 11; VPS checked 2026-12-16)
 - [x] P06 Market and item pages (PR 14; VPS check passed 2026-12-16)
-- [ ] P07 Statistics, seasonality, forecast
+- [x] P07 Statistics, seasonality, forecast (code done; real-data checks, task 9 and the
+  tier A band coverage wait for history until about 2027-01-12, see hand-off)
 - [ ] P08 Fees, opportunity engine, Flips page
 - [ ] P09 Recipes and crafting
 - [ ] P10 Ledger, inventory, sell advisor
@@ -180,6 +181,26 @@ node frontend/e2e/market.cjs        # P06 page checks against the seeded dev sta
 PAGES="market=/market,item=/item/30516" node frontend/e2e/screens.cjs docs/plan/screens/P06
 ```
 
+Statistics (P07):
+
+```bash
+uv run fah stats [--house 111]      # hourly run now (the worker runs it after each new snapshot)
+uv run fah stats --all              # first full computation: seasonality and every sku's residuals
+uv run fah model-quality            # forecast skill and band coverage into `diagnostic` (weekly in the worker)
+```
+
+P07 page checks and screenshots (synthetic house: weekly cycle, daily cycle, two days):
+
+```bash
+cd backend && DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah DATA_DIR=../data \
+  uv run python -m tests.seed_screens      # replaces database `fah`; then from the repo root:
+scripts/dev-stack.sh &                     # (npm run build first after frontend changes)
+node frontend/e2e/analytics.cjs
+PAGES="item-weekly=/item/1?house=111,item-daily=/item/2?house=111" node frontend/e2e/screens.cjs docs/plan/screens/P07
+```
+
+`frontend/e2e/market.cjs` needs the dev dataset (`scripts/seed-dev.sh`).
+
 SQL: `SELECT * FROM sales_rates(111, now(), 7)` (spec 04 section 6; one sku: add its id).
 
 On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`
@@ -191,6 +212,67 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, P07 (code done; tasks 6 to 8 in the second session).** Built: endpoints
+  `GET /api/sku/{id}/seasonality` and `/forecast` (module `fah.api.analytics`); `sku_stats`
+  joined into market rows (filters `max_z`, `tier`, `cycle`; sorts `fv`, `z`, `tier`,
+  `seas_amp`) and into sku detail (`analytics`). Item page: tier, z and regime chips, fair
+  and conservative value, fair value line and band on the price chart, the 7x24 heat map
+  with the windows outlined, consistency and the tradable badge, the forecast fan with a
+  table, or the "no forecast skill" note and the naive band. Market page: columns fair
+  value, z, tier and cycle swing, presets "Cheap against fair value" and "Strong weekly
+  cycle", a Tier filter. As built: spec 09 section 2 "As built in P07".
+  **Checked:** 279 backend tests (db tests on PostgreSQL 16; new `tests/test_api_analytics.py`
+  includes the two-days-of-data sku: no fv, z, regime, seasonality), 20 vitest tests,
+  `frontend/e2e/analytics.cjs` (6 checks on the synthetic house) and `market.cjs` (all
+  P06 checks, dev dataset). `fah stats --all` on the dev dataset: 3.0 to 3.4 s per house
+  (all tier D with 9 hours, no profiles). Screenshots in `docs/plan/screens/P07/` from
+  `tests/seed_screens.py` (items named "Synthetic ..."): weekly cycle (raid evenings
+  Wednesday and Sunday), daily cycle only, not enough history, and the Market page with
+  both presets, at 1440 and 390 px.
+  **Fixed after CI failed on PR 20:** PostgreSQL returns `timestamptz` in the session's
+  zone; CI and the official Docker image use `Etc/UTC`, which polars refuses to compare
+  with the `UTC` columns, so the statistics job crashed there (it passed locally, where the
+  dev database used `UTC`). `as_of` is now made UTC in `build_grid` and `run_house`, and
+  `scripts/dev-db.sh` runs PostgreSQL with `timezone=Etc/UTC` like production.
+  **Fixed (P06 bug):** `DataTable`'s `initialHidden` was handed to TanStack as visibility
+  (true = visible), so the iLvl column and the phone layout's hidden columns were shown.
+  **Note for the forecast:** a sku with only two days still gets a forecast when its
+  pooling group (house, tier, class) has 200 residuals (spec 06 section 5 as written);
+  without skill the page shows the naive band. The naive band's median can lean with a
+  trend, because its quantiles come from past naive residuals; the page makes no
+  directional statement there.
+  **Deploy:** standard update, then `docker compose -f deploy/docker-compose.yml exec
+  worker fah stats --all`. Check: an Item page shows chips (tier D everywhere for a few
+  days is expected: rates need 48 covered hours) and the Market presets load.
+  First session's notes (tasks 1 to 5, commits on branch `claude/vigilant-allen-3s5c2c`):
+  pure functions `fah.analytics.series`, `stats`, `seasonality`, `forecast`, `quality`
+  with every spec 06 example, the synthetic seasonality tests and leak tests (42 tests);
+  migration `0006_analytics` (`sku_stats`, `seasonal_profile`, new `seasonal_summary`);
+  `fah.analytics.stats_job` (hourly run per house after each new snapshot, wired into
+  the worker after the rates refresh; daily seasonality and residual recompute; weekly
+  `forecast_quality` diagnostic); residual cache as Parquet per house; CLI `fah stats`,
+  `fah model-quality`; `tests/synth_house.py` seeds a synthetic house; db test
+  `tests/test_stats_job.py` (includes the two-days-of-data sku: no statistic shown).
+  **Measured** (synthetic VPS-sized house in the session, 2 cores via `taskset`: 24,000
+  skus of which 17,578 listed now, 4,000 with 40 days of history, 4.8 M `sku_hour` rows):
+  hourly run 8 s (load 1.3, `sales_rates` 1.9, fair value 0.2, forecast 4.1, write 0.7),
+  peak RSS 860 MB; daily run with seasonality (4,000 profiles, 15 s) and the A/B residual
+  recompute (2,890 skus, 29 s) 50 s; Monday's full recompute of every sku 168 s, peak
+  RSS 1.37 GB; `model-quality` 1.4 s. Targets (hourly 2 min, daily 15 min) met. Peak
+  memory was 2.9 GB before the cache got compact types: **watch the worker's memory on
+  the VPS** (`docker stats`) after the first Monday run. Residual cache 100 MB per house
+  of that size. Synthetic band coverage 78% to 82% for every tier and horizon (factor 1).
+  **Tier thresholds:** unchanged defaults (`stats.TierThresholds`); not yet user
+  settings, only a dataclass passed to `liquidity` (spec says "settings": P08 or the
+  rest of P07 may expose them).
+  **Deviations and decisions** are recorded in spec 06 section 7 and spec 02 section 3
+  (residual cache storage, `seasonal_summary`, `forecast.naive`, 7-day profile segments
+  in the recompute, skill and calibration method).
+  **Real-data checks wait for history:** collection started 2026-12-15. Weekly profiles
+  need 21 covered days (from about 2027-01-05), daily ones 10 (about 2026-12-25), slopes
+  14 days, own residuals about 3 days of forecasts, the skill window 7 days of resolved
+  forecasts. Task 9 and the 70% to 90% tier A coverage check: from about 2027-01-12.
 
 - **2026-12-16, item tooltips decided (P08 task 13, nothing built).** The user wants item
   tooltips on the site and chose stored Wowhead tooltip HTML with our own CSS over
@@ -536,6 +618,12 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P07: the heat map shows the browser's time zone when it differs from realm time by
+  whole hours (spec 09: the UI shows the user's time zone); bins stay realm time in the
+  data. Extra market filters `max_z`, `tier`, `cycle` and a `seas_amp` sort for the
+  presets (spec 09 updated).
+- P07: test helpers `tests/seed_screens.py` (synthetic house for screenshots, not a test)
+  and `SkuSpec.week` (weekday evening offsets) in `tests/synth_house.py`.
 - P05: HTTPS by `tailscale serve`, not Caddy's own certificate; Caddy listens on HTTP and
   is published on `127.0.0.1:8080` only, so the phase file's "open ports 80 and 443" does
   not apply (spec 10 section 3 updated).

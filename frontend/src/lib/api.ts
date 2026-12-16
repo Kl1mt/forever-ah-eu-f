@@ -207,7 +207,90 @@ export interface Paged<T> {
   offset: number
 }
 
-export type MarketRow = ItemCols & LatestCols & { sku_id: number; watched: boolean }
+// ------------------------------------------------------------------ P07 statistics
+
+export type Tier = 'A' | 'B' | 'C' | 'D'
+export type Regime = 'falling' | 'flat' | 'rising'
+export type SeasKind = 'daily' | 'weekly'
+
+/** Statistics of a market row (spec 06); all null when the job has not seen the sku. */
+export interface StatCols {
+  fv: number | null
+  fv_cons: number | null
+  vol: number | null
+  z: number | null
+  tier: Tier | null
+  slope_7d: number | null
+  seas_kind: SeasKind | null
+  seas_amp: number | null
+  seas_consistency: number | null
+  insufficient: string[] | null
+  regime: Regime | null
+  tradable: boolean
+}
+
+/** `sku_stats` of one sku (GET /api/sku/{id}, field `analytics`). */
+export interface SkuAnalytics {
+  computed_at: string
+  as_of: string
+  fv: number | null
+  fv_cons: number | null
+  vol: number | null
+  z: number | null
+  slope_7d: number | null
+  slope_14d: number | null
+  sold_per_day: number | null
+  gold_per_day: number | null
+  sell_through: number | null
+  days_of_supply: number | null
+  avg_sale_price: number | null
+  days_seen: number | null
+  tier: Tier
+  seas_kind: SeasKind | null
+  seas_amp: number | null
+  seas_buy_how: number | null
+  seas_sell_how: number | null
+  seas_consistency: number | null
+  regime: Regime | null
+  tradable: boolean
+  tradable_min_amp: number
+  insufficient: string[]
+  forecast_skill: Record<string, boolean>
+}
+
+export interface SeasonalityResponse {
+  sku_id: number
+  house_id: number
+  kind: SeasKind | null
+  cycle_hours: 24 | 168 | null
+  computed_at: string | null
+  as_of: string | null
+  /** 168 effects in log units, index 0 = Monday 00:00 realm time (Europe/Paris). */
+  effects: number[]
+  n: number[]
+  amp: number | null
+  buy_how: number | null
+  sell_how: number | null
+  window_hours: number
+  consistency: number | null
+  tradable: boolean
+  tradable_min_amp: number
+  tradable_min_consistency: number
+  min_days: { daily: number; weekly: number }
+}
+
+export type Quantiles = { p10: number; p25: number; p50: number; p75: number; p90: number }
+
+export interface ForecastResponse {
+  sku_id: number
+  house_id: number
+  as_of: string | null
+  horizons: { h: number; target_ts: string; model: Quantiles | null; naive: Quantiles | null; skill: boolean }[]
+  any_skill: boolean
+  insufficient: boolean
+}
+
+export type MarketRow = ItemCols & LatestCols & StatCols & { sku_id: number; watched: boolean }
 export type MarketResponse = Paged<MarketRow> & { house_id: number; snapshot_ts: string | null }
 
 export interface ClassOption {
@@ -278,6 +361,7 @@ export interface SkuDetail {
   variants: SkuVariant[]
   watched: boolean
   snapshot_ts: string | null
+  analytics: SkuAnalytics | null
 }
 
 export interface HistoryPoint {

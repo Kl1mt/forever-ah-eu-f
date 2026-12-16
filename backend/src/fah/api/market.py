@@ -16,6 +16,8 @@ from fastapi import Query, Request
 from fastapi.responses import Response
 from psycopg.rows import dict_row
 
+from fah.analytics import seasonality as seas
+from fah.analytics import stats as astats
 from fah.analytics.latest import RATE_WINDOW_DAYS
 from fah.api import usersettings
 from fah.api.common import JSON, MAX_LIMIT, ApiError, paged
@@ -40,6 +42,24 @@ _CHG = (
     " CASE WHEN l.mkt_7d_ago > 0 THEN (l.mkt_price - l.mkt_7d_ago)::float8 / l.mkt_7d_ago"
     " END AS chg_7d,"
     " CASE WHEN l.sold_per_day > 0 THEN l.qty / l.sold_per_day END AS days_supply"
+)
+# P07 statistics (spec 06) of a market row; `sku_stats st` is LEFT JOINed, so a sku the
+# statistics job has not seen yet has NULL tier and values.
+_STAT_COLS = (
+    "st.fv, st.fv_cons, st.vol, st.z, st.tier, st.slope_7d, st.seas_kind, st.seas_amp,"
+    " st.seas_consistency, st.flags->'insufficient' AS insufficient"
+)
+_STAT_JOIN = "LEFT JOIN sku_stats st ON st.house_id = l.house_id AND st.sku_id = l.sku_id"
+# Regime and tradable cycle as SQL, with the constants of `fah.analytics` (spec 06
+# sections 2 and 4); `%(cut_min)s` = -ln(1 - cut) + margin of the house.
+_REGIME_SQL = (
+    "CASE WHEN st.slope_7d IS NULL THEN NULL"
+    f" WHEN st.slope_7d < -{astats.REGIME_BAND} THEN 'falling'"
+    f" WHEN st.slope_7d > {astats.REGIME_BAND} THEN 'rising' ELSE 'flat' END"
+)
+_TRADABLE_SQL = (
+    "coalesce(st.seas_amp > %(cut_min)s"
+    f" AND st.seas_consistency >= {seas.TRADABLE_CONSISTENCY}, false)"
 )
 
 
@@ -147,7 +167,19 @@ MARKET_SORT = {
     "days_supply": "days_supply",
     "quality": "i.quality",
     "item_level": "i.item_level",
+    # P07: rows without the statistic sort last in both directions
+    "fv": "st.fv IS NULL, st.fv",
+    "z": "st.z IS NULL, st.z",
+    "tier": "st.tier IS NULL, st.tier",
+    "seas_amp": "st.seas_amp IS NULL, st.seas_amp",
 }
+
+
+def _cut_min(conn: psycopg.Connection, house: int) -> float:
+    """The amplitude a tradable cycle must exceed on this house (spec 06 section 4)."""
+    row = conn.execute("SELECT cut_bps FROM house WHERE house_id = %s", (house,)).fetchone()
+    cut = (row[0] if row else 500) / 10000
+    return seas.cut_threshold(cut) + seas.TRADABLE_MARGIN
 
 
 @private.get("/market")
@@ -163,10 +195,16 @@ def market(
     kind: str | None = Query(None, pattern="^(commodity|gear)$"),
     min_sold: float | None = Query(None, ge=0),
     watch: bool = Query(False),
+    max_z: float | None = Query(None),
+    tier: str | None = Query(None, pattern="^[ABCD]{1,4}$"),
+    cycle: str | None = Query(None, pattern="^(any|daily|weekly)$"),
 ) -> Response:
     """Market table rows of one house from `sku_latest` (skus listed in the newest
-    snapshot of their stream). `kind`: commodity or gear (the auctions stream)."""
+    snapshot of their stream) with their statistics from `sku_stats`. `kind`: commodity
+    or gear (the auctions stream). `max_z`: z below this; `tier`: any of these letters
+    (`AB`); `cycle`: a tradable seasonal cycle (spec 06 section 4) of that kind."""
     h = _house(request, conn, house)
+    cut_min = _cut_min(conn, h)
     where = ["l.house_id = %s"]
     args: list[Any] = [h]
     if class_ is not None:
@@ -194,21 +232,35 @@ def market(
         args.append(min_sold)
     if watch:
         where.append("w.sku_id IS NOT NULL")
+    if max_z is not None:
+        where.append("st.z < %s")
+        args.append(max_z)
+    if tier:
+        where.append("st.tier = ANY(%s)")
+        args.append(sorted(set(tier)))
+    if cycle:
+        where.append("st.seas_amp > %s AND st.seas_consistency >= %s")
+        args += [cut_min, seas.TRADABLE_CONSISTENCY]
+        if cycle != "any":
+            where.append("st.seas_kind = %s")
+            args.append(cycle)
     cond = " AND ".join(where)
     order = page.order_by(MARKET_SORT, "value")
     base = (
         "FROM sku_latest l JOIN sku s ON s.sku_id = l.sku_id"
         " JOIN item i ON i.item_id = s.item_id"
         " LEFT JOIN watchlist w ON w.sku_id = l.sku_id AND w.house_id = l.house_id"
-        f" WHERE {cond}"
+        f" {_STAT_JOIN} WHERE {cond}"
     )
     total = conn.execute(f"SELECT count(*) {base}", args).fetchone()[0]
+    tradable = _TRADABLE_SQL.replace("%(cut_min)s", "%s")
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
-            f"SELECT l.sku_id, {_ITEM_COLS}, {_LATEST_COLS}, {_CHG},"
+            f"SELECT l.sku_id, {_ITEM_COLS}, {_LATEST_COLS}, {_CHG}, {_STAT_COLS},"
+            f" {_REGIME_SQL} AS regime, {tradable} AS tradable,"
             f" w.sku_id IS NOT NULL AS watched {base}"
             f" ORDER BY {order}, l.sku_id LIMIT %s OFFSET %s",
-            [*args, page.limit, page.offset],
+            [cut_min, *args, page.limit, page.offset],
         ).fetchall()
     return JSON(paged(rows, total, page, house_id=h, snapshot_ts=_snapshot_ts(conn, h)))
 
@@ -362,8 +414,35 @@ def sku_detail(
             "variants": variants,
             "watched": watched,
             "snapshot_ts": as_of,
+            "analytics": sku_analytics(conn, h, sku_id),
         }
     )
+
+
+def sku_analytics(conn: psycopg.Connection, house: int, sku_id: int) -> dict[str, Any] | None:
+    """The sku's `sku_stats` row (spec 06) with `regime`, `tradable` and the flags, or
+    None when the statistics job has not computed it (sku not in the newest snapshot)."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute(
+            "SELECT computed_at, as_of, fv, fv_cons, vol, z, slope_7d, slope_14d,"
+            " sold_per_day, gold_per_day, sell_through, days_of_supply, avg_sale_price,"
+            " days_seen, tier, seas_kind, seas_amp, seas_buy_how, seas_sell_how,"
+            " seas_consistency, flags FROM sku_stats WHERE house_id = %s AND sku_id = %s",
+            (house, sku_id),
+        ).fetchone()
+    if row is None:
+        return None
+    cut_min = _cut_min(conn, house)
+    row["regime"] = astats.regime(row["slope_7d"])
+    amp, cons = row["seas_amp"], row["seas_consistency"]
+    row["tradable"] = bool(
+        amp is not None and cons is not None and amp > cut_min and cons >= seas.TRADABLE_CONSISTENCY
+    )
+    row["tradable_min_amp"] = cut_min
+    flags = row.pop("flags") or {}
+    row["insufficient"] = flags.get("insufficient", [])
+    row["forecast_skill"] = flags.get("forecast_skill", {})
+    return row
 
 
 # ---------------------------------------------------------------- history

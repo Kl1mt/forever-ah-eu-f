@@ -1,5 +1,5 @@
 import type { ColumnDef, PaginationState, SortingState } from '@tanstack/react-table'
-import { Eye, RotateCcw, Waves } from 'lucide-react'
+import { Activity, Eye, RotateCcw, TrendingDown, Waves } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ChangePct } from '@/components/Change'
@@ -10,10 +10,12 @@ import { ItemLink } from '@/components/ItemLink'
 import { ItemSearch } from '@/components/ItemSearch'
 import { PageHeader } from '@/components/Layout'
 import { SnapshotAge } from '@/components/SnapshotAge'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input, Label, NativeSelect } from '@/components/ui/input'
 import { HOUSE_NAMES, QUALITY_NAMES, type MarketRow } from '@/lib/api'
-import { formatDays, formatInt, formatRate } from '@/lib/format'
+import { TIER_HELP, zWord } from '@/lib/analytics'
+import { formatDays, formatInt, formatPct, formatRate } from '@/lib/format'
 import { useClasses, useMarket, useSettings } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
@@ -25,7 +27,17 @@ const DEFAULT_SORT = 'value'
 const NARROW = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
 
 /** The filter keys kept in the URL (the API's query names, plus sort, order, page). */
-const FILTER_KEYS = ['house', 'class', 'subclass', 'quality', 'q', 'kind', 'min_sold', 'watch'] as const
+const FILTER_KEYS = ['house', 'class', 'subclass', 'quality', 'q', 'kind', 'min_sold', 'watch', 'max_z', 'tier', 'cycle'] as const
+/** "Cheap against fair value" preset (spec 06): z under this, tier A or B. */
+const CHEAP_Z = -1.5
+
+/** A statistic of the row: "not enough history" when the job computed the row but the
+ * value's sufficiency rule failed, a dash when the job has not seen the sku yet. */
+function StatCell({ row, value }: { row: MarketRow; value: React.ReactNode | null }) {
+  if (value != null) return <>{value}</>
+  if (row.tier == null) return <span className="text-muted-foreground">–</span>
+  return <NotEnoughHistory className="whitespace-normal leading-tight" />
+}
 
 function SoldPerDay({ row }: { row: MarketRow }) {
   if (row.sold_per_day == null) return <NotEnoughHistory className="whitespace-normal leading-tight" />
@@ -85,6 +97,68 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
         <span className="tabular" title="listed quantity / sold per day">
           {formatDays(r.days_supply, r.sold_per_day)}
           <Estimated />
+        </span>
+      ),
+  },
+  {
+    id: 'fv',
+    accessorKey: 'fv',
+    header: 'Fair value',
+    meta: { numeric: true, label: 'Fair value (7 d)' },
+    cell: ({ row: { original: r } }) => <StatCell row={r} value={r.fv != null ? <GoldAmount copper={r.fv} /> : null} />,
+  },
+  {
+    id: 'z',
+    accessorKey: 'z',
+    header: 'z',
+    meta: { numeric: true, label: 'z (cheap below 0)' },
+    cell: ({ row: { original: r } }) => (
+      <StatCell
+        row={r}
+        value={
+          r.z != null ? (
+            <span
+              className={cn('tabular', r.z <= CHEAP_Z ? 'text-ok' : r.z >= -CHEAP_Z ? 'text-warn' : undefined)}
+              title={`${zWord(r.z)} against the last 7 days`}
+            >
+              {r.z >= 0 ? '+' : ''}
+              {r.z.toFixed(2)}
+            </span>
+          ) : null
+        }
+      />
+    ),
+  },
+  {
+    id: 'tier',
+    accessorKey: 'tier',
+    header: 'Tier',
+    meta: { label: 'Liquidity tier' },
+    cell: ({ row: { original: r } }) =>
+      r.tier == null ? (
+        <span className="text-muted-foreground">–</span>
+      ) : (
+        <span className="inline-flex items-center gap-1" title={TIER_HELP[r.tier]}>
+          <Badge variant={r.tier === 'A' || r.tier === 'B' ? 'ok' : 'outline'}>{r.tier}</Badge>
+          {r.tradable && (
+            <span className="text-xs text-muted-foreground" title={`tradable ${r.seas_kind} cycle, swing ${formatPct(r.seas_amp)} (log), consistency ${formatPct(r.seas_consistency, 0)}`}>
+              ∿
+            </span>
+          )}
+        </span>
+      ),
+  },
+  {
+    id: 'seas_amp',
+    accessorKey: 'seas_amp',
+    header: 'Cycle',
+    meta: { numeric: true, label: 'Cycle swing' },
+    cell: ({ row: { original: r } }) =>
+      r.seas_amp == null ? (
+        <span className="text-muted-foreground">–</span>
+      ) : (
+        <span className={cn('tabular', r.tradable ? 'text-ok' : undefined)} title={`${r.seas_kind} pattern, consistency ${formatPct(r.seas_consistency, 0)}`}>
+          {((Math.exp(r.seas_amp) - 1) * 100).toFixed(1)}%
         </span>
       ),
   },
@@ -181,6 +255,22 @@ export function MarketPage() {
         </Button>
         <Button
           size="sm"
+          variant={params.get('max_z') === String(CHEAP_Z) && params.get('tier') === 'AB' ? 'default' : 'outline'}
+          onClick={() =>
+            setParams({ max_z: String(CHEAP_Z), tier: 'AB', sort: 'z', order: 'asc', ...(params.get('house') ? { house: params.get('house')! } : {}) }, { replace: true })
+          }
+        >
+          <TrendingDown /> Cheap against fair value
+        </Button>
+        <Button
+          size="sm"
+          variant={params.get('cycle') === 'weekly' ? 'default' : 'outline'}
+          onClick={() => setParams({ cycle: 'weekly', sort: 'seas_amp', order: 'desc', ...(params.get('house') ? { house: params.get('house')! } : {}) }, { replace: true })}
+        >
+          <Activity /> Strong weekly cycle
+        </Button>
+        <Button
+          size="sm"
           variant={params.get('watch') ? 'default' : 'outline'}
           onClick={() => setParams({ watch: '1', ...(params.get('house') ? { house: params.get('house')! } : {}) }, { replace: true })}
         >
@@ -193,7 +283,7 @@ export function MarketPage() {
         )}
       </div>
 
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8">
         <Field label="House" id="f-house">
           <NativeSelect id="f-house" value={house ?? ''} onChange={(e) => update({ house: e.target.value })}>
             {houseOptions.map((h) => (
@@ -249,6 +339,15 @@ export function MarketPage() {
             ))}
           </NativeSelect>
         </Field>
+        <Field label="Tier" id="f-tier">
+          <NativeSelect id="f-tier" value={params.get('tier') ?? ''} onChange={(e) => update({ tier: e.target.value })}>
+            <option value="">Any</option>
+            <option value="A">A</option>
+            <option value="AB">A or B</option>
+            <option value="ABC">A to C</option>
+            <option value="D">D</option>
+          </NativeSelect>
+        </Field>
         <Field label="Min sold / day" id="f-min-sold">
           <Input
             id="f-min-sold"
@@ -264,11 +363,16 @@ export function MarketPage() {
         <p className="text-sm text-destructive">Could not load the market: {market.error.message}</p>
       ) : (
         <DataTable
+          key={params.get('cycle') ? 'cycle' : 'plain'}
           columns={columns}
           data={market.data?.items ?? []}
           pageSize={PAGE_SIZE}
           empty={market.isPending ? 'Loading…' : params.get('watch') ? 'Your watchlist on this house is empty.' : 'No item matches these filters.'}
-          initialHidden={NARROW ? { item_level: true, min_price: true, qty: true, chg_7d: true, days_supply: true } : { item_level: true }}
+          initialHidden={
+            NARROW
+              ? { item_level: true, min_price: true, qty: true, chg_7d: true, days_supply: true, fv: true, z: true, tier: true, seas_amp: true }
+              : { item_level: true, seas_amp: params.get('cycle') == null }
+          }
           server={{
             rowCount: market.data?.total ?? 0,
             pagination,
@@ -287,7 +391,9 @@ export function MarketPage() {
       )}
       <p className="mt-3 text-xs text-muted-foreground">
         Default order: value listed (market price × quantity). Sold per day is inferred over the last 7 days and needs 48 observed hours.
-        Prices are from the newest snapshot; changes compare the market price with the one nearest to 24 hours and 7 days earlier.
+        Prices are from the newest snapshot; changes compare the market price with the one nearest to 24 hours and 7 days earlier. Fair value is the median
+        daily price of the last 7 days (needs 3 covered days); z is the distance of the market price from it in units of hourly volatility (below {CHEAP_Z}{' '}
+        is cheap). Tier A to D ranks liquidity; ∿ marks a tradable price cycle.
       </p>
     </>
   )

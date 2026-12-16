@@ -2,6 +2,8 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   api,
   type BookResponse,
+  type ForecastResponse,
+  type SeasonalityResponse,
   type ClassOption,
   type Health,
   type HistoryResponse,
@@ -75,5 +77,20 @@ export const useSkuHouses = (sku: number) =>
   useQuery({
     queryKey: ['sku-houses', sku],
     queryFn: () => api<{ items: HouseRow[]; snapshot_ts: string | null }>(`/sku/${sku}/houses`),
+    refetchInterval: MARKET_REFRESH,
+  })
+
+/** The seasonal profile changes once a day; the forecast every hour. */
+export const useSkuSeasonality = (sku: number, house: number | null) =>
+  useQuery({
+    queryKey: ['sku-seasonality', sku, house],
+    queryFn: () => api<SeasonalityResponse>(`/sku/${sku}/seasonality?${houseQ(house)}`),
+    staleTime: 30 * 60_000,
+  })
+
+export const useSkuForecast = (sku: number, house: number | null) =>
+  useQuery({
+    queryKey: ['sku-forecast', sku, house],
+    queryFn: () => api<ForecastResponse>(`/sku/${sku}/forecast?${houseQ(house)}`),
     refetchInterval: MARKET_REFRESH,
   })

@@ -16,6 +16,11 @@ def _database_url() -> str | None:
 
 @pytest.fixture
 def db_url() -> str:
+    return require_db_url()
+
+
+def require_db_url() -> str:
+    """The test database URL, or skip (also for module-scoped fixtures)."""
     url = _database_url()
     if url is None:
         pytest.skip("DATABASE_URL not set: start one with scripts/dev-db.sh (db tests skipped)")

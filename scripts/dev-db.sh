@@ -36,7 +36,7 @@ case "${1:-start}" in
     fi
     if ! as_pg "$BIN/pg_ctl" -D "$DIR" status >/dev/null 2>&1; then
       as_pg "$BIN/pg_ctl" -D "$DIR" -l "$DIR/server.log" -w \
-        -o "-p $PORT -k /tmp -c listen_addresses=127.0.0.1 -c fsync=off -c timezone=UTC" start >/dev/null
+        -o "-p $PORT -k /tmp -c listen_addresses=127.0.0.1 -c fsync=off -c timezone=Etc/UTC" start >/dev/null
     fi
     for db in fah fah_test; do
       if ! as_pg "$BIN/psql" -h 127.0.0.1 -p "$PORT" -U postgres -tAc \
