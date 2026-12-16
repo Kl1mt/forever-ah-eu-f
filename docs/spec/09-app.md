@@ -162,7 +162,8 @@ the buy limit of an opportunity on that house. `GET /api/sku/{id}/book` returns
 `cut_bps` and `break_even` (spec 05 section 2, of `min_price`). The explain page is
 `/help/how-recommendations-work`. Item links open a hover card after 250 ms with the
 sku's tooltip (`GET /api/sku/{id}/tooltip`, cached an hour); none when `html` is null;
-a line names a random suffix whose stats the item's tooltip lacks.
+a line names a random suffix whose stats the item's tooltip lacks. The Item page header
+shows the same card on hover of its icon and title.
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 
