@@ -1,0 +1,24 @@
+{
+  "created_at": "2026-12-16T00:28:29.890781+00:00",
+  "days": 21,
+  "top": 400,
+  "pipeline_version": 2,
+  "migrations": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "rows": {
+    "item": 668,
+    "sku": 641,
+    "bonus_suffix": 110,
+    "vendor_item": 31,
+    "snapshot": 72,
+    "sku_hour": 14197,
+    "sku_day": 2387
+  },
+  "norm_snapshots": 72,
+  "bytes": 6029604
+}
