@@ -63,8 +63,9 @@ on equal cost vendor before auction house before craft. None available: the reci
 Depth: the reagents of the recipe being evaluated are at depth 1; the reagents of a
 sub-craft at depth `d` are at depth `d + 1`. An item at depth 4 cannot be crafted. The
 recipe's own product counts as being resolved (a reagent is never made from the product).
-"The user has the profession" means the profession is in the setting `professions`; with
-none set, no sub-crafts. Each `acquire` walks its book from the cheapest unit, so a reagent
+"The user has the profession" means the profession is one of the user's professions: the
+union of the professions of the characters in the setting `characters` (spec 09), the
+highest skill each; with none set, no sub-crafts. Each `acquire` walks its book from the cheapest unit, so a reagent
 needed both directly and inside a sub-craft is costed twice from the bottom of the book
 (slightly optimistic; version 1).
 
@@ -147,7 +148,7 @@ For each recipe with `best_qty >= 1`, `profit_total >= MIN_PROFIT` and
 
 Emit only when `cons_profit > 0` as well, the product passes the flip eligibility rules
 of spec 07 section 2 (tier allowed by the risk profile, fair value, at least 5 days seen,
-not a falling knife), and, when the setting `professions` is not empty, the recipe's
+not a falling knife), and, when the user's professions (above) are not empty, the recipe's
 profession is in it. `max_buy_price` of a craft opportunity is the highest limit price of
 its shopping list; `details` carries the shopping list. Confidence as in spec 07 section 3 using the
 product's statistics, times 0.9 for each reagent sourced from the auction house whose
@@ -163,7 +164,7 @@ recipe table but writes no opportunity; the return of 893 / 1,950 = 0.458 would 
 
 - **Recipe table** per house: recipe, profession, product, cost, sells for, profit per
   craft, best quantity, total profit, sold per day, flags. Filters: profession, "my
-  professions" (setting `professions`), profitable only, minimum sold per day, search.
+  professions" (the union of the characters' professions), profitable only, minimum sold per day, search.
 - **Recipe detail**: reagent table (source, unit cost, quantity, total; the make-or-buy
   comparison for craftable reagents), product chart link, the cost curve for 1 to
   `best_qty` crafts, and a shopping list (reagent, quantity, limit price = the highest

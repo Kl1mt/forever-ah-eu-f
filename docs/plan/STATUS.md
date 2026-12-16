@@ -17,8 +17,8 @@ Updated by every session. Newest notes at the top of each section.
   tier A band coverage wait for history until about 2027-01-12, see hand-off)
 - [x] P08 Fees, opportunity engine, Flips page (code done; the twenty-opportunity sanity
   review waits for VPS history with tiers A to C, see hand-off)
-- [ ] P09 Recipes and crafting (in progress: backend done, tasks 1, 2, 4 to 7; see the
-  Resume note)
+- [x] P09 Recipes and crafting (code done; the fifteen-recipe sanity review, task 12,
+  waits for VPS history with statistics, see hand-off)
 - [ ] P09B Multiple users (added 2026-12-16 at the user's request; before P10)
 - [ ] P10 Ledger, inventory, sell advisor
 - [ ] P11 Alerts, Discord, daily plan
@@ -259,6 +259,19 @@ uv run fah crafting [--house 111]   # recalculate every recipe now (the worker r
 
 SQL: `SELECT * FROM craft_calc WHERE house_id = 111 ORDER BY profit_total DESC NULLS LAST`.
 
+P09 page checks and screenshots (the P08 house plus five synthetic recipes, one craft
+opportunity, a recipe item, two characters; `flips.cjs` needs the plain P08 seed, as the
+craft row changes its counts):
+
+```bash
+cd backend && DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah DATA_DIR=../data \
+  uv run python -m tests.seed_crafting     # replaces database `fah`; then from the repo root:
+scripts/dev-stack.sh &                     # (npm run build first after frontend changes)
+node frontend/e2e/crafting.cjs
+PAGES="crafting=/crafting,recipe=/crafting/990010,recipe-subcraft=/crafting/990001,item=/item/10,dashboard=/,settings=/settings,flips-craft=/flips?strategy=craft" \
+  node frontend/e2e/screens.cjs docs/plan/screens/P09
+```
+
 On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`
 (or `... exec worker fah items coverage`).
 Deploy files and first install: `deploy/README.md`.
@@ -269,9 +282,46 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-16, P09 second session (frontend: tasks 8 to 11; task 12 open).**
+  The first session's Resume note is done. Built on branch `claude/vibrant-faraday-osykol`
+  (it carries the first session's `claude/p09-crafting` commits; the PR goes from here).
+  - **Settings (task 11):** setting `characters` = `[{name, house_id, professions: [{id,
+    skill}]}]` replaces the flat `professions` key (never deployed, so nothing to migrate).
+    The crafting job and `/api/crafting?mine=` use the union, highest skill per profession
+    (`usersettings.professions_of`); `GET /api/settings` returns it as `professions` with
+    `options.professions` (id, name) for the picker. The Settings page edits characters
+    (name, house, professions with optional skill) and `allow_subcraft`. P09B moves
+    `characters` into per-user tables. The user's three characters are not entered yet:
+    the user does that on the Settings page after the deploy (see "User answers").
+  - **Crafting page and recipe detail (task 8):** `/crafting` and `/crafting/:id` as spec 09
+    "As built in P09". The house selector was left out: only the home house is calculated,
+    so other houses would show an empty table (`?house=` still works).
+  - **Flips and plan:** the Crafting tab is on; craft rows expand to the craft plan with
+    the shopping list; `/api/opportunities` and `/api/plan` name the shopping lines. "Copy
+    shopping list" expands craft rows into reagents and merges equal items.
+  - **Item page (task 9):** Crafting card (made by, used in, and for a recipe item the
+    recipes it teaches with payback: new `teaches` field on `/api/items/{id}/recipes`).
+  - **Dashboard (task 10):** craft table under the buys; crafts share the budget as before.
+  - Tests: 395 backend (3 skips need the dev dataset), 32 frontend unit tests, 7 page
+    checks in `frontend/e2e/crafting.cjs`; screenshots in `docs/plan/screens/P09/`
+    (synthetic data only).
+  - **Open: task 12 sanity review.** Not possible here: no dev dataset in the session and
+    the VPS has about a day of history, so no product has a fair value or a sales rate and
+    every recipe reads `no_market`. When the VPS has tiers A to C (with the P08 review,
+    about a week): take the top fifteen of `SELECT r.name, c.* FROM craft_calc c JOIN
+    recipe r USING (recipe_id) WHERE house_id = 111 ORDER BY profit_total DESC NULLS LAST
+    LIMIT 15`, check each reagent's unit cost against its Item page book and the product's
+    `sold_per_day` and list price against its chart, and record the findings here.
+  - **Deploy:** standard update (`git pull && docker compose -f deploy/docker-compose.yml
+    up -d --build`, which applies migration 0009), then `docker compose -f
+    deploy/docker-compose.yml exec worker fah recipes load` (about 4 minutes; it queues
+    about 2,300 new items that the worker's metadata job fills under its hourly caps, or
+    run `... exec worker fah items backfill`), then enter the characters on the Settings
+    page. The crafting job then runs after each snapshot of the home house.
+
 - **2026-12-16, P09 first session (backend: tasks 1, 2, 4, 5, 6, 7 and the settings keys
   of task 11).**
-  **Resume:** start a new session with "Continue phase P09". Done and pushed on branch
+  **Resume (done by the second session):** start a new session with "Continue phase P09". Done and pushed on branch
   `claude/p09-crafting`. Task 3 was closed later in this session (see
   the vendor review below). Settings page (task 11): store characters, not a flat list: a
   setting `characters` = `[{name, house_id, professions: [{id, skill}]}]` (the user's
@@ -888,6 +938,11 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P09: setting `characters` (name, house, professions) instead of a flat `professions`
+  list (the user's request: several characters); `teaches` on `/api/items/{id}/recipes`;
+  the Crafting page has no house selector (only the home house is calculated); copied
+  shopping lists merge equal items and list vendor reagents after `# Vendor` (specs 08 and
+  09 updated).
 - P09: recipe statuses `service` (enchants, tinkers) and `no_reagents`, `excluded`; column
   `recipe.flags` (`zero_qty_reagent`), `product_by`, `loaded_at`; extra endpoint
   `GET /api/items/{id}/recipes` and filters `profitable`, `min_sold`, `q` on
