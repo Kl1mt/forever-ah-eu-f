@@ -96,6 +96,32 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     assert.match(await page.locator('body').innerText(), /Not in today’s recommendations/)
   })
 
+  await check('crafting: the sourcing switch recalculates at once', async () => {
+    await go('/crafting')
+    const own = page.getByLabel('Craft reagents myself when that is cheaper')
+    assert.equal(await own.isChecked(), true)
+    await own.click()
+    await page.getByText('Recalculating…').waitFor({ state: 'detached' })
+    await go(`/crafting/${blade.recipe_id}`)
+    assert.match(await page.locator('[data-testid=reagents]').innerText(), /Synthetic Ore[\s\S]*Auction house/)
+    await go('/crafting')
+    await page.getByLabel('Craft reagents myself when that is cheaper').click() // back on for the later checks
+    await page.getByText('Recalculating…').waitFor({ state: 'detached' })
+  })
+
+  await check('skill check: required skill shown, too high is flagged, "I can craft" drops it', async () => {
+    await go('/crafting')
+    const rows = page.locator('tbody tr')
+    const circlet = rows.filter({ hasText: 'Synthetic Circlet' })
+    assert.match(await circlet.innerText(), /needs 310, yours is lower/)
+    assert.match(await rows.filter({ hasText: 'Synthetic Greatsword' }).innerText(), /skill 260/)
+    await page.getByLabel('I can craft').click()
+    await page.waitForURL(/mine=true/)
+    await count(circlet, 0)
+    await go(`/crafting/${byName['Synthetic Circlet'].recipe_id}`)
+    assert.match(await page.locator('main').innerText(), /needs 310, yours is lower/)
+  })
+
   await check('flips: crafting tab, expanded row has the shopping list and recipe link', async () => {
     await go('/flips?strategy=craft')
     const rows = page.locator('tbody tr')

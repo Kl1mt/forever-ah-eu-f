@@ -62,6 +62,7 @@ def parse_blizzard_item(data: dict[str, Any]) -> dict[str, Any]:
     cls = data.get("item_class") or {}
     sub = data.get("item_subclass") or {}
     inv = data.get("inventory_type") or {}
+    skill_profession, skill_level = blizzard_skill(data)
     return {
         "item_id": data["id"],
         "name": name,
@@ -79,8 +80,23 @@ def parse_blizzard_item(data: dict[str, Any]) -> dict[str, Any]:
         "purchase_quantity": _int_or_none(data.get("purchase_quantity"), "purchase_quantity"),
         "is_stackable": data.get("is_stackable"),
         "max_stack": None,  # the API does not say; Wowhead does
+        "skill_profession_id": skill_profession,
+        "skill_level": skill_level,
         "source": "blizzard",
     }
+
+
+def blizzard_skill(data: dict[str, Any]) -> tuple[int | None, int | None]:
+    """`(profession id, skill)` an item requires, from `preview_item.requirements.skill`
+    (recipe items: "Requires Tailoring (230)", fixture `item_14526.json`), or Nones."""
+    req = ((data.get("preview_item") or {}).get("requirements") or {}).get("skill")
+    if not isinstance(req, dict):
+        return None, None
+    pid = _int_or_none((req.get("profession") or {}).get("id"), "requirements.skill.profession.id")
+    level = _int_or_none(req.get("level"), "requirements.skill.level")
+    if pid is None or level is None:
+        return None, None
+    return pid, level
 
 
 def parse_blizzard_media(data: dict[str, Any]) -> tuple[str, str] | None:
@@ -139,6 +155,8 @@ def parse_wowhead_tooltip(item_id: int, data: dict[str, Any]) -> dict[str, Any]:
         "purchase_quantity": None,
         "is_stackable": (int(stack.group(1)) > 1) if stack else None,
         "max_stack": int(stack.group(1)) if stack else None,
+        "skill_profession_id": None,  # Wowhead names the profession only; class stays NULL
+        "skill_level": None,
         "icon": str(data["icon"]) if data.get("icon") else None,
         "source": "wowhead",
     }

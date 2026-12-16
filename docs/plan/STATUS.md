@@ -83,9 +83,8 @@ Updated by every session. Newest notes at the top of each section.
   first alt Tailoring 148 (197) and Enchanting 169 (333); second alt Herbalism 60 (182),
   Alchemy planned (171). Profession ids in brackets. The Settings page (P09 frontend)
   should take characters with their professions, not one flat list (see the next item);
-  the crafting job uses the union, highest skill per profession. Skill is stored but not
-  used: Blizzard's recipe data has no required skill (Wowhead recipe-item tooltips show
-  "Requires <Profession> (<skill>)", a possible later source).
+  the crafting job uses the union, highest skill per profession. Skill is checked against
+  the recipe item's "Requires <Profession> (<skill>)" (spec 08 section 2b, PR 25).
 - **Several users (2026-12-16, P09):** the tool will be used by more people than the
   owner; each needs their own login, settings (home house, budget, risk profile, time
   zone) and characters with professions. Answers: about 10 users now, maybe more; same
@@ -281,6 +280,43 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, P09 follow-ups after PR 23 (PRs 24 and 25, user reports on the live page).**
+  - **Empty columns:** the live Crafting page showed "no market" everywhere: fair values
+    need 3 covered days (12 or more priced snapshots each, `FV_MIN_DAYS`), sales rates 48
+    covered hours, and collection began 2026-12-15 13:26 UTC, so history-based numbers
+    should appear around midday 2026-12-18 and craft opportunities (5 days seen) around
+    2026-12-20. PR 24 added a note on the page while no recipe has a history-based price,
+    and the requested option to price on today's snapshot: `details.today` per recipe
+    (spec 08 section 3a, worked examples as tests), `basis=today` on `/api/crafting`, the
+    "Prices from" select, the estimate on the recipe page. Display only: no opportunity,
+    quantity or plan entry comes from it (hard rule: insufficient data means no
+    recommendation). PR 24's spec and STATUS edits were lost in that session (the command
+    that held them was refused) and were added in PR 25.
+  - **Settings took effect only at the next snapshot:** saving `characters`,
+    `allow_subcraft` or `cooldowns_ready` now recalculates at once from the API (advisory
+    transaction lock `CRAFT_LOCK`, so the worker and the API never write `craft_calc`
+    together).
+  - **Cooldown reagents (user's choice):** never sub-crafted by default; with "My
+    cooldowns are up" (`cooldowns_ready`) at most `cooldown_cap` crafts (spec 08 section 2,
+    examples as tests); a cooldown recipe's own quantity is capped the same way (stop
+    `cooldown`). The two sourcing switches moved from Settings to the Crafting page.
+  - Tests: 401 backend, 32 frontend, 9 page checks. Screenshots `crafting-today`,
+    `crafting-no-history`, `recipe-today` added to `docs/plan/screens/P09/`.
+  - **Required skill (the user asked: "Build skill check").** Blizzard's item document of a
+    recipe item has `preview_item.requirements.skill` (Pattern: Mooncloth 14526: Tailoring
+    230; FACTS.md, fixture). `fah recipes load` now also pages the class-9 item search by
+    id (1,972 items), queues the `<Prefix>: <recipe>` items for the metadata job, and
+    migration 0010 adds `item.skill_profession_id`, `item.skill_level` (backfilled from
+    `raw`) and view `recipe_skill`. A character is able when its skill reaches the
+    required skill; an unknown side counts as able (spec 08 section 2b, examples as
+    tests). Gates sub-crafts, the cooldown count `c`, opportunities (reject `skill too
+    low`) and the "I can craft" filter (renamed from "My professions"); the table and the
+    recipe page show "skill N" or, in red, "needs N, yours is lower". Trainer recipes and
+    Wowhead-only recipe items stay unknown. **After the deploy run `fah recipes load` once**
+    (queues about 1,900 recipe items; the metadata job fetches them over the next runs, so
+    required skills appear gradually), then `fah crafting`. Tests: 410 backend, 33
+    frontend, 10 page checks; screenshot `recipe-skill`.
 
 - **2026-12-16, P09 second session (frontend: tasks 8 to 11; task 12 open).**
   The first session's Resume note is done. Built on branch `claude/vibrant-faraday-osykol`
@@ -938,6 +974,11 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P09: per-craft estimate at today's lowest listing (spec 08 section 3a), at the user's
+  request; display only, not a recommendation.
+- P09: cooldown recipes in sub-crafts gated by `cooldowns_ready` and `cooldown_cap`;
+  recipe quantity capped by the cooldown; sourcing switches on the Crafting page; saving
+  those settings recalculates crafting at once (specs 08 and 09 updated).
 - P09: setting `characters` (name, house, professions) instead of a flat `professions`
   list (the user's request: several characters); `teaches` on `/api/items/{id}/recipes`;
   the Crafting page has no house selector (only the home house is calculated); copied

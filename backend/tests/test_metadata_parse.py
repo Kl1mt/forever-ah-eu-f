@@ -157,3 +157,12 @@ def test_suffix_from_bonus_tooltip() -> None:
 def test_bonus_param() -> None:
     assert wowhead_bonus_param("12742") == "12742"
     assert wowhead_bonus_param("12742.12800") == "12742:12800"
+
+
+def test_blizzard_recipe_item_skill() -> None:
+    """Pattern: Mooncloth says "Requires Tailoring (230)" (P09 finding)."""
+    row = parse_blizzard_item(load("item_14526.json"))
+    assert row["class_id"] == 9 and row["name"] == "Pattern: Mooncloth"
+    assert (row["skill_profession_id"], row["skill_level"]) == (197, 230)
+    plain = parse_blizzard_item(load("item_3041.json"))
+    assert (plain["skill_profession_id"], plain["skill_level"]) == (None, None)

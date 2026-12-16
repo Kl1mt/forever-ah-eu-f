@@ -106,6 +106,8 @@ export interface UserSettings {
   time_zone: string
   characters: Character[]
   allow_subcraft: boolean
+  /** Sub-craft through cooldown recipes too, up to the crafts the cooldown allows. */
+  cooldowns_ready: boolean
 }
 
 export interface SettingsResponse {
@@ -548,7 +550,7 @@ export interface TooltipResponse {
 // ------------------------------------------------------------------ P09 crafting
 
 export type CraftFlag = 'no_market' | 'incomplete' | 'deposit_unknown' | 'cooldown' | 'zero_qty_reagent' | 'cap_below_one_craft'
-export type CraftStop = 'incomplete' | 'market_share' | 'unprofitable' | 'no_added_profit' | 'no_market'
+export type CraftStop = 'incomplete' | 'market_share' | 'unprofitable' | 'no_added_profit' | 'no_market' | 'cooldown'
 
 /** A `craft_calc` row with its recipe, profession and product (`GET /api/crafting`). */
 export interface CraftingRow {
@@ -582,6 +584,10 @@ export interface CraftingRow {
   today_price: number | null
   today_revenue: number | null
   today_profit: number | null
+  /** Skill named by the recipe item (spec 08 section 2b); null when unknown. */
+  required_skill: number | null
+  /** A character of yours can craft it; null when none has the profession. */
+  able: boolean | null
 }
 
 export interface ProfessionCount {
@@ -672,6 +678,7 @@ export interface RecipeDetail {
     status: string
     product_by: string | null
     flags: string[] | null
+    required_skill: number | null
   }
   reagents: { item_id: number; qty: number; item: RecipeItem | null; made_by: { recipe_id: number; name: string; profession: string }[] }[]
   product: RecipeItem | null
@@ -709,6 +716,7 @@ export interface RecipeDetail {
     crafts_to_pay_back: number | null
   } | null
   mine: boolean
+  able: boolean | null
 }
 
 export interface ItemRecipeRow {

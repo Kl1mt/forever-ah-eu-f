@@ -22,6 +22,7 @@ DEFAULTS: dict[str, Any] = {
     # (P09); the crafting job uses the union of their professions (`professions_of`)
     "characters": [],
     "allow_subcraft": True,  # make reagents from sub-recipes when cheaper (spec 08)
+    "cooldowns_ready": False,  # also sub-craft through cooldown recipes, up to their cap
 }
 MAX_SKILL = 300
 MAX_CHARACTERS = 50
@@ -52,9 +53,9 @@ def validate_value(key: str, value: Any, houses: tuple[int, ...]) -> Any:
         return value
     if key == "characters":
         return _characters(value, houses)
-    if key == "allow_subcraft":
+    if key in ("allow_subcraft", "cooldowns_ready"):
         if not isinstance(value, bool):
-            raise SettingError("allow_subcraft must be true or false")
+            raise SettingError(f"{key} must be true or false")
         return value
     if key == "time_zone":
         if not isinstance(value, str) or value not in _zones():

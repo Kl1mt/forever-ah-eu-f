@@ -63,6 +63,8 @@ ITEM_COLUMNS = [
     "purchase_quantity",
     "max_stack",
     "is_stackable",
+    "skill_profession_id",
+    "skill_level",
     "source",
 ]
 

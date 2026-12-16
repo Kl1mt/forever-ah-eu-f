@@ -123,6 +123,7 @@ def test_settings_validation() -> None:
         "time_zone": "Europe/Berlin",
         "characters": [],
         "allow_subcraft": True,
+        "cooldowns_ready": False,
     }
     chars = usersettings.validate_update(
         {
@@ -171,6 +172,7 @@ def test_settings_validation() -> None:
         {"characters": [{**char, "class": "Druid"}]},
         {"professions": [{"id": 197}]},
         {"allow_subcraft": "yes"},
+        {"cooldowns_ready": 1},
     ):
         with pytest.raises(usersettings.SettingError):
             usersettings.validate_update(wrong, houses)

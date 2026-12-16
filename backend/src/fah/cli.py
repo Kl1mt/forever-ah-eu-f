@@ -237,7 +237,12 @@ def _cmd_recipes_load(args: argparse.Namespace) -> int:
         connect(settings) as conn,
         job(conn, "recipes") as jr,
     ):
-        jr.detail = recipes.load(conn, lambda path: bz.get_json(path, recipes.STATIC))
+        search = recipes.blizzard_class_search(
+            lambda params: bz.get("/data/wow/search/item", recipes.STATIC, params=params).json()
+        )
+        jr.detail = recipes.load(
+            conn, lambda path: bz.get_json(path, recipes.STATIC), search=search
+        )
     print(json.dumps(jr.detail))
     return 0
 

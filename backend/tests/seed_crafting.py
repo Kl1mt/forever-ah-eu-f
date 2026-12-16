@@ -109,6 +109,18 @@ def main() -> None:
                 *(CIRCLET_RECIPE, BAR, CIRCLET_RECIPE, GEM),
             ),
         )
+        # skills from recipe items (spec 08 section 2b): the sword at 260, the circlet at
+        # 310, more than Synthmain's 300
+        db.execute(
+            "UPDATE item SET skill_profession_id = 164, skill_level = 260 WHERE name ="
+            " 'Plans: Synthetic Greatsword'"
+        )
+        db.execute(
+            "INSERT INTO item (item_id, name, status, quality, class_id, class_name, source,"
+            " skill_profession_id, skill_level) VALUES"
+            " (990109, 'Plans: Synthetic Circlet', 'ok', 2, 9, 'Recipe', 'blizzard', 164, 310)"
+            " ON CONFLICT DO NOTHING"
+        )
         db.execute(
             "INSERT INTO setting (key, value) VALUES ('characters', %s)"
             " ON CONFLICT (key) DO UPDATE SET value = excluded.value",

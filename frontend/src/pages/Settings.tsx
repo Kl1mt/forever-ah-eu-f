@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { CharactersEditor, characterErrors } from '@/components/CharactersEditor'
 import { GoldAmount } from '@/components/GoldAmount'
@@ -30,14 +31,14 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
   const budget = parseGold(budgetText)
   const save = useMutation({
     mutationFn: (body: Partial<UserSettings>) =>
-      api<Pick<SettingsResponse, 'settings' | 'professions'>>('/settings', { method: 'PUT', json: body }),
+      api<Pick<SettingsResponse, 'settings' | 'professions'> & { recalculated: boolean }>('/settings', { method: 'PUT', json: body }),
     onSuccess: (res) => {
       qc.setQueryData<SettingsResponse>(['settings'], (old) => (old ? { ...old, settings: res.settings, professions: res.professions } : old))
       void qc.invalidateQueries({ queryKey: ['crafting'] })
       void qc.invalidateQueries({ queryKey: ['recipe'] })
       setForm(res.settings)
       setBudgetText(formatGold(res.settings.budget))
-      toast.success('Settings saved')
+      toast.success(res.recalculated ? 'Settings saved; recipes recalculated' : 'Settings saved')
     },
     onError: (e) => toast.error(`Not saved: ${e.message}`),
   })
@@ -142,13 +143,13 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
               : 'none (every profession counts until you add one)'}
             {dirty ? ' (before your unsaved changes)' : ''}
           </p>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={form.allow_subcraft} onChange={(e) => setForm({ ...form, allow_subcraft: e.target.checked })} />
-            <span>
-              Craft reagents myself when that is cheaper than buying them
-              <span className="block text-xs text-muted-foreground">Only with recipes of your professions, up to three levels deep.</span>
-            </span>
-          </label>
+          <p className="text-xs text-muted-foreground">
+            Whether reagents are crafted rather than bought, and whether your cooldowns are up, is set on the{' '}
+            <Link to="/crafting" className="underline">
+              Crafting page
+            </Link>
+            .
+          </p>
         </CardContent>
       </Card>
       <Card className="border-dashed">

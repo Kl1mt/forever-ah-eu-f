@@ -32,6 +32,13 @@ def _mine(conn: psycopg.Connection) -> dict[int, int | None]:
     return craft_job.load_craft_settings(conn).professions
 
 
+def _able(rows: list[dict[str, Any]], cs: craft_job.CraftSettings) -> list[dict[str, Any]]:
+    """Add `able` to rows with `profession_id` and `required_skill` (spec 08 section 2b)."""
+    for row in rows:
+        row["able"] = cs.able_for(int(row["profession_id"]), row["required_skill"])
+    return rows
+
+
 def _professions(conn: psycopg.Connection) -> list[dict[str, Any]]:
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
@@ -60,13 +67,11 @@ def crafting(
     h = _house(request, conn, house)
     where = ["c.house_id = %s"]
     args: list[Any] = [h]
-    mine_ids = _mine(conn)
+    cs = craft_job.load_craft_settings(conn)
+    mine_ids = cs.professions
     if profession is not None:
         where.append("r.profession_id = %s")
         args.append(profession)
-    if mine:
-        where.append("r.profession_id = ANY(%s)")
-        args.append(list(mine_ids))
     today_profit = "(c.details->'today'->>'profit_one')::bigint"
     if profitable:
         where.append(f"{today_profit} > 0" if basis == "today" else "c.best_qty > 0")
@@ -80,7 +85,7 @@ def crafting(
         rows = cur.execute(
             "SELECT r.recipe_id, r.name AS recipe, r.profession_id, p.name AS profession,"  # noqa: S608
             " r.category, r.cooldown_s, r.yield_min, r.yield_max, r.crafted_item_id AS item_id,"
-            f" {_ITEM.format(a='i', p='')}, s.sku_id,"
+            f" {_ITEM.format(a='i', p='')}, s.sku_id, rs.required_skill,"
             " c.computed_at, c.cost_one, c.revenue_one, c.profit_one, c.best_qty,"
             " c.profit_total, c.profit_per_day, c.complete,"
             " (c.details->'product'->>'price')::bigint AS sell_price,"
@@ -94,6 +99,7 @@ def crafting(
             " JOIN profession p USING (profession_id)"
             " LEFT JOIN item i ON i.item_id = r.crafted_item_id"
             " LEFT JOIN sku s ON s.item_id = r.crafted_item_id AND s.bonus_key = ''"
+            " LEFT JOIN recipe_skill rs USING (recipe_id)"
             f" WHERE {' AND '.join(where)} ORDER BY "
             + (
                 f"{today_profit} DESC NULLS LAST, r.name"
@@ -103,6 +109,9 @@ def crafting(
             args,
         ).fetchall()
     computed = max((r["computed_at"] for r in rows), default=None)
+    rows = _able(rows, cs)
+    if mine:  # recipes a character of the user can craft
+        rows = [r for r in rows if r["able"]]
     return JSON(
         {
             "house": h,
@@ -176,8 +185,9 @@ def recipe_detail(
         r = cur.execute(
             "SELECT r.recipe_id, r.name, r.profession_id, p.name AS profession, r.tier,"
             " r.category, r.crafted_item_id, r.yield_min, r.yield_max, r.cooldown_s,"
-            " r.source, r.status, r.product_by, r.flags"
-            " FROM recipe r JOIN profession p USING (profession_id) WHERE r.recipe_id = %s",
+            " r.source, r.status, r.product_by, r.flags, rs.required_skill"
+            " FROM recipe r JOIN profession p USING (profession_id)"
+            " LEFT JOIN recipe_skill rs USING (recipe_id) WHERE r.recipe_id = %s",
             (recipe_id,),
         ).fetchone()
         if r is None:
@@ -231,6 +241,9 @@ def recipe_detail(
             "opportunity": opp,
             "payback": payback(conn, r["name"], h, calc["profit_one"] if calc else None),
             "mine": r["profession_id"] in _mine(conn),
+            "able": craft_job.load_craft_settings(conn).able_for(
+                int(r["profession_id"]), r["required_skill"]
+            ),
         }
     )
 

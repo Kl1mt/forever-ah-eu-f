@@ -25,20 +25,59 @@ from fah.strategy.planner import Book, House, SellStats
 ALL_TIERS = ("A", "B", "C", "D")
 
 
+CRAFT_LOCK = 0x0C4AF7  # advisory lock class for writing one house's craft_calc
+
+# Settings whose change makes the API recalculate at once instead of at the next snapshot.
+RECALC_KEYS = frozenset({"characters", "allow_subcraft", "cooldowns_ready"})
+
+
 @dataclass
 class CraftSettings:
     professions: dict[int, int | None] = field(default_factory=dict)  # id -> skill or None
     allow_subcraft: bool = True
+    cooldowns_ready: bool = False  # sub-craft through cooldown recipes (up to their cap)
+    # profession -> the skill of each character with it (None: not entered)
+    skills: dict[int, list[int | None]] = field(default_factory=dict)
+
+    def able(self, r: cr.RecipeDef) -> int:
+        """Characters able to craft `r` (spec 08 section 2b)."""
+        return cr.able_characters(r.required_skill, self.skills.get(r.profession_id, []))
+
+    def able_for(self, profession_id: int, required: int | None) -> bool | None:
+        """Can a character craft a recipe needing `required`? None: no character has
+        the profession."""
+        skills = self.skills.get(profession_id)
+        if not skills:
+            return None
+        return cr.able_characters(required, skills) > 0
 
 
 def load_craft_settings(conn: psycopg.Connection) -> CraftSettings:
     rows: dict[str, Any] = dict(
         conn.execute(
-            "SELECT key, value FROM setting WHERE key IN ('characters', 'allow_subcraft')"
+            "SELECT key, value FROM setting"
+            " WHERE key IN ('characters', 'allow_subcraft', 'cooldowns_ready')"
         ).fetchall()
     )
-    profs = {p["id"]: p["skill"] for p in professions_of(rows.get("characters"))}
-    return CraftSettings(profs, bool(rows.get("allow_subcraft", True)))
+    chars = rows.get("characters")
+    profs = {p["id"]: p["skill"] for p in professions_of(chars)}
+    skills: dict[int, list[int | None]] = {}
+    for c in chars if isinstance(chars, list) else []:
+        best: dict[int, int | None] = {}
+        for p in c.get("professions") or []:
+            if not isinstance(p, dict) or not isinstance(p.get("id"), int):
+                continue
+            s = p.get("skill") if isinstance(p.get("skill"), int) else None
+            old = best.get(p["id"])
+            best[p["id"]] = s if old is None else (old if s is None else max(old, s))
+        for pid, s in best.items():
+            skills.setdefault(pid, []).append(s)
+    return CraftSettings(
+        profs,
+        bool(rows.get("allow_subcraft", True)),
+        rows.get("cooldowns_ready") is True,
+        skills,
+    )
 
 
 def load_recipes(conn: psycopg.Connection) -> list[cr.RecipeDef]:
@@ -58,10 +97,13 @@ def load_recipes(conn: psycopg.Connection) -> list[cr.RecipeDef]:
             reagents=tuple(reagents.get(int(rid), ())),
             cooldown_s=cd,
             flags=tuple(flags or ()),
+            required_skill=req,
         )
-        for rid, pid, name, prod, lo, hi, cd, flags in conn.execute(
-            "SELECT recipe_id, profession_id, name, crafted_item_id, yield_min, yield_max,"
-            " cooldown_s, flags FROM recipe WHERE status = 'ok' ORDER BY recipe_id"
+        for rid, pid, name, prod, lo, hi, cd, flags, req in conn.execute(
+            "SELECT r.recipe_id, r.profession_id, r.name, r.crafted_item_id, r.yield_min,"
+            " r.yield_max, r.cooldown_s, r.flags, s.required_skill"
+            " FROM recipe r LEFT JOIN recipe_skill s USING (recipe_id)"
+            " WHERE r.status = 'ok' ORDER BY r.recipe_id"
         ).fetchall()
     ]
 
@@ -160,10 +202,25 @@ def calculate(
     """Pure: every recipe on one house."""
     makers: dict[int, list[cr.RecipeDef]] = {}
     for r in recipes:
-        if r.profession_id in cs.professions:
+        if r.profession_id in cs.professions and cs.able(r) > 0:
             makers.setdefault(r.product, []).append(r)
+
+    def cap(r: cr.RecipeDef) -> int | None:
+        return cr.cooldown_cap(r.cooldown_s, cs.able(r), settings.horizon_days)
+
+    limits: dict[int, int] = {}
+    if cs.cooldowns_ready:
+        for rs in makers.values():
+            for r in rs:
+                c = cap(r)
+                if c is not None:
+                    limits[r.recipe_id] = c
     market = cr.Market(
-        books=inp.books, vendor=inp.vendor, makers=makers, allow_subcraft=cs.allow_subcraft
+        books=inp.books,
+        vendor=inp.vendor,
+        makers=makers,
+        allow_subcraft=cs.allow_subcraft,
+        craft_limit=limits,
     )
     calcs: list[cr.CraftCalc] = []
     opps: list[tuple[cr.CraftOpportunity, dict[str, Any]]] = []
@@ -180,6 +237,7 @@ def calculate(
             stats=stats,
             vendor_sell=vs,
             settings=settings,
+            max_crafts=cap(r),
         )
         details = calc_details(calc, r, inp)
         details["today"] = cr.today_estimate(
@@ -207,6 +265,9 @@ def calculate(
         if cs.professions and r.profession_id not in cs.professions:
             counts["reject: profession not set"] += 1
             continue
+        if cs.professions and cs.able(r) == 0:
+            counts["reject: skill too low"] += 1
+            continue
         opps.append((opp, calc.details))
     return Result(calcs, opps, counts)
 
@@ -221,6 +282,8 @@ def write(
     sku_of: dict[int, int],
 ) -> None:
     with conn.transaction(), conn.cursor() as cur:
+        # The worker and a settings save (API) may both recalculate; one writer at a time.
+        cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CRAFT_LOCK, house_id))
         cur.execute("DELETE FROM craft_calc WHERE house_id = %s", (house_id,))
         cur.executemany(
             "INSERT INTO craft_calc (house_id, recipe_id, computed_at, cost_one, revenue_one,"

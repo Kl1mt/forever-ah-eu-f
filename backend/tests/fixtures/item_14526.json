@@ -1,0 +1,599 @@
+{
+ "_links": {
+  "self": {
+   "href": "https://eu.api.blizzard.com/data/wow/item/14526?namespace=static-1.60.1_70399-forever-eu"
+  }
+ },
+ "id": 14526,
+ "name": {
+  "en_US": "Pattern: Mooncloth",
+  "es_MX": "Patrón: tela lunar",
+  "pt_BR": "Molde: Lunatrama",
+  "de_DE": "Muster: Mondstoff",
+  "en_GB": "Pattern: Mooncloth",
+  "es_ES": "Patrón: tela lunar",
+  "fr_FR": "Patron : Etoffe lunaire",
+  "it_IT": "Modello: Telaluna",
+  "ru_RU": "Выкройка: луноткань",
+  "ko_KR": "도안: 달빛 옷감",
+  "zh_TW": "圖樣：月布",
+  "zh_CN": "图样：月布"
+ },
+ "quality": {
+  "type": "COMMON",
+  "name": {
+   "en_US": "Common",
+   "es_MX": "Común",
+   "pt_BR": "Comum",
+   "de_DE": "Verbreitet",
+   "en_GB": "Common",
+   "es_ES": "Común",
+   "fr_FR": "Commun",
+   "it_IT": "Comune",
+   "ru_RU": "Обычное",
+   "ko_KR": "일반",
+   "zh_TW": "普通",
+   "zh_CN": "普通"
+  }
+ },
+ "level": 55,
+ "required_level": 0,
+ "media": {
+  "key": {
+   "href": "https://eu.api.blizzard.com/data/wow/media/item/14526?namespace=static-1.60.1_70399-forever-eu"
+  },
+  "id": 14526
+ },
+ "item_class": {
+  "key": {
+   "href": "https://eu.api.blizzard.com/data/wow/item-class/9?namespace=static-1.60.1_70399-forever-eu"
+  },
+  "name": {
+   "en_US": "Recipe",
+   "es_MX": "Receta",
+   "pt_BR": "Receita",
+   "de_DE": "Rezept",
+   "en_GB": "Recipe",
+   "es_ES": "Receta",
+   "fr_FR": "Recette",
+   "it_IT": "Ricette",
+   "ru_RU": "Рецепты",
+   "ko_KR": "제조법",
+   "zh_TW": "配方",
+   "zh_CN": "配方"
+  },
+  "id": 9
+ },
+ "item_subclass": {
+  "key": {
+   "href": "https://eu.api.blizzard.com/data/wow/item-class/9/item-subclass/2?namespace=static-1.60.1_70399-forever-eu"
+  },
+  "name": {
+   "en_US": "Tailoring",
+   "es_MX": "Sastrería",
+   "pt_BR": "Alfaiataria",
+   "de_DE": "Schneiderei",
+   "en_GB": "Tailoring",
+   "es_ES": "Sastrería",
+   "fr_FR": "Couture",
+   "it_IT": "Sartoria",
+   "ru_RU": "Портняжное дело",
+   "ko_KR": "재봉술",
+   "zh_TW": "裁縫",
+   "zh_CN": "裁缝"
+  },
+  "id": 2
+ },
+ "inventory_type": {
+  "type": "NON_EQUIP",
+  "name": {
+   "en_US": "Non-equippable",
+   "es_MX": "No equipable",
+   "pt_BR": "Não equipável",
+   "de_DE": "Nicht anlegbar",
+   "en_GB": "Non-equippable",
+   "es_ES": "No se puede equipar",
+   "fr_FR": "Objet hors équipement",
+   "it_IT": "Non equipaggiabile",
+   "ru_RU": "Неэкипируемое",
+   "ko_KR": "착용 불가",
+   "zh_TW": "無法裝備",
+   "zh_CN": "无法装备"
+  }
+ },
+ "purchase_price": 20000,
+ "sell_price": 5000,
+ "max_count": 0,
+ "is_equippable": false,
+ "is_stackable": false,
+ "description": {
+  "en_US": "Teaches you how to purify Felcloth and turn it into Mooncloth.",
+  "es_MX": "Te enseña a purificar tela vil y convertirla en tela lunar.",
+  "pt_BR": "Ensina a purificar Tecido Vil e transformá-lo em Lunatrama.",
+  "de_DE": "Lehrt Euch die Läuterung von Teufelsstoff und seine Verwandlung in Mondstoff.",
+  "en_GB": "Teaches you how to purify Felcloth and turn it into Mooncloth.",
+  "es_ES": "Te enseña a purificar tela vil y convertirla en tela lunar.",
+  "fr_FR": "Vous apprend à purifier de la gangrétoffe pour en faire de l'Etoffe lunaire.",
+  "ru_RU": "Обучает очищению ткани Скверны и превращению ее в луноткань.",
+  "ko_KR": "지옥 옷감을 달빛 옷감으로 정화하는 법을 배웁니다.",
+  "zh_TW": "教你學會如何淨化惡魔布，並將其轉化為月布。",
+  "zh_CN": "教你学会净化恶魔布，并将其转化为月布。"
+ },
+ "preview_item": {
+  "item": {
+   "key": {
+    "href": "https://eu.api.blizzard.com/data/wow/item/14526?namespace=static-1.60.1_70399-forever-eu"
+   },
+   "id": 14526
+  },
+  "quality": {
+   "type": "COMMON",
+   "name": {
+    "en_US": "Common",
+    "es_MX": "Común",
+    "pt_BR": "Comum",
+    "de_DE": "Verbreitet",
+    "en_GB": "Common",
+    "es_ES": "Común",
+    "fr_FR": "Commun",
+    "it_IT": "Comune",
+    "ru_RU": "Обычное",
+    "ko_KR": "일반",
+    "zh_TW": "普通",
+    "zh_CN": "普通"
+   }
+  },
+  "name": {
+   "en_US": "Pattern: Mooncloth",
+   "es_MX": "Patrón: tela lunar",
+   "pt_BR": "Molde: Lunatrama",
+   "de_DE": "Muster: Mondstoff",
+   "en_GB": "Pattern: Mooncloth",
+   "es_ES": "Patrón: tela lunar",
+   "fr_FR": "Patron : Etoffe lunaire",
+   "it_IT": "Modello: Telaluna",
+   "ru_RU": "Выкройка: луноткань",
+   "ko_KR": "도안: 달빛 옷감",
+   "zh_TW": "圖樣：月布",
+   "zh_CN": "图样：月布"
+  },
+  "media": {
+   "key": {
+    "href": "https://eu.api.blizzard.com/data/wow/media/item/14526?namespace=static-1.60.1_70399-forever-eu"
+   },
+   "id": 14526
+  },
+  "item_class": {
+   "key": {
+    "href": "https://eu.api.blizzard.com/data/wow/item-class/9?namespace=static-1.60.1_70399-forever-eu"
+   },
+   "name": {
+    "en_US": "Recipe",
+    "es_MX": "Receta",
+    "pt_BR": "Receita",
+    "de_DE": "Rezept",
+    "en_GB": "Recipe",
+    "es_ES": "Receta",
+    "fr_FR": "Recette",
+    "it_IT": "Ricette",
+    "ru_RU": "Рецепты",
+    "ko_KR": "제조법",
+    "zh_TW": "配方",
+    "zh_CN": "配方"
+   },
+   "id": 9
+  },
+  "item_subclass": {
+   "key": {
+    "href": "https://eu.api.blizzard.com/data/wow/item-class/9/item-subclass/2?namespace=static-1.60.1_70399-forever-eu"
+   },
+   "name": {
+    "en_US": "Tailoring",
+    "es_MX": "Sastrería",
+    "pt_BR": "Alfaiataria",
+    "de_DE": "Schneiderei",
+    "en_GB": "Tailoring",
+    "es_ES": "Sastrería",
+    "fr_FR": "Couture",
+    "it_IT": "Sartoria",
+    "ru_RU": "Портняжное дело",
+    "ko_KR": "재봉술",
+    "zh_TW": "裁縫",
+    "zh_CN": "裁缝"
+   },
+   "id": 2
+  },
+  "inventory_type": {
+   "type": "NON_EQUIP",
+   "name": {
+    "en_US": "Non-equippable",
+    "es_MX": "No equipable",
+    "pt_BR": "Não equipável",
+    "de_DE": "Nicht anlegbar",
+    "en_GB": "Non-equippable",
+    "es_ES": "No se puede equipar",
+    "fr_FR": "Objet hors équipement",
+    "it_IT": "Non equipaggiabile",
+    "ru_RU": "Неэкипируемое",
+    "ko_KR": "착용 불가",
+    "zh_TW": "無法裝備",
+    "zh_CN": "无法装备"
+   }
+  },
+  "binding": {
+   "type": "ON_ACQUIRE",
+   "name": {
+    "en_US": "Binds when picked up",
+    "es_MX": "Se liga al recogerlo",
+    "pt_BR": "Vincula-se ao ser recolhido",
+    "de_DE": "Wird beim Aufheben gebunden",
+    "en_GB": "Binds when picked up",
+    "es_ES": "Se liga al recogerlo",
+    "fr_FR": "Lié quand ramassé",
+    "it_IT": "Si vincola alla raccolta",
+    "ru_RU": "Становится персональным при поднятии",
+    "ko_KR": "획득 시 귀속",
+    "zh_TW": "拾取後綁定",
+    "zh_CN": "拾取后绑定"
+   }
+  },
+  "spells": [
+   {
+    "spell": {
+     "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/spell/18560?namespace=static-1.60.1_70399-forever-eu"
+     },
+     "name": {
+      "en_US": "Mooncloth",
+      "es_MX": "Tela lunar",
+      "pt_BR": "Lunatrama",
+      "de_DE": "Mondstoff",
+      "en_GB": "Mooncloth",
+      "es_ES": "Tela lunar",
+      "fr_FR": "Etoffe lunaire",
+      "it_IT": "Telaluna",
+      "ru_RU": "Луноткань",
+      "ko_KR": "달빛 옷감",
+      "zh_TW": "月布",
+      "zh_CN": "月布"
+     },
+     "id": 18560
+    },
+    "description": {
+     "en_US": "Use: Teaches you how to purify Felcloth and turn it into Mooncloth.",
+     "es_MX": "Uso: Te enseña a purificar tela vil y convertirla en tela lunar.",
+     "pt_BR": "Usar: Ensina a purificar Tecido Vil e transformá-lo em Lunatrama.",
+     "de_DE": "Benutzen: Lehrt Euch die Läuterung von Teufelsstoff und seine Verwandlung in Mondstoff.",
+     "en_GB": "Use: Teaches you how to purify Felcloth and turn it into Mooncloth.",
+     "es_ES": "Usar: Te enseña a purificar tela vil y convertirla en tela lunar.",
+     "fr_FR": "Utiliser : Vous apprend à purifier de la gangrétoffe pour en faire de l'Etoffe lunaire.",
+     "ru_RU": "Использование: Обучает очищению ткани Скверны и превращению ее в луноткань.",
+     "ko_KR": "사용 효과: 지옥 옷감을 달빛 옷감으로 정화하는 법을 배웁니다.",
+     "zh_TW": "使用： 教你學會如何淨化惡魔布，並將其轉化為月布。",
+     "zh_CN": "使用： 教你学会净化恶魔布，并将其转化为月布。"
+    }
+   }
+  ],
+  "sell_price": {
+   "value": 5000,
+   "display_strings": {
+    "header": {
+     "en_US": "Sell Price:",
+     "es_MX": "Precio de venta:",
+     "pt_BR": "Preço de Venda:",
+     "de_DE": "Verkaufspreis:",
+     "en_GB": "Sell Price:",
+     "es_ES": "Precio de venta:",
+     "fr_FR": "Prix de vente :",
+     "it_IT": "Prezzo di vendita:",
+     "ru_RU": "Цена продажи:",
+     "ko_KR": "판매 가격:",
+     "zh_TW": "售價:",
+     "zh_CN": "卖价:"
+    },
+    "gold": {
+     "en_US": "0",
+     "es_MX": "0",
+     "pt_BR": "0",
+     "de_DE": "0",
+     "en_GB": "0",
+     "es_ES": "0",
+     "fr_FR": "0",
+     "it_IT": "0",
+     "ru_RU": "0",
+     "ko_KR": "0",
+     "zh_TW": "0",
+     "zh_CN": "0"
+    },
+    "silver": {
+     "en_US": "50",
+     "es_MX": "50",
+     "pt_BR": "50",
+     "de_DE": "50",
+     "en_GB": "50",
+     "es_ES": "50",
+     "fr_FR": "50",
+     "it_IT": "50",
+     "ru_RU": "50",
+     "ko_KR": "50",
+     "zh_TW": "50",
+     "zh_CN": "50"
+    },
+    "copper": {
+     "en_US": "0",
+     "es_MX": "0",
+     "pt_BR": "0",
+     "de_DE": "0",
+     "en_GB": "0",
+     "es_ES": "0",
+     "fr_FR": "0",
+     "it_IT": "0",
+     "ru_RU": "0",
+     "ko_KR": "0",
+     "zh_TW": "0",
+     "zh_CN": "0"
+    }
+   }
+  },
+  "requirements": {
+   "skill": {
+    "profession": {
+     "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/profession/197?namespace=static-1.60.1_70399-forever-eu"
+     },
+     "name": {
+      "en_US": "Tailoring",
+      "es_MX": "Sastrería",
+      "pt_BR": "Alfaiataria",
+      "de_DE": "Schneiderei",
+      "en_GB": "Tailoring",
+      "es_ES": "Costura",
+      "fr_FR": "Couture",
+      "it_IT": "Sartoria",
+      "ru_RU": "Портняжное дело",
+      "ko_KR": "재봉술",
+      "zh_TW": "裁縫",
+      "zh_CN": "裁缝"
+     },
+     "id": 197
+    },
+    "level": 230,
+    "display_string": {
+     "en_US": "Requires Tailoring (230)",
+     "es_MX": "Requiere Sastrería (230)",
+     "pt_BR": "Requer Alfaiataria (230)",
+     "de_DE": "Benötigt Schneiderei (230)",
+     "en_GB": "Requires Tailoring (230)",
+     "es_ES": "Requiere Costura (230)",
+     "fr_FR": "Couture (230) requis",
+     "it_IT": "Richiede: Sartoria (230)",
+     "ru_RU": "Требуется: Портняжное дело (230)",
+     "ko_KR": "요구 사항: 재봉술 (230)",
+     "zh_TW": "需要裁縫（230）",
+     "zh_CN": "需要裁缝（230）"
+    }
+   }
+  },
+  "recipe": {
+   "item": {
+    "item": {
+     "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/item/14342?namespace=static-1.60.1_70399-forever-eu"
+     },
+     "id": 14342
+    },
+    "quality": {
+     "type": "COMMON",
+     "name": {
+      "en_US": "Common",
+      "es_MX": "Común",
+      "pt_BR": "Comum",
+      "de_DE": "Verbreitet",
+      "en_GB": "Common",
+      "es_ES": "Común",
+      "fr_FR": "Commun",
+      "it_IT": "Comune",
+      "ru_RU": "Обычное",
+      "ko_KR": "일반",
+      "zh_TW": "普通",
+      "zh_CN": "普通"
+     }
+    },
+    "name": {
+     "en_US": "Mooncloth",
+     "es_MX": "Tela lunar",
+     "pt_BR": "Lunatrama",
+     "de_DE": "Mondstoff",
+     "en_GB": "Mooncloth",
+     "es_ES": "Tela lunar",
+     "fr_FR": "Etoffe lunaire",
+     "it_IT": "Telaluna",
+     "ru_RU": "Луноткань",
+     "ko_KR": "달빛 옷감",
+     "zh_TW": "月布",
+     "zh_CN": "月布"
+    },
+    "media": {
+     "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/media/item/14342?namespace=static-1.60.1_70399-forever-eu"
+     },
+     "id": 14342
+    },
+    "item_class": {
+     "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/item-class/7?namespace=static-1.60.1_70399-forever-eu"
+     },
+     "name": {
+      "en_US": "Trade Goods",
+      "es_MX": "Objeto comerciable",
+      "pt_BR": "Mercadorias",
+      "de_DE": "Handwerkswaren",
+      "en_GB": "Trade Goods",
+      "es_ES": "Objeto comerciable",
+      "fr_FR": "Artisanat",
+      "it_IT": "Beni commerciali",
+      "ru_RU": "Хозяйственные товары",
+      "ko_KR": "직업 용품",
+      "zh_TW": "商品",
+      "zh_CN": "商品"
+     },
+     "id": 7
+    },
+    "item_subclass": {
+     "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/item-class/7/item-subclass/5?namespace=static-1.60.1_70399-forever-eu"
+     },
+     "name": {
+      "en_US": "Cloth",
+      "es_MX": "Tela",
+      "pt_BR": "Tecido",
+      "de_DE": "Stoff",
+      "en_GB": "Cloth",
+      "es_ES": "Tela",
+      "fr_FR": "Tissu",
+      "it_IT": "Stoffa",
+      "ru_RU": "Ткань",
+      "ko_KR": "천",
+      "zh_TW": "布料",
+      "zh_CN": "布料"
+     },
+     "id": 5
+    },
+    "inventory_type": {
+     "type": "NON_EQUIP",
+     "name": {
+      "en_US": "Non-equippable",
+      "es_MX": "No equipable",
+      "pt_BR": "Não equipável",
+      "de_DE": "Nicht anlegbar",
+      "en_GB": "Non-equippable",
+      "es_ES": "No se puede equipar",
+      "fr_FR": "Objet hors équipement",
+      "it_IT": "Non equipaggiabile",
+      "ru_RU": "Неэкипируемое",
+      "ko_KR": "착용 불가",
+      "zh_TW": "無法裝備",
+      "zh_CN": "无法装备"
+     }
+    },
+    "sell_price": {
+     "value": 4000,
+     "display_strings": {
+      "header": {
+       "en_US": "Sell Price:",
+       "es_MX": "Precio de venta:",
+       "pt_BR": "Preço de Venda:",
+       "de_DE": "Verkaufspreis:",
+       "en_GB": "Sell Price:",
+       "es_ES": "Precio de venta:",
+       "fr_FR": "Prix de vente :",
+       "it_IT": "Prezzo di vendita:",
+       "ru_RU": "Цена продажи:",
+       "ko_KR": "판매 가격:",
+       "zh_TW": "售價:",
+       "zh_CN": "卖价:"
+      },
+      "gold": {
+       "en_US": "0",
+       "es_MX": "0",
+       "pt_BR": "0",
+       "de_DE": "0",
+       "en_GB": "0",
+       "es_ES": "0",
+       "fr_FR": "0",
+       "it_IT": "0",
+       "ru_RU": "0",
+       "ko_KR": "0",
+       "zh_TW": "0",
+       "zh_CN": "0"
+      },
+      "silver": {
+       "en_US": "40",
+       "es_MX": "40",
+       "pt_BR": "40",
+       "de_DE": "40",
+       "en_GB": "40",
+       "es_ES": "40",
+       "fr_FR": "40",
+       "it_IT": "40",
+       "ru_RU": "40",
+       "ko_KR": "40",
+       "zh_TW": "40",
+       "zh_CN": "40"
+      },
+      "copper": {
+       "en_US": "0",
+       "es_MX": "0",
+       "pt_BR": "0",
+       "de_DE": "0",
+       "en_GB": "0",
+       "es_ES": "0",
+       "fr_FR": "0",
+       "it_IT": "0",
+       "ru_RU": "0",
+       "ko_KR": "0",
+       "zh_TW": "0",
+       "zh_CN": "0"
+      }
+     }
+    },
+    "is_subclass_hidden": true,
+    "crafting_reagent": {
+     "en_US": "Crafting Reagent",
+     "es_MX": "Componente de creación",
+     "pt_BR": "Reagente de criação",
+     "de_DE": "Handwerksmaterial",
+     "en_GB": "Crafting Reagent",
+     "es_ES": "Componente de profesión",
+     "fr_FR": "Composant d’artisanat",
+     "it_IT": "Reagente d'artigianato",
+     "ru_RU": "Используется для ремесел",
+     "ko_KR": "제작 재료",
+     "zh_TW": "製造材料",
+     "zh_CN": "制造材料"
+    }
+   },
+   "reagents": [
+    {
+     "reagent": {
+      "key": {
+       "href": "https://eu.api.blizzard.com/data/wow/item/14256?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": {
+       "en_US": "Felcloth",
+       "es_MX": "Tela vil",
+       "pt_BR": "Tecido Vil",
+       "de_DE": "Teufelsstoff",
+       "en_GB": "Felcloth",
+       "es_ES": "Tela de inferi",
+       "fr_FR": "Gangrétoffe",
+       "it_IT": "Telavile",
+       "ru_RU": "Ткань Скверны",
+       "ko_KR": "지옥 옷감",
+       "zh_TW": "惡魔布",
+       "zh_CN": "恶魔布"
+      },
+      "id": 14256
+     },
+     "quantity": 2
+    }
+   ],
+   "reagents_display_string": {
+    "en_US": "Felcloth (2)",
+    "es_MX": "Tela vil (2)",
+    "pt_BR": "Tecido Vil (2)",
+    "de_DE": "Teufelsstoff (2)",
+    "en_GB": "Felcloth (2)",
+    "es_ES": "Tela de inferi (2)",
+    "fr_FR": "Gangrétoffe (2)",
+    "it_IT": "Telavile (2)",
+    "ru_RU": "Ткань Скверны (2)",
+    "ko_KR": "지옥 옷감 (2)",
+    "zh_TW": "惡魔布 (2)",
+    "zh_CN": "恶魔布 (2)"
+   }
+  },
+  "is_subclass_hidden": true
+ },
+ "purchase_quantity": 1
+}

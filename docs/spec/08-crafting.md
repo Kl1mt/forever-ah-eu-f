@@ -54,7 +54,7 @@ per cooldown.
 |---|---|---|
 | `ah` | `buy_cost(book, n)` (spec 03) | the book holds at least `n` units |
 | `vendor` | `n * vendor_item.price` | the item is in `vendor_item` |
-| `craft` | cost of `ceil(n / yield)` crafts of a recipe producing it | setting `allow_subcraft` is on, the user has the profession, depth <= 3, and the item is not already being resolved higher up (cycle guard) |
+| `craft` | cost of `ceil(n / yield)` crafts of a recipe producing it | setting `allow_subcraft` is on, the user has the profession, depth <= 3, the item is not already being resolved higher up (cycle guard), and for a recipe with a cooldown: setting `cooldowns_ready` is on and `ceil(n / yield) <= cooldown_cap` |
 
 Take the cheapest available source for the whole `n` (sources are not mixed in version 1);
 on equal cost vendor before auction house before craft. None available: the recipe is
@@ -67,10 +67,67 @@ recipe's own product counts as being resolved (a reagent is never made from the 
 union of the professions of the characters in the setting `characters` (spec 09), the
 highest skill each; with none set, no sub-crafts. Each `acquire` walks its book from the cheapest unit, so a reagent
 needed both directly and inside a sub-craft is costed twice from the bottom of the book
-(slightly optimistic; version 1).
+(slightly optimistic; version 1). A sub-craft also needs a character able to craft it
+(section 2b).
+
+**Cooldowns** (the user's choice, 2026-12-16). A recipe with `cooldown_s` can be crafted
+`cooldown_cap = max(1, c) * (1 + floor(HORIZON_DAYS * 86,400 / cooldown_s))` times in the
+horizon, `c` = the number of the user's characters able to craft it (section 2b), assuming the
+cooldown is ready now. As a sub-craft it is used only when the user says the cooldowns are
+up (`cooldowns_ready`, default off: such reagents are bought) and only for at most
+`cooldown_cap` crafts; a need above the cap buys the reagent. The recipe's own quantity
+walk (section 3) stops after `cooldown_cap` crafts, stop reason `cooldown`.
+
+| Recipe | cooldown | c | cap (2-day horizon) |
+|---|---|---|---|
+| Mooncloth | 342,000 s (3.958 days) | 1 | 1 |
+| Mooncloth | 342,000 s | 2 | 2 |
+| Transmute: Arcanite | 169,200 s (1.958 days) | 1 | 1 + 1 = 2 |
+| Elemental transmute | 82,800 s (23 h) | 1 | 1 + 2 = 3 |
+| Transmute: Iron to Gold | 3,600 s | 1 | 1 + 48 = 49 |
+
+Example: Mooncloth from 2 Felcloth (vendor 3 here), book 100 a unit, cooldowns up, one
+tailor: 1 Mooncloth is crafted for 6 (options ah 100, craft 6); 2 Mooncloth need 2 crafts,
+above the cap of 1, so both are bought for 200. With the worked example of section 3 and a
+cap of 2, the walk stops at `best_qty` 2, `profit_total` 418, stop `cooldown`.
 
 The item's own vendor list price is never used unless the item is in `vendor_item`
 (spec 01 section 6).
+
+## 2b. Required skill (the user asked for it, 2026-12-16)
+
+The recipe documents carry no skill. The recipe *item* that teaches a recipe does: Blizzard's
+`GET /data/wow/item/{id}` has `preview_item.requirements.skill` `{profession {id}, level}`
+("Requires Tailoring (230)" on Pattern: Mooncloth, 14526; fixture `item_14526.json`), stored
+as `item.skill_profession_id` and `item.skill_level`. `fah recipes load` finds every
+recipe item through `GET /data/wow/search/item?item_class.id=9`, which returns at most 1,000
+results in one page (`resultCountCapped`) and omits `preview_item`, so it is paged by id
+(`id=(last,]`, `orderby=id`; 1,972 items on 2026-12-16) and the items named
+`<Prefix>: <recipe name>` are queued for the metadata job. View `recipe_skill`: a recipe's
+`required_skill` is the lowest `skill_level` of the class-9 items whose name after the
+first `": "` is the recipe's name and whose `skill_profession_id` is the recipe's
+profession. Recipes taught by a trainer, and recipe items only Wowhead knows, have no
+required skill (unknown).
+
+A character is **able** to craft a recipe when it has the recipe's profession and its
+skill is at least `required_skill`. An unknown skill on either side (none entered, or no
+recipe item) counts as able, so missing data never hides a recipe. `able(recipe)` = the
+number of such characters.
+
+| required | skills of the characters with the profession | able |
+|---|---|---|
+| 230 | 300, 200 | 1 |
+| 230 | 230 | 1 (equal is enough) |
+| 230 | 200, 225 | 0 |
+| 230 | not entered, 200 | 1 |
+| unknown | 150, 1 | 2 |
+| 230 | (none has the profession) | 0 |
+
+Uses: a sub-craft (section 2) only through a recipe with `able >= 1`; `c` in
+`cooldown_cap` is `able` (Mooncloth, 230, tailors at 300 and 200: cap 1, not 2); an
+opportunity (section 4) needs `able >= 1` when characters are set (reject reason
+`skill too low`); the recipe table's "I can craft" filter (section 5) keeps recipes with
+`able >= 1`, and rows show the required skill, flagged when no character reaches it.
 
 ## 3. Profit of a recipe on a house
 
@@ -129,6 +186,32 @@ plus hold cost) 13.12, 8.35, 17.73 for 120, 480, 1440 minutes; the 480 posting w
 `revenue_one` = 570, `profit_one` = 220. `profit_per_day` = 446.5, stored 447. (For
 `k` = 3, `q` is clipped at 0.98.)
 
+## 3a. Estimate at today's lowest listing
+
+Section 3 needs the product's fair value and sales rate, so a recipe whose product has too
+little history shows cost only (`no_market`). For every recipe, the job also stores a
+per-craft estimate at the product's lowest listing on the house, `details.today` (the user
+asked for it on 2026-12-16, while the history was still too short):
+
+- `price = max(1, min_price - UNDERCUT)`;
+- `revenue_one = proceeds(price) * expected_yield`, rounded half up;
+- `profit_one = revenue_one - cost_one` (null when the reagents are incomplete);
+- null when the product is not listed on the house.
+
+It uses no history: no fair value check, no deposit loss, no quantity, no opportunity. The
+UI shows it only on request (the Crafting page's "Prices from: today's lowest listing",
+`/api/crafting?basis=today`) and on the recipe page, always labelled "not a
+recommendation".
+
+Worked examples (faction house, cut 5% floored, `UNDERCUT` 1):
+
+| Case | Product book | Yield | cost_one | price | proceeds | revenue_one | profit_one |
+|---|---|---|---|---|---|---|---|
+| Section 3 example | 600x2, 650x10 | 1 | 350 | 599 | 599 - 29 = 570 | 570 | 220 |
+| Range yield 1 to 4 | 1,000x1 | 2.5 | 1,500 | 999 | 999 - 49 = 950 | 2,375 | 875 |
+| Reagents incomplete | 1,000x1 | 1 | none | 999 | 950 | 950 | null |
+| Not listed | empty | 1 | 350 | | | | (no estimate) |
+
 ## 4. Crafting opportunities
 
 For each recipe with `best_qty >= 1`, `profit_total >= MIN_PROFIT` and
@@ -149,7 +232,7 @@ For each recipe with `best_qty >= 1`, `profit_total >= MIN_PROFIT` and
 Emit only when `cons_profit > 0` as well, the product passes the flip eligibility rules
 of spec 07 section 2 (tier allowed by the risk profile, fair value, at least 5 days seen,
 not a falling knife), and, when the user's professions (above) are not empty, the recipe's
-profession is in it. `max_buy_price` of a craft opportunity is the highest limit price of
+profession is in it and a character is able to craft it (section 2b). `max_buy_price` of a craft opportunity is the highest limit price of
 its shopping list; `details` carries the shopping list. Confidence as in spec 07 section 3 using the
 product's statistics, times 0.9 for each reagent sourced from the auction house whose
 book holds less than twice the needed quantity. Score as in spec 07, with
@@ -162,9 +245,10 @@ recipe table but writes no opportunity; the return of 893 / 1,950 = 0.458 would 
 
 ## 5. Views the UI needs
 
-- **Recipe table** per house: recipe, profession, product, cost, sells for, profit per
-  craft, best quantity, total profit, sold per day, flags. Filters: profession, "my
-  professions" (the union of the characters' professions), profitable only, minimum sold per day, search.
+- **Recipe table** per house: recipe, profession (with the required skill, section 2b),
+  product, cost, sells for, profit per craft, best quantity, total profit, sold per day,
+  flags. Filters: profession, "I can craft" (`mine`: recipes a character is able to craft,
+  section 2b), profitable only, minimum sold per day, search.
 - **Recipe detail**: reagent table (source, unit cost, quantity, total; the make-or-buy
   comparison for craftable reagents), product chart link, the cost curve for 1 to
   `best_qty` crafts, and a shopping list (reagent, quantity, limit price = the highest
@@ -180,7 +264,7 @@ unit cost, limit price, `options` = cost per available source for the make-or-bu
 comparison, sub-craft tree), `shopping` (leaf purchases merged per item and source),
 `sale` (duration, `q`, days to sell, deposit), `curve` (`[k, cost, revenue, profit]` for
 k = 1 up to the first failing step, at most 100 points), `stop` (why the walk ended:
-`incomplete`, `market_share`, `unprofitable`, `no_added_profit`, `no_market`), `flags`
+`incomplete`, `market_share`, `unprofitable`, `no_added_profit`, `no_market`, `cooldown`), `flags`
 (`no_market`, `incomplete`, `deposit_unknown`, `cooldown`, `zero_qty_reagent`,
-`cap_below_one_craft`). With `best_qty` 0 the reagents and shopping list are those of one
+`cap_below_one_craft`), `today` (section 3a). With `best_qty` 0 the reagents and shopping list are those of one
 craft.

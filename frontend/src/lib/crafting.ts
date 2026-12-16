@@ -7,6 +7,7 @@ export const STOP_LABEL: Record<CraftStop, string> = {
   unprofitable: 'the first craft loses money',
   no_added_profit: 'one more craft would add no profit',
   no_market: 'the product has no market (no fair value or under one sold a day)',
+  cooldown: 'the cooldown allows no more crafts in two days (one per character with the profession, plus one per full cooldown)',
 }
 
 export const SOURCE_LABEL: Record<'ah' | 'vendor' | 'craft', string> = {
@@ -51,4 +52,11 @@ export function makeOrBuy(part: CraftPart): MakeOrBuy {
 export function paybackText(crafts: number | null): string {
   if (crafts == null) return 'never at today’s prices (a craft makes no profit)'
   return `${crafts.toLocaleString('en-US')} craft${crafts === 1 ? '' : 's'}`
+}
+
+/** The required-skill note (spec 08 section 2b): null when the skill is unknown. */
+export function skillText(required: number | null, able: boolean | null): string | null {
+  if (required == null) return null
+  if (able === false) return `needs ${required}, yours is lower`
+  return `skill ${required}`
 }
