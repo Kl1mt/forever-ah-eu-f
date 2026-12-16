@@ -334,6 +334,8 @@ def test_history_day(mapi: TestClient, db: psycopg.Connection) -> None:
 def test_book_levels_cumulative(mapi: TestClient) -> None:
     body = _get(mapi, "/api/sku/1/book")
     assert body["total"] == 3 and body["total_qty"] == 500 and body["min_price"] == 10_480
+    # proceeds(11,031) = 11,031 - 551 = 10,480; proceeds(11,030) = 10,479 (spec 05 s. 2)
+    assert body["cut_bps"] == 500 and body["break_even"] == 11_031
     lv = body["items"]
     assert [(x["unit_price"], x["cum_qty"]) for x in lv] == [
         (10_480, 3),

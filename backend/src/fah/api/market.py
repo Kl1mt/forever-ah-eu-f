@@ -22,6 +22,7 @@ from fah.analytics.latest import RATE_WINDOW_DAYS
 from fah.api import usersettings
 from fah.api.common import JSON, MAX_LIMIT, ApiError, paged
 from fah.api.routes import Conn, PageQ, private
+from fah.strategy import fees
 from fah.strategy.fees import proceeds
 
 MAX_POINTS = 2000  # spec 09 section 2: longer series are downsampled
@@ -592,9 +593,17 @@ def sku_book(
     for lv in levels:
         lv["cum_qty"], lv["cum_cost"] = int(lv["cum_qty"]), int(lv["cum_cost"])
     kind = head[0] if head else _kind_of(conn, h, sku_id)
+    cut_row = conn.execute("SELECT cut_bps FROM house WHERE house_id = %s", (h,)).fetchone()
+    cut_bps = cut_row[0] if cut_row else None
+    low = head[3] if head else None
     return JSON(
         {
             "items": levels,
+            "cut_bps": cut_bps,
+            # the smallest price that gets back what the cheapest unit costs (spec 05 s. 2)
+            "break_even": (
+                fees.break_even(low, cut_bps) if low is not None and cut_bps is not None else None
+            ),
             "total": head[1] if head else 0,
             "limit": limit,
             "offset": offset,

@@ -10,6 +10,7 @@ import { Estimated, NotEnoughHistory } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
 import { iconUrl, PLACEHOLDER_ICON, QUALITY_CLASS } from '@/components/ItemLink'
 import { ItemSearch } from '@/components/ItemSearch'
+import { OpportunityPlan, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { PageHeader } from '@/components/Layout'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { Badge } from '@/components/ui/badge'
@@ -18,10 +19,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { NativeSelect } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { api, HOUSE_NAMES, QUALITY_NAMES, type BookLevel, type HistoryPoint, type SkuDetail, type SkuStats } from '@/lib/api'
+import { api, HOUSE_NAMES, QUALITY_NAMES, type BookLevel, type HistoryPoint, type OpportunitiesResponse, type SkuDetail, type SkuStats } from '@/lib/api'
 import { formatDays, formatGold, formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
-import { useSettings, useSku, useSkuBook, useSkuHistory, useSkuHouses } from '@/lib/queries'
+import { useOpportunities, useSettings, useSku, useSkuBook, useSkuHistory, useSkuHouses } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { AnalyticsStats, ForecastCard, SeasonalityCard } from '@/pages/ItemAnalytics'
 
@@ -51,6 +52,7 @@ export function ItemPage() {
   const settings = useSettings()
   const house = Number(params.get('house')) || settings.data?.settings.home_house || null
   const detail = useSku(sku, house)
+  const opps = useOpportunities(`sku=${sku}`, Number.isInteger(sku) && sku > 0)
 
   if (!Number.isInteger(sku) || sku <= 0) return <p className="text-sm text-destructive">Not an item id: {skuId}</p>
   if (detail.isError)
@@ -79,13 +81,18 @@ export function ItemPage() {
       <Header d={d} house={d.house.house_id} onHouse={setHouse} houseOptions={settings.data?.options.home_house ?? [111, 114, 117]} />
       {d.variants.length > 1 && <Variants d={d} />}
       <PriceChart sku={sku} house={d.house.house_id} fv={d.analytics?.fv ?? null} fvCons={d.analytics?.fv_cons ?? null} />
+      <ItemOpportunities data={opps.data} pending={opps.isPending} />
       <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
         <SeasonalityCard sku={sku} house={d.house.house_id} />
         <ForecastCard sku={sku} house={d.house.house_id} lastPrice={d.latest?.mkt_price ?? null} />
       </div>
       <Houses sku={sku} current={d.house.house_id} />
       <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
-        <OrderBook sku={sku} house={d.house.house_id} />
+        <OrderBook
+          sku={sku}
+          house={d.house.house_id}
+          limit={opps.data?.rows.find((o) => o.buy_house === d.house.house_id)?.max_buy_price ?? null}
+        />
         <RawStats d={d} />
       </div>
       <Slots />
@@ -469,9 +476,19 @@ function PriceChart({ sku, house, fv, fvCons }: { sku: number; house: number; fv
 
 // ---------------------------------------------------------------- order book
 
-export function depthOption(levels: BookLevel[]): EChartsOption {
+/** Vertical marks on the depth chart: the break-even of the cheapest unit, an
+ * opportunity's buy limit. */
+export interface DepthMark {
+  price: number
+  label: string
+  colour: string
+}
+
+export function depthOption(levels: BookLevel[], marks: DepthMark[] = []): EChartsOption {
   const low = levels[0]?.unit_price ?? 0
   const shown = levels.filter((l, i) => i === 0 || l.unit_price <= low * DEPTH_PRICE_SPAN)
+  const top = shown.length ? shown[shown.length - 1].unit_price : 0
+  const inView = marks.filter((m) => m.price >= low && m.price <= Math.max(top, low * DEPTH_PRICE_SPAN))
   return {
     grid: { left: 8, right: 8, top: 16, bottom: 8 },
     tooltip: {
@@ -491,16 +508,32 @@ export function depthOption(levels: BookLevel[]): EChartsOption {
         showSymbol: false,
         areaStyle: { opacity: 0.25 },
         data: shown.map((l) => [l.unit_price, l.cum_qty]),
+        markLine: inView.length
+          ? {
+              symbol: 'none',
+              silent: true,
+              data: inView.map((m) => ({
+                xAxis: m.price,
+                lineStyle: { color: m.colour, type: 'dashed' },
+                label: { formatter: `${m.label}\n${formatGold(m.price)}`, color: m.colour, position: 'insideEndTop' },
+              })),
+            }
+          : undefined,
       },
     ],
   }
 }
 
-function OrderBook({ sku, house }: { sku: number; house: number }) {
+function OrderBook({ sku, house, limit }: { sku: number; house: number; limit: number | null }) {
   const book = useSkuBook(sku, house)
   const data = book.data
   const levels = data?.items ?? NO_LEVELS
-  const option = useMemo(() => depthOption(data?.items ?? NO_LEVELS), [data])
+  const option = useMemo(() => {
+    const marks: DepthMark[] = []
+    if (data?.break_even != null) marks.push({ price: data.break_even, label: 'break-even', colour: '#f59e0b' })
+    if (limit != null) marks.push({ price: limit, label: 'buy at or below', colour: '#22c55e' })
+    return depthOption(data?.items ?? NO_LEVELS, marks)
+  }, [data, limit])
   return (
     <Card>
       <CardHeader>
@@ -509,6 +542,12 @@ function OrderBook({ sku, house }: { sku: number; house: number }) {
           {book.data
             ? `${formatInt(book.data.total_qty)} units in ${formatInt(book.data.total)} price levels; depth up to ${DEPTH_PRICE_SPAN}× the lowest price`
             : 'Newest snapshot'}
+          {book.data?.break_even != null && (
+            <>
+              . Break-even <GoldAmount copper={book.data.break_even} />: the lowest price that gets back what the cheapest unit costs, after
+              the {(book.data.cut_bps ?? 0) / 100}% cut (deposit not included)
+            </>
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -551,6 +590,49 @@ function OrderBook({ sku, house }: { sku: number; house: number }) {
               <p className="text-xs text-muted-foreground">First {BOOK_ROWS} of {formatInt(book.data.total)} levels.</p>
             )}
           </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+// ---------------------------------------------------------------- opportunities (P08)
+
+function ItemOpportunities({ data, pending }: { data: OpportunitiesResponse | undefined; pending: boolean }) {
+  const rows = data?.rows ?? []
+  return (
+    <Card data-testid="item-opportunities">
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>Opportunities</CardTitle>
+          {rows.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              <SnapshotAges snapshots={data?.snapshots} houses={[...new Set(rows.flatMap((o) => [o.buy_house, o.sell_house]))]} />
+            </div>
+          )}
+        </div>
+        <CardDescription>
+          Current plans for this item, best first.{' '}
+          <Link to="/help/how-recommendations-work" className="underline">
+            How they are made
+          </Link>
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {pending ? (
+          <Skeleton className="h-16" />
+        ) : rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No opportunity for this item right now.</p>
+        ) : (
+          rows.map((o) => (
+            <div key={o.opp_id} className="rounded-md border">
+              <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
+                <StrategyBadge o={o} />
+                <span className="text-xs text-muted-foreground">score {o.score.toFixed(3)}</span>
+              </div>
+              <OpportunityPlan o={o} showItemLink={false} />
+            </div>
+          ))
         )}
       </CardContent>
     </Card>
@@ -705,7 +787,6 @@ function SlotNote({ phase, text }: { phase: string; text: string }) {
 function Slots() {
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      <SlotNote phase="P08" text="current opportunities for this item" />
       <SlotNote phase="P09" text="recipes that use this item and recipes that make it" />
       <SlotNote phase="P10" text="your position and trades in this item" />
     </div>

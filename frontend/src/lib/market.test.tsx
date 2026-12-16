@@ -56,4 +56,15 @@ describe('item charts', () => {
     const data = (opt.series as { data: number[][] }[])[0].data
     expect(data.map((d) => d[0])).toEqual([100, 250, 300])
   })
+
+  it('draws the marks that fall inside the chart', () => {
+    const lv = (p: number, c: number) => ({ unit_price: p, qty: 1, n_auctions: 1, cum_qty: c, cum_cost: 0 })
+    const opt = depthOption([lv(100, 1), lv(200, 2)], [
+      { price: 106, label: 'break-even', colour: '#f00' },
+      { price: 90, label: 'buy at or below', colour: '#0f0' },
+      { price: 400, label: 'far', colour: '#00f' },
+    ])
+    const ml = (opt.series as { markLine?: { data: { xAxis: number }[] } }[])[0].markLine
+    expect(ml?.data.map((m) => m.xAxis)).toEqual([106])
+  })
 })

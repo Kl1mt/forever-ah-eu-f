@@ -404,6 +404,9 @@ export type BookResponse = Paged<BookLevel> & {
   min_price: number | null
   house_id: number
   snapshot_ts: string | null
+  cut_bps: number | null
+  /** Smallest price whose proceeds repay the cheapest unit (spec 05 section 2). */
+  break_even: number | null
 }
 
 export type HouseRow = Partial<LatestCols> & {
