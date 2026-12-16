@@ -8,7 +8,7 @@ import { ChangePct } from '@/components/Change'
 import { Chart } from '@/components/Chart'
 import { Estimated, NotEnoughHistory } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
-import { iconUrl, PLACEHOLDER_ICON, QUALITY_CLASS } from '@/components/ItemLink'
+import { iconUrl, ItemTooltipHover, PLACEHOLDER_ICON, QUALITY_CLASS } from '@/components/ItemLink'
 import { ItemSearch } from '@/components/ItemSearch'
 import { OpportunityPlan, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { PageHeader } from '@/components/Layout'
@@ -126,18 +126,24 @@ function Header({
       <Card>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-wrap items-start gap-3">
-            <img
-              src={src}
-              alt=""
-              width={48}
-              height={48}
-              className="size-12 shrink-0 rounded-md border border-black/60 bg-muted"
-              onError={(e) => {
-                if (!e.currentTarget.src.endsWith(PLACEHOLDER_ICON)) e.currentTarget.src = PLACEHOLDER_ICON
-              }}
-            />
+            <ItemTooltipHover skuId={it.sku_id}>
+              <img
+                src={src}
+                alt=""
+                width={48}
+                height={48}
+                className="size-12 shrink-0 rounded-md border border-black/60 bg-muted"
+                onError={(e) => {
+                  if (!e.currentTarget.src.endsWith(PLACEHOLDER_ICON)) e.currentTarget.src = PLACEHOLDER_ICON
+                }}
+              />
+            </ItemTooltipHover>
             <div className="min-w-0 flex-1">
-              <h2 className={cn('text-lg font-semibold break-words', qualityClass(it.quality))}>{name}</h2>
+              <h2 className={cn('text-lg font-semibold break-words', qualityClass(it.quality))}>
+                <ItemTooltipHover skuId={it.sku_id}>
+                  <span data-testid="item-title">{name}</span>
+                </ItemTooltipHover>
+              </h2>
               <div className="mt-1 flex flex-wrap gap-1.5 text-xs">
                 <Badge variant="outline">{d.kind === 'commodities' || it.is_commodity ? 'commodity' : 'gear / other'}</Badge>
                 {it.class_name && (

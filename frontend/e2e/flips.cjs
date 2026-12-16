@@ -115,6 +115,13 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     assert.match(await tip.innerText(), /Thunderfury[\s\S]*Sell Price/)
     assert.equal(await tip.locator('script, [onclick], [href]').count(), 0)
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'tooltip-1440.png') })
+    await page.goto(`${base}/item/6?house=111`) // the Item page header
+    await page.getByTestId('item-title').hover()
+    await tip.waitFor()
+    assert.match(await tip.innerText(), /Thunderfury/)
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'tooltip-item-1440.png') })
+    await page.mouse.move(0, 0)
+    await tip.waitFor({ state: 'detached' })
     await page.goto(`${base}/dev/components`)
     await page.getByRole('link', { name: 'Bracers of the Monkey' }).hover() // sku 9, suffixed
     await tip.waitFor()

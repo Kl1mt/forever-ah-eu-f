@@ -251,6 +251,8 @@ what the next session must know, open problems.
   endpoint: suffixed, plain, other item, none), `flips.cjs` check 8 (hover shows the
   item's tooltip and a suffixed sku's `?bonus=` one; none for an item without).
   Screenshot `docs/plan/screens/P08/tooltip-1440.png` (fixture tooltip on a synthetic item).
+  Added after the merge (user request): the Item page header shows the tooltip on hover
+  of its icon and title (`ItemTooltipHover`); screenshot `tooltip-item-1440.png`.
   **Limitation:** one `?bonus=` tooltip per key, fetched for its sample item, so only skus
   of that item show the suffix stats; every other suffixed sku shows its item's tooltip
   and the line "Random suffix of X: its stats are not shown". A tooltip per suffixed sku

@@ -46,7 +46,6 @@ export function ItemLink({
 }) {
   const q = typeof quality === 'number' ? (QUALITY_NAMES[quality] ?? 'Common') : (quality ?? 'COMMON')
   const src = iconUrl(icon)
-  const [open, setOpen] = useState(false)
   const link = (
     <Link
       to={`/item/${skuId}`}
@@ -69,9 +68,15 @@ export function ItemLink({
       </span>
     </Link>
   )
+  return <ItemTooltipHover skuId={skuId}>{link}</ItemTooltipHover>
+}
+
+/** Shows the sku's stored tooltip when `children` (one element) is hovered. */
+export function ItemTooltipHover({ skuId, children }: { skuId: number; children: React.ReactElement }) {
+  const [open, setOpen] = useState(false)
   return (
     <HoverCard.Root openDelay={250} closeDelay={80} open={open} onOpenChange={setOpen}>
-      <HoverCard.Trigger asChild>{link}</HoverCard.Trigger>
+      <HoverCard.Trigger asChild>{children}</HoverCard.Trigger>
       {open && <ItemTooltip skuId={skuId} />}
     </HoverCard.Root>
   )
