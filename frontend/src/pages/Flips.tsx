@@ -7,7 +7,7 @@ import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
-import { CopyShoppingList, OpportunityPlan, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
+import { CopyShoppingList, OpportunityPlan, OthersBadge, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { Input, Label, NativeSelect } from '@/components/ui/input'
 import { HOUSE_NAMES, type Opportunity, type Strategy } from '@/lib/api'
 import { formatGold, formatPct } from '@/lib/format'
@@ -33,8 +33,9 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
     cell: ({ row: { original: o } }) => (
       <div className="flex flex-col gap-0.5">
         <ItemLink skuId={o.sku_id} name={o.name ?? `item ${o.item_id}`} quality={o.quality} icon={o.icon} suffix={o.suffix_name} className="max-w-64" />
-        <span>
+        <span className="flex flex-wrap gap-1">
           <StrategyBadge o={o} />
+          <OthersBadge n={o.others} />
         </span>
       </div>
     ),

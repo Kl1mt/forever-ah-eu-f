@@ -15,7 +15,8 @@ from fastapi.responses import Response
 from psycopg.rows import dict_row
 
 from fah.api.common import JSON, ApiError
-from fah.api.market import _house, _uid
+from fah.api.market import _house, _st, _uid
+from fah.api.opportunities import other_plans
 from fah.api.routes import Conn, private
 from fah.strategy import craft_job, generate
 
@@ -107,6 +108,9 @@ def crafting(
         ).fetchall()
     computed = max((r["computed_at"] for r in rows), default=None)
     rows = _able(rows, cs)
+    others = other_plans(conn, _st(request).settings.houses, _uid(request))
+    for r in rows:
+        r["others"] = others.get(("craft", h, h, r["sku_id"], r["recipe_id"]), 0)
     if mine:  # recipes a character of the user can craft
         rows = [r for r in rows if r["able"]]
     return JSON(

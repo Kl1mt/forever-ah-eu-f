@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, Check, ClipboardList, Plane } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, ClipboardList, Plane, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Estimated } from '@/components/Confidence'
@@ -22,6 +22,18 @@ export function StrategyBadge({ o }: { o: Opportunity }) {
           : {houseName(o.buy_house)} <ArrowRight className="size-3" /> {houseName(o.sell_house)}
         </span>
       )}
+    </Badge>
+  )
+}
+
+/** "In N other plans": how many other active users have this deal in today's plan
+ * (P09B), so people can spread out. Nothing when nobody else has it. */
+export function OthersBadge({ n }: { n: number | null | undefined }) {
+  if (!n) return null
+  const text = n === 1 ? 'in 1 other plan' : `in ${n} other plans`
+  return (
+    <Badge variant="outline" className="whitespace-nowrap" title={`${n} other user${n === 1 ? ' has' : 's have'} this in today's plan; consider another deal`} data-testid="others">
+      <Users className="size-3" aria-hidden /> {text}
     </Badge>
   )
 }
