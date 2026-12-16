@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import time
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -238,6 +239,22 @@ def _cmd_replay(args: argparse.Namespace) -> int:
                 n = rollup_range(conn, rollup_days[0], rollup_days[-1], pad_days=1)
                 jr.detail["rollup_rows"] = n
                 print(f"sku_day rebuilt from {rollup_days[0]} to {rollup_days[-1]}: {n:,} rows")
+            from fah.analytics.latest import refresh_all
+
+            jr.detail["sku_latest"] = refresh_all(conn)
+            print(f"sku_latest refreshed: {jr.detail['sku_latest']}")
+    return 0
+
+
+def _cmd_latest(_: argparse.Namespace) -> int:
+    from fah.analytics.latest import refresh_all
+    from fah.db import connect
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        t0 = time.perf_counter()
+        counts = refresh_all(conn)
+    print(f"sku_latest refreshed in {time.perf_counter() - t0:.2f} s: {counts}")
     return 0
 
 
@@ -406,6 +423,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--top", type=int, default=400, help="skus per house")
     p.add_argument("--out", help="output folder")
     p.set_defaults(func=_cmd_export_dev)
+
+    p = sub.add_parser("latest", help="refresh sku_latest (market table) for every stream")
+    p.set_defaults(func=_cmd_latest)
 
     p = sub.add_parser("import-dev", help="load a dev dataset into an empty database")
     p.add_argument("--src", help="dataset folder (default data/export/dev)")

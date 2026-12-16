@@ -82,6 +82,13 @@ def test_ingest_fixtures(mdb: psycopg.Connection, root: Path) -> None:
     assert commodity == (True,)
     levels = mdb.execute("SELECT kind, count(*) FROM book_level GROUP BY 1 ORDER BY 1").fetchall()
     assert [k for k, _ in levels] == ["auctions", "commodities"]
+    # The pipeline refreshed sku_latest (P06): one row per listed sku of each stream.
+    latest = mdb.execute(
+        "SELECT l.kind, count(*) = count(h.sku_id) FROM sku_latest l LEFT JOIN sku_hour h"
+        " ON h.house_id = l.house_id AND h.sku_id = l.sku_id AND h.ts = l.ts AND h.qty > 0"
+        " GROUP BY 1 ORDER BY 1"
+    ).fetchall()
+    assert latest == [("auctions", True), ("commodities", True)]
     assert archive.list_snapshots(root, "norm", 111, "auctions")[0].ts == TS
 
 

@@ -74,13 +74,32 @@ sku_day(house_id SMALLINT, sku_id INT, day DATE,     -- day in Europe/Paris
 ```
 
 ```sql
-sku_latest(house_id SMALLINT, sku_id INT, ts timestamptz, min_price BIGINT,
-           mkt_price BIGINT, median_price BIGINT, qty INT, n_auctions INT,
-           mkt_24h_ago BIGINT, mkt_7d_ago BIGINT, PRIMARY KEY (house_id, sku_id))
+sku_latest(house_id SMALLINT, sku_id INT, kind TEXT, ts timestamptz, snapshot_id BIGINT,
+           min_price BIGINT, mkt_price BIGINT, median_price BIGINT, qty INT, n_auctions INT,
+           qty_5pct INT, qty_10pct INT, qty_25pct INT,
+           mkt_24h_ago BIGINT, mkt_7d_ago BIGINT,
+           covered_hours DOUBLE PRECISION, sold_per_day DOUBLE PRECISION,
+           gold_per_day DOUBLE PRECISION, avg_sale_price BIGINT, sell_through DOUBLE PRECISION,
+           rates_as_of timestamptz, PRIMARY KEY (house_id, sku_id))   -- 0005, P06
 ```
 
 - `sku_latest` (added in P06) holds the newest row per sku and the comparison prices, so
-  the market table never scans history. The pipeline refreshes it per processed stream.
+  the market table never scans history (`fah.analytics.latest`). It holds only the skus
+  listed (`qty > 0`) in the newest snapshot of their stream.
+  - **Prices**: after a stream's newest snapshot is stored, the pipeline replaces that
+    stream's rows (`refresh_stream`, one transaction, timed as `latest` in the pipeline
+    timings). `mkt_24h_ago` / `mkt_7d_ago` are the `mkt_price` of the sku's `sku_hour`
+    row nearest to `ts - 24 h` / `ts - 7 d` among rows with a market price within 90
+    minutes of that time (earlier row on a tie), NULL otherwise. The change shown is
+    `(mkt_price - mkt_X_ago) / mkt_X_ago`.
+  - **Rates**: `sales_rates(house, as_of, 7)` (spec 04 section 6) with `as_of` the
+    house's newest snapshot, written into every row of the house by `refresh_rates`. It
+    scans the house's last seven days of `sku_hour`, so it runs once per house after a
+    poll that brought a newer snapshot (worker job `rates`), not per stream; a stream
+    refresh carries each sku's previous rates (and `rates_as_of`) over. Measured on a
+    synthetic VPS-sized house (45,000 skus, 7 days, 7.56 M `sku_hour` rows, cloud
+    session): stream refresh 1.2 s (35,000 skus) and 0.3 s (10,000), rates 4.1 s.
+  - `fah latest`, `fah replay` and `fah import-dev` rebuild it for every stream.
 - `sku_hour` gets one row per sku per snapshot when the sku is listed **or** has non-zero
   flows (a sku that sold out still gets a row with `qty = 0` and NULL prices).
 - `book_level` holds only the latest snapshot. For each processed stream, delete that
@@ -172,7 +191,14 @@ diagnostic(diagnostic_id BIGSERIAL PK, name TEXT, run_at timestamptz, house_id I
 - `sku_hour`: the primary key serves item history. Add `(house_id, ts)` for whole-snapshot
   reads.
 - `sku_day`: primary key, plus `(house_id, day)`.
-- `item`: trigram index on `name` for search (`pg_trgm`).
+- `item`: trigram index on `name` for search (`pg_trgm`, GIN `item_name_trgm`, 0005). It
+  serves both `ILIKE '%q%'` and the `%` similarity operator.
+- `sku_latest`: primary key, plus `(house_id, kind)` for the per-stream refresh.
+- `watchlist`: primary key `(sku_id, house_id)`.
+- P06 measured every market endpoint on the VPS-sized synthetic house above without
+  further indexes: market table 17 to 97 ms (sort by name with offset 20,000 the
+  slowest), item search about 55 ms, sku detail 12 ms, history 5 to 9 ms, book and houses
+  under 10 ms.
 - `opportunity`: `(active, buy_house, strategy, score DESC)`.
 
 ## 7. Volume and retention

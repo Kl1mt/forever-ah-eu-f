@@ -5,7 +5,9 @@ import { Layout } from '@/components/Layout'
 import { api, setUnauthorizedHandler } from '@/lib/api'
 import { DashboardPage } from '@/pages/Dashboard'
 import { DevComponentsPage } from '@/pages/DevComponents'
+import { ItemPage } from '@/pages/Item'
 import { LoginPage } from '@/pages/Login'
+import { MarketPage } from '@/pages/Market'
 import { NotFoundPage } from '@/pages/NotFound'
 import { SettingsPage } from '@/pages/Settings'
 import { SystemPage } from '@/pages/System'
@@ -42,6 +44,8 @@ export function App() {
         <Route element={<RequireSession />}>
           <Route element={<Layout />}>
             <Route index element={<DashboardPage />} />
+            <Route path="market" element={<MarketPage />} />
+            <Route path="item/:skuId" element={<ItemPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="system" element={<SystemPage />} />
             <Route path="dev/components" element={<DevComponentsPage />} />

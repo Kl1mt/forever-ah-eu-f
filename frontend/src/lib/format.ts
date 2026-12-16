@@ -125,3 +125,16 @@ export function parseGold(input: string): number | null {
   }
   return null
 }
+
+/** Units per day with one decimal under 10. */
+export function formatRate(v: number | null | undefined): string {
+  if (v == null) return '–'
+  return v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString('en-US')
+}
+
+/** Days of supply: listed quantity / sold per day. Zero sales with enough history is ∞. */
+export function formatDays(days: number | null | undefined, soldPerDay: number | null | undefined): string {
+  if (days == null) return soldPerDay === 0 ? '∞' : '–'
+  if (days < 1) return `${Math.max(1, Math.round(days * 24))} h`
+  return days < 10 ? `${days.toFixed(1)} d` : `${Math.round(days)} d`
+}

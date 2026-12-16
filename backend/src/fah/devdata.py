@@ -19,6 +19,7 @@ import polars as pl
 import psycopg
 from psycopg import sql
 
+from fah.analytics.latest import refresh_all
 from fah.collector import archive
 from fah.pipeline.run import PIPELINE_VERSION
 
@@ -192,7 +193,8 @@ def import_dev(
     with conn.transaction():
         if force:
             conn.execute(
-                "TRUNCATE sku_day, sku_hour, book_level, snapshot, bonus_suffix, sku, item CASCADE"
+                "TRUNCATE sku_latest, sku_day, sku_hour, book_level, snapshot, bonus_suffix,"
+                " sku, item CASCADE"
             )
         for name in _LOAD_ORDER:
             path = src / f"{name}.parquet"
@@ -233,4 +235,39 @@ def import_dev(
         dest = archive.archive_root(data_dir) / "norm"
         shutil.copytree(norm_src, dest, dirs_exist_ok=True)
         counts["norm_files"] = sum(1 for _ in norm_src.rglob("*.parquet"))
+    counts["book_level"] = _rebuild_books(conn, data_dir)
+    counts["sku_latest"] = sum(refresh_all(conn).values())
     return counts
+
+
+def _rebuild_books(conn: psycopg.Connection, data_dir: Path) -> int:
+    """`book_level` is not exported; rebuild it from each stream's newest normalized
+    snapshot (cut to the exported skus) so the order book has data. Returns rows."""
+    from fah.pipeline.metrics import book_levels
+
+    root = archive.archive_root(data_dir)
+    total = 0
+    streams = conn.execute(
+        "SELECT DISTINCT ON (house_id, kind) house_id, kind, ts FROM snapshot"
+        " ORDER BY house_id, kind, ts DESC"
+    ).fetchall()
+    skus = pl.DataFrame(
+        conn.execute("SELECT item_id, bonus_key, sku_id FROM sku").fetchall(),
+        schema={"item_id": pl.Int64, "bonus_key": pl.String, "sku_id": pl.Int64},
+        orient="row",
+    )
+    for house, kind, ts in streams:
+        path = archive.snapshot_path(root, "norm", house, kind, ts)
+        if not path.is_file():
+            continue
+        frame = archive.read_norm(path).with_columns(pl.col("item_id").cast(pl.Int64))
+        levels = book_levels(frame.join(skus, on=["item_id", "bonus_key"]), ["sku_id"])
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute("DELETE FROM book_level WHERE house_id = %s AND kind = %s", (house, kind))
+            with cur.copy(
+                "COPY book_level (house_id, kind, sku_id, unit_price, qty, n_auctions) FROM STDIN"
+            ) as cp:
+                for r in levels.iter_rows():
+                    cp.write_row((house, kind, *r))
+        total += levels.height
+    return total

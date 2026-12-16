@@ -21,6 +21,36 @@ unknown `/api/...` path is a JSON 404. List endpoints answer
 `{"items", "total", "limit", "offset"}`; `limit` defaults to 50, `order` to `desc`, and
 an unknown `sort` is a 400. Times are serialized as UTC with a `Z`.
 
+As built in P06 (`fah.api.market`):
+- `house` defaults to the `home_house` setting everywhere; a house that is not collected
+  is a 400. An unknown sku is a 404 `no sku N`.
+- `market`: rows of `sku_latest` (spec 02 section 2) joined to item and sku. `kind` is
+  `commodity` or `gear` (the auctions stream); `q` matches name or suffix (substring,
+  `%` and `_` literal), or the item id when all digits; `min_sold` compares `sold_per_day`
+  (rows without enough history drop out); `watch=true` keeps the house's watchlist.
+  Sorts: `value` (default, `mkt_price x qty`), `name`, `min_price`, `mkt_price`, `qty`,
+  `chg_24h`, `chg_7d`, `sold_per_day`, `days_supply` (`qty / sold_per_day`, NULL when
+  no sales), `quality`, `item_level`; NULLs last. `chg_*` are shares (0.05 = +5%).
+- `sku/{id}` `stats`: per window (7, 30 days) `sales_rates` (`sufficient` = rates not
+  NULL) and the window's flow sums from `sku_hour` (`n_hours` rows, sold certain,
+  ambiguous, cancelled, expired, new), as of the newest snapshot of the sku's stream.
+  `latest` is NULL when the sku is not listed now; `last_seen` then gives its newest
+  listed row.
+- `history`: `hour` reads `sku_hour`; above 2,000 hours it is bucketed with `date_bin`
+  (`bucket_hours`): min of lowest prices, rounded means of the other prices and of
+  quantity, sums of flows. `day` reads `sku_day` (`ts` = the realm day's start, plus
+  `day`, `low_mkt`, `high_mkt`; market = close). `auto` (default) is `hour` unless the
+  range is over 2,000 hours or starts more than a day before the hourly rows and
+  `sku_day` has days there. No `from`/`to`: the sku's whole hourly range.
+- `book`: `limit` max 200, `order` defaults to `asc`, the only sort is `price`;
+  cumulative figures always count from the cheapest level. Also `total_qty`, `min_price`.
+- `houses`: `net_*` = `proceeds(price, cut_bps)` of spec 05 section 1 for one unit.
+- `watchlist`: `GET` paged (sorts `added_at`, `name`, `house_id`; `house=` filters) with
+  the latest metrics; `PUT` body `{"sku_id", "house_id"?, "note"?}` (upsert);
+  `DELETE ?sku_id=&house=` (404 when not watched).
+- Every response carries `Server-Timing: app;dur=<ms>`; API calls over 300 ms are
+  logged (`fah.api.app`).
+
 Endpoints (each phase adds its own; names are fixed here):
 
 | Phase | Endpoint | Returns |
@@ -31,12 +61,13 @@ Endpoints (each phase adds its own; names are fixed here):
 | P05 | `POST /api/logout`, `GET /api/session` | clear the cookie; `{"authenticated": true}` for the frontend's session check |
 | P05 | `GET /api/system` | pipeline version, snapshots per pipeline version, disk, archive and database size, table sizes, last run per job with failures in 24 h, item coverage (cached 10 min), retention |
 | P05 | `GET /api/jobs?job=&status=` | `job_run` rows, paged; sort `started_at`, `job`, `status`, `duration` |
-| P06 | `GET /api/items/search?q=` | items by name (trigram) or id |
-| P06 | `GET /api/market?house=&class=&quality=&q=&tier=&min_sold=` | market table rows: item, min, market price, quantity, change 24 h and 7 d, sold per day, fair value, z |
-| P06 | `GET /api/sku/{id}?house=` | metadata, latest metrics, statistics |
-| P06 | `GET /api/sku/{id}/history?house=&from=&to=&res=hour\|day` | series: min, market, median, quantity, sold, expired, cancelled |
-| P06 | `GET /api/sku/{id}/book?house=` | price levels |
-| P06 | `GET /api/sku/{id}/houses` | the same sku on all three houses |
+| P06 | `GET /api/items/search?q=&house=&limit=` | items by name (substring or trigram) or id, at most 50; each with the sku to open |
+| P06 | `GET /api/market?house=&class=&subclass=&quality=&q=&kind=&min_sold=&watch=` | market table rows: item, min, market price, quantity, change 24 h and 7 d, sold per day, days of supply; P07 adds `tier`, fair value, z |
+| P06 | `GET /api/market/classes?house=` | item classes and subclasses listed on the house (filter options) |
+| P06 | `GET /api/sku/{id}?house=` | metadata, latest metrics (or last seen), statistics for 7 and 30 days, variants of the item, watched |
+| P06 | `GET /api/sku/{id}/history?house=&from=&to=&res=auto\|hour\|day` | series: min, market, median, quantity, sold, expired, cancelled (hour: also ambiguous, new) |
+| P06 | `GET /api/sku/{id}/book?house=&limit=&offset=&order=` | price levels with cumulative quantity and cost |
+| P06 | `GET /api/sku/{id}/houses` | the same sku on all three houses, lowest and market price net of each house's cut |
 | P06 | `GET/PUT/DELETE /api/watchlist` | watchlist |
 | P07 | `GET /api/sku/{id}/seasonality?house=` | 168 effects, windows, kind, consistency |
 | P07 | `GET /api/sku/{id}/forecast?house=` | quantiles per horizon, skill flags |
@@ -83,6 +114,18 @@ input accepts `1500`, `1,500`, `12.5` (up to four decimals) or `12g 34s 56c` and
 to copper without floats. The hidden page `/dev/components` shows every shared component.
 
 Charts use ECharts. Series longer than 2,000 points are downsampled by the API (`res`).
+
+As built in P06: the Market filters, sort and page live in the URL (`house`, `class`,
+`subclass`, `quality`, `q`, `kind`, `min_sold`, `watch`, `sort`, `order`, `page`); presets
+"Liquid commodities" (`kind=commodity`, `min_sold=20`, sorted by sold per day) and "My
+watchlist". On phones the table starts with item, market price, 24 h change and sold
+per day (the column chooser adds the rest). The Item page (`/item/:skuId?house=`) shows
+the header, a variant picker and table when the item has several skus, the price chart
+(needs two priced points in the range, else "not enough history"), the three houses
+(lowest, market, both net of cut), the order book (depth chart to 3x the lowest price,
+first 25 levels), raw statistics and dashed slots for P07 to P10. Every "est." marker
+opens the spec 04 section 8 biases. Item icons are `/icons/{icon}.jpg`. A search box
+(name or id) sits in the Market and Item headers.
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 

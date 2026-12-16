@@ -37,6 +37,12 @@ jobs:
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run mypy
+      - name: dev dataset for the P06 page comparison (branch dev-data)
+        run: |
+          git fetch --depth 1 origin dev-data
+          mkdir -p ../data/export/dev
+          git -C .. archive FETCH_HEAD | tar -x -C ../data/export/dev  # from the root: in a subdirectory git archive takes only that part of the tree
+          test -f ../data/export/dev/sku_hour.parquet
       - run: uv run pytest
       - name: db tests must not be skipped
         run: uv run pytest -m db -rs | tee db.log && ! grep -q SKIPPED db.log
