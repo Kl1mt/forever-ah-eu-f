@@ -230,7 +230,7 @@ def test_load_queues_recipe_items(db: psycopg.Connection, tmp_path: Path) -> Non
     ov.write_text("recipes: {}\n")
 
     def search(after: int) -> list[dict[str, Any]]:
-        docs = [
+        docs: list[dict[str, Any]] = [
             {"id": 7975, "name": {"en_US": "Plans: Rough Sharpening Stone"}},
             {"id": 7976, "name": {"en_US": "Plans: Something Else"}},
         ]
