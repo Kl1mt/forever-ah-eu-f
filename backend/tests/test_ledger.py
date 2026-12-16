@@ -255,6 +255,26 @@ def test_outcomes_by_opportunity() -> None:
     assert out.days == pytest.approx((4 * 1 + 6 * 3) / 10)
 
 
+def test_score_advice_scales_the_prediction_to_the_units_sold() -> None:
+    trades = [
+        tr("buy", 10, 100, opp_id=42, strategy="dip"),
+        tr("sell", 4, 150, hours=48),
+        tr("buy", 5, 100, opp_id=7, strategy="route"),
+    ]
+    led = core.replay(trades)
+    preds = [
+        core.Prediction(42, "dip", qty=12, exp_profit=500, cons_profit=200, days_to_sell=1.5),
+        core.Prediction(7, "route", qty=5, exp_profit=300, cons_profit=100, days_to_sell=None),
+    ]
+    a, b = core.score_advice(preds, trades, led.realized)
+    # 4 of 10 units sold: predicted 500 * 4 / 12 = 166.67 -> 167; realized 570 - 400
+    assert (a.bought, a.sold, a.pred_profit, a.realized, a.done) == (10, 4, 167, 170, False)
+    assert a.error == 3 and a.days == pytest.approx(2.0)
+    # nothing sold yet: no realized side
+    assert (b.bought, b.sold, b.pred_profit, b.realized) == (5, 0, 0, 0)
+    assert b.days is None and not b.done
+
+
 def test_pnl_groups_reconcile_on_500_generated_trades() -> None:
     rnd = random.Random(10)
     held: dict[tuple[int, int], int] = {}

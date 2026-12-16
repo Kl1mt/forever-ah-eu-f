@@ -512,3 +512,65 @@ def outcomes(realized: Iterable[Realization]) -> dict[int, Outcome]:
         k: Outcome(k, int(a[0]), int(a[1]), int(a[2]), a[3] / a[0] if a[0] else 0.0)
         for k, a in acc.items()
     }
+
+
+@dataclass(frozen=True, slots=True)
+class Prediction:
+    """What the opportunity predicted when the user logged "I bought this" (`trade_advice`)."""
+
+    opp_id: int
+    strategy: str
+    qty: int  # units the plan recommended
+    exp_profit: int  # for all `qty` units
+    cons_profit: int
+    days_to_sell: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class AdviceScore:
+    """Predicted against realized for one acted-on opportunity (P10 task 7, stored for P12)."""
+
+    opp_id: int
+    strategy: str
+    bought: int  # units logged with this opp_id
+    sold: int  # of those, sold (or vendored, or written off)
+    pred_profit: int  # the prediction scaled to the units sold
+    realized: int  # profit realized on the units sold
+    pred_days: float | None
+    days: float | None  # quantity-weighted days held until sold
+    done: bool  # every unit bought has been sold
+
+    @property
+    def error(self) -> int:
+        return self.realized - self.pred_profit
+
+
+def score_advice(
+    predictions: Iterable[Prediction], trades: Iterable[Trade], realized: Iterable[Realization]
+) -> list[AdviceScore]:
+    """One score per prediction: the prediction per unit (`exp_profit / qty`) times the
+    units sold, rounded half up, against the profit the ledger realized on those units."""
+    bought: dict[int, int] = {}
+    for t in trades:
+        if t.opp_id is not None and t.side in ("buy", "craft_out"):
+            bought[t.opp_id] = bought.get(t.opp_id, 0) + t.qty
+    outs = outcomes(realized)
+    scores = []
+    for p in predictions:
+        o = outs.get(p.opp_id)
+        sold = o.qty_sold if o else 0
+        n = bought.get(p.opp_id, 0)
+        scores.append(
+            AdviceScore(
+                opp_id=p.opp_id,
+                strategy=p.strategy,
+                bought=n,
+                sold=sold,
+                pred_profit=share(p.exp_profit, sold, p.qty) if p.qty > 0 else 0,
+                realized=o.profit if o else 0,
+                pred_days=p.days_to_sell,
+                days=o.days if o and sold else None,
+                done=n > 0 and sold >= n,
+            )
+        )
+    return scores

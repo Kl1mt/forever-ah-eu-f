@@ -172,6 +172,14 @@ def test_bought_from_an_opportunity_keeps_the_prediction(pair: Two) -> None:
     assert row == ("dip", opp[0], opp[1], opp[2], opp[3])
     r = a.post("/api/trades", json=_trade("buy", 1, 1, opp_id=10**9))
     assert r.status_code == 400
+    # advice scoring: half sold, the prediction scaled to the units sold
+    half = opp[1] // 2
+    _post(a, "/api/trades", _trade("sell", half, 10**6, ts="2026-12-12T12:00:00Z"))
+    sc = _get(a, "/api/advice-scores")
+    (r0,) = sc["items"]
+    assert (r0["opp_id"], r0["bought"], r0["sold"], r0["done"]) == (opp[0], opp[1], half, False)
+    assert r0["pred_profit"] == (2 * opp[3] * half + opp[1]) // (2 * opp[1])
+    assert sc["totals"]["realized"] == r0["realized"] and r0["name"]
 
 
 def test_craft_writes_reagents_and_product(pair: Two) -> None:

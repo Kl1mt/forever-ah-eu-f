@@ -784,6 +784,74 @@ def pnl(
     return JSON(pnl_body(conn, target_user(request, user), group, first, last))
 
 
+def advice_scores_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
+    """Acted-on opportunities (trades logged with `opp_id`): the prediction kept at "I
+    bought this" (`trade_advice`, the first per opportunity) against the realized profit
+    and days of the units sold so far (P10 task 7; P12 reads the same pairs)."""
+    trades = store.load_trades(conn, uid)
+    led = core.replay(trades)
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            "SELECT DISTINCT ON (opp_id) opp_id, strategy, qty, exp_profit, cons_profit,"
+            " days_to_sell, created_at FROM trade_advice WHERE user_id = %s"
+            " ORDER BY opp_id, trade_id",
+            (uid,),
+        ).fetchall()
+    preds = [
+        core.Prediction(
+            int(r["opp_id"]),
+            r["strategy"],
+            int(r["qty"]),
+            int(r["exp_profit"]),
+            int(r["cons_profit"]),
+            None if r["days_to_sell"] is None else float(r["days_to_sell"]),
+        )
+        for r in rows
+    ]
+    first: dict[int, core.Trade] = {}
+    for t in trades:
+        if t.opp_id is not None and t.opp_id not in first:
+            first[t.opp_id] = t
+    items = store.item_fields(conn, sorted({t.sku_id for t in first.values()}))
+    out = []
+    for s in core.score_advice(preds, trades, led.realized):
+        t0 = first.get(s.opp_id)
+        out.append(
+            {
+                **((items.get(t0.sku_id) or {}) if t0 else {}),
+                "opp_id": s.opp_id,
+                "strategy": s.strategy,
+                "sku_id": t0.sku_id if t0 else None,
+                "house_id": t0.house_id if t0 else None,
+                "ts": t0.ts if t0 else None,
+                "bought": s.bought,
+                "sold": s.sold,
+                "pred_profit": s.pred_profit,
+                "realized": s.realized,
+                "error": s.error,
+                "pred_days": s.pred_days,
+                "days": s.days,
+                "done": s.done,
+            }
+        )
+    out.sort(key=lambda r: r["ts"] or datetime.min.replace(tzinfo=UTC), reverse=True)
+    sold = [r for r in out if r["sold"] > 0]
+    return {
+        "user_id": uid,
+        "items": out,
+        "totals": {
+            "pred_profit": sum(r["pred_profit"] for r in sold),
+            "realized": sum(r["realized"] for r in sold),
+        },
+    }
+
+
+@private.get("/advice-scores")
+def advice_scores(request: Request, conn: Conn, user: int | None = Query(None)) -> Response:
+    """Predicted against realized profit for the opportunities the user acted on."""
+    return JSON(advice_scores_body(conn, target_user(request, user)))
+
+
 def networth_body(
     conn: psycopg.Connection, uid: int, first: date | None, last: date | None
 ) -> dict[str, Any]:
