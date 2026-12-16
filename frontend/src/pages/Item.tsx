@@ -490,7 +490,7 @@ export function depthOption(levels: BookLevel[], marks: DepthMark[] = []): EChar
   const top = shown.length ? shown[shown.length - 1].unit_price : 0
   const inView = marks.filter((m) => m.price >= low && m.price <= Math.max(top, low * DEPTH_PRICE_SPAN))
   return {
-    grid: { left: 8, right: 8, top: 16, bottom: 8 },
+    grid: { left: 8, right: inView.length ? 28 : 8, top: 16, bottom: 8 },
     tooltip: {
       trigger: 'axis',
       formatter: (raw: unknown) => {
@@ -499,7 +499,13 @@ export function depthOption(levels: BookLevel[], marks: DepthMark[] = []): EChar
         return `${formatGold(p.value[0])}<br/>${formatInt(p.value[1])} units at or below`
       },
     },
-    xAxis: { type: 'value', scale: true, axisLabel: { formatter: goldAxis, hideOverlap: true } },
+    xAxis: {
+      type: 'value',
+      scale: true,
+      // a mark past the dearest level shown still gets drawn
+      max: inView.length ? Math.ceil(Math.max(top, ...inView.map((m) => m.price)) * 1.03) : undefined,
+      axisLabel: { formatter: goldAxis, hideOverlap: true },
+    },
     yAxis: { type: 'value', axisLabel: { formatter: (v: number) => formatInt(v) } },
     series: [
       {

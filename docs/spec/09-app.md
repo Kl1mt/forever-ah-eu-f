@@ -146,6 +146,21 @@ the browser's time zone when it differs from realm time by whole hours, else in 
 time, labelled "Weekly pattern" or "Daily pattern"; the fan uses the model's quantiles
 only for horizons with skill and the naive band elsewhere, with the "no forecast skill"
 note when no horizon has skill.
+As built in P08: Flips (`/flips`) keeps `strategy`, `house`, `min_conf` and `q` (item
+name, filtered in the browser) in the URL; tabs All and one per strategy with counts
+(crafting from P09); a row click expands the plan (the plan sentence as a limit order,
+expected and conservative profit, days to sell, sale chance, deposit, the conservative
+case, reasons, flags in words, a travel note for routes); "I bought this" is disabled
+until P10. "Copy shopping list" copies `Item name; quantity; max price` lines for the rows
+shown; when they buy on more than one house, each house's lines follow a `# House` line.
+Snapshot ages per house head the Flips page, the plan card and the Item card; a warning
+shows when a house the listed plans use is stale. The dashboard's plan card shows
+budget, capital used, expected and conservative profit, the buy list (re-planned rows
+marked "resized") and the skipped counts. The Item page's Opportunities card lists the
+sku's plans; the order book's depth chart marks `break_even` of the cheapest unit and
+the buy limit of an opportunity on that house. `GET /api/sku/{id}/book` returns
+`cut_bps` and `break_even` (spec 05 section 2, of `min_price`). The explain page is
+`/help/how-recommendations-work`.
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 

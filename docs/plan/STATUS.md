@@ -15,8 +15,9 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P06 Market and item pages (PR 14; VPS check passed 2026-12-16)
 - [x] P07 Statistics, seasonality, forecast (code done; real-data checks, task 9 and the
   tier A band coverage wait for history until about 2027-01-12, see hand-off)
-- [ ] P08 Fees, opportunity engine, Flips page (in progress: tasks 1 to 7 done, see the
-  Resume note in hand-off)
+- [ ] P08 Fees, opportunity engine, Flips page (in progress: tasks 1 to 12 done, task 13
+  tooltips left; the twenty-row sanity review waits for VPS history; see the Resume note
+  in hand-off)
 - [ ] P09 Recipes and crafting
 - [ ] P10 Ledger, inventory, sell advisor
 - [ ] P11 Alerts, Discord, daily plan
@@ -226,6 +227,42 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, P08 second session (tasks 8 to 12).**
+  **Resume:** start a new session with "Continue phase P08". Everything is on branch
+  `claude/nice-curie-c6yohl` (it contains the first session's branch). Left: task 13
+  (item tooltips), then the PR. No PR is open yet.
+  Built: Flips page `/flips` (tabs All, Dip buy, Cross-house, Vendor flip, Cycle trade with
+  counts; filters house, confidence, item name, all in the URL; columns as in the phase
+  file; a row click expands the plan: sentence "buy up to N at or below X on H ... list at
+  Y for D on H", expected and conservative profit, days to sell, sale chance, deposit,
+  the conservative case, reasons (fair value and z, cheap units at or below the limit,
+  units ahead, sold per day, regime, cycle and sell window), flags in words, travel note
+  for routes; snapshot age per house in the header and a warning when a house the listed
+  plans use is stale; "Copy shopping list"). Dashboard: daily plan card (totals,
+  buy list with the same expandable plan and a "resized" marker for re-planned rows,
+  skipped counts, shopping list; "set a budget" when the budget is 0). Item page:
+  Opportunities card under the price chart; the order book draws the break-even of the
+  cheapest unit and the buy limit of an opportunity on that house. Explain page
+  `/help/how-recommendations-work`, linked from Flips, the plan and the Item card.
+  `DataTable` gained `renderExpanded`, `getRowId` and `toolbar`. Planner `details` carry
+  `units` (units at or below the limit). `GET /api/sku/{id}/book` returns `cut_bps` and
+  `break_even` (`fees.break_even` of the lowest price).
+  **"I bought this"** is shown disabled ("arrives in P10"): the trade form is P10's.
+  **Checked:** 353 backend tests (db on PostgreSQL 16), 26 vitest, `frontend/e2e/flips.cjs`
+  (7 checks on the synthetic house of `tests/seed_flips.py`: a dip and a vendor flip,
+  budget 2,000 g, aggressive). Screenshots in `docs/plan/screens/P08/` (Flips, expanded
+  plan, dashboard, item, help at 1440 and 390 px; items named "Synthetic ...").
+  **Sanity review (task 11), not complete:** the dev dataset has 9 hours, so every sku is
+  tier D and only vendor flips exist: generation emitted two. Both checked by hand and
+  right: Runecloth on Alliance (39 listed at 2s 23c, next level 4s 83c, vendor pays 4s:
+  profit 39 x 400 - 8,697 = 6,903, conservative floor(0.6 x 6,903) = 4,141, score 1.905)
+  and Silk Cloth on Blackwater (130 at 1s 03c, vendor 1s 50c: 6,110 and 3,666). Generation
+  on the dev dataset takes 0.6 s for all three houses. The twenty-opportunity review needs
+  VPS history with tiers A to C (from about a week of data): run on the VPS
+  `docker compose -f deploy/docker-compose.yml exec worker fah opportunities`, then take
+  the top twenty of `/flips` and check each against its Item page (cheap against its week?
+  quantity sane against sales per day?). Record it here; it is an open acceptance item.
 
 - **2026-12-16, P08 first session (tasks 1 to 7 of 13).**
   **Resume:** start a new session with "Continue phase P08". Done and committed on

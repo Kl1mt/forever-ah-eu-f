@@ -127,7 +127,9 @@ export function FlipsPage() {
   const counts = data.data?.counts ?? {}
   const total = Object.values(counts).reduce((s, n) => s + (n ?? 0), 0)
   const s = data.data?.settings
-  const stale = data.data?.snapshots.some((x) => x.stale)
+  // Warn when a house the listed plans buy or sell on has a snapshot 75 minutes old or more.
+  const used = new Set(rows.flatMap((o) => [o.buy_house, o.sell_house]))
+  const stale = data.data?.snapshots.some((x) => x.stale && used.has(x.house_id))
 
   return (
     <div>
@@ -136,7 +138,7 @@ export function FlipsPage() {
       </PageHeader>
       {stale && (
         <p className="mb-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
-          A house's newest snapshot is 75 minutes old or more: prices may have moved since these plans were made.
+          The newest snapshot of a house these plans use is 75 minutes old or more: prices may have moved since these plans were made.
         </p>
       )}
       {s && (
