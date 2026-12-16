@@ -154,7 +154,7 @@ export function DailyPlan({ given, owner }: { given?: PlanResponse; owner?: stri
               showFilter={false}
               pageSize={20}
               getRowId={(o) => `${o.opp_id}`}
-              renderExpanded={(o) => <OpportunityPlan o={o} />}
+              renderExpanded={(o) => <OpportunityPlan o={o} readOnly={given !== undefined} />}
               initialHidden={NARROW ? { max_buy_price: true, exp_profit: true } : {}}
               toolbar={<CopyShoppingList rows={p.buys} />}
               empty="Nothing to buy right now: no opportunity passes the rules, or none fits the budget."
@@ -172,7 +172,7 @@ export function DailyPlan({ given, owner }: { given?: PlanResponse; owner?: stri
                 showFilter={false}
                 pageSize={20}
                 getRowId={(o) => `${o.opp_id}`}
-                renderExpanded={(o) => <OpportunityPlan o={o} />}
+                renderExpanded={(o) => <OpportunityPlan o={o} readOnly={given !== undefined} />}
                 initialHidden={NARROW ? { sell_price: true, exp_profit: true } : {}}
                 toolbar={<CopyShoppingList rows={p.crafts} />}
                 empty="No craft passes the rules today or fits the budget. The Crafting page lists every recipe; your professions are set in Settings."

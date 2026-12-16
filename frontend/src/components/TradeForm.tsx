@@ -279,7 +279,7 @@ export function CraftDialog({
   recipeId: number
   recipe: string
   house: number
-  yieldMin: number
+  yieldMin?: number
   oppId?: number | null
   onClose: () => void
 }) {
@@ -315,7 +315,7 @@ export function CraftDialog({
           <Input id="cf-k" inputMode="numeric" value={crafts} onChange={(e) => setCrafts(e.target.value)} />
         </div>
         <div className={field}>
-          <Label htmlFor="cf-p">Products made (empty: {yieldMin} per craft)</Label>
+          <Label htmlFor="cf-p">Products made (empty: {yieldMin != null ? `${yieldMin} per craft` : 'the recipe yield'})</Label>
           <Input id="cf-p" inputMode="numeric" value={product} onChange={(e) => setProduct(e.target.value)} />
         </div>
         <div className={`${field} col-span-2`}>
