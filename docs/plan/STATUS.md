@@ -74,6 +74,9 @@ Updated by every session. Newest notes at the top of each section.
   Discord webhook: not created.
 - VPS: being reinstalled fresh (2026-12-15) before the P02 install.
 - Professions: not given. Budget and risk profile: not given.
+- Item tooltips (2026-12-16): show Wowhead's tooltip HTML, stored on our server and styled
+  with our own CSS (option 1). Not Wowhead's `tooltips.js` embed: the browser never calls
+  Wowhead. Eye candy, no phase owns it yet (see hand-off 2026-12-16, tooltips).
 
 ## Assumptions and diagnostics
 
@@ -188,6 +191,21 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, item tooltips decided (no phase, nothing built).** The user wants item
+  tooltips on the site and chose stored Wowhead tooltip HTML with our own CSS over
+  Wowhead's `tooltips.js` (third-party script in the browser, global CSS that restyled our
+  page in a test, links must use Wowhead URLs). State today: `item.raw` holds the full
+  tooltip document only for the 3,216 Wowhead-sourced items; the 4,589 Blizzard items hold
+  Blizzard's document (no tooltip HTML), and `bonus_suffix` keeps only the suffix name, not
+  the `?bonus=` tooltip. To do (spec 01 section 5 "Tooltips", spec 09 section 2): fetch and
+  store the tooltip HTML for every item and one per bonus key (about 4,700 extra Wowhead
+  calls: about 80 min as a one-off backfill, about 8 h under the worker's 600/h cap),
+  serve it with the item, and render it in the item-link component with CSS for the
+  `q0`-`q5`, `q`, `whtt-sellprice` and `money*` classes. A test render of items 19019 and
+  14176?bonus=12742 matched Wowhead's own tooltip with about 20 lines of CSS. Untrusted
+  HTML: sanitise before inserting (allow only tables, `b`, `br`, `span`, `div`, `a`,
+  `class`). Small enough to add to any frontend phase; P07 or P08 is fine.
 
 - **2026-12-16, snapshot gap investigated (no phase).** Three-hour gap in all six streams on Wednesday 2026-12-16: last snapshot 01:03 UTC, next 04:02 UTC. The worker ran normally (20 to 50 `poll` jobs an hour, all `ok`, every stream answered 304 Not Modified, no errors, no restart; daily maintenance at 04:01 UTC took 2.9 s). Blizzard published nothing during that time; their page listed WoW Forever EU maintenance 16/12/2026 03:00 to 04:00 (time zone not shown). Missed snapshots cannot be fetched later. Consequences for later phases: (1) expect a gap of about 2 to 3 hours every Wednesday morning; (2) the flows computed across a gap cover the whole gap (here 3 h), so P07 sales rates and hour-of-week bins must weight by the real interval (`snapshot.ts - prev_ts`), not treat it as one hour, and must not read the missing hours as zero sales; (3) after maintenance the publishing minute can move (:03 to :02:30 here); `next_poll_at` already follows the newest snapshot.
 
