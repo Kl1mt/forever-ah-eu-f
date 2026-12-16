@@ -252,6 +252,7 @@ export function fanOption(hist: HistoryPoint[], lastTs: string, lastPrice: numbe
     symbol: 'none',
     lineStyle: { opacity: 0 },
     areaStyle: { color: FAN, opacity },
+    itemStyle: { color: FAN, opacity: Math.max(opacity * 2, 0.3) },
     data: at(f),
     tooltip: { show: false },
   })
@@ -375,7 +376,7 @@ export function ForecastCard({ sku, house, lastPrice }: { sku: number; house: nu
                         <TableCell className="text-right">
                           <GoldAmount copper={p.q.p90} />
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{p.source === 'model' ? 'forecast' : 'naive (no skill)'}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{p.source === 'model' ? 'forecast' : 'naive'}</TableCell>
                       </TableRow>
                     )
                   })}

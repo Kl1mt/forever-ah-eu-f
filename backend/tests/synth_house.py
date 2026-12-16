@@ -23,6 +23,7 @@ class SkuSpec:
     sold_per_hour: int = 0
     noise: float = 0.02
     p_missing: float = 0.0
+    week: tuple[float, ...] = ()  # extra log offset per realm weekday (Monday first), evenings
 
 
 def seed(
@@ -57,7 +58,7 @@ def seed(
         ).fetchall()
     sid = {r[1]: r[0] for r in rows}
     slots = np.array([slot_of(t) for t in times])
-    _, hod, _ = realm_bins(slots)
+    how, hod, _ = realm_bins(slots)
     out = io.StringIO()
     for s in skus:
         n = min(n_hours, int(s.days * 24))
@@ -69,6 +70,9 @@ def seed(
             + s.amp * np.sin(2 * np.pi * hod[idx] / 24)
             + rng.normal(0, s.noise, n)
         )
+        if s.week:
+            evening = (hod[idx] >= 18) & (hod[idx] <= 23)
+            y = y + np.array(s.week)[how[idx] // 24] * evening
         miss = rng.random(n) < s.p_missing
         for k, i in enumerate(idx):
             if miss[k]:

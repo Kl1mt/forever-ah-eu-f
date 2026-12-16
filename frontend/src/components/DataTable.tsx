@@ -64,7 +64,11 @@ export function DataTable<T>({
 }) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting)
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize })
-  const [visibility, setVisibility] = useState<VisibilityState>(initialHidden)
+  // `initialHidden` lists columns to hide (true = hidden); TanStack's visibility state is
+  // the opposite (false = hidden).
+  const [visibility, setVisibility] = useState<VisibilityState>(() =>
+    Object.fromEntries(Object.entries(initialHidden).map(([id, hidden]) => [id, !hidden])),
+  )
   const [filter, setFilter] = useState('')
   const [chooser, setChooser] = useState(false)
 
