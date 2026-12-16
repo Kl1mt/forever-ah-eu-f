@@ -28,23 +28,36 @@ ALL_TIERS = ("A", "B", "C", "D")
 CRAFT_LOCK = 0x0C4AF7  # advisory lock class for writing one house's craft_calc
 
 # Settings whose change makes the API recalculate at once instead of at the next snapshot.
-RECALC_KEYS = frozenset({"characters", "allow_subcraft"})
+RECALC_KEYS = frozenset({"characters", "allow_subcraft", "cooldowns_ready"})
 
 
 @dataclass
 class CraftSettings:
     professions: dict[int, int | None] = field(default_factory=dict)  # id -> skill or None
     allow_subcraft: bool = True
+    cooldowns_ready: bool = False  # sub-craft through cooldown recipes (up to their cap)
+    characters: dict[int, int] = field(default_factory=dict)  # profession -> characters
 
 
 def load_craft_settings(conn: psycopg.Connection) -> CraftSettings:
     rows: dict[str, Any] = dict(
         conn.execute(
-            "SELECT key, value FROM setting WHERE key IN ('characters', 'allow_subcraft')"
+            "SELECT key, value FROM setting"
+            " WHERE key IN ('characters', 'allow_subcraft', 'cooldowns_ready')"
         ).fetchall()
     )
-    profs = {p["id"]: p["skill"] for p in professions_of(rows.get("characters"))}
-    return CraftSettings(profs, bool(rows.get("allow_subcraft", True)))
+    chars = rows.get("characters")
+    profs = {p["id"]: p["skill"] for p in professions_of(chars)}
+    count: Counter[int] = Counter()
+    for c in chars if isinstance(chars, list) else []:
+        ids = {p.get("id") for p in c.get("professions") or [] if isinstance(p, dict)}
+        count.update(i for i in ids if isinstance(i, int))
+    return CraftSettings(
+        profs,
+        bool(rows.get("allow_subcraft", True)),
+        rows.get("cooldowns_ready") is True,
+        dict(count),
+    )
 
 
 def load_recipes(conn: psycopg.Connection) -> list[cr.RecipeDef]:
@@ -168,8 +181,25 @@ def calculate(
     for r in recipes:
         if r.profession_id in cs.professions:
             makers.setdefault(r.product, []).append(r)
+
+    def cap(r: cr.RecipeDef) -> int | None:
+        return cr.cooldown_cap(
+            r.cooldown_s, cs.characters.get(r.profession_id, 1), settings.horizon_days
+        )
+
+    limits: dict[int, int] = {}
+    if cs.cooldowns_ready:
+        for rs in makers.values():
+            for r in rs:
+                c = cap(r)
+                if c is not None:
+                    limits[r.recipe_id] = c
     market = cr.Market(
-        books=inp.books, vendor=inp.vendor, makers=makers, allow_subcraft=cs.allow_subcraft
+        books=inp.books,
+        vendor=inp.vendor,
+        makers=makers,
+        allow_subcraft=cs.allow_subcraft,
+        craft_limit=limits,
     )
     calcs: list[cr.CraftCalc] = []
     opps: list[tuple[cr.CraftOpportunity, dict[str, Any]]] = []
@@ -186,6 +216,7 @@ def calculate(
             stats=stats,
             vendor_sell=vs,
             settings=settings,
+            max_crafts=cap(r),
         )
         details = calc_details(calc, r, inp)
         details["today"] = cr.today_estimate(

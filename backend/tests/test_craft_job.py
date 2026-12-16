@@ -114,3 +114,32 @@ def test_flip_generation_keeps_craft_rows(db: psycopg.Connection) -> None:
         "SELECT count(*) FROM opportunity WHERE active AND strategy = 'craft'"
     ).fetchone() == (1,)
     assert craft_job.craft_due(db, 111)
+
+
+@pytest.mark.db
+def test_cooldown_recipes(db: psycopg.Connection) -> None:
+    """Sub-crafts through a cooldown recipe only with cooldowns_ready and within the cap;
+    a cooldown recipe's own quantity is capped."""
+    migrate(db)
+    seed_example(db, NOW)
+    smith = {"name": "A", "house_id": 111, "professions": [{"id": 164}]}
+    setting(db, "characters", [smith])
+
+    def r1_source() -> str:
+        craft_job.run_house(db, 111, NOW)
+        d = db.execute("SELECT details FROM craft_calc WHERE recipe_id = %s", (RECIPE,)).fetchone()
+        assert d is not None
+        return str(d[0]["reagents"][0]["source"])
+
+    db.execute("UPDATE recipe SET cooldown_s = 600 WHERE recipe_id = %s", (SUB_RECIPE,))
+    assert r1_source() == "ah"  # cooldowns not up
+    setting(db, "cooldowns_ready", True)
+    assert r1_source() == "craft"  # 10 minutes: 289 crafts in two days, enough
+    db.execute("UPDATE recipe SET cooldown_s = 342000 WHERE recipe_id = %s", (SUB_RECIPE,))
+    assert r1_source() == "ah"  # 4 days: one craft, three R1 needed
+    db.execute("UPDATE recipe SET cooldown_s = 342000 WHERE recipe_id = %s", (RECIPE,))
+    craft_job.run_house(db, 111, NOW)
+    row = db.execute(
+        "SELECT best_qty, details->>'stop' FROM craft_calc WHERE recipe_id = %s", (RECIPE,)
+    ).fetchone()
+    assert row == (1, "cooldown")

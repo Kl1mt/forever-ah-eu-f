@@ -332,3 +332,41 @@ def test_today_estimate_examples() -> None:
     }
     # product not listed: nothing
     assert cr.today_estimate(350, [], 1.0, 500, 1) is None
+
+
+def test_cooldown_cap_examples() -> None:
+    """Spec 08 section 2: crafts in the 2-day horizon, the cooldown ready now."""
+    assert cr.cooldown_cap(None, 1, 2.0) is None
+    assert cr.cooldown_cap(342_000, 1, 2.0) == 1  # Mooncloth, 3.958 days
+    assert cr.cooldown_cap(342_000, 2, 2.0) == 2  # two tailors
+    assert cr.cooldown_cap(169_200, 1, 2.0) == 2  # Arcanite, 1.958 days: 1 + 1
+    assert cr.cooldown_cap(82_800, 1, 2.0) == 3  # elemental transmute, 23 h: 1 + 2
+    assert cr.cooldown_cap(86_400, 1, 2.0) == 3  # exactly a day: 1 + 2
+    assert cr.cooldown_cap(3_600, 1, 2.0) == 49  # Iron to Gold, 1 h
+    assert cr.cooldown_cap(342_000, 0, 2.0) == 1  # no character listed: one
+
+
+def test_cooldown_subcraft_only_when_ready_and_within_cap() -> None:
+    moon = cr.RecipeDef(50, 197, "Moon", 5, 1.0, 1.0, ((6, 2),), cooldown_s=342_000)
+
+    def market(limit: dict[int, int]) -> cr.Market:
+        return cr.Market(
+            books={5: [(100, 50)]},
+            vendor={6: 3},
+            makers={5: [moon]},
+            allow_subcraft=True,
+            craft_limit=limit,
+        )
+
+    assert cr.acquire(market({}), 5, 1).source == "ah"  # cooldowns not up: bought
+    ready = market({50: 1})
+    a = cr.acquire(ready, 5, 1)
+    assert (a.source, a.cost, a.options) == ("craft", 6, {"ah": 100, "craft": 6})
+    b = cr.acquire(ready, 5, 2)  # two crafts needed, one allowed: bought
+    assert (b.source, b.options) == ("ah", {"ah": 200})
+
+
+def test_max_crafts_stops_the_walk() -> None:
+    c = run_example(max_crafts=2)
+    assert (c.best_qty, c.profit_total, c.stop) == (2, 418, "cooldown")
+    assert run_example(max_crafts=9).best_qty == 5  # the cap does not bind

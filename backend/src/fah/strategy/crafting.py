@@ -72,6 +72,9 @@ class Market:
     vendor: Mapping[int, int]
     makers: Mapping[int, Sequence[RecipeDef]] = field(default_factory=dict)
     allow_subcraft: bool = False
+    # Crafts allowed per cooldown recipe used as a sub-craft (`cooldown_cap`); a cooldown
+    # recipe missing here is never sub-crafted (the user's cooldowns are not up).
+    craft_limit: Mapping[int, int] = field(default_factory=dict)
     _memo: dict[tuple[int, int, int, frozenset[int]], Acquired] = field(default_factory=dict)
 
 
@@ -110,6 +113,8 @@ def acquire(
     if m.allow_subcraft and depth <= MAX_DEPTH and item not in stack:
         for r in m.makers.get(item, ()):
             crafts = math.ceil(n / r.expected_yield - EPS)
+            if r.cooldown_s and crafts > m.craft_limit.get(r.recipe_id, 0):
+                continue
             parts = tuple(
                 acquire(m, ri, crafts * q, depth + 1, stack | {item}) for ri, q in r.reagents
             )
@@ -156,6 +161,16 @@ class Cost:
     @property
     def complete(self) -> bool:
         return self.cost is not None
+
+
+def cooldown_cap(cooldown_s: int | None, characters: int, horizon_days: float) -> int | None:
+    """Crafts of a cooldown recipe that fit the horizon, the cooldown ready now: one per
+    character with the profession, plus one more per full cooldown in the horizon (spec 08
+    section 2). None without a cooldown."""
+    if not cooldown_s:
+        return None
+    per_char = 1 + math.floor(horizon_days * 86_400 / cooldown_s + EPS)
+    return max(1, characters) * per_char
 
 
 def recipe_cost(m: Market, r: RecipeDef, k: int) -> Cost:
@@ -241,9 +256,11 @@ def evaluate(
     vendor_sell: int | None,
     settings: StrategySettings,
     s_fair: int | None = None,
+    max_crafts: int | None = None,
 ) -> CraftCalc:
     """One recipe on one house (spec 08 section 3). `s_fair` replaces the price from
-    `stats` (the worked example gives it directly)."""
+    `stats` (the worked example gives it directly). `max_crafts` caps the walk (a cooldown
+    recipe, `cooldown_cap`)."""
     flags = list(r.flags)
     if r.cooldown_s:
         flags.append("cooldown")
@@ -305,6 +322,9 @@ def evaluate(
     curve: list[tuple[int, int | None, int | None, int | None]] = []
     stop = "max_crafts"
     for k in range(1, MAX_CRAFTS + 1):
+        if max_crafts is not None and k > max_crafts:
+            stop = "cooldown"
+            break
         c = c1 if k == 1 else recipe_cost(m, r, k)
         u = units(k, y)
         if not c.complete:
