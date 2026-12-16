@@ -369,8 +369,8 @@ def write(
     """Mark the house's previous set inactive and insert the new one, in one transaction."""
     with conn.transaction():
         conn.execute(
-            "UPDATE opportunity SET active = false"
-            " WHERE active AND (buy_house = %(h)s OR sell_house = %(h)s)",
+            "UPDATE opportunity SET active = false WHERE active AND strategy <> 'craft'"
+            " AND (buy_house = %(h)s OR sell_house = %(h)s)",
             {"h": house_id},
         )
         if opps:

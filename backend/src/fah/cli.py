@@ -347,6 +347,23 @@ def _cmd_opportunities(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_crafting(args: argparse.Namespace) -> int:
+    import json
+
+    from fah.db import connect
+    from fah.db.jobs import job
+    from fah.strategy import craft_job, generate
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        h = args.house or generate.load_settings(conn).home_house
+        with job(conn, "crafting") as jr:
+            jr.detail = {"house": h}
+            jr.detail.update(craft_job.run_house(conn, h))
+    print(json.dumps(jr.detail, default=str))
+    return 0
+
+
 def _cmd_model_quality(args: argparse.Namespace) -> int:
     import json
 
@@ -563,6 +580,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("opportunities", help="regenerate opportunities now (spec 07)")
     p.add_argument("--house", type=int, help="one house (default: all)")
     p.set_defaults(func=_cmd_opportunities)
+
+    p = sub.add_parser("crafting", help="recalculate every recipe now (spec 08)")
+    p.add_argument("--house", type=int, help="house (default: the home house)")
+    p.set_defaults(func=_cmd_crafting)
 
     p = sub.add_parser("model-quality", help="forecast skill and band coverage per tier")
     p.add_argument("--house", type=int, help="one house (default: all)")
