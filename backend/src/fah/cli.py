@@ -17,8 +17,12 @@ def _cmd_migrate(args: argparse.Namespace) -> int:
     from fah.db.migrate import migrate
 
     settings = load_settings()
+    from fah.db import users
+
     with connect(settings) as conn:
         applied = migrate(conn)
+        if users.bootstrap_admin(conn, settings.app_password_hash.get(), settings.admin_username):
+            print("admin account: password set from APP_PASSWORD_HASH")
     print(f"applied {len(applied)} migration(s): {applied}" if applied else "up to date")
     return 0
 
@@ -498,6 +502,64 @@ def _cmd_set_password(args: argparse.Namespace) -> int:
     return 0
 
 
+def _read_new_password(from_stdin: bool) -> str | None:
+    import getpass
+
+    if from_stdin:
+        return sys.stdin.readline().rstrip("\n")
+    password = getpass.getpass("New password: ")
+    if getpass.getpass("Repeat: ") != password:
+        print("passwords differ; nothing changed", file=sys.stderr)
+        return None
+    return password
+
+
+def _cmd_users(args: argparse.Namespace) -> int:
+    """`fah users list|add|reset|disable|enable` (P09B task 6)."""
+    from fah.api.auth import hash_password
+    from fah.db import connect, users
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        if args.users_command == "list":
+            rows = users.list_users(conn)
+            print(f"{'id':>4}  {'username':<32} admin  disabled  last login")
+            for u in rows:
+                last = u.last_login_at.isoformat(timespec="minutes") if u.last_login_at else "-"
+                print(
+                    f"{u.user_id:>4}  {u.username:<32} {'yes' if u.is_admin else 'no':<5}"
+                    f"  {'yes' if u.disabled else 'no':<8}  {last}"
+                )
+            return 0
+        try:
+            if args.users_command in ("add", "reset"):
+                password = _read_new_password(args.stdin)
+                if password is None:
+                    return 1
+                users.check_password(password)
+                if args.users_command == "add":
+                    u = users.create_user(
+                        conn, args.username, hash_password(password), is_admin=args.admin
+                    )
+                    print(f"created user {u.user_id} {u.username}")
+                else:
+                    found = users.find_user(conn, args.username)
+                    if found is None:
+                        raise users.UserError(f"no user {args.username!r}")
+                    users.set_password_hash(conn, found.user_id, hash_password(password))
+                    print(f"new password for {found.username}; their sessions have ended")
+                return 0
+            found = users.find_user(conn, args.username)
+            if found is None:
+                raise users.UserError(f"no user {args.username!r}")
+            users.update_flags(conn, found.user_id, disabled=args.users_command == "disable")
+            print(f"{found.username} {args.users_command}d")
+            return 0
+        except users.UserError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="fah", description="Forever AH Trader")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
@@ -626,6 +688,24 @@ def build_parser() -> argparse.ArgumentParser:
     p = recipes.add_parser("coverage", help="recipe coverage per profession (spec 08)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_cmd_recipes_coverage)
+    accounts = sub.add_parser("users", help="accounts (P09B)").add_subparsers(
+        dest="users_command", required=True
+    )
+    p = accounts.add_parser("list", help="every account")
+    p.set_defaults(func=_cmd_users)
+    for name, text in (
+        ("add", "create an account (asks for the first password)"),
+        ("reset", "set a new password (ends the user's sessions)"),
+        ("disable", "refuse logins and end the user's sessions"),
+        ("enable", "allow logins again"),
+    ):
+        p = accounts.add_parser(name, help=text)
+        p.add_argument("username")
+        if name in ("add", "reset"):
+            p.add_argument("--stdin", action="store_true", help="read the password from stdin")
+        if name == "add":
+            p.add_argument("--admin", action="store_true", help="give admin rights")
+        p.set_defaults(func=_cmd_users)
     return parser
 
 

@@ -18,6 +18,7 @@ from fah.api import auth, routes, usersettings
 from fah.api.app import create_app, make_pool
 from fah.api.common import ApiError, Page, to_json
 from fah.config import Secret, Settings
+from fah.db import users
 from fah.db.migrate import migrate
 
 PASSWORD = "correct horse battery staple"
@@ -60,26 +61,29 @@ def test_password_hash_round_trip() -> None:
 
 def test_session_codec() -> None:
     clock = [1_000_000.0]
-    codec = auth.SessionCodec(SECRET, HASH, now=lambda: clock[0])
-    value = codec.issue()
-    assert codec.valid(value)
-    assert value != codec.issue()
-    assert not codec.valid(None)
-    assert not codec.valid("")
-    assert not codec.valid(value[:-2] + "xx")
-    assert not auth.SessionCodec("t" * 48, HASH).valid(value)
-    # A new password ends old sessions.
-    assert not auth.SessionCodec(SECRET, auth.hash_password("another one!")).valid(value)
+    codec = auth.SessionCodec(SECRET, now=lambda: clock[0])
+    value = codec.issue(7, HASH)
+    got = codec.read(value)
+    assert got is not None and got[0] == 7
+    assert auth.SessionCodec.matches(got[1], HASH)
+    assert value != codec.issue(7, HASH)
+    assert codec.read(None) is None
+    assert codec.read("") is None
+    assert codec.read(value[:-2] + "xx") is None
+    assert auth.SessionCodec("t" * 48).read(value) is None
+    # A new password ends old sessions; an empty hash never matches.
+    assert not auth.SessionCodec.matches(got[1], auth.hash_password("another one!"))
+    assert not auth.SessionCodec.matches(got[1], "")
 
 
 def test_session_expires_after_30_days() -> None:
     clock = [1_800_000_000.0]
-    codec = auth.SessionCodec(SECRET, HASH, now=lambda: clock[0])
-    value = codec.issue()
+    codec = auth.SessionCodec(SECRET, now=lambda: clock[0])
+    value = codec.issue(1, HASH)
     clock[0] += auth.SESSION_SECONDS - 5
-    assert codec.valid(value)
+    assert codec.read(value) is not None
     clock[0] += 10
-    assert not codec.valid(value)
+    assert codec.read(value) is None
 
 
 def test_lockout_after_five_failures_for_15_minutes() -> None:
@@ -240,6 +244,11 @@ def test_require_api_settings(tmp_path: Path) -> None:
                 session_secret=Secret("short"),
             )
         )
+    # Since P09B the password hash only bootstraps the admin: not required.
+    create_app(
+        Settings(database_url=Secret("postgresql://x"), session_secret=Secret(SECRET)),
+        pool=_NoPool(),  # type: ignore[arg-type]
+    )
 
 
 # ---------------------------------------------------------------- auth over HTTP (no db)
@@ -255,7 +264,7 @@ def nodb_client(tmp_path: Path) -> Iterator[TestClient]:
 def _private_routes() -> list[tuple[str, str]]:
     # Every route the app includes comes from these two routers (app.routes wraps them).
     out = []
-    for route in [*routes.public.routes, *routes.private.routes]:
+    for route in [*routes.public.routes, *routes.private.routes, *routes.admin.routes]:
         assert isinstance(route, APIRoute) and route.path.startswith("/api/")
         for method in route.methods or ():
             if (route.path, method) not in PUBLIC:
@@ -285,39 +294,13 @@ def test_every_route_but_health_and_login_needs_a_session(nodb_client: TestClien
         nodb_client.cookies.clear()
 
 
-def test_login_paths(nodb_client: TestClient) -> None:
+def test_login_body_checks_need_no_database(nodb_client: TestClient) -> None:
     c = nodb_client
     assert c.post("/api/login", content=b"not json").status_code == 400
     assert c.post("/api/login", json={}).status_code == 400
-    assert c.post("/api/login", json={"password": 5}).status_code == 400
-    r = c.post("/api/login", json={"password": "wrong"})
-    assert r.status_code == 401 and r.json() == {"error": "wrong password"}
-    assert auth.COOKIE_NAME not in r.cookies
-
-    r = c.post("/api/login", json={"password": PASSWORD})
-    assert r.status_code == 200
-    cookie = r.headers["set-cookie"]
-    assert "HttpOnly" in cookie and "Secure" in cookie and "SameSite=lax" in cookie
-    assert f"Max-Age={30 * 24 * 3600}" in cookie
-    assert c.get("/api/session").json() == {"authenticated": True}
-
-    r = c.post("/api/logout")
-    assert r.status_code == 200
-    assert c.get("/api/session").status_code == 401
-
-
-def test_login_lockout_over_http(nodb_client: TestClient) -> None:
-    c = nodb_client
-    for _ in range(4):
-        assert c.post("/api/login", json={"password": "bad"}).status_code == 401
-    r = c.post("/api/login", json={"password": "bad"})
-    assert r.status_code == 429 and int(r.headers["retry-after"]) == 900
-    # Locked: even the right password is refused.
-    r = c.post("/api/login", json={"password": PASSWORD})
-    assert r.status_code == 429
-    # Another address (Caddy's X-Real-IP) is not affected.
-    r = c.post("/api/login", json={"password": PASSWORD}, headers={"X-Real-IP": "100.64.0.9"})
-    assert r.status_code == 200
+    assert c.post("/api/login", json={"username": "admin"}).status_code == 400
+    assert c.post("/api/login", json={"username": "admin", "password": 5}).status_code == 400
+    assert c.post("/api/login", json={"username": " ", "password": "x"}).status_code == 400
 
 
 def test_unknown_api_path_is_json_404(nodb_client: TestClient) -> None:
@@ -336,6 +319,92 @@ def test_health_without_database_is_503(tmp_path: Path) -> None:
 # ---------------------------------------------------------------- endpoints (db)
 
 
+def _login(c: TestClient, username: str, password: str, **kw: Any) -> Any:
+    return c.post("/api/login", json={"username": username, "password": password}, **kw)
+
+
+@pytest.mark.db
+def test_login_paths(api: TestClient) -> None:
+    c = api
+    c.cookies.clear()
+    r = _login(c, "admin", "wrong")
+    assert r.status_code == 401 and r.json() == {"error": "wrong username or password"}
+    assert auth.COOKIE_NAME not in r.cookies
+    assert _login(c, "nobody", PASSWORD).status_code == 401
+
+    r = _login(c, "ADMIN", PASSWORD)  # usernames ignore case
+    assert r.status_code == 200
+    assert r.json()["user"] == {"user_id": 1, "username": "admin", "is_admin": True}
+    cookie = r.headers["set-cookie"]
+    assert "HttpOnly" in cookie and "Secure" in cookie and "SameSite=lax" in cookie
+    assert f"Max-Age={30 * 24 * 3600}" in cookie
+    body = c.get("/api/session").json()
+    assert body == {
+        "authenticated": True,
+        "user": {"user_id": 1, "username": "admin", "is_admin": True},
+    }
+
+    r = c.post("/api/logout")
+    assert r.status_code == 200
+    assert c.get("/api/session").status_code == 401
+
+
+@pytest.mark.db
+def test_login_lockout_per_address_and_username(api: TestClient, db: psycopg.Connection) -> None:
+    c = api
+    users.create_user(db, "bob", auth.hash_password("bob password 12"))
+    for _ in range(4):
+        assert _login(c, "admin", "bad").status_code == 401
+    r = _login(c, "admin", "bad")
+    assert r.status_code == 429 and int(r.headers["retry-after"]) == 900
+    # Locked: even the right password is refused, from this address ...
+    assert _login(c, "admin", PASSWORD).status_code == 429
+    assert _login(c, "bob", "bob password 12").status_code == 429
+    # ... and for this username from another address (Caddy's X-Real-IP).
+    other = {"X-Real-IP": "100.64.0.9"}
+    assert _login(c, "admin", PASSWORD, headers=other).status_code == 429
+    assert _login(c, "bob", "bob password 12", headers=other).status_code == 200
+
+
+@pytest.mark.db
+def test_upgrade_bootstrap_and_disabled_user(api: TestClient, db: psycopg.Connection) -> None:
+    # The migrated admin got the hash and the name from the settings at start.
+    admin = users.get_user(db, 1)
+    assert admin is not None and admin.username == "admin" and admin.password_hash == HASH
+    # A set hash is never replaced by APP_PASSWORD_HASH again.
+    assert not users.bootstrap_admin(db, auth.hash_password("other one 1234"), "x")
+
+    users.create_user(db, "carol", auth.hash_password("carol password"))
+    c = api
+    c.cookies.clear()
+    assert _login(c, "carol", "carol password").status_code == 200
+    assert c.get("/api/session").json()["user"]["is_admin"] is False
+    uid = users.find_user(db, "carol").user_id  # type: ignore[union-attr]
+    users.update_flags(db, uid, disabled=True)
+    assert c.get("/api/session").status_code == 401  # the session ends at once
+    r = _login(c, "carol", "carol password")
+    assert r.status_code == 403 and r.json() == {"error": "this account is disabled"}
+    assert _login(c, "carol", "wrong").status_code == 401  # no hint without the password
+
+
+@pytest.mark.db
+def test_password_change_ends_other_sessions(api: TestClient, tmp_path: Path) -> None:
+    c = api
+    old_cookie = c.cookies.get(auth.COOKIE_NAME)
+    r = c.post("/api/password", json={"current": "nope", "new": "x" * 12})
+    assert r.status_code == 403
+    r = c.post("/api/password", json={"current": PASSWORD, "new": "short"})
+    assert r.status_code == 422 and "12 characters" in r.json()["error"]
+    r = c.post("/api/password", json={"current": PASSWORD, "new": "a brand new password"})
+    assert r.status_code == 200
+    assert c.get("/api/session").status_code == 200  # this session got a new cookie
+    c.cookies.set(auth.COOKIE_NAME, old_cookie or "")
+    assert c.get("/api/session").status_code == 401  # the old cookie is dead
+    c.cookies.clear()
+    assert _login(c, "admin", PASSWORD).status_code == 401
+    assert _login(c, "admin", "a brand new password").status_code == 200
+
+
 @pytest.fixture
 def api(db: psycopg.Connection, db_url: str, tmp_path: Path) -> Iterator[TestClient]:
     migrate(db)
@@ -343,7 +412,12 @@ def api(db: psycopg.Connection, db_url: str, tmp_path: Path) -> Iterator[TestCli
     pool: ConnectionPool = make_pool(settings, open_now=True)
     try:
         with TestClient(create_app(settings, pool=pool), base_url=BASE) as client:
-            assert client.post("/api/login", json={"password": PASSWORD}).status_code == 200
+            assert (
+                client.post(
+                    "/api/login", json={"username": "admin", "password": PASSWORD}
+                ).status_code
+                == 200
+            )
             yield client
     finally:
         pool.close()
@@ -420,7 +494,9 @@ def test_settings_get_put(api: TestClient, db: psycopg.Connection) -> None:
     r = api.put("/api/settings", json={"budget": 12_345_678, "risk_profile": "conservative"})
     assert r.status_code == 200
     assert r.json()["settings"]["budget"] == 12_345_678
-    stored = db.execute("SELECT value FROM setting WHERE key = 'budget'").fetchone()
+    stored = db.execute(
+        "SELECT value FROM user_setting WHERE user_id = 1 AND key = 'budget'"
+    ).fetchone()
     assert stored is not None and stored[0] == 12_345_678
 
     r = api.put("/api/settings", json={"budget": -5})
@@ -482,7 +558,10 @@ def test_jobs_and_system(api: TestClient, db: psycopg.Connection) -> None:
 
 @pytest.mark.db
 def test_settings_jsonb_from_other_writer(api: TestClient, db: psycopg.Connection) -> None:
-    db.execute("INSERT INTO setting (key, value) VALUES ('time_zone', %s)", (Jsonb("Asia/Tokyo"),))
+    db.execute(
+        "INSERT INTO user_setting (user_id, key, value) VALUES (1, 'time_zone', %s)",
+        (Jsonb("Asia/Tokyo"),),
+    )
     assert api.get("/api/settings").json()["settings"]["time_zone"] == "Asia/Tokyo"
 
 
@@ -492,6 +571,11 @@ def test_api_settings_from_env(tmp_path: Path) -> None:
     env = {"APP_PASSWORD_HASH": HASH, "SESSION_SECRET": SECRET, "COOKIE_SECURE": "false"}
     s = load_settings(env, env_file=tmp_path / "none")
     assert s.app_password_hash.get() == HASH and not s.cookie_secure and not s.serve_icons
+    assert s.admin_username == "admin"
+    assert (
+        load_settings({"ADMIN_USERNAME": "Niclas"}, env_file=tmp_path / "none").admin_username
+        == "Niclas"
+    )
     assert "argon2" not in repr(s)
     with pytest.raises(ConfigError):
         load_settings({"COOKIE_SECURE": "maybe"}, env_file=tmp_path / "none")

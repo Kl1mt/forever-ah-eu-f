@@ -23,6 +23,7 @@ from psycopg.types.json import Jsonb
 
 from fah.analytics import seasonality as seas
 from fah.analytics import stats as astats
+from fah.db import users
 from fah.db.jobs import job
 from fah.strategy import strategies as st
 from fah.strategy.planner import Book, House, Reject, SellStats, eligible
@@ -172,8 +173,17 @@ def generate(
 # -- database layer ----------------------------------------------------------------------
 
 
-def load_settings(conn: psycopg.Connection) -> StrategySettings:
+def load_settings(conn: psycopg.Connection, user_id: int | None = None) -> StrategySettings:
+    """Installation-wide `setting` rows (strategy overrides) overlaid by the user's own
+    settings (P09B). No `user_id`: the user the shared jobs run for (the first admin)."""
     rows = {k: v for k, v in conn.execute("SELECT key, value FROM setting").fetchall()}
+    uid = users.generation_user_id(conn) if user_id is None else user_id
+    if uid is not None:
+        rows.update(
+            conn.execute(
+                "SELECT key, value FROM user_setting WHERE user_id = %s", (uid,)
+            ).fetchall()
+        )
     return StrategySettings.from_rows(rows)
 
 

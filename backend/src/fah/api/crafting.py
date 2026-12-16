@@ -15,7 +15,7 @@ from fastapi.responses import Response
 from psycopg.rows import dict_row
 
 from fah.api.common import JSON, ApiError
-from fah.api.market import _house
+from fah.api.market import _house, _uid
 from fah.api.routes import Conn, private
 from fah.strategy import craft_job, generate
 
@@ -28,8 +28,8 @@ _ITEM = (
 )
 
 
-def _mine(conn: psycopg.Connection) -> dict[int, int | None]:
-    return craft_job.load_craft_settings(conn).professions
+def _mine(conn: psycopg.Connection, user_id: int) -> dict[int, int | None]:
+    return craft_job.load_craft_settings(conn, user_id).professions
 
 
 def _able(rows: list[dict[str, Any]], cs: craft_job.CraftSettings) -> list[dict[str, Any]]:
@@ -67,7 +67,7 @@ def crafting(
     h = _house(request, conn, house)
     where = ["c.house_id = %s"]
     args: list[Any] = [h]
-    cs = craft_job.load_craft_settings(conn)
+    cs = craft_job.load_craft_settings(conn, _uid(request))
     mine_ids = cs.professions
     if profession is not None:
         where.append("r.profession_id = %s")
@@ -240,8 +240,8 @@ def recipe_detail(
             "calc": calc,
             "opportunity": opp,
             "payback": payback(conn, r["name"], h, calc["profit_one"] if calc else None),
-            "mine": r["profession_id"] in _mine(conn),
-            "able": craft_job.load_craft_settings(conn).able_for(
+            "mine": r["profession_id"] in _mine(conn, _uid(request)),
+            "able": craft_job.load_craft_settings(conn, _uid(request)).able_for(
                 int(r["profession_id"]), r["required_skill"]
             ),
         }

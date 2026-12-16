@@ -16,7 +16,7 @@ from fastapi.responses import Response
 from psycopg.rows import dict_row
 
 from fah.api.common import JSON, ApiError
-from fah.api.market import _ITEM_COLS, _st
+from fah.api.market import _ITEM_COLS, _st, _uid
 from fah.api.routes import Conn, private
 from fah.strategy import generate
 from fah.strategy.allocator import allocate
@@ -146,7 +146,7 @@ def opportunities(
     )
     return JSON(
         {
-            "settings": settings_view(generate.load_settings(conn)),
+            "settings": settings_view(generate.load_settings(conn, _uid(request))),
             "snapshots": snapshots(conn, houses),
             "counts": counts,
             "rows": rows,
@@ -178,9 +178,13 @@ def _to_opp(r: dict[str, Any]) -> Opportunity:
 def plan(request: Request, conn: Conn) -> Response:
     """The daily plan: the opportunities that fit the budget (spec 07 section 6). Craft
     opportunities (P09) share the budget and are listed under `crafts`; sells (P10) are
-    empty until that phase."""
-    houses = _st(request).settings.houses
-    settings = generate.load_settings(conn)
+    empty until that phase. P09B: with the session user's budget and profile."""
+    return JSON(build_plan(conn, _st(request).settings.houses, _uid(request)))
+
+
+def build_plan(conn: psycopg.Connection, houses: tuple[int, ...], user_id: int) -> dict[str, Any]:
+    """The plan of one user (also the admin's read-only view of it)."""
+    settings = generate.load_settings(conn, user_id)
     base: dict[str, Any] = {
         "settings": settings_view(settings),
         "snapshots": snapshots(conn, houses),
@@ -188,7 +192,7 @@ def plan(request: Request, conn: Conn) -> Response:
         "sells": [],
     }
     if not settings.budget:
-        return JSON({**base, "needs_budget": True, "buys": [], "totals": None, "skipped": {}})
+        return {**base, "needs_budget": True, "buys": [], "totals": None, "skipped": {}}
     rows = _rows(conn)
     pairs = [(_to_opp(r), r) for r in rows]
     row_of = {id(o): r for o, r in pairs}
@@ -220,18 +224,16 @@ def plan(request: Request, conn: Conn) -> Response:
                 "replanned": pick.replanned,
             }
         )
-    return JSON(
-        {
-            **base,
-            "needs_budget": False,
-            "buys": buys,
-            "crafts": crafts,
-            "totals": {
-                "budget": settings.budget,
-                "capital": result.capital,
-                "exp_profit": result.exp_profit,
-                "cons_profit": result.cons_profit,
-            },
-            "skipped": result.skipped,
-        }
-    )
+    return {
+        **base,
+        "needs_budget": False,
+        "buys": buys,
+        "crafts": crafts,
+        "totals": {
+            "budget": settings.budget,
+            "capital": result.capital,
+            "exp_profit": result.exp_profit,
+            "cons_profit": result.cons_profit,
+        },
+        "skipped": result.skipped,
+    }

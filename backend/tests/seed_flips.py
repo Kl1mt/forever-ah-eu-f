@@ -14,9 +14,9 @@ from pathlib import Path
 
 import orjson
 import psycopg
-from psycopg.types.json import Jsonb
 
 from fah.analytics.latest import refresh_all
+from fah.db import users
 from fah.strategy import generate
 from tests import seed_screens
 
@@ -68,12 +68,7 @@ def main() -> None:
                 "INSERT INTO book_level VALUES (111, 'commodities', %s, %s, %s, 1)",
                 (VENDOR_SKU, price, qty),
             )
-        for key, value in (("budget", 20_000_000), ("risk_profile", "aggressive")):
-            db.execute(
-                "INSERT INTO setting (key, value) VALUES (%s, %s)"
-                " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                (key, Jsonb(value)),
-            )
+        users.write_settings(db, 1, {"budget": 20_000_000, "risk_profile": "aggressive"})
         # Tooltips (P08 task 13): sku 6 has its item's (a recorded Wowhead fixture), sku 7
         # none, sku 9 is a suffixed sku of the bonus key's sample item (its ?bonus= one).
         db.execute(

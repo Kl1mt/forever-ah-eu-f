@@ -8,6 +8,8 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
+from fah.api import usersettings
+from fah.db import users
 from fah.db.migrate import migrate
 from fah.strategy import craft_job
 from tests.craft_seed import PRODUCT, R1, R2, R3, RECIPE, SUB_RECIPE, seed_example
@@ -15,7 +17,11 @@ from tests.craft_seed import PRODUCT, R1, R2, R3, RECIPE, SUB_RECIPE, seed_examp
 NOW = datetime(2026, 12, 16, 12, 3, tzinfo=UTC)
 
 
-def setting(db: psycopg.Connection, key: str, value: object) -> None:
+def setting(db: psycopg.Connection, key: str, value: object, user_id: int = 1) -> None:
+    """Store a setting: user keys (P09B) for `user_id`, others installation-wide."""
+    if key in usersettings.DEFAULTS:
+        users.write_settings(db, user_id, {key: value})
+        return
     db.execute(
         "INSERT INTO setting (key, value) VALUES (%s, %s)"
         " ON CONFLICT (key) DO UPDATE SET value = excluded.value",

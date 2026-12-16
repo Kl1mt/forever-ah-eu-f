@@ -33,7 +33,8 @@ BOOK = [(600, 30), (700, 30), (1_000, 200)]
 def _seed(db: psycopg.Connection) -> None:
     migrate(db)
     db.execute(
-        "INSERT INTO setting (key, value) VALUES ('risk_profile', %s), ('budget', %s)",
+        "INSERT INTO user_setting (user_id, key, value)"
+        " VALUES (1, 'risk_profile', %s), (1, 'budget', %s)",
         (Jsonb("balanced"), Jsonb(0)),
     )
     for h in (111, 114, 117):
@@ -139,8 +140,13 @@ def test_generation_rules_and_replace(db: psycopg.Connection) -> None:
 
 def test_conservative_profile_and_budget(db: psycopg.Connection) -> None:
     _seed(db)
-    db.execute("UPDATE setting SET value = %s WHERE key = 'risk_profile'", (Jsonb("conservative"),))
-    db.execute("UPDATE setting SET value = %s WHERE key = 'budget'", (Jsonb(300_000),))
+    db.execute(
+        "UPDATE user_setting SET value = %s WHERE user_id = 1 AND key = 'risk_profile'",
+        (Jsonb("conservative"),),
+    )
+    db.execute(
+        "UPDATE user_setting SET value = %s WHERE user_id = 1 AND key = 'budget'", (Jsonb(300_000),)
+    )
     generate.run_house(db, 111, NOW)
     rows = db.execute(
         "SELECT strategy, sku_id, qty, buy_cost FROM opportunity WHERE active ORDER BY sku_id"

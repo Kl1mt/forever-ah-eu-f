@@ -68,11 +68,19 @@ def _st(request: Request) -> Any:
     return request.app.state
 
 
+def _uid(request: Request) -> int:
+    """The session user's id (P09B; `require_session` sets it on every private route)."""
+    return int(request.state.user.user_id)
+
+
 def _house(request: Request, conn: psycopg.Connection, house: int | None) -> int:
     """The requested house, or the user's home house. Unknown houses are a 400."""
     houses = _st(request).settings.houses
     if house is None:
-        row = conn.execute("SELECT value FROM setting WHERE key = 'home_house'").fetchone()
+        row = conn.execute(
+            "SELECT value FROM user_setting WHERE user_id = %s AND key = 'home_house'",
+            (_uid(request),),
+        ).fetchone()
         stored = {"home_house": row[0]} if row else {}
         return int(usersettings.merged(stored, houses)["home_house"])
     if house not in houses:
@@ -251,7 +259,7 @@ def market(
         "FROM sku_latest l JOIN sku s ON s.sku_id = l.sku_id"
         " JOIN item i ON i.item_id = s.item_id"
         " LEFT JOIN watchlist w ON w.sku_id = l.sku_id AND w.house_id = l.house_id"
-        f" {_STAT_JOIN} WHERE {cond}"
+        f" AND w.user_id = {_uid(request)} {_STAT_JOIN} WHERE {cond}"
     )
     total = conn.execute(f"SELECT count(*) {base}", args).fetchone()[0]
     tradable = _TRADABLE_SQL.replace("%(cut_min)s", "%s")
@@ -399,7 +407,8 @@ def sku_detail(
         ).fetchone()
     watched = (
         conn.execute(
-            "SELECT 1 FROM watchlist WHERE sku_id = %s AND house_id = %s", (sku_id, h)
+            "SELECT 1 FROM watchlist WHERE user_id = %s AND sku_id = %s AND house_id = %s",
+            (_uid(request), sku_id, h),
         ).fetchone()
         is not None
     )
@@ -645,9 +654,11 @@ WATCH_SORT = {"added_at": "w.added_at", "name": "i.name", "house_id": "w.house_i
 
 
 @private.get("/watchlist")
-def watchlist(conn: Conn, page: PageQ, house: int | None = Query(None)) -> Response:
-    where = "WHERE w.house_id = %s" if house is not None else ""
-    args: list[Any] = [house] if house is not None else []
+def watchlist(
+    request: Request, conn: Conn, page: PageQ, house: int | None = Query(None)
+) -> Response:
+    where = "WHERE w.user_id = %s" + (" AND w.house_id = %s" if house is not None else "")
+    args: list[Any] = [_uid(request)] + ([house] if house is not None else [])
     order = page.order_by(WATCH_SORT, "added_at")
     base = (
         "FROM watchlist w JOIN sku s ON s.sku_id = w.sku_id JOIN item i ON i.item_id = s.item_id"
@@ -684,9 +695,9 @@ async def watch_add(request: Request, conn: Conn) -> Response:
     h = _house(request, conn, house)
     _sku_meta(conn, sku_id)
     conn.execute(
-        "INSERT INTO watchlist (sku_id, house_id, note) VALUES (%s, %s, %s)"
-        " ON CONFLICT (sku_id, house_id) DO UPDATE SET note = EXCLUDED.note",
-        (sku_id, h, note),
+        "INSERT INTO watchlist (user_id, sku_id, house_id, note) VALUES (%s, %s, %s, %s)"
+        " ON CONFLICT (user_id, sku_id, house_id) DO UPDATE SET note = EXCLUDED.note",
+        (_uid(request), sku_id, h, note),
     )
     return JSON({"ok": True, "sku_id": sku_id, "house_id": h, "watched": True})
 
@@ -696,7 +707,10 @@ def watch_remove(
     request: Request, conn: Conn, sku_id: int = Query(...), house: int | None = Query(None)
 ) -> Response:
     h = _house(request, conn, house)
-    cur = conn.execute("DELETE FROM watchlist WHERE sku_id = %s AND house_id = %s", (sku_id, h))
+    cur = conn.execute(
+        "DELETE FROM watchlist WHERE user_id = %s AND sku_id = %s AND house_id = %s",
+        (_uid(request), sku_id, h),
+    )
     if cur.rowcount == 0:
         raise ApiError(404, f"sku {sku_id} is not on the watchlist of house {h}")
     return JSON({"ok": True, "sku_id": sku_id, "house_id": h, "watched": False})

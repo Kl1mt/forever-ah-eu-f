@@ -220,7 +220,9 @@ def walk(fetch: Fetch) -> Iterable[tuple[int, str, str | None, str | None, int]]
 def home_faction(conn: psycopg.Connection) -> str:
     row = conn.execute(
         "SELECT h.faction FROM house h WHERE h.house_id = coalesce("
-        " (SELECT (value #>> '{}')::int FROM setting WHERE key = 'home_house'), 111)"
+        " (SELECT (value #>> '{}')::int FROM user_setting WHERE key = 'home_house'"
+        "  AND user_id = (SELECT min(user_id) FROM app_user WHERE is_admin AND NOT disabled)),"
+        " 111)"
     ).fetchone()
     faction = str(row[0]) if row else "alliance"
     return faction if faction in ("alliance", "horde") else "alliance"

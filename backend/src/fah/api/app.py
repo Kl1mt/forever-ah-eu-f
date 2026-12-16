@@ -14,9 +14,10 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
 
-from fah.api import analytics, auth, crafting, market, opportunities, routes, tooltip
+from fah.api import admin, analytics, auth, crafting, market, opportunities, routes, tooltip
 from fah.api.common import EXCEPTION_HANDLERS, JSON, error_response
 from fah.config import Settings
+from fah.db import users
 
 log = logging.getLogger(__name__)
 SLOW_MS = 300.0
@@ -40,6 +41,17 @@ def make_pool(settings: Settings, *, open_now: bool = False) -> ConnectionPool:
     )
 
 
+def _bootstrap(settings: Settings, pool: ConnectionPool) -> None:
+    """Give the migrated admin account its password from APP_PASSWORD_HASH (P09B)."""
+    if not settings.app_password_hash:
+        return
+    try:
+        with pool.connection(timeout=10) as conn:
+            users.bootstrap_admin(conn, settings.app_password_hash.get(), settings.admin_username)
+    except Exception:  # the API still starts; login fails until the database is back
+        log.exception("admin bootstrap failed")
+
+
 def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAPI:
     settings.require_api()
     own_pool = pool is None
@@ -49,6 +61,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if own_pool:
             the_pool.open()
+        _bootstrap(settings, the_pool)
         try:
             yield
         finally:
@@ -79,17 +92,17 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
 
     app.state.settings = settings
     app.state.pool = the_pool
-    app.state.sessions = auth.SessionCodec(
-        settings.session_secret.get(), settings.app_password_hash.get()
-    )
+    app.state.sessions = auth.SessionCodec(settings.session_secret.get())
     app.state.lockout = auth.Lockout()
     assert market.MAX_POINTS  # the P06 routes register on routes.private at import
     assert analytics.WINDOW_HOURS  # and the P07 ones
     assert opportunities.STRATEGIES  # and the P08 ones
     assert tooltip.CACHE
     assert crafting.RECIPE_CLASS  # and the P09 ones
+    assert admin.INSIGHT  # and the P09B ones
     app.include_router(routes.public)
     app.include_router(routes.private)
+    app.include_router(routes.admin)
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
     def unknown(path: str) -> Any:
