@@ -39,15 +39,18 @@ POOL_MIN = 200
 KEEP_DAYS = 28  # residuals kept per sku: issue slots of the last 28 days
 SLOPE_DAYS = 14
 
+# Compact types: the cache holds about 9 million rows for a large house (28 days x
+# 4 horizons x every forecast sku); float32 keeps log prices to about 1e-6.
 RESIDUAL_SCHEMA = {
-    "sku_id": pl.Int64,
-    "h": pl.Int64,
-    "u": pl.Int64,  # issue slot (hours since the epoch, UTC)
-    "yhat": pl.Float64,
-    "ynaive": pl.Float64,
-    "r": pl.Float64,
-    "rn": pl.Float64,
+    "sku_id": pl.Int32,
+    "h": pl.Int16,
+    "u": pl.Int32,  # issue slot (hours since the epoch, UTC)
+    "yhat": pl.Float32,
+    "ynaive": pl.Float32,
+    "r": pl.Float32,
+    "rn": pl.Float32,
 }
+_SCHEMA = pl.Schema(RESIDUAL_SCHEMA)
 
 
 def trend_factor(h: int) -> float:
@@ -175,11 +178,13 @@ def walk_forward(
                         "r": y_t[rows, cc] - yhat[rows, cc],
                         "rn": y_t[rows, cc] - y_u[rows, cc],
                     }
-                ).with_columns(pl.col("r", "rn").fill_nan(None))
+                )
+                .with_columns(pl.col("r", "rn").fill_nan(None))
+                .cast(_SCHEMA)
             )
     if not frames:
         return pl.DataFrame(schema=RESIDUAL_SCHEMA)
-    return pl.concat(frames).sort("sku_id", "h", "u")
+    return pl.concat(frames)
 
 
 def pending_rows(
@@ -201,8 +206,7 @@ def pending_rows(
                     "r": pl.Series([None] * int(ok.sum()), dtype=pl.Float64),
                     "rn": pl.Series([None] * int(ok.sum()), dtype=pl.Float64),
                 },
-                schema=RESIDUAL_SCHEMA,
-            )
+            ).cast(_SCHEMA)
         )
     return pl.concat(frames)
 
@@ -214,22 +218,23 @@ def resolve(cache: pl.DataFrame, grid: HourGrid) -> pl.DataFrame:
     rows, cols = np.nonzero(~np.isnan(grid.mkt))
     prices = pl.DataFrame(
         {
-            "sku_id": grid.sku_ids[rows].astype(np.int64),
+            "sku_id": grid.sku_ids[rows].astype(np.int32),
             "t": (grid.first_slot + cols).astype(np.int64),
             "yt": grid.y[rows, cols],
         }
     )
-    pend = cache.filter(pl.col("r").is_null() & (pl.col("u") + pl.col("h") <= last))
-    keep = cache.filter(pl.col("r").is_not_null() | (pl.col("u") + pl.col("h") > last))
+    target = pl.col("u").cast(pl.Int64) + pl.col("h")
+    due = pl.col("r").is_null() & (target <= last)
     done = (
-        pend.with_columns(t=pl.col("u") + pl.col("h"))
+        cache.filter(due)
+        .with_columns(t=target)
         .join(prices, on=["sku_id", "t"])
         .with_columns(r=pl.col("yt") - pl.col("yhat"), rn=pl.col("yt") - pl.col("ynaive"))
         .select(list(RESIDUAL_SCHEMA))
+        .cast(_SCHEMA)
     )
-    return (
-        pl.concat([keep, done]).filter(pl.col("u") > last - KEEP_DAYS * 24).sort("sku_id", "h", "u")
-    )
+    kept = cache.filter(~due & (pl.col("u") > last - KEEP_DAYS * 24))
+    return pl.concat([kept, done])
 
 
 def _q_exprs(col: str) -> list[pl.Expr]:
@@ -241,14 +246,15 @@ def residual_quantiles(cache: pl.DataFrame, groups: pl.DataFrame, col: str = "r"
     its own sample with at least 60, else pooled over its group (`groups`: `sku_id,
     grp`) with at least 200, else none. Returns `sku_id, h, source, n, q10..q90` for the
     skus of `groups`."""
-    res = cache.filter(pl.col(col).is_not_null())
+    groups = groups.with_columns(pl.col("sku_id").cast(pl.Int32))
+    res = cache.select("sku_id", "h", col).filter(pl.col(col).is_not_null())
     own = res.group_by("sku_id", "h").agg(pl.len().alias("n_own"), *_q_exprs(col))
     pooled = (
         res.join(groups, on="sku_id")
         .group_by("grp", "h")
         .agg(pl.len().alias("n_pool"), *_q_exprs(col))
     )
-    hs = pl.DataFrame({"h": list(HORIZONS)}, schema={"h": pl.Int64})
+    hs = pl.DataFrame({"h": list(HORIZONS)}, schema={"h": pl.Int16})
     base = groups.join(hs, how="cross")
     qn = [f"q{q}" for q in QUANTILES]
     df = base.join(own, on=["sku_id", "h"], how="left").join(

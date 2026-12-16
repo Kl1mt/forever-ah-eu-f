@@ -40,7 +40,7 @@ from fah.db.jobs import job
 
 log = logging.getLogger(__name__)
 
-CHUNK = 150  # skus per chunk in the daily runs (memory: about 150 x 720 x 168 floats)
+CHUNK = 100  # skus per chunk in the daily runs (memory: about 100 x 720 x 168 floats)
 HOURLY_DAYS = 8
 DAY_ROWS = 38
 SEAS_SLOTS = (30 + 8) * 24
@@ -458,11 +458,8 @@ def run_house(
         cache = pl.concat([cache.filter(~pl.col("sku_id").is_in(sel.tolist())), fresh])
         detail["full_residuals"] = {"skus": len(sel), "rows": fresh.height}
         lap("full_residuals")
-    cache = (
-        pl.concat([cache, fc.pending_rows(grid, yhat)])
-        .unique(["sku_id", "h", "u"], keep="first")
-        .sort("sku_id", "h", "u")
-    )
+    # the forecasts issued now replace any issued at this slot by the recompute
+    cache = pl.concat([cache.filter(pl.col("u") != grid.last_slot), fc.pending_rows(grid, yhat)])
     save_cache(state_dir, house_id, cache)
     cls = read_frame(
         conn,
@@ -471,12 +468,16 @@ def run_house(
         (ids.tolist(),),
         {"sku_id": pl.Int64, "class_id": pl.Int64},
     )
+    # pooling group: house (one file per house), tier and item class, as one integer
+    tier_code = {"A": 0, "B": 1, "C": 2, "D": 3}
     groups = (
-        pl.DataFrame({"sku_id": ids, "tier": tiers_np})
+        pl.DataFrame({"sku_id": ids, "tier": [tier_code[str(t)] for t in tiers_np]})
         .join(cls, on="sku_id", how="left")
         .select(
             "sku_id",
-            pl.concat_str(["tier", pl.col("class_id").fill_null(-1)], separator="/").alias("grp"),
+            (pl.col("tier") * 100_000 + pl.col("class_id").fill_null(-1) + 1)
+            .cast(pl.Int32)
+            .alias("grp"),
         )
     )
     q_model = fc.residual_quantiles(cache, groups, "r")

@@ -185,7 +185,7 @@ def test_residual_quantiles_own_pooled_none() -> None:
             _res(2, 6, 59, 0.1, 2),  # pooled: group 1 has 60 + 59 + 100 = 219
             _res(3, 6, 100, 0.1, 3),
             _res(4, 6, 59, 0.1, 4),  # group 2: 59 + 140 = 199 -> none
-            _res(5, 6, 140, 0.0, 5).with_columns(pl.lit(None, pl.Float64).alias("r")),
+            _res(5, 6, 140, 0.0, 5).with_columns(pl.lit(None, pl.Float32).alias("r")),
         ]
     )
     groups = pl.DataFrame({"sku_id": [1, 2, 3, 4, 5], "grp": ["a", "a", "a", "b", "b"]})
