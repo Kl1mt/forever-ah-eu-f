@@ -146,6 +146,20 @@ backtest_trade(run_id INT, strategy TEXT, sku_id INT, house_id SMALLINT, opened 
 
 - `seas_buy_how` and `seas_sell_how` are hours of week (0 to 167) when `seas_kind` is
   `weekly` and hours of day (0 to 23) when it is `daily` (spec 06 section 4).
+- As built (migration `0006_analytics`, P07): `sku_stats` has one row per sku listed in
+  the newest snapshot of its stream (`tier` NOT NULL, `flags` NOT NULL with
+  `insufficient` and `forecast_skill`); it is replaced per house by each hourly run.
+- `seasonal_summary(house_id, sku_id, computed_at, as_of, seas_kind, seas_amp,
+  seas_buy_how, seas_sell_how, seas_consistency)`, PK `(house_id, sku_id)`: the windows
+  of each profile, written with `seasonal_profile` by the daily run and copied into
+  `sku_stats` by the hourly runs. Both are replaced per house by the daily run.
+- **Residual cache** (spec 06 section 5): not a table. One Parquet file per house,
+  `data/state/forecast/<house>.parquet`, rewritten atomically by each run, columns
+  `sku_id INT32, h INT16, u INT32` (issue hour slot, hours since the Unix epoch),
+  `yhat, ynaive, r, rn FLOAT32` (`r`, `rn` NULL while the target hour is ahead). Issue
+  slots of the last 28 days; about 9 million rows (100 MB) for a synthetic house of 17,500
+  listed skus. Losing it costs nothing but skill: the next daily run refills tiers A and
+  B, Monday's run every sku.
 
 Each generation run marks the previous opportunities of the same house inactive and
 inserts the new set. Inactive rows are kept 90 days: they are the record of what the tool

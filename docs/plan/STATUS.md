@@ -13,7 +13,8 @@ Updated by every session. Newest notes at the top of each section.
   hand-off: replay, gate, sanity check, timing, dev dataset)
 - [x] P05 API, login, web shell, HTTPS (PR 11; VPS checked 2026-12-16)
 - [x] P06 Market and item pages (PR 14; VPS check passed 2026-12-16)
-- [ ] P07 Statistics, seasonality, forecast
+- [ ] P07 Statistics, seasonality, forecast (in progress: tasks 1 to 5 done, see Resume
+  note in hand-off 2026-12-16)
 - [ ] P08 Fees, opportunity engine, Flips page
 - [ ] P09 Recipes and crafting
 - [ ] P10 Ledger, inventory, sell advisor
@@ -180,6 +181,14 @@ node frontend/e2e/market.cjs        # P06 page checks against the seeded dev sta
 PAGES="market=/market,item=/item/30516" node frontend/e2e/screens.cjs docs/plan/screens/P06
 ```
 
+Statistics (P07):
+
+```bash
+uv run fah stats [--house 111]      # hourly run now (the worker runs it after each new snapshot)
+uv run fah stats --all              # first full computation: seasonality and every sku's residuals
+uv run fah model-quality            # forecast skill and band coverage into `diagnostic` (weekly in the worker)
+```
+
 SQL: `SELECT * FROM sales_rates(111, now(), 7)` (spec 04 section 6; one sku: add its id).
 
 On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`
@@ -191,6 +200,44 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, P07 (in progress). Resume: start a new session with "Continue phase
+  P07".** Done (tasks 1 to 5, commits on branch `claude/vigilant-allen-3s5c2c`):
+  pure functions `fah.analytics.series`, `stats`, `seasonality`, `forecast`, `quality`
+  with every spec 06 example, the synthetic seasonality tests and leak tests (42 tests);
+  migration `0006_analytics` (`sku_stats`, `seasonal_profile`, new `seasonal_summary`);
+  `fah.analytics.stats_job` (hourly run per house after each new snapshot, wired into
+  the worker after the rates refresh; daily seasonality and residual recompute; weekly
+  `forecast_quality` diagnostic); residual cache as Parquet per house; CLI `fah stats`,
+  `fah model-quality`; `tests/synth_house.py` seeds a synthetic house; db test
+  `tests/test_stats_job.py` (includes the two-days-of-data sku: no statistic shown).
+  **Left:** task 6 (endpoints `GET /api/sku/{id}/seasonality`, `/forecast`; fv, z, tier,
+  regime in market rows and sku detail; `regime` comes from `stats.regime(slope_7d)`),
+  task 7 (Item page: fv line and `fv_cons` band, chips, 7x24 heat map, forecast fan or the
+  "no forecast skill" note with the `naive` band), task 8 (Market columns and the two
+  presets), screenshots in `docs/plan/screens/P07/` (the dev dataset has 9 hours: seed a
+  synthetic house for the weekly-cycle, daily-cycle and not-enough-history items, e.g.
+  with `tests/synth_house.py`), task 9 and the real-data acceptance checks (wait for
+  data, below), STATUS tick, PR.
+  **Measured** (synthetic VPS-sized house in the session, 2 cores via `taskset`: 24,000
+  skus of which 17,578 listed now, 4,000 with 40 days of history, 4.8 M `sku_hour` rows):
+  hourly run 8 s (load 1.3, `sales_rates` 1.9, fair value 0.2, forecast 4.1, write 0.7),
+  peak RSS 860 MB; daily run with seasonality (4,000 profiles, 15 s) and the A/B residual
+  recompute (2,890 skus, 29 s) 50 s; Monday's full recompute of every sku 168 s, peak
+  RSS 1.37 GB; `model-quality` 1.4 s. Targets (hourly 2 min, daily 15 min) met. Peak
+  memory was 2.9 GB before the cache got compact types: **watch the worker's memory on
+  the VPS** (`docker stats`) after the first Monday run. Residual cache 100 MB per house
+  of that size. Synthetic band coverage 78% to 82% for every tier and horizon (factor 1).
+  **Tier thresholds:** unchanged defaults (`stats.TierThresholds`); not yet user
+  settings, only a dataclass passed to `liquidity` (spec says "settings": P08 or the
+  rest of P07 may expose them).
+  **Deviations and decisions** are recorded in spec 06 section 7 and spec 02 section 3
+  (residual cache storage, `seasonal_summary`, `forecast.naive`, 7-day profile segments
+  in the recompute, skill and calibration method).
+  **Real-data checks wait for history:** collection started 2026-12-15. Weekly profiles
+  need 21 covered days (from about 2027-01-05), daily ones 10 (about 2026-12-25), slopes
+  14 days, own residuals about 3 days of forecasts, the skill window 7 days of resolved
+  forecasts. Task 9 and the 70% to 90% tier A coverage check: from about 2027-01-12.
 
 - **2026-12-16, item tooltips decided (P08 task 13, nothing built).** The user wants item
   tooltips on the site and chose stored Wowhead tooltip HTML with our own CSS over
