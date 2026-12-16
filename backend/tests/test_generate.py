@@ -9,6 +9,7 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
+from fah.db.jobs import job
 from fah.db.migrate import migrate
 from fah.strategy import generate
 
@@ -131,7 +132,7 @@ def test_generation_rules_and_replace(db: psycopg.Connection) -> None:
     total = db.execute("SELECT count(*) FROM opportunity").fetchone()
     assert n_before is not None and total is not None and total[0] == n_before[0] + 3
     # the job only runs again after a newer snapshot
-    with generate.job(db, "opportunities") as jr:
+    with job(db, "opportunities") as jr:
         jr.detail = generate.run_house(db, 111, NOW)
     assert not generate.generation_due(db, 111)
 
