@@ -154,11 +154,21 @@ Rules:
   suffix is `none` (the UI shows the plain name); a 404 or failure is retried after 7
   days, and meanwhile the UI shows `Name (#bonus)`. Rows with `source='manual'` (none
   yet) are never overwritten.
-- Tooltips (decided 2026-12-16, not built yet): the UI shows Wowhead's tooltip HTML,
+- Tooltips (decided 2026-12-16, built in P08): the UI shows Wowhead's tooltip HTML,
   fetched by the backend from the tooltip endpoint above and stored, for every item
   (Blizzard-sourced items too, as an extra call) and once per bonus key (the `?bonus=`
   tooltip already fetched for suffix names). The browser never loads Wowhead's
   `tooltips.js` or calls Wowhead; the HTML is sanitised and styled with our own CSS.
+  As built: a Wowhead-sourced item stores `tooltip` from its document; the metadata job
+  fetches the others after the suffix step, within the Wowhead budget, most listed first
+  (a 404 is `none`, a failure is retried after a day); bonus keys named before migration
+  0008 are fetched again for their tooltip (a failed re-fetch keeps the name).
+  `fah items tooltips` drains both now. `GET /api/sku/{id}/tooltip` sanitises to the tags
+  `table tbody tr td th b br span div a` with `class` only (links lose `href`, scripts
+  and their content are dropped) and answers `{html, source, suffix}`: a suffixed sku of
+  the key's sample item gets the `?bonus=` tooltip; a suffixed sku of another item gets
+  its item's plain tooltip with `suffix` set (the suffix stats are not shown, because one
+  tooltip is stored per key, fetched for one item); `html` null shows no tooltip.
 - Whether an item is a commodity is not metadata: it is observed (the item appears in the
   commodities stream) and stored in `item.is_commodity`.
 

@@ -84,8 +84,8 @@ Endpoints (each phase adds its own; names are fixed here):
 ## 2. Web app (`frontend/`)
 
 Dark theme, desktop first, usable on a phone. Shared components: gold amount
-(`12g 34s 56c`, coloured), item link with icon and quality colour (on hover it will show the stored Wowhead
-tooltip, styled by our own CSS; spec 01 section 5, not built yet), snapshot-age badge
+(`12g 34s 56c`, coloured), item link with icon and quality colour (on hover it shows the stored Wowhead
+tooltip, styled by our own CSS; spec 01 section 5; fetched on the first hover), snapshot-age badge
 (green under 75 minutes, amber at 75 minutes or more), confidence meter, "estimated" marker on every
 sales-derived number, "not enough history" placeholder.
 
@@ -160,7 +160,9 @@ marked "resized") and the skipped counts. The Item page's Opportunities card lis
 sku's plans; the order book's depth chart marks `break_even` of the cheapest unit and
 the buy limit of an opportunity on that house. `GET /api/sku/{id}/book` returns
 `cut_bps` and `break_even` (spec 05 section 2, of `min_price`). The explain page is
-`/help/how-recommendations-work`.
+`/help/how-recommendations-work`. Item links open a hover card after 250 ms with the
+sku's tooltip (`GET /api/sku/{id}/tooltip`, cached an hour); none when `html` is null;
+a line names a random suffix whose stats the item's tooltip lacks.
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 

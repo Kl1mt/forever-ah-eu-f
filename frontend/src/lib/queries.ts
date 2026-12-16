@@ -15,6 +15,7 @@ import {
   type SettingsResponse,
   type SkuDetail,
   type SystemInfo,
+  type TooltipResponse,
 } from '@/lib/api'
 
 export const useHealth = () =>
@@ -109,3 +110,12 @@ export const useOpportunities = (params: string, enabled = true) =>
 
 export const usePlan = () =>
   useQuery({ queryKey: ['plan'], queryFn: () => api<PlanResponse>('/plan'), refetchInterval: MARKET_REFRESH })
+
+/** Fetched on the first hover of an item link; tooltips change rarely. */
+export const useTooltip = (sku: number, enabled: boolean) =>
+  useQuery({
+    queryKey: ['tooltip', sku],
+    queryFn: () => api<TooltipResponse>(`/sku/${sku}/tooltip`),
+    enabled,
+    staleTime: 60 * 60_000,
+  })

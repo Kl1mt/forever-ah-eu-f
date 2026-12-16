@@ -15,9 +15,8 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P06 Market and item pages (PR 14; VPS check passed 2026-12-16)
 - [x] P07 Statistics, seasonality, forecast (code done; real-data checks, task 9 and the
   tier A band coverage wait for history until about 2027-01-12, see hand-off)
-- [ ] P08 Fees, opportunity engine, Flips page (in progress: tasks 1 to 12 done, task 13
-  tooltips left; the twenty-row sanity review waits for VPS history; see the Resume note
-  in hand-off)
+- [x] P08 Fees, opportunity engine, Flips page (code done; the twenty-opportunity sanity
+  review waits for VPS history with tiers A to C, see hand-off)
 - [ ] P09 Recipes and crafting
 - [ ] P10 Ledger, inventory, sell advisor
 - [ ] P11 Alerts, Discord, daily plan
@@ -214,6 +213,18 @@ Opportunities (P08):
 
 ```bash
 uv run fah opportunities [--house 111]  # regenerate now (the worker runs it after the statistics)
+uv run fah items tooltips               # fetch every missing Wowhead tooltip now (one call a second)
+```
+
+P08 page checks and screenshots (synthetic house with books, a dip and a vendor flip,
+tooltips on skus 6 and 9):
+
+```bash
+cd backend && DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah DATA_DIR=../data \
+  uv run python -m tests.seed_flips        # replaces database `fah`; then from the repo root:
+scripts/dev-stack.sh &                     # (npm run build first after frontend changes)
+SHOTS=docs/plan/screens/P08 node frontend/e2e/flips.cjs
+PAGES="flips=/flips,dashboard=/,item=/item/6?house=111" node frontend/e2e/screens.cjs docs/plan/screens/P08
 ```
 
 SQL: `SELECT * FROM sales_rates(111, now(), 7)` (spec 04 section 6; one sku: add its id).
@@ -228,10 +239,34 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-16, P08 third session (task 13, tooltips; phase done).**
+  Built: migration `0008_tooltip` (`item.tooltip`, `tooltip_status`, `tooltip_at`;
+  `bonus_suffix.tooltip`, `tooltip_at`; Wowhead-sourced items filled from `raw` by the
+  migration), metadata step 3 `run_tooltips` (after suffixes, before icons, in the same
+  Wowhead budget), the suffix step also stores the `?bonus=` tooltip and re-fetches keys
+  named before 0008, `fah items tooltips` (one-off backfill), `fah.metadata.tooltip.sanitize`,
+  `GET /api/sku/{id}/tooltip`, the hover card in `ItemLink` with CSS in `index.css`.
+  Tests: 360 backend (sanitiser on scripts, event attributes, `href`, comments, a real
+  tooltip; job for both sources, budget, failure retry, bonus re-fetch keeping the name;
+  endpoint: suffixed, plain, other item, none), `flips.cjs` check 8 (hover shows the
+  item's tooltip and a suffixed sku's `?bonus=` one; none for an item without).
+  Screenshot `docs/plan/screens/P08/tooltip-1440.png` (fixture tooltip on a synthetic item).
+  **Limitation:** one `?bonus=` tooltip per key, fetched for its sample item, so only skus
+  of that item show the suffix stats; every other suffixed sku shows its item's tooltip
+  and the line "Random suffix of X: its stats are not shown". A tooltip per suffixed sku
+  would be about 40,000 Wowhead calls (11 h at one a second); ask the user before doing it.
+  **Backfill size on the VPS:** about 4,600 Blizzard items plus the bonus keys already
+  named (about 80 min with `fah items tooltips`); the worker alone would take about 8 h
+  under its 600 an hour cap.
+  **Deploy:** standard update (`git pull && docker compose -f deploy/docker-compose.yml up
+  -d --build`, which applies migration 0008), then `docker compose -f
+  deploy/docker-compose.yml exec worker fah items tooltips`; then set `budget` 3000000
+  and `risk_profile` conservative on the Settings page.
+  **Open acceptance item:** the twenty-opportunity sanity review (see the second session's
+  entry) waits for a week of VPS history.
+
 - **2026-12-16, P08 second session (tasks 8 to 12).**
-  **Resume:** start a new session with "Continue phase P08". Everything is on branch
-  `claude/nice-curie-c6yohl` (it contains the first session's branch). Left: task 13
-  (item tooltips), then the PR. No PR is open yet.
+  (Resume note done: task 13 followed in the third session.)
   Built: Flips page `/flips` (tabs All, Dip buy, Cross-house, Vendor flip, Cycle trade with
   counts; filters house, confidence, item name, all in the URL; columns as in the phase
   file; a row click expands the plan: sentence "buy up to N at or below X on H ... list at
@@ -718,6 +753,15 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P08: "Copy shopping list" adds a `# House` line before each house's items when the rows
+  buy on more than one house (the phase asked for plain `Item; qty; max price` lines).
+- P08: "I bought this" is shown disabled until P10 builds the trade form.
+- P08: a suffixed sku of an item other than its bonus key's sample item shows its item's
+  plain tooltip and names the suffix (stats not shown); see the P08 third-session entry.
+- P08: the order book's "break-even line" is `break_even` of the cheapest listed unit
+  (what you must list at to get back what it costs), plus the buy limit of an
+  opportunity on that house.
 
 - P07: the heat map shows the browser's time zone when it differs from realm time by
   whole hours (spec 09: the UI shows the user's time zone); bins stay realm time in the

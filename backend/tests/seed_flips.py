@@ -10,7 +10,9 @@ Replaces the public schema of $DATABASE_URL (through seed_screens). Every item i
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
+import orjson
 import psycopg
 from psycopg.types.json import Jsonb
 
@@ -28,6 +30,11 @@ BOOKS: dict[int, list[tuple[float, int]]] = {
 }
 VENDOR_SKU = 7
 VENDOR_BOOK = [(3_000, 20), (4_900, 10), (6_000, 50)]  # a vendor pays 5,000
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _tooltip(name: str) -> str:
+    return str(orjson.loads((FIXTURES / name).read_bytes())["tooltip"])
 
 
 def main() -> None:
@@ -67,6 +74,27 @@ def main() -> None:
                 " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
                 (key, Jsonb(value)),
             )
+        # Tooltips (P08 task 13): sku 6 has its item's (a recorded Wowhead fixture), sku 7
+        # none, sku 9 is a suffixed sku of the bonus key's sample item (its ?bonus= one).
+        db.execute(
+            "UPDATE item SET tooltip = %s, tooltip_status = 'ok' WHERE item_id = 90006",
+            (_tooltip("wowhead_19019.json"),),
+        )
+        db.execute("UPDATE item SET tooltip_status = 'none' WHERE item_id = 90007")
+        db.execute(
+            "INSERT INTO item (item_id, name, status, quality, tooltip_status)"
+            " VALUES (90009, 'Synthetic Boots', 'ok', 2, 'none')"
+        )
+        db.execute(
+            "INSERT INTO sku (sku_id, item_id, bonus_key, suffix_name)"
+            " VALUES (9, 90009, '12742', 'of Frost Protection')"
+        )
+        db.execute(
+            "INSERT INTO bonus_suffix (bonus_key, suffix_name, status, source, sample_item_id,"
+            " tooltip, tooltip_at) VALUES ('12742', 'of Frost Protection', 'ok', 'wowhead',"
+            " 90009, %s, now())",
+            (_tooltip("wowhead_14176_bonus_12742.json"),),
+        )
         refresh_all(db)
         print(generate.run_house(db, 111))
 

@@ -501,3 +501,11 @@ export interface PlanResponse {
   totals: { budget: number; capital: number; exp_profit: number; cons_profit: number } | null
   skipped: Record<string, number>
 }
+
+/** `GET /api/sku/{id}/tooltip`: sanitised Wowhead tooltip HTML (P08). `suffix` names a
+ * random suffix whose stats the item's plain tooltip does not show. */
+export interface TooltipResponse {
+  html: string | null
+  source: 'bonus' | 'item' | null
+  suffix: string | null
+}

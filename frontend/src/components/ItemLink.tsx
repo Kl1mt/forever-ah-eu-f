@@ -1,5 +1,8 @@
+import { HoverCard } from 'radix-ui'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { QUALITY_NAMES } from '@/lib/api'
+import { useTooltip } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 /** Blizzard quality ids (item.quality) and their in-game colours. */
@@ -43,7 +46,8 @@ export function ItemLink({
 }) {
   const q = typeof quality === 'number' ? (QUALITY_NAMES[quality] ?? 'Common') : (quality ?? 'COMMON')
   const src = iconUrl(icon)
-  return (
+  const [open, setOpen] = useState(false)
+  const link = (
     <Link
       to={`/item/${skuId}`}
       className={cn('inline-flex max-w-full items-center gap-2 hover:underline', className)}
@@ -64,5 +68,39 @@ export function ItemLink({
         {suffix ? ` ${suffix}` : ''}
       </span>
     </Link>
+  )
+  return (
+    <HoverCard.Root openDelay={250} closeDelay={80} open={open} onOpenChange={setOpen}>
+      <HoverCard.Trigger asChild>{link}</HoverCard.Trigger>
+      {open && <ItemTooltip skuId={skuId} />}
+    </HoverCard.Root>
+  )
+}
+
+/** The stored Wowhead tooltip (sanitised by the API, spec 01 section 5), fetched on the
+ * first hover; nothing at all when the item has none. */
+function ItemTooltip({ skuId }: { skuId: number }) {
+  const tip = useTooltip(skuId, true)
+  const html = tip.data?.html
+  if (!html) return null
+  return (
+    <HoverCard.Portal>
+      <HoverCard.Content
+        side="right"
+        align="start"
+        sideOffset={8}
+        collisionPadding={8}
+        className="z-50 max-w-80 rounded-md border border-[#5b5b5b] bg-[#070c21]/95 px-2.5 py-2 shadow-xl"
+        data-testid="item-tooltip"
+      >
+        {/* HTML sanitised by the API to an allow list (fah.metadata.tooltip) */}
+        <div className="wh-tooltip" dangerouslySetInnerHTML={{ __html: html }} />
+        {tip.data?.suffix && (
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Random suffix {tip.data.suffix}: its stats are not shown.
+          </p>
+        )}
+      </HoverCard.Content>
+    </HoverCard.Portal>
   )
 }

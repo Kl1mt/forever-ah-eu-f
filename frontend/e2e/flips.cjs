@@ -1,6 +1,7 @@
 // P08 page checks against the synthetic house with books (backend/tests/seed_flips.py,
 // then scripts/dev-stack.sh): the Flips page (tabs, expanded plan, shopping list), the
-// dashboard's daily plan, the Item page's opportunities and break-even, the explain page.
+// dashboard's daily plan, the Item page's opportunities and break-even, the explain page,
+// item tooltips on hover.
 //
 //   node frontend/e2e/flips.cjs     # exits 1 on a failed check or a console error
 //
@@ -104,6 +105,28 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     await page.waitForURL(/\/help\/how-recommendations-work/)
     await page.getByText('Every recommendation is a limit order').waitFor()
     await page.getByText('What the tool cannot do').waitFor()
+  })
+
+  await check('tooltips: item, suffixed sku, none', async () => {
+    await page.goto(`${base}/flips`)
+    await page.getByRole('link', { name: /Synthetic Leather/ }).first().hover()
+    const tip = page.getByTestId('item-tooltip')
+    await tip.waitFor()
+    assert.match(await tip.innerText(), /Thunderfury[\s\S]*Sell Price/)
+    assert.equal(await tip.locator('script, [onclick], [href]').count(), 0)
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'tooltip-1440.png') })
+    await page.goto(`${base}/dev/components`)
+    await page.getByRole('link', { name: 'Bracers of the Monkey' }).hover() // sku 9, suffixed
+    await tip.waitFor()
+    assert.match(await tip.innerText(), /Watcher's Boots of Frost Protection/)
+    await page.mouse.move(0, 0)
+    await tip.waitFor({ state: 'detached' })
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/sku/7/tooltip')),
+      page.getByRole('link', { name: 'artifact item' }).hover(), // sku 7: no tooltip
+    ])
+    await page.waitForTimeout(300)
+    assert.equal(await tip.count(), 0)
   })
 
   await browser.close()
