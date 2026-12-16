@@ -3,11 +3,21 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ItemLink } from '@/components/ItemLink'
 import { Input } from '@/components/ui/input'
+import type { SearchItem } from '@/lib/api'
 import { useItemSearch } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
-/** Search items by name (or id) and open the item page. Enter opens the first hit. */
-export function ItemSearch({ className }: { className?: string }) {
+/** Search items by name (or id) and open the item page. Enter opens the first hit. With
+ * `onPick` it is a picker: the hit is handed over instead (the trade form, P10). */
+export function ItemSearch({
+  className,
+  onPick,
+  placeholder = 'Find an item…',
+}: {
+  className?: string
+  onPick?: (item: SearchItem) => void
+  placeholder?: string
+}) {
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
@@ -32,7 +42,10 @@ export function ItemSearch({ className }: { className?: string }) {
   const go = (sku: number) => {
     setOpen(false)
     setText('')
-    navigate(`/item/${sku}`)
+    const hit = items.find((it) => it.sku_id === sku)
+    if (onPick) {
+      if (hit) onPick(hit)
+    } else navigate(`/item/${sku}`)
   }
 
   return (
@@ -49,8 +62,8 @@ export function ItemSearch({ className }: { className?: string }) {
           if (e.key === 'Enter' && items[0]) go(items[0].sku_id)
           if (e.key === 'Escape') setOpen(false)
         }}
-        placeholder="Find an item…"
-        aria-label="Find an item"
+        placeholder={placeholder}
+        aria-label={placeholder.replace('…', '')}
         className="h-9 pl-8"
       />
       {open && q.length >= 2 && (
@@ -66,9 +79,9 @@ export function ItemSearch({ className }: { className?: string }) {
                 role="option"
                 aria-selected={false}
                 className="flex items-center justify-between gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent"
-                onClick={() => setOpen(false)}
+                onClick={() => (onPick ? go(it.sku_id) : setOpen(false))}
               >
-                <ItemLink skuId={it.sku_id} name={it.name} quality={it.quality} icon={it.icon} />
+                <ItemLink skuId={it.sku_id} name={it.name} quality={it.quality} icon={it.icon} link={!onPick} />
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {it.n_skus > 1 ? `${it.n_skus} variants` : it.is_commodity ? 'commodity' : ''}
                 </span>

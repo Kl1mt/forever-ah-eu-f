@@ -1,3 +1,4 @@
+import { InventoryPage } from '@/pages/Inventory'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
@@ -231,9 +232,14 @@ export function AdminUserPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={v ? `User ${v.user.username}` : 'User'}>
-        <Button asChild variant="outline" size="sm">
-          <Link to="/admin">All users</Link>
-        </Button>
+        <div className="flex gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to={`/admin/users/${id}/inventory`}>Inventory</Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/admin">All users</Link>
+          </Button>
+        </div>
       </PageHeader>
       {!v ? (
         view.isError ? (
@@ -289,4 +295,11 @@ export function AdminUserPage() {
       )}
     </div>
   )
+}
+
+/** The admin's read-only view of one user's positions, ledger and profit (P10). */
+export function AdminUserInventoryPage() {
+  const id = Number(useParams().userId)
+  const view = useAdminUser(id)
+  return <InventoryPage user={id} owner={view.data?.user.username ?? `user ${id}`} />
 }
