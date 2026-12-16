@@ -245,6 +245,15 @@ what the next session must know, open problems.
   **Deploy:** standard update, then `docker compose -f deploy/docker-compose.yml exec
   worker fah stats --all`. Check: an Item page shows chips (tier D everywhere for a few
   days is expected: rates need 48 covered hours) and the Market presets load.
+  **VPS deploy 2026-12-16 (user):** `fah stats --all` with about 2 days of history:
+  house 111 339 s (31,975 skus, full residuals 331 s, 927,953 cache rows), house 114
+  321 s (29,104 skus, 315 s, 814,521 rows), house 117 81 s (6,930 skus, 79 s, 169,695
+  rows). Every sku tier D, no seasonal profiles; 54,308 forecasts from pooled residuals.
+  Worker `memory.peak` 610 MB (limit `1200m`). **Watch it** after the Mondays
+  2026-12-21, 12-28 and 2027-01-04; above 900 MB, raise `mem_limit` to `1500m` or
+  recompute the residuals in smaller batches. The Monday full recompute (about 12 min
+  for the three houses) holds polling for that time; the daily A/B recompute and the
+  hourly run take seconds.
   First session's notes (tasks 1 to 5, commits on branch `claude/vigilant-allen-3s5c2c`):
   pure functions `fah.analytics.series`, `stats`, `seasonality`, `forecast`, `quality`
   with every spec 06 example, the synthetic seasonality tests and leak tests (42 tests);
