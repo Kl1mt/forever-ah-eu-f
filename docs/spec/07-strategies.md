@@ -250,6 +250,18 @@ the aggressive run buys units a stricter user must not. Example: book 600x10, 70
 (the `n_cap`), balanced limit 826 gives 25. The aggressive row's return passes 0.15, but
 with the wrong quantity, and no filter recovers the balanced plan.
 
+**Units other users bought (P10).** Units another user logged with "I bought this" from
+a flip of the current snapshot (`trade_advice` joined to its `opportunity`; any flip
+strategy, matched by buy house, sku and `snapshot_ts`, since the units leave the same
+book) are taken off the cheap end of that book (`personal.take`) before the user's row is
+re-planned with the user's settings; the row carries `taken` (units) and is dropped when
+the smaller book no longer gives an emitted plan. The user's own purchases count through
+the position cap instead. Craft purchases are not tracked per reagent. The next snapshot
+shows the real book and ends the adjustment. Example (`test_units_others_bought_leave_
+the_book_for_everyone`): book 600x30, 700x30, 1000x200, balanced dip of 60 units; another
+user logs 10: the row becomes 50 units, buy cost less 10 x 600; when they log all of
+the cheap units, the row is gone.
+
 **Counter of other plans.** Each row the API returns carries `others`: the number of
 other **active** users whose current plan (section 6, after sizing) contains the same
 deal, keyed by (strategy, buy house, sell house, sku, recipe). Active: enabled, seen in

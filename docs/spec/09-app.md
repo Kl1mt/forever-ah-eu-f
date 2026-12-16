@@ -115,6 +115,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P10 | `GET /api/positions` | open positions with value (liquidation, fair), sell advice (spec 07 section 5), totals, wallet and net worth |
 | P10 | `GET /api/pnl?from=&to=&group=day\|item\|strategy\|house` | realized profit rows and `total` (realm days; default the last 30) |
 | P10 | `GET /api/networth?from=&to=`, `GET/PUT /api/wallet` | net worth per realm day; the wallet gold entered (`{"copper"}`) and its estimate now |
+| P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this", `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / qty`, rounded half up), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P12 reads the same pairs) |
 | P10 | `?user=` on the GET endpoints above | admins only: another user's ledger, read-only (P09B decision 2) |
 | P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
 | P12 | `GET /api/backtests`, `GET /api/model-quality` | backtest results, calibration |
@@ -255,6 +256,28 @@ Settings has a Password card (current, new, repeat; 12 characters or more).
 P09B, second session: rows on Flips, the daily plan (Dashboard and the admin's view) and
 the Crafting table show a badge "in N other plans" when other active users have the same
 deal in their plan (`others` > 0, spec 07 section 6b); nothing when N is 0.
+As built in P10 (frontend): Inventory (`/inventory`) shows totals (net worth, wallet
+estimate with "enter"/"update", positions at cost, if sold now, at fair value,
+unrealized), the positions table (held, average cost, cost basis, unrealized, the advice
+as "Sell now / List at fair value / Wait for the peak / Vendor it: price · duration" with
+the reason and flags `below cost`, `falling market`, `no history`, expected profit, a
+"Sold" button that opens the sale form prefilled with the quantity and the advised price;
+a row opens every option valued), the net worth chart (net worth, wallet, positions),
+realized profit by day (bars; 7, 30, 90 or 365 days) with by-item and by-strategy tables,
+"Advice against outcome" (`/api/advice-scores`), and the ledger (filter by type, paged,
+edit and delete; a craft row deletes the whole craft, craft rows are not edited), with
+Log trade, CSV Import (Check = dry run, then Import) and Export. The trade form (a dialog)
+has item search, type, house (and to-house for a move), quantity, price each or total in
+typed gold, cut for sales (empty = computed), time (empty = now), strategy and note.
+"I bought this" on a flip row prefills the plan's quantity, cost and buy house, keeps
+`opp_id` and, for a route, moves the units to the sell house; a craft row and the recipe
+page have "I crafted this" (`POST /api/trades/craft`, the missing reagent named in the
+form). The Item page has "My position" (positions, trades, Log trade) and the average cost
+of the units held on the house as a dashed line on the price chart. The dashboard has
+"Profit and net worth" (realized today, 7 and 30 realm days, net worth) and the plan's
+Sell list with "Sold". Admins open a user's inventory read-only at
+`/admin/users/:id/inventory`. Rows of `/api/opportunities` and `/api/plan` carry `taken`
+when other users bought from the same book (spec 07 section 6b).
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 

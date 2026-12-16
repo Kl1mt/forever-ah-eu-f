@@ -22,7 +22,8 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P09B Multiple users (added 2026-12-16 at the user's request; before P10). Session 1:
   tasks 1, 2, 3, 6 (PRs 26, 27); session 2: tasks 4, 5, 6b, 7, 8, 9 (branch
   `claude/focused-brahmagupta-3m05c9`). Deploy, then a VPS check, see hand-off
-- [ ] P10 Ledger, inventory, sell advisor. Session 1 (2026-12-16): tasks 1 to 4, the
+- [x] P10 Ledger, inventory, sell advisor (session 1: tasks 1 to 4, PR 29; session 2:
+  tasks 5 to 9, the P09B purchase subtraction, page checks; branch `claude/keen-edison-6tky6i`). Session 1 (2026-12-16): tasks 1 to 4, the
   backend (branch `claude/optimistic-volta-s562gk`); tasks 5 to 9 left, see the Resume note
 - [ ] P11 Alerts, Discord, daily plan
 - [ ] P12 Backtest and calibration
@@ -261,6 +262,18 @@ uv run fah crafting [--house 111]   # recalculate every recipe now (the worker r
 
 SQL: `SELECT * FROM craft_calc WHERE house_id = 111 ORDER BY profit_total DESC NULLS LAST`.
 
+P10 page checks and screenshots (the P09 seed plus a three-week ledger for `admin`:
+88 trades, open positions on five skus, one below cost, a lost deposit, a vendor sale,
+an "I bought this" partly sold, wallet entries). The script logs, edits and deletes
+trades, so re-seed before running it again:
+
+```bash
+cd backend && DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah DATA_DIR=../data \
+  uv run python -m tests.seed_ledger       # replaces database `fah`; then from the repo root:
+scripts/dev-stack.sh &                     # (npm run build first after frontend changes)
+SHOTS=docs/plan/screens/P10 node frontend/e2e/ledger.cjs
+```
+
 P09 page checks and screenshots (the P08 house plus five synthetic recipes, one craft
 opportunity, a recipe item, two characters; `flips.cjs` needs the plain P08 seed, as the
 craft row changes its counts):
@@ -302,6 +315,36 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, P10 second session (tasks 5 to 9; phase done).** The first session's
+  Resume note is done. Built on top of PR 29's branch, so this branch holds both sessions:
+  merge PR 29 first, or close it and merge this one.
+  - **Missing piece found:** P09B decision (a), units other users logged as bought are
+    subtracted from everyone else's recommendation, was not built in session 1 and not in
+    its Resume list. Built now (`opportunities.taken_by_others`, `personal.take`,
+    `Replanner.taken`): such units come off the cheap end of the book of the same house,
+    sku and snapshot and the user's row is re-planned (`taken` on the row). Judgment,
+    recorded in spec 07 section 6b: matched by (buy house, sku, snapshot) rather than the
+    full deal key, since a dip buyer and a vendor flipper empty the same book; craft
+    purchases are not tracked per reagent; the counter cache of other plans does not
+    notice a new purchase (at most 15 minutes stale).
+  - **Task 7:** `core.score_advice` (pure) and `GET /api/advice-scores`; the pairs P12
+    needs are `trade_advice` (prediction) plus the ledger replay (realized), nothing new
+    is stored. The prediction is scaled per unit to the units sold.
+  - **Tasks 5, 6, 8, 9:** Inventory page, trade form dialog (`components/TradeForm.tsx`,
+    pure helpers in `lib/ledger.ts`), "I bought this" / "I crafted this", Item page "My
+    position" and the average cost line, Dashboard profit card and sell list; admin view
+    `/admin/users/:id/inventory`. As built in spec 09 section 2.
+  - Tests: 476 backend (new: score_advice, advice-scores API, `take`, the units-taken API
+    test), 40 frontend; `frontend/e2e/ledger.cjs` 11 checks; screenshots in
+    `docs/plan/screens/P10/`. The other e2e scripts were not re-run this session (their
+    seeds have no trades; only the disabled "I bought this" became a live button).
+  - **Deploy:** standard update (migration 0013 from session 1), then
+    `docker compose -f deploy/docker-compose.yml exec worker fah rollup --from 2026-12-15`
+    to fill `close_min`. Then ask every user to enter their holdings (Inventory, Log
+    trade, type Adjustment, quantity and the real total cost) and their wallet gold.
+  - Open: the sell list on phones shows only item and house (the column chooser adds the
+    rest); fine for now.
 
 - **2026-12-16, P10 first session (tasks 1 to 4, the backend).**
   - **Resume:** done: tasks **1** (ledger core `fah.ledger.core`, migration 0013), **2**
@@ -1180,6 +1223,10 @@ what the next session must know, open problems.
 - P08: "Copy shopping list" adds a `# House` line before each house's items when the rows
   buy on more than one house (the phase asked for plain `Item; qty; max price` lines).
 - P08: "I bought this" is shown disabled until P10 builds the trade form.
+- P10: units bought by other users are matched by (buy house, sku, snapshot), not by the
+  deal key the phase note named (spec 07 section 6b says why); crafts are not adjusted.
+- P10: advice scores are computed from `trade_advice` and the ledger on request, not
+  stored as separate pairs.
 - P08: a suffixed sku of an item other than its bonus key's sample item shows its item's
   plain tooltip and names the suffix (stats not shown); see the P08 third-session entry.
 - P08: the order book's "break-even line" is `break_even` of the cheapest listed unit
