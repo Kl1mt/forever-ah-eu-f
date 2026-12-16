@@ -92,7 +92,10 @@ Updated by every session. Newest notes at the top of each section.
   realm and faction now, may change (home house stays per user); one admin, the owner,
   who alone sees the System pages and an admin panel; access via Tailscale sharing for
   now, a real public domain later (P09B prepares for it, a later phase moves). Planned as
-  phase P09B between P09 and P10 (`docs/plan/phases/P09B-users.md`). Today's code is
+  phase P09B between P09 and P10 (`docs/plan/phases/P09B-users.md`). Plan reviewed
+  with the user the same day; the five decisions (other-plans counter now and logged
+  purchases in P10; users private from each other but admin insight; no sign-up or
+  two-factor; characters as planned; two sessions) are in the phase file. Today's code is
   single-user: one password (`APP_PASSWORD_HASH`), one `setting` table, opportunities and
   craft calculations generated with one user's settings.
 - Budget and risk profile (2026-12-16, P08): the user has about 300 g; recommended and

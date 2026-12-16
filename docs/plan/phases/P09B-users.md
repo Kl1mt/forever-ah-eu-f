@@ -25,7 +25,23 @@ and secrets).
   Later the app moves to a real domain on the public internet: build login and sessions
   so that move needs no redesign (see task 8).
 
-## Design (proposed; confirm with the user at the start if anything looks wrong)
+## Decisions after the plan review (2026-12-16)
+
+1. **Users chasing the same deals.** Every opportunity and craft row shows how many other
+   users have it in today's plan (a counter, no names), so people can spread out. P10
+   adds the second half: quantities other users logged as bought are subtracted from
+   what is recommended to the rest.
+2. **Privacy.** Users do not see each other's data. The admin has insight: per user the
+   settings, characters, today's plan, and from P10 trades and profit (read-only views in
+   the admin panel). A group leaderboard may follow later; not in this phase.
+3. **Accounts.** No sign-up, no email, no two-factor login: the admin creates accounts
+   and resets passwords. Two-factor is reconsidered with the public-domain move.
+4. **Characters.** Name, house, professions with skill; advice uses all of a user's
+   characters together, not per character.
+5. **Size.** Two sessions expected: tasks 1 to 3 and 6 first (accounts, scoping, admin),
+   then 4, 5, 7 to 9.
+
+## Design (confirmed in the review above)
 
 - **Accounts.** Table `app_user` (`user_id`, `username` unique case-insensitive,
   `password_hash` argon2, `is_admin`, `disabled`, `created_at`, `last_login_at`). No public
@@ -70,6 +86,10 @@ and secrets).
 5. Crafting per user; characters and professions on the Settings page (one block per
    character: name, house, professions with skill).
 6. Admin panel page and admin-only routes; `fah users list|add|reset|disable` in the CLI.
+   Admin insight: read-only view of any user's settings, characters and today's plan.
+6b. "In N other plans" counter on opportunity and craft rows (decision 1): the number of
+   other active users whose current plan contains the row; no names. Define "active" in
+   the spec (proposed: logged in within 7 days and a budget set).
 7. Page checks: two users see different budgets, plans and crafting rows; a non-admin
    cannot open the System page or the admin API.
 8. Public-domain readiness (not the move itself): sessions with `Secure`, `HttpOnly`,
@@ -84,6 +104,8 @@ and secrets).
 - Two test users with different budgets, profiles and characters get different plans and
   crafting advice from the same market data.
 - A non-admin cannot reach admin data through the UI or the API.
+- The counter shows 1 on a row that a second test user's plan contains, and the admin
+  can open that user's plan read-only.
 - The upgrade from a P09 database loses nothing; the owner logs in as admin.
 - Screenshots in `docs/plan/screens/P09B/`.
 
