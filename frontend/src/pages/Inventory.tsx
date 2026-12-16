@@ -57,7 +57,7 @@ function AdviceCell({ p }: { p: PositionRow }) {
   if (!a.option) return <span className="text-muted-foreground">{a.reason}</span>
   const o = a.option
   return (
-    <div className="flex flex-col gap-0.5" title={a.reason}>
+    <div className="flex max-w-md min-w-64 flex-col gap-0.5 whitespace-normal" title={a.reason}>
       <span className="font-medium">
         {adviceLabel(a)}: <GoldAmount copper={o.price} />
         {o.duration != null && <span className="text-muted-foreground"> · {durationLabel(o.duration)}</span>}
