@@ -121,25 +121,55 @@ def test_settings_validation() -> None:
         "budget": 0,
         "risk_profile": "balanced",
         "time_zone": "Europe/Berlin",
-        "professions": [],
+        "characters": [],
         "allow_subcraft": True,
     }
-    profs = usersettings.validate_update(
+    chars = usersettings.validate_update(
         {
-            "professions": [{"id": 197, "skill": 300}, {"id": 164}, {"id": 197}],
+            "characters": [
+                {
+                    "name": " Main ",
+                    "house_id": 111,
+                    "professions": [{"id": 197, "skill": 300}, {"id": 164}, {"id": 197}],
+                },
+                {"name": "Alt", "house_id": 114, "professions": [{"id": 164, "skill": 120}]},
+                {"name": "Bank", "house_id": 111},
+            ],
             "allow_subcraft": False,
         },
         houses,
     )
-    assert profs == {
-        "professions": [{"id": 164, "skill": None}, {"id": 197, "skill": None}],
+    assert chars == {
+        "characters": [
+            {
+                "name": "Main",
+                "house_id": 111,
+                "professions": [{"id": 164, "skill": None}, {"id": 197, "skill": None}],
+            },
+            {"name": "Alt", "house_id": 114, "professions": [{"id": 164, "skill": 120}]},
+            {"name": "Bank", "house_id": 111, "professions": []},
+        ],
         "allow_subcraft": False,
     }
+    # the union keeps the highest skill; a skill beats none
+    assert usersettings.professions_of(chars["characters"]) == [
+        {"id": 164, "skill": 120},
+        {"id": 197, "skill": None},
+    ]
+    assert usersettings.professions_of(None) == []
+    char = {"name": "A", "house_id": 111}
     for wrong in (
-        {"professions": "Tailoring"},
-        {"professions": [{"id": 197, "skill": 301}]},
-        {"professions": [{"id": "197"}]},
-        {"professions": [{"id": 197, "level": 3}]},
+        {"characters": "Main"},
+        {"characters": [{**char, "professions": "Tailoring"}]},
+        {"characters": [{**char, "professions": [{"id": 197, "skill": 301}]}]},
+        {"characters": [{**char, "professions": [{"id": "197"}]}]},
+        {"characters": [{**char, "professions": [{"id": 197, "level": 3}]}]},
+        {"characters": [{**char, "house_id": 999}]},
+        {"characters": [{**char, "name": "  "}]},
+        {"characters": [{**char, "name": "x" * 41}]},
+        {"characters": [char, {**char, "name": "a"}]},
+        {"characters": [{**char, "class": "Druid"}]},
+        {"professions": [{"id": 197}]},
         {"allow_subcraft": "yes"},
     ):
         with pytest.raises(usersettings.SettingError):
@@ -399,6 +429,15 @@ def test_settings_get_put(api: TestClient, db: psycopg.Connection) -> None:
     assert api.get("/api/settings").json()["settings"]["home_house"] == 111
     assert api.put("/api/settings", content=b"[").status_code == 400
     assert api.get("/api/settings").json()["settings"]["risk_profile"] == "conservative"
+
+    chars = [
+        {"name": "Main", "house_id": 111, "professions": [{"id": 165, "skill": 250}]},
+        {"name": "Alt", "house_id": 111, "professions": [{"id": 165, "skill": None}]},
+    ]
+    r = api.put("/api/settings", json={"characters": chars})
+    assert r.status_code == 200 and r.json()["settings"]["characters"] == chars
+    assert r.json()["professions"] == [{"id": 165, "skill": 250}]
+    assert api.get("/api/settings").json()["professions"] == [{"id": 165, "skill": 250}]
 
 
 @pytest.mark.db

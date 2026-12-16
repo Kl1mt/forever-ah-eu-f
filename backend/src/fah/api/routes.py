@@ -204,13 +204,17 @@ def _read_settings(conn: psycopg.Connection, houses: tuple[int, ...]) -> dict[st
 @private.get("/settings")
 def get_settings(request: Request, conn: Conn) -> Response:
     houses_ = _state(request).settings.houses
+    settings = _read_settings(conn, houses_)
+    profs = conn.execute("SELECT profession_id, name FROM profession ORDER BY name").fetchall()
     return JSON(
         {
-            "settings": _read_settings(conn, houses_),
+            "settings": settings,
+            "professions": usersettings.professions_of(settings["characters"]),
             "defaults": usersettings.DEFAULTS,
             "options": {
                 "home_house": list(houses_),
                 "risk_profile": list(usersettings.RISK_PROFILES),
+                "professions": [{"id": r[0], "name": r[1]} for r in profs],
             },
         }
     )
@@ -234,7 +238,13 @@ async def put_settings(request: Request, conn: Conn) -> Response:
                 " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
                 (key, Jsonb(value)),
             )
-    return JSON({"settings": _read_settings(conn, houses_)})
+    settings = _read_settings(conn, houses_)
+    return JSON(
+        {
+            "settings": settings,
+            "professions": usersettings.professions_of(settings["characters"]),
+        }
+    )
 
 
 # ---------------------------------------------------------------- diagnostics, system

@@ -61,7 +61,11 @@ def test_job_writes_calc_and_opportunity(db: psycopg.Connection) -> None:
 def test_subcraft_with_profession(db: psycopg.Connection) -> None:
     migrate(db)
     seed_example(db, NOW)
-    setting(db, "professions", [{"id": 164, "skill": 300}])
+    setting(
+        db,
+        "characters",
+        [{"name": "A", "house_id": 111, "professions": [{"id": 164, "skill": 300}]}],
+    )
     craft_job.run_house(db, 111, NOW)
     d = db.execute("SELECT details FROM craft_calc WHERE recipe_id = %s", (RECIPE,)).fetchone()
     assert d is not None
@@ -83,7 +87,7 @@ def test_profession_filter_on_opportunities(db: psycopg.Connection) -> None:
     migrate(db)
     seed_example(db, NOW)
     setting(db, "min_profit", 500)
-    setting(db, "professions", [{"id": 171}])
+    setting(db, "characters", [{"name": "A", "house_id": 111, "professions": [{"id": 171}]}])
     detail = craft_job.run_house(db, 111, NOW)
     assert detail["emitted"] == 0
     assert detail["stops"]["reject: profession not set"] == 1

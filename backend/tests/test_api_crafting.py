@@ -67,7 +67,7 @@ def test_recipe_table(ctx: tuple[TestClient, psycopg.Connection]) -> None:
     assert d["rows"][0]["recipe_id"] == RECIPE  # by total profit
     assert [r["recipe_id"] for r in _get(c, "/api/crafting?profitable=true")["rows"]] == [RECIPE]
     assert _get(c, "/api/crafting?mine=true")["rows"] == []
-    setting(db, "professions", [{"id": 164}])
+    setting(db, "characters", [{"name": "A", "house_id": 111, "professions": [{"id": 164}]}])
     assert len(_get(c, "/api/crafting?mine=true")["rows"]) == 2
     assert len(_get(c, "/api/crafting?profession=171")["rows"]) == 0
     assert [r["recipe_id"] for r in _get(c, "/api/crafting?q=smelt")["rows"]] == [SUB_RECIPE]
@@ -113,3 +113,7 @@ def test_plan_lists_crafts(ctx: tuple[TestClient, psycopg.Connection]) -> None:
     assert d["totals"]["capital"] == 1950
     o = _get(c, "/api/opportunities?strategy=craft")
     assert o["counts"] == {"craft": 1} and o["rows"][0]["details"]["recipe"] == "Synthetic Blade"
+    shop = {s["item_id"]: s for s in o["rows"][0]["details"]["shopping"]}
+    assert shop[R1]["name"] == "Synthetic Ore" and shop[R1]["sku_id"] is not None
+    assert shop[R2]["name"] == "Synthetic Flux" and shop[R2]["source"] == "vendor"
+    assert d["crafts"][0]["details"]["shopping"][0]["name"] is not None

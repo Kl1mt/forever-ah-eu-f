@@ -16,6 +16,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from fah.api.usersettings import professions_of
 from fah.db.jobs import job
 from fah.strategy import crafting as cr
 from fah.strategy.generate import load_houses, load_settings, load_stats, newest_snapshot
@@ -33,14 +34,10 @@ class CraftSettings:
 def load_craft_settings(conn: psycopg.Connection) -> CraftSettings:
     rows: dict[str, Any] = dict(
         conn.execute(
-            "SELECT key, value FROM setting WHERE key IN ('professions', 'allow_subcraft')"
+            "SELECT key, value FROM setting WHERE key IN ('characters', 'allow_subcraft')"
         ).fetchall()
     )
-    profs: dict[int, int | None] = {}
-    for p in rows.get("professions") or []:
-        if isinstance(p, dict) and isinstance(p.get("id"), int):
-            skill = p.get("skill")
-            profs[int(p["id"])] = int(skill) if isinstance(skill, int) else None
+    profs = {p["id"]: p["skill"] for p in professions_of(rows.get("characters"))}
     return CraftSettings(profs, bool(rows.get("allow_subcraft", True)))
 
 

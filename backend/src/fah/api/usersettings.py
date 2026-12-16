@@ -18,10 +18,14 @@ DEFAULTS: dict[str, Any] = {
     "budget": 0,
     "risk_profile": "balanced",
     "time_zone": "Europe/Berlin",
-    "professions": [],  # [{"id": profession_id, "skill": 1..300 or null}] (P09)
+    # [{"name", "house_id", "professions": [{"id": profession_id, "skill": 1..300 or null}]}]
+    # (P09); the crafting job uses the union of their professions (`professions_of`)
+    "characters": [],
     "allow_subcraft": True,  # make reagents from sub-recipes when cheaper (spec 08)
 }
 MAX_SKILL = 300
+MAX_CHARACTERS = 50
+MAX_NAME = 40
 
 
 class SettingError(ValueError):
@@ -46,8 +50,8 @@ def validate_value(key: str, value: Any, houses: tuple[int, ...]) -> Any:
         if value not in RISK_PROFILES:
             raise SettingError(f"risk_profile must be one of {', '.join(RISK_PROFILES)}")
         return value
-    if key == "professions":
-        return _professions(value)
+    if key == "characters":
+        return _characters(value, houses)
     if key == "allow_subcraft":
         if not isinstance(value, bool):
             raise SettingError("allow_subcraft must be true or false")
@@ -61,6 +65,48 @@ def validate_value(key: str, value: Any, houses: tuple[int, ...]) -> Any:
             raise SettingError(f"unknown time zone {value!r}") from exc
         return value
     raise SettingError(f"unknown setting {key!r}")  # pragma: no cover
+
+
+def _characters(value: Any, houses: tuple[int, ...]) -> list[dict[str, Any]]:
+    msg = (
+        "characters must be a list of {name, house_id, professions} with a name of 1 to"
+        f" {MAX_NAME} characters, unique, and house_id one of {', '.join(map(str, houses))}"
+    )
+    if not isinstance(value, list) or len(value) > MAX_CHARACTERS:
+        raise SettingError(msg)
+    out: list[dict[str, Any]] = []
+    names: set[str] = set()
+    for c in value:
+        if not isinstance(c, dict) or set(c) - {"name", "house_id", "professions"}:
+            raise SettingError(msg)
+        name, house = c.get("name"), c.get("house_id")
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= MAX_NAME:
+            raise SettingError(msg)
+        name = name.strip()
+        if name.casefold() in names:
+            raise SettingError(msg)
+        names.add(name.casefold())
+        if not isinstance(house, int) or isinstance(house, bool) or house not in houses:
+            raise SettingError(msg)
+        out.append(
+            {"name": name, "house_id": house, "professions": _professions(c.get("professions", []))}
+        )
+    return out
+
+
+def professions_of(characters: Any) -> list[dict[str, Any]]:
+    """The union of the characters' professions, the highest skill per profession (a
+    skill beats none)."""
+    best: dict[int, int | None] = {}
+    for c in characters if isinstance(characters, list) else []:
+        for p in c.get("professions") or [] if isinstance(c, dict) else []:
+            if not isinstance(p, dict) or not isinstance(p.get("id"), int):
+                continue
+            pid, skill = int(p["id"]), p.get("skill")
+            skill = skill if isinstance(skill, int) and not isinstance(skill, bool) else None
+            old = best.get(pid)
+            best[pid] = skill if old is None or (skill is not None and skill > old) else old
+    return [{"id": k, "skill": best[k]} for k in sorted(best)]
 
 
 def _professions(value: Any) -> list[dict[str, Any]]:
