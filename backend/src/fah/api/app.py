@@ -14,7 +14,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
 
-from fah.api import auth, market, routes
+from fah.api import analytics, auth, market, routes
 from fah.api.common import EXCEPTION_HANDLERS, JSON, error_response
 from fah.config import Settings
 
@@ -84,6 +84,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     )
     app.state.lockout = auth.Lockout()
     assert market.MAX_POINTS  # the P06 routes register on routes.private at import
+    assert analytics.WINDOW_HOURS  # and the P07 ones
     app.include_router(routes.public)
     app.include_router(routes.private)
 
