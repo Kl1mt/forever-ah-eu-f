@@ -62,6 +62,10 @@ def test_trades_positions_and_profit(pair: Two) -> None:
     pos = _get(a, "/api/positions")
     (p,) = pos["items"]
     assert (p["qty"], p["avg_cost"], p["cost_basis"]) == (5, 120, 600)
+    adv = p["advice"]  # sku 1 has statistics and a book in the P08 seed
+    assert adv["option"]["name"] in ("now", "fair", "peak", "vendor") and adv["reason"]
+    assert {o["name"] for o in adv["options"]} >= {"now", "vendor"}
+    assert "no_history" not in adv["flags"]
     assert pos["totals"]["cost_basis"] == 600
 
     pnl = _get(a, "/api/pnl?group=strategy&from=2026-12-01&to=2026-12-31")

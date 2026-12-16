@@ -23,6 +23,8 @@ from fah.api.common import JSON, ApiError, Page, page_params, paged, utc_now
 from fah.api.market import _st, _uid
 from fah.api.routes import Conn, private
 from fah.ledger import core, csvio, store
+from fah.strategy import advisor, generate
+from fah.strategy import strategies as st
 
 STRATEGIES = ("dip", "route", "vendor", "cycle", "craft")
 MAX_COPPER = 10**15
@@ -581,6 +583,98 @@ def wallet_now(conn: psycopg.Connection, uid: int, led: core.Ledger) -> dict[str
     }
 
 
+# -- sell advice (spec 07 section 5) ------------------------------------------------------
+
+ADVICE_TIERS = ("A", "B", "C", "D")  # advice for every sku with statistics
+
+
+def _advice_json(a: advisor.Advice) -> dict[str, Any]:
+    def opt(o: advisor.Option) -> dict[str, Any]:
+        return {
+            "name": o.name,
+            "price": o.price,
+            "net": o.net,
+            "value": o.value,
+            "duration": o.duration,
+            "q": o.q,
+            "expected_days": o.expected_days,
+            "wait_days": o.wait_days,
+            "horizon": o.horizon,
+        }
+
+    return {
+        "option": None if a.option is None else opt(a.option),
+        "options": [opt(o) for o in a.options],
+        "profit": a.profit,
+        "flags": list(a.flags),
+        "loss": a.loss,
+        "reason": a.reason,
+        **a.details,
+    }
+
+
+def _price_then(conn: psycopg.Connection, house: int, p: core.Position) -> int | None:
+    """The market median on the day the oldest lot was bought (or the last day before)."""
+    if p.first_ts is None:
+        return None
+    row = conn.execute(
+        "SELECT median_mkt FROM sku_day WHERE house_id = %s AND sku_id = %s"
+        " AND median_mkt IS NOT NULL AND day <= %s ORDER BY day DESC LIMIT 1",
+        (house, p.sku_id, core.realm_day(p.first_ts)),
+    ).fetchone()
+    return None if row is None else int(row[0])
+
+
+def advise_positions(
+    conn: psycopg.Connection, uid: int, opens: list[core.Position], vendor: dict[int, int | None]
+) -> dict[tuple[int, int], advisor.Advice]:
+    """Sell advice per open position, from the current book, statistics and forecast."""
+    settings = generate.load_settings(conn, uid)
+    houses = generate.load_houses(conn)
+    now = utc_now()
+    loader = replace(settings, tiers=ADVICE_TIERS)
+    out: dict[tuple[int, int], advisor.Advice] = {}
+    by_house: dict[int, list[core.Position]] = {}
+    for p in opens:
+        by_house.setdefault(p.house_id, []).append(p)
+    for h, ps in by_house.items():
+        if h not in houses:
+            continue
+        skus = sorted({p.sku_id for p in ps})
+        books = generate.load_books(conn, h, skus)
+        stats, cycles = generate.load_stats(conn, houses[h][0], loader, now, skus)
+        extra = {
+            int(s): (f, fl)
+            for s, f, fl in conn.execute(
+                "SELECT sku_id, forecast, flags->'forecast_skill' FROM sku_stats"
+                " WHERE house_id = %s AND sku_id = ANY(%s)",
+                (h, skus),
+            )
+        }
+        for p in ps:
+            cyc = cycles.get(p.sku_id)
+            window = None
+            if cyc is not None and cyc.tradable and cyc.sell_start is not None:
+                start = st.next_window_start(now, cyc.kind, cyc.sell_start)
+                window = max(0.0, (start - now).total_seconds() / 3600)
+            fc, skill = extra.get(p.sku_id, (None, None))
+            out[(h, p.sku_id)] = advisor.advise(
+                qty=p.qty,
+                cost_basis=p.cost_basis,
+                avg_cost=p.avg_cost,
+                house=houses[h][0],
+                book=books.get(p.sku_id, []),
+                stats=stats.get(p.sku_id),
+                vendor_sell=vendor.get(p.sku_id),
+                settings=settings,
+                forecast=fc,
+                skill=skill,
+                window_hours=window,
+                fv_then=_price_then(conn, h, p),
+            )
+    return out
+
+
 def positions_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
     led = core.replay(store.load_trades(conn, uid))
     opens = led.open_positions()
@@ -588,6 +682,9 @@ def positions_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
     keys = [(p.house_id, p.sku_id) for p in opens]
     prices = store.latest_prices(conn, keys)
     items = store.item_fields(conn, sorted({s for _, s in keys}))
+    advice = advise_positions(
+        conn, uid, opens, {s: (items.get(s) or {}).get("vendor_sell") for _, s in keys}
+    )
     rows = []
     liq_total = fair_total = cost_total = 0
     for p in opens:
@@ -611,6 +708,7 @@ def positions_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
                 "liquidation": v.liquidation,
                 "fair": v.fair,
                 "unrealized": None if v.liquidation is None else v.liquidation - p.cost_basis,
+                "advice": _advice_json(a) if (a := advice.get((p.house_id, p.sku_id))) else None,
             }
         )
     rows.sort(key=lambda r: -r["cost_basis"])
