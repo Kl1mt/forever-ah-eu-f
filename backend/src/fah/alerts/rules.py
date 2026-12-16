@@ -214,20 +214,24 @@ def conditions(rule: Rule, state: UserState) -> dict[str, Payload]:
                 continue
             if o.cons_profit < int(p["min_profit"]) or o.confidence < float(p["min_confidence"]):
                 continue
-            out[o.key] = {
-                **_item(o.buy_house, o.sku_id, o.item_id, o.name),
-                "strategy": o.strategy,
-                "sell_house": o.sell_house,
-                "qty": o.qty,
-                "limit": o.max_buy_price,
-                "sell_price": o.sell_price,
-                "cons_profit": o.cons_profit,
-                "confidence": round(o.confidence, 2),
-            }
+            out[o.key] = opp_payload(o)
         return out
     if rule.kind == "position":
         return _position_conditions(p, state.positions)
     raise ValueError(f"not a user rule kind: {rule.kind}")
+
+
+def opp_payload(o: Opp) -> Payload:
+    return {
+        **_item(o.buy_house, o.sku_id, o.item_id, o.name),
+        "strategy": o.strategy,
+        "sell_house": o.sell_house,
+        "qty": o.qty,
+        "limit": o.max_buy_price,
+        "sell_price": o.sell_price,
+        "cons_profit": o.cons_profit,
+        "confidence": round(o.confidence, 2),
+    }
 
 
 def gain_pct(pos: Position) -> float | None:

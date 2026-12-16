@@ -71,6 +71,8 @@ def test_upgrade_from_p09_keeps_everything(db: psycopg.Connection, tmp_path: Pat
 
     houses = (111, 114, 117)
     got = users.read_settings(db, 1, houses)
+    for key in usersettings.ALERT_KEYS:  # P11 keys: defaults
+        assert got.pop(key) == usersettings.DEFAULTS[key]
     assert got == {k: v for k, v in values.items() if k != "min_profit"}
     assert usersettings.validate_value("characters", got["characters"], houses) == CHARS
     left: dict[str, Any] = dict(db.execute("SELECT key, value FROM setting").fetchall())

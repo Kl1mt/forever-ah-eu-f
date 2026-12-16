@@ -23,7 +23,23 @@ DEFAULTS: dict[str, Any] = {
     "characters": [],
     "allow_subcraft": True,  # make reagents from sub-recipes when cheaper (spec 08)
     "cooldowns_ready": False,  # also sub-craft through cooldown recipes, up to their cap
+    # P11 alerts (spec 09 section 4); times are in the user's `time_zone`
+    "quiet_hours": None,  # {"start": "HH:MM", "end": "HH:MM"}: user rules wait
+    "briefing_times": ["18:00"],  # the daily plan message
+    "digest": False,  # one message of new opportunities after each home-house snapshot
+    "digest_min_profit": 10_000,  # copper (conservative profit)
+    "digest_min_confidence": 0.6,
+    "discord": True,  # my alerts also go to the shared Discord channel
 }
+ALERT_KEYS = (
+    "quiet_hours",
+    "briefing_times",
+    "digest",
+    "digest_min_profit",
+    "digest_min_confidence",
+    "discord",
+)
+MAX_BRIEFINGS = 4
 MAX_SKILL = 300
 MAX_CHARACTERS = 50
 MAX_NAME = 40
@@ -53,6 +69,8 @@ def validate_value(key: str, value: Any, houses: tuple[int, ...]) -> Any:
         return value
     if key == "characters":
         return _characters(value, houses)
+    if key in ALERT_KEYS:
+        return _alert_value(key, value)
     if key in ("allow_subcraft", "cooldowns_ready"):
         if not isinstance(value, bool):
             raise SettingError(f"{key} must be true or false")
@@ -93,6 +111,42 @@ def _characters(value: Any, houses: tuple[int, ...]) -> list[dict[str, Any]]:
             {"name": name, "house_id": house, "professions": _professions(c.get("professions", []))}
         )
     return out
+
+
+def _hhmm(value: Any) -> str:
+    if not isinstance(value, str) or len(value) != 5 or value[2] != ":":
+        raise SettingError("times must be HH:MM, e.g. 07:30")
+    try:
+        h, m = int(value[:2]), int(value[3:])
+    except ValueError as exc:
+        raise SettingError("times must be HH:MM, e.g. 07:30") from exc
+    if not (0 <= h < 24 and 0 <= m < 60):
+        raise SettingError("times must be HH:MM, e.g. 07:30")
+    return value
+
+
+def _alert_value(key: str, value: Any) -> Any:
+    if key in ("digest", "discord"):
+        if not isinstance(value, bool):
+            raise SettingError(f"{key} must be true or false")
+        return value
+    if key == "quiet_hours":
+        if value is None:
+            return None
+        if not isinstance(value, dict) or set(value) != {"start", "end"}:
+            raise SettingError("quiet_hours must be null or {start, end} as HH:MM")
+        return {"start": _hhmm(value["start"]), "end": _hhmm(value["end"])}
+    if key == "briefing_times":
+        if not isinstance(value, list) or len(value) > MAX_BRIEFINGS:
+            raise SettingError(f"briefing_times must be a list of up to {MAX_BRIEFINGS} HH:MM")
+        return sorted({_hhmm(v) for v in value})
+    if key == "digest_min_profit":
+        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= MAX_BUDGET:
+            raise SettingError("digest_min_profit must be an integer number of copper")
+        return value
+    if not isinstance(value, int | float) or isinstance(value, bool) or not 0 <= value <= 1:
+        raise SettingError("digest_min_confidence must be a number from 0 to 1")
+    return float(value)
 
 
 def professions_of(characters: Any) -> list[dict[str, Any]]:

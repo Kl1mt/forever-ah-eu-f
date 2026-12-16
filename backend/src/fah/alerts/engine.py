@@ -1,0 +1,589 @@
+"""Alert evaluation and delivery: the database side of `fah.alerts.rules`.
+
+Who runs what (spec 09 section 4, spec 10 section 5):
+- the worker, after each cycle that processed a new snapshot: user rules
+  (`run_user_rules`) and the new-snapshot digest (`run_digests`);
+- the api service, on its own five-minute timer (`fah.alerts.timer`): built-in rules
+  (`run_builtin`) and the daily briefing (`run_briefings`), so a stopped worker is still
+  reported;
+- both deliver waiting events to Discord afterwards (`deliver_pending`), one sender at a
+  time per event (row locks).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from fah.alerts import channels as ch
+from fah.alerts import rules as r
+from fah.analytics import stats as astats
+from fah.collector.maintenance import disk_use
+from fah.config import Settings
+from fah.db import users
+from fah.db.jobs import job
+
+log = logging.getLogger(__name__)
+
+KINDS_OF_STREAM = ("auctions", "commodities")
+MAX_ATTEMPTS = 5  # Discord deliveries tried per event (each with its own retries)
+BRIEFING_LATE = timedelta(hours=2)  # a briefing missed by more than this is skipped
+EVAL_KEY = "alerts_evaluated"  # `setting`: newest snapshot ts the user rules last saw
+
+
+# ---------------------------------------------------------------- rules and state
+
+
+def load_rules(conn: psycopg.Connection, *, builtin: bool) -> list[r.Rule]:
+    rows = conn.execute(
+        "SELECT rule_id, user_id, kind, params, enabled FROM alert_rule"
+        " WHERE (user_id IS NULL) = %s AND enabled ORDER BY rule_id",
+        (builtin,),
+    ).fetchall()
+    return [r.Rule(int(a), b, c, d or {}, bool(e)) for a, b, c, d, e in rows]
+
+
+def load_active(conn: psycopg.Connection, rule_ids: list[int]) -> dict[int, set[str]]:
+    out: dict[int, set[str]] = {i: set() for i in rule_ids}
+    for rid, subject in conn.execute(
+        "SELECT rule_id, subject FROM alert_state WHERE rule_id = ANY(%s)", (rule_ids,)
+    ):
+        out[int(rid)].add(subject)
+    return out
+
+
+def apply(
+    conn: psycopg.Connection,
+    rule: r.Rule,
+    fires: list[tuple[str, r.Payload]],
+    active: set[str],
+    *,
+    discord: bool,
+    now: datetime,
+) -> int:
+    """Store the rule's new active set and its events in one transaction."""
+    with conn.transaction():
+        conn.execute(
+            "DELETE FROM alert_state WHERE rule_id = %s AND NOT subject = ANY(%s)",
+            (rule.rule_id, sorted(active)),
+        )
+        for s in sorted(active):
+            conn.execute(
+                "INSERT INTO alert_state (rule_id, subject, since) VALUES (%s, %s, %s)"
+                " ON CONFLICT DO NOTHING",
+                (rule.rule_id, s, now),
+            )
+        for subject, payload in fires:
+            add_event(
+                conn,
+                rule.user_id,
+                rule.kind,
+                payload,
+                rule_id=rule.rule_id,
+                subject=subject,
+                discord=discord,
+                now=now,
+            )
+    return len(fires)
+
+
+def add_event(
+    conn: psycopg.Connection,
+    user_id: int | None,
+    kind: str,
+    payload: Mapping[str, Any],
+    *,
+    rule_id: int | None = None,
+    subject: str = "",
+    discord: bool,
+    now: datetime | None = None,
+) -> int | None:
+    """Insert one event; None when a briefing or digest for the subject exists already."""
+    row = conn.execute(
+        "INSERT INTO alert_event (user_id, rule_id, kind, subject, fired_at, payload, delivered)"
+        " VALUES (%s, %s, %s, %s, coalesce(%s, now()), %s, %s)"
+        " ON CONFLICT DO NOTHING RETURNING event_id",
+        (user_id, rule_id, kind, subject, now, Jsonb(dict(payload)), False if discord else None),
+    ).fetchone()
+    return None if row is None else int(row[0])
+
+
+# ---------------------------------------------------------------- user state
+
+
+@dataclass(frozen=True, slots=True)
+class Prefs:
+    time_zone: str
+    quiet_hours: Mapping[str, str] | None
+    discord: bool
+
+
+def prefs(conn: psycopg.Connection, uid: int, houses: tuple[int, ...]) -> Prefs:
+    s = users.read_settings(conn, uid, houses)
+    return Prefs(s["time_zone"], s["quiet_hours"], bool(s["discord"]))
+
+
+def _name(row: Mapping[str, Any]) -> str:
+    name = str(row.get("name") or f"item {row.get('item_id')}")
+    return f"{name} {row['suffix_name']}" if row.get("suffix_name") else name
+
+
+def load_market(
+    conn: psycopg.Connection, keys: Iterable[tuple[int, int]]
+) -> dict[tuple[int, int], r.Market]:
+    keys = sorted(set(keys))
+    if not keys:
+        return {}
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            "SELECT k.house_id, k.sku_id, s.item_id, i.name, s.suffix_name, l.min_price,"
+            " l.mkt_price, st.z, st.flags->'insufficient' AS insufficient"
+            " FROM unnest(%s::int[], %s::int[]) AS k(house_id, sku_id)"
+            " JOIN sku s ON s.sku_id = k.sku_id JOIN item i ON i.item_id = s.item_id"
+            " LEFT JOIN sku_latest l ON l.house_id = k.house_id AND l.sku_id = k.sku_id"
+            " LEFT JOIN sku_stats st ON st.house_id = k.house_id AND st.sku_id = k.sku_id",
+            ([h for h, _ in keys], [s for _, s in keys]),
+        ).fetchall()
+    out = {}
+    for x in rows:
+        z = x["z"]
+        if isinstance(x["insufficient"], list) and "z" in x["insufficient"]:
+            z = None  # the statistic carries its own sufficiency flag
+        out[(int(x["house_id"]), int(x["sku_id"]))] = r.Market(
+            int(x["item_id"]),
+            _name(x),
+            x["min_price"],
+            x["mkt_price"],
+            None if z is None else float(z),
+        )
+    return out
+
+
+def load_opportunities(conn: psycopg.Connection, uid: int) -> tuple[r.Opp, ...]:
+    from fah.api.opportunities import row_key, user_advice  # late: heavy API module
+
+    out = []
+    for x in user_advice(conn, uid).rows:
+        key = ":".join("" if v is None else str(v) for v in row_key(x))
+        out.append(
+            r.Opp(
+                key,
+                x["strategy"],
+                int(x["item_id"]),
+                _name(x),
+                int(x["buy_house"]),
+                int(x["sell_house"]),
+                int(x["sku_id"]),
+                int(x["qty"]),
+                int(x["max_buy_price"]),
+                int(x["sell_price"]),
+                int(x["cons_profit"]),
+                float(x["confidence"]),
+            )
+        )
+    return tuple(out)
+
+
+def load_positions(conn: psycopg.Connection, uid: int) -> tuple[r.Position, ...]:
+    from fah.api.ledger import positions_body  # late: heavy API module
+
+    items = positions_body(conn, uid)["items"]
+    slopes = {
+        (int(h), int(s)): sl
+        for h, s, sl in conn.execute(
+            "SELECT house_id, sku_id, slope_7d FROM sku_stats"
+            " WHERE (house_id, sku_id) IN (SELECT * FROM unnest(%s::int[], %s::int[]))",
+            ([x["house_id"] for x in items], [x["sku_id"] for x in items]),
+        )
+    }
+    out = []
+    for x in items:
+        option = (x.get("advice") or {}).get("option") or {}
+        out.append(
+            r.Position(
+                int(x["house_id"]),
+                int(x["sku_id"]),
+                int(x.get("item_id") or 0),
+                _name(x),
+                int(x["qty"]),
+                int(x["cost_basis"]),
+                x["liquidation"],
+                astats.regime(slopes.get((x["house_id"], x["sku_id"]))),
+                option.get("price"),
+            )
+        )
+    return tuple(out)
+
+
+def user_state(conn: psycopg.Connection, uid: int, rules: list[r.Rule]) -> r.UserState:
+    """Only what the user's rules need: positions and opportunities are costly."""
+    keys = [
+        (int(x.params["house_id"]), int(x.params["sku_id"]))
+        for x in rules
+        if x.kind in ("price_below", "price_above", "z_below")
+    ]
+    kinds = {x.kind for x in rules}
+    return r.UserState(
+        market=load_market(conn, keys),
+        opportunities=load_opportunities(conn, uid) if "opportunity" in kinds else (),
+        positions=load_positions(conn, uid) if "position" in kinds else (),
+    )
+
+
+def newest_snapshot(conn: psycopg.Connection) -> datetime | None:
+    row = conn.execute("SELECT max(ts) FROM snapshot WHERE processed_at IS NOT NULL").fetchone()
+    return None if row is None else row[0]
+
+
+def _get_setting(conn: psycopg.Connection, key: str) -> Any:
+    row = conn.execute("SELECT value FROM setting WHERE key = %s", (key,)).fetchone()
+    return None if row is None else row[0]
+
+
+def _put_setting(conn: psycopg.Connection, key: str, value: Any) -> None:
+    conn.execute(
+        "INSERT INTO setting (key, value, updated_at) VALUES (%s, %s, now())"
+        " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+        (key, Jsonb(value)),
+    )
+
+
+def run_user_rules(
+    conn: psycopg.Connection, houses: tuple[int, ...], now: datetime, *, webhook: bool
+) -> dict[str, int]:
+    """Evaluate every enabled user rule once (worker, after a new snapshot)."""
+    rules = load_rules(conn, builtin=False)
+    active = load_active(conn, [x.rule_id for x in rules])
+    by_user: dict[int, list[r.Rule]] = {}
+    for x in rules:
+        by_user.setdefault(int(x.user_id or 0), []).append(x)
+    disabled = {int(u) for (u,) in conn.execute("SELECT user_id FROM app_user WHERE disabled")}
+    fired = held = failed = 0
+    for uid, urules in by_user.items():
+        if uid in disabled:
+            continue
+        try:
+            p = prefs(conn, uid, houses)
+            hold = r.in_quiet_hours(now, p.quiet_hours, p.time_zone)
+            state = user_state(conn, uid, urules)
+            for x in urules:
+                fires, new = r.step(r.conditions(x, state), active[x.rule_id], hold=hold)
+                fired += apply(conn, x, fires, new, discord=webhook and p.discord, now=now)
+            held += hold
+        except Exception:  # one user's broken state must not silence the others
+            failed += 1
+            log.exception("alert rules of user %d failed", uid)
+    return {
+        "rules": len(rules),
+        "users": len(by_user),
+        "fired": fired,
+        "held": held,
+        "failed": failed,
+    }
+
+
+# ---------------------------------------------------------------- built-in rules
+
+
+def system_state(conn: psycopg.Connection, settings: Settings, now: datetime) -> r.SystemState:
+    newest: dict[str, datetime | None] = {
+        f"{h}:{k}": None for h in settings.houses for k in KINDS_OF_STREAM
+    }
+    for h, k, ts in conn.execute(
+        "SELECT house_id, kind, max(ts) FROM snapshot WHERE house_id = ANY(%s)"
+        " AND processed_at IS NOT NULL GROUP BY house_id, kind",
+        (list(settings.houses),),
+    ):
+        newest[f"{h}:{k}"] = ts
+    drift = {}
+    for h, k, ts, err in conn.execute(
+        "SELECT DISTINCT ON (house_id, result->>'kind') house_id, result->>'kind',"
+        " (result->>'ts')::timestamptz, result->>'error' FROM diagnostic"
+        " WHERE name = 'schema_drift' ORDER BY house_id, result->>'kind', run_at DESC"
+    ):
+        last = newest.get(f"{h}:{k}")
+        if last is None or ts > last:  # not resolved by a later processed snapshot
+            drift[f"{h}:{k}"] = str(err)[:300]
+    failed = {
+        str(j): str(e or "")[:300]
+        for j, e in conn.execute(
+            "SELECT job, (array_agg(error ORDER BY started_at DESC))[1] FROM ("
+            "  SELECT job, status, error, started_at, row_number() OVER"
+            "   (PARTITION BY job ORDER BY started_at DESC) AS n FROM job_run"
+            "  WHERE status IN ('ok', 'failed')) t"
+            " WHERE n <= %s GROUP BY job HAVING bool_and(status = 'failed') AND count(*) = %s",
+            (r.JOB_FAILS, r.JOB_FAILS),
+        )
+    }
+    try:
+        pct = disk_use(settings.data_dir)["used_pct"]
+    except OSError:
+        pct = None
+    return r.SystemState(now, newest, pct, drift, failed)
+
+
+def run_builtin(
+    conn: psycopg.Connection, settings: Settings, now: datetime, *, webhook: bool
+) -> dict[str, int]:
+    """Evaluate the built-in rules (api timer). Quiet hours do not apply."""
+    rules = load_rules(conn, builtin=True)
+    active = load_active(conn, [x.rule_id for x in rules])
+    s = system_state(conn, settings, now)
+    fired = 0
+    for x in rules:
+        fires, new = r.step(r.builtin_conditions(x.kind, s), active[x.rule_id])
+        fired += apply(conn, x, fires, new, discord=webhook, now=now)
+    return {"rules": len(rules), "fired": fired}
+
+
+def active_builtin(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    """Built-in alerts whose condition held at the last evaluation (the banner)."""
+    return [
+        {"kind": k, "subject": s, "since": t}
+        for k, s, t in conn.execute(
+            "SELECT r.kind, a.subject, a.since FROM alert_state a JOIN alert_rule r USING"
+            " (rule_id) WHERE r.user_id IS NULL ORDER BY a.since, r.kind, a.subject"
+        )
+    ]
+
+
+# ---------------------------------------------------------------- briefing and digest
+
+
+def _active_users(conn: psycopg.Connection) -> list[int]:
+    """Enabled users seen within a week (the briefing and digest audience)."""
+    return [
+        int(u)
+        for (u,) in conn.execute(
+            "SELECT user_id FROM app_user WHERE NOT disabled"
+            " AND last_seen_at > now() - interval '7 days' ORDER BY user_id"
+        )
+    ]
+
+
+def due_briefing(now: datetime, times: Iterable[str], tz: str) -> datetime | None:
+    """The latest scheduled briefing time at or before `now` within `BRIEFING_LATE`."""
+    zone = ZoneInfo(tz)
+    local = now.astimezone(zone)
+    best = None
+    for t in times:
+        hm = r.parse_hhmm(t)
+        for d in (0, 1):
+            day = (local - timedelta(days=d)).date()
+            at = datetime.combine(day, hm, tzinfo=zone)
+            if at <= now and now - at <= BRIEFING_LATE and (best is None or at > best):
+                best = at
+    return best
+
+
+def briefing_text(username: str, plan: Mapping[str, Any], profit: int) -> str:
+    """The daily plan as one message (spec 09 Briefing): top five buys, crafts and
+    sells with limit prices, and yesterday's realized profit."""
+    out = [f"**Daily plan for {ch.escape(username)}**"]
+
+    def name(x: Mapping[str, Any]) -> str:
+        return ch.escape(_name(x))
+
+    sections: tuple[tuple[str, list[Any], Callable[[Any], str]], ...] = (
+        (
+            "Buy",
+            plan.get("buys") or [],
+            lambda x: (
+                f"{x['qty']} x {name(x)} at or below {ch.gold(x['max_buy_price'])},"
+                f" list at {ch.gold(x['sell_price'])}"
+            ),
+        ),
+        (
+            "Craft",
+            plan.get("crafts") or [],
+            lambda x: (
+                f"{x['qty']} x {name(x)}: reagents up to {ch.gold(x['buy_cost'])},"
+                f" list at {ch.gold(x['sell_price'])}"
+            ),
+        ),
+        (
+            "Sell",
+            plan.get("sells") or [],
+            lambda x: f"{x['qty']} x {name(x)}: list at {ch.gold(x['advice']['option']['price'])}",
+        ),
+    )
+    for title, rows, fmt in sections:
+        if rows:
+            out.append(f"__{title}__")
+            out += [f"- {fmt(x)}" for x in rows[:5]]
+            if len(rows) > 5:
+                out.append(f"- and {len(rows) - 5} more")
+    if plan.get("needs_budget"):
+        out.append("No budget set: no buys (Settings).")
+    elif len(out) == 1:
+        out.append("Nothing to buy, craft or sell right now.")
+    out.append(f"Realized profit yesterday: {ch.gold(profit)}")
+    return "\n".join(out)
+
+
+def run_briefings(
+    conn: psycopg.Connection, houses: tuple[int, ...], now: datetime, *, webhook: bool
+) -> int:
+    from fah.api.ledger import pnl_body  # late: heavy API modules
+    from fah.api.opportunities import build_plan
+    from fah.ledger.core import realm_day
+
+    sent = 0
+    for uid in _active_users(conn):
+        try:
+            s = users.read_settings(conn, uid, houses)
+            at = due_briefing(now, s["briefing_times"], s["time_zone"])
+            if at is None:
+                continue
+            subject = at.isoformat()
+            if conn.execute(
+                "SELECT 1 FROM alert_event WHERE user_id = %s AND kind = 'briefing'"
+                " AND subject = %s",
+                (uid, subject),
+            ).fetchone():
+                continue
+            user = users.get_user(conn, uid)
+            yesterday = realm_day(now) - timedelta(days=1)
+            profit = int(pnl_body(conn, uid, "day", yesterday, yesterday)["total"])
+            text = briefing_text(
+                user.username if user else str(uid), build_plan(conn, houses, uid), profit
+            )
+            if (
+                add_event(
+                    conn,
+                    uid,
+                    "briefing",
+                    {"text": text},
+                    subject=subject,
+                    discord=webhook and bool(s["discord"]),
+                    now=now,
+                )
+                is not None
+            ):
+                sent += 1
+        except Exception:
+            log.exception("briefing of user %d failed", uid)
+    return sent
+
+
+def run_digests(
+    conn: psycopg.Connection, houses: tuple[int, ...], now: datetime, *, webhook: bool
+) -> int:
+    """After a new snapshot of a user's home house: one message with the opportunities
+    above the user's digest thresholds that the previous digest did not list."""
+    sent = 0
+    for uid in _active_users(conn):
+        try:
+            s = users.read_settings(conn, uid, houses)
+            if not s["digest"]:
+                continue
+            row = conn.execute(
+                "SELECT max(ts) FROM snapshot WHERE house_id = %s AND processed_at IS NOT NULL",
+                (s["home_house"],),
+            ).fetchone()
+            snap = None if row is None else row[0]
+            if snap is None:
+                continue
+            last = conn.execute(
+                "SELECT subject, payload->'keys' FROM alert_event WHERE user_id = %s"
+                " AND kind = 'digest' ORDER BY fired_at DESC LIMIT 1",
+                (uid,),
+            ).fetchone()
+            if last is not None and last[0] == snap.isoformat():
+                continue
+            seen = set(last[1] or []) if last is not None else set()
+            opps = [
+                o
+                for o in load_opportunities(conn, uid)
+                if o.cons_profit >= int(s["digest_min_profit"])
+                and o.confidence >= float(s["digest_min_confidence"])
+            ]
+            new = [o for o in opps if o.key not in seen]
+            items = [r.opp_payload(o) for o in new[: ch.DIGEST_ITEMS]]
+            payload = {"items": items, "keys": sorted(o.key for o in opps), "n": len(new)}
+            # an empty digest is stored (it records the snapshot) but not sent
+            if add_event(
+                conn,
+                uid,
+                "digest",
+                payload,
+                subject=snap.isoformat(),
+                discord=webhook and bool(s["discord"]) and bool(new),
+                now=now,
+            ):
+                sent += bool(new)
+        except Exception:
+            log.exception("digest of user %d failed", uid)
+    return sent
+
+
+def after_snapshot(conn: psycopg.Connection, settings: Settings, now: datetime) -> dict[str, Any]:
+    """Worker hook, once per cycle: user rules and digests when a snapshot newer than the
+    last evaluation was processed, then delivery."""
+    newest = newest_snapshot(conn)
+    done = _get_setting(conn, EVAL_KEY)
+    out: dict[str, Any] = {}
+    webhook = bool(settings.discord_webhook_url)
+    if newest is not None and done != newest.isoformat():
+        with job(conn, "alerts") as jr:
+            out = run_user_rules(conn, settings.houses, now, webhook=webhook)
+            out["digests"] = run_digests(conn, settings.houses, now, webhook=webhook)
+            jr.detail = out
+        _put_setting(conn, EVAL_KEY, newest.isoformat())
+    if webhook:
+        out["delivered"] = deliver_pending(conn, channel_for(settings), settings)
+    return out
+
+
+# ---------------------------------------------------------------- delivery
+
+
+def channel_for(settings: Settings) -> ch.Channel:
+    return ch.DiscordChannel(settings.discord_webhook_url)
+
+
+def house_names(conn: psycopg.Connection) -> dict[int, str]:
+    return {int(h): str(n) for h, n in conn.execute("SELECT house_id, name FROM house")}
+
+
+def deliver_pending(
+    conn: psycopg.Connection, channel: ch.Channel, settings: Settings, limit: int = 50
+) -> int:
+    """Send waiting events, oldest first. Rows stay locked while they are sent, so the
+    worker and the api never send one twice. Returns the number delivered."""
+    houses = house_names(conn)
+    with conn.transaction():
+        rows = conn.execute(
+            "SELECT e.event_id, e.kind, e.payload, u.username FROM alert_event e"
+            " LEFT JOIN app_user u ON u.user_id = e.user_id"
+            " WHERE e.delivered = false AND e.attempts < %s ORDER BY e.event_id"
+            " LIMIT %s FOR UPDATE OF e SKIP LOCKED",
+            (MAX_ATTEMPTS, limit),
+        ).fetchall()
+        events = [ch.Event(int(i), k, p or {}, u) for i, k, p, u in rows]
+        if not events:
+            return 0
+        groups = [events] if len(events) > ch.BATCH_OVER else [[e] for e in events]
+        ok_ids: list[int] = []
+        bad_ids: list[int] = []
+        for g in groups:
+            msgs = ch.messages(g, settings.app_url, houses)
+            ok = all([channel.send(m) for m in msgs])
+            (ok_ids if ok else bad_ids).extend(e.event_id for e in g)
+        conn.execute(
+            "UPDATE alert_event SET delivered = true, sent_at = now(), attempts = attempts + 1"
+            " WHERE event_id = ANY(%s)",
+            (ok_ids,),
+        )
+        conn.execute(
+            "UPDATE alert_event SET attempts = attempts + 1 WHERE event_id = ANY(%s)", (bad_ids,)
+        )
+    return len(ok_ids)
