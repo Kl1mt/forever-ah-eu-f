@@ -84,7 +84,8 @@ Endpoints (each phase adds its own; names are fixed here):
 ## 2. Web app (`frontend/`)
 
 Dark theme, desktop first, usable on a phone. Shared components: gold amount
-(`12g 34s 56c`, coloured), item link with icon and quality colour, snapshot-age badge
+(`12g 34s 56c`, coloured), item link with icon and quality colour (on hover it will show the stored Wowhead
+tooltip, styled by our own CSS; spec 01 section 5, not built yet), snapshot-age badge
 (green under 75 minutes, amber at 75 minutes or more), confidence meter, "estimated" marker on every
 sales-derived number, "not enough history" placeholder.
 

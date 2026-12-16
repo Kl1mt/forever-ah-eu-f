@@ -154,6 +154,11 @@ Rules:
   suffix is `none` (the UI shows the plain name); a 404 or failure is retried after 7
   days, and meanwhile the UI shows `Name (#bonus)`. Rows with `source='manual'` (none
   yet) are never overwritten.
+- Tooltips (decided 2026-12-16, not built yet): the UI shows Wowhead's tooltip HTML,
+  fetched by the backend from the tooltip endpoint above and stored, for every item
+  (Blizzard-sourced items too, as an extra call) and once per bonus key (the `?bonus=`
+  tooltip already fetched for suffix names). The browser never loads Wowhead's
+  `tooltips.js` or calls Wowhead; the HTML is sanitised and styled with our own CSS.
 - Whether an item is a commodity is not metadata: it is observed (the item appears in the
   commodities stream) and stored in `item.is_commodity`.
 
