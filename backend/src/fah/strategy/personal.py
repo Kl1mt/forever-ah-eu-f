@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable, Set
 
-from fah.strategy.planner import EPS
+from fah.strategy.planner import EPS, Book
 from fah.strategy.settings import StrategySettings
 from fah.strategy.strategies import Opportunity
 
@@ -55,6 +55,19 @@ def size(
     if room < 1:
         return None
     return replan(o, room, settings)
+
+
+def take(book: Book, n: int) -> list[tuple[int, int]]:
+    """The book after `n` units were bought from its cheap end (other users' logged
+    purchases from the same snapshot, P10)."""
+    out: list[tuple[int, int]] = []
+    for price, qty in book:
+        if n >= qty:
+            n -= qty
+            continue
+        out.append((price, qty - n))
+        n = 0
+    return out
 
 
 def key(o: Opportunity, recipe_id: int | None = None) -> Key:

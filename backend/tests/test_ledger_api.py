@@ -248,3 +248,28 @@ def test_positions_count_against_the_cap_and_the_plan_lists_sells(pair: Two) -> 
     # holding the whole cap leaves no room: the dip is dropped
     _post(b, "/api/trades", _trade("buy", 40, 600))
     assert "dip" not in {r["strategy"] for r in _get(b, "/api/plan")["buys"]}
+
+
+def test_units_others_bought_leave_the_book_for_everyone(pair: Two) -> None:
+    """P09B decision (a): admin logs "I bought this" for part of a deal; bob's same deal
+    is re-planned on the book without those units, and gone when admin took them all."""
+    a, b, db = pair
+    _ = _get(b, "/api/opportunities?strategy=dip")
+    before = {r["sku_id"]: r for r in _["rows"]}
+    opp = db.execute(
+        "SELECT opp_id, qty, buy_cost FROM opportunity WHERE active AND sku_id = 1"
+        " AND strategy = 'dip' AND profile = 'balanced'"
+    ).fetchone()
+    assert opp is not None and before[1]["qty"] == opp[1] == 60
+    part = 10
+    _post(a, "/api/trades", _trade("buy", part, 600, opp_id=opp[0]))
+    mine = {r["sku_id"]: r for r in _get(a, "/api/opportunities?strategy=dip")["rows"]}
+    assert mine[1]["qty"] == opp[1] and "taken" not in mine[1]  # own purchases: not taken
+    after = {r["sku_id"]: r for r in _get(b, "/api/opportunities?strategy=dip")["rows"]}
+    # the book was 30 at 600, 30 at 700: 10 of the cheapest are gone
+    assert (after[1]["taken"], after[1]["qty"]) == (part, opp[1] - part)
+    assert after[1]["buy_cost"] == opp[2] - part * 600
+    rest = opp[1] - part + 1000
+    _post(a, "/api/trades", _trade("buy", rest, 1, opp_id=opp[0]))
+    gone = {r["sku_id"]: r for r in _get(b, "/api/opportunities?strategy=dip")["rows"]}
+    assert 1 not in gone

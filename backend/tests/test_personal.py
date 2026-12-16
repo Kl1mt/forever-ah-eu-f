@@ -155,3 +155,11 @@ def test_size_subtracts_the_position_cost() -> None:
     assert personal.size(o, s, rp, 30_000) is None  # no room left
     v = replace(o, strategy="vendor")
     assert personal.size(v, s, rp, 30_000) is v  # vendor flips have no cap
+
+
+def test_take_removes_units_from_the_cheap_end() -> None:
+    book = [(600, 30), (700, 30), (1000, 200)]
+    assert personal.take(book, 10) == [(600, 20), (700, 30), (1000, 200)]
+    assert personal.take(book, 30) == [(700, 30), (1000, 200)]
+    assert personal.take(book, 45) == [(700, 15), (1000, 200)]
+    assert personal.take(book, 999) == []

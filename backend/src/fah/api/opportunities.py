@@ -147,10 +147,27 @@ def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
         cands.append((r, o))
     cap = personal.position_cap(settings)
     held = position_costs(conn, uid)
+    taken = taken_by_others(conn, uid, {r["snapshot_ts"] for r, _ in cands})
+    rp.taken = {(h, s): n for (h, s, _), n in taken.items()}
+    gone = {
+        id(o): n
+        for r, o in cands
+        if o.strategy != "craft" and (n := taken.get((o.buy_house, o.sku_id, r["snapshot_ts"])))
+    }
     rp.prefetch(
-        [o for _, o in cands if cap is not None and o.buy_cost > cap - held.get(o.sku_id, 0)]
+        [
+            o
+            for _, o in cands
+            if id(o) in gone or (cap is not None and o.buy_cost > cap - held.get(o.sku_id, 0))
+        ]
     )
     for r, o in cands:
+        if id(o) in gone:
+            # others bought n units from this book since the snapshot: re-plan without them
+            left = rp.replan(o, None, settings)
+            if left is None:
+                continue
+            r, o = {**r, **_numbers(left), "taken": gone[id(o)]}, left
         sized = personal.size(o, settings, rp.replan, held.get(o.sku_id, 0))
         if sized is None:
             continue
@@ -160,6 +177,25 @@ def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
     picked.sort(key=lambda p: (-p[1].score, p[0]["opp_id"]))
     _name_shopping(conn, [r for r, _ in picked])
     return Advice(settings, [r for r, _ in picked], [o for _, o in picked], rp, held)
+
+
+def taken_by_others(
+    conn: psycopg.Connection, uid: int, snapshots: set[datetime]
+) -> dict[tuple[int, int, datetime], int]:
+    """Units other users logged as bought ("I bought this") from a flip of these
+    snapshots, per (buy house, sku, snapshot): they are gone from that book for everyone
+    until the next snapshot shows it (P10; P09B decision). Any flip strategy counts, since
+    the units leave the same book; craft purchases are not tracked per reagent."""
+    if not snapshots:
+        return {}
+    rows = conn.execute(
+        "SELECT o.buy_house, o.sku_id, o.snapshot_ts, sum(t.qty) FROM trade t"
+        " JOIN trade_advice ad USING (trade_id) JOIN opportunity o ON o.opp_id = ad.opp_id"
+        " WHERE t.user_id <> %s AND t.side = 'buy' AND o.strategy <> 'craft'"
+        " AND o.snapshot_ts = ANY(%s) GROUP BY 1, 2, 3",
+        (uid, sorted(snapshots)),
+    ).fetchall()
+    return {(int(h), int(s), ts): int(n) for h, s, ts, n in rows}
 
 
 def sell_list(conn: psycopg.Connection, uid: int) -> list[dict[str, Any]]:
