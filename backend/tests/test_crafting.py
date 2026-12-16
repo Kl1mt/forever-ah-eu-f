@@ -346,6 +346,18 @@ def test_cooldown_cap_examples() -> None:
     assert cr.cooldown_cap(342_000, 0, 2.0) == 1  # no character listed: one
 
 
+def test_able_characters_examples() -> None:
+    """Spec 08 section 2b: characters able to craft a recipe needing a skill."""
+    assert cr.able_characters(230, [300, 200]) == 1
+    assert cr.able_characters(230, [230]) == 1  # equal is enough
+    assert cr.able_characters(230, [200, 225]) == 0
+    assert cr.able_characters(230, [None, 200]) == 1  # skill not entered: assumed able
+    assert cr.able_characters(None, [150, 1]) == 2  # trainer recipe: skill unknown
+    assert cr.able_characters(230, []) == 0  # nobody has the profession
+    # Mooncloth (cooldown 342,000 s) with a 300 and a 200 tailor: one counts
+    assert cr.cooldown_cap(342_000, cr.able_characters(230, [300, 200]), 2.0) == 1
+
+
 def test_cooldown_subcraft_only_when_ready_and_within_cap() -> None:
     moon = cr.RecipeDef(50, 197, "Moon", 5, 1.0, 1.0, ((6, 2),), cooldown_s=342_000)
 

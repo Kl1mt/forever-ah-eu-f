@@ -143,3 +143,59 @@ def test_cooldown_recipes(db: psycopg.Connection) -> None:
         "SELECT best_qty, details->>'stop' FROM craft_calc WHERE recipe_id = %s", (RECIPE,)
     ).fetchone()
     assert row == (1, "cooldown")
+
+
+def recipe_item(db: psycopg.Connection, item_id: int, name: str, skill: int) -> None:
+    db.execute(
+        "INSERT INTO item (item_id, name, status, class_id, source, skill_profession_id,"
+        " skill_level) VALUES (%s, %s, 'ok', 9, 'blizzard', 164, %s)",
+        (item_id, name, skill),
+    )
+
+
+@pytest.mark.db
+def test_skill_check(db: psycopg.Connection) -> None:
+    """Spec 08 section 2b: sub-crafts and the cooldown cap count only characters with the
+    skill the recipe item names; an opportunity needs one able character."""
+    migrate(db)
+    seed_example(db, NOW)
+    recipe_item(db, 990101, "Plans: Smelt Synthetic Ore", 250)
+    recipe_item(db, 990102, "Plans: Smelt Synthetic Ore", 240)  # a second copy: lowest
+    recipe_item(db, 990103, "Plans: Synthetic Blade", 280)
+    assert db.execute(
+        "SELECT recipe_id, required_skill FROM recipe_skill ORDER BY recipe_id"
+    ).fetchall() == [(RECIPE, 280), (SUB_RECIPE, 240)]
+    recipes = {r.recipe_id: r for r in craft_job.load_recipes(db)}
+    assert recipes[SUB_RECIPE].required_skill == 240
+
+    def run(skills: list[int | None]) -> tuple[str, int]:
+        chars = [
+            {"name": f"C{i}", "house_id": 111, "professions": [{"id": 164, "skill": s}]}
+            for i, s in enumerate(skills)
+        ]
+        setting(db, "characters", chars)
+        craft_job.run_house(db, 111, NOW)
+        d = db.execute("SELECT details FROM craft_calc WHERE recipe_id = %s", (RECIPE,)).fetchone()
+        assert d is not None
+        n = db.execute(
+            "SELECT count(*) FROM opportunity WHERE active AND strategy = 'craft'"
+        ).fetchone()
+        assert n is not None
+        return str(d[0]["reagents"][0]["source"]), int(n[0])
+
+    assert run([300])[0] == "craft"
+    assert run([239])[0] == "ah"  # too low to smelt
+    assert run([240])[0] == "craft"
+    assert run([None])[0] == "craft"  # skill not entered
+    assert run([239, 260])[0] == "craft"  # the alt can
+    # the blade itself needs 280: with nobody at 280 no opportunity is emitted
+    setting(db, "min_profit", 500)
+    setting(db, "allow_subcraft", False)
+    assert run([300])[1] == 1
+    assert run([270])[1] == 0
+    detail = craft_job.run_house(db, 111, NOW)
+    assert detail["stops"]["reject: skill too low"] == 1
+    cs = craft_job.load_craft_settings(db)
+    assert cs.skills == {164: [270]}
+    assert cs.able_for(164, 280) is False and cs.able_for(164, None) is True
+    assert cs.able_for(197, 1) is None

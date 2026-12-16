@@ -188,3 +188,55 @@ def test_load_stores_and_queues(db: psycopg.Connection, tmp_path: Path) -> None:
     assert rl.recipes_due(db)
     db.execute("INSERT INTO job_run (job, finished_at, status) VALUES ('recipes', now(), 'ok')")
     assert not rl.recipes_due(db)
+
+
+def test_class_items_pages_by_id() -> None:
+    """The search caps at 1000 results with one page, so it is paged by id."""
+    body = fixture("search_item_class9")
+    assert body["resultCountCapped"] is True and body["pageCount"] == 1
+    first = body["results"][0]["data"]
+    assert first["item_class"]["id"] == 9 and "preview_item" not in first
+
+    all_ids = list(range(1, 2501))
+    calls: list[int] = []
+
+    def search(after: int) -> list[dict[str, Any]]:
+        calls.append(after)
+        page = [i for i in all_ids if i > after][: rl.SEARCH_PAGE]
+        return [{"id": i, "name": {"en_US": f"Pattern: R{i}"}} for i in page]
+
+    items = rl.class_items(search)
+    assert [i for i, _ in items] == all_ids and calls == [0, 1000, 2000]
+
+
+def test_match_recipe_items() -> None:
+    items = [
+        (14526, "Pattern: Mooncloth"),
+        (14527, "Pattern: Mooncloth Bag"),
+        (7, "Formula: Enchant Bracer - Minor Health"),
+        (8, "Mooncloth"),
+        (9, "Plans: Golden Scale Coif"),
+        (10, "Plans: Golden Scale Coif"),
+    ]
+    names = {"Mooncloth", "Enchant Bracer - Minor Health", "Golden Scale Coif"}
+    assert rl.match_recipe_items(items, names) == [7, 9, 10, 14526]
+
+
+@pytest.mark.db
+def test_load_queues_recipe_items(db: psycopg.Connection, tmp_path: Path) -> None:
+    migrate(db)
+    api = fake_api()
+    ov = tmp_path / "o.yaml"
+    ov.write_text("recipes: {}\n")
+
+    def search(after: int) -> list[dict[str, Any]]:
+        docs = [
+            {"id": 7975, "name": {"en_US": "Plans: Rough Sharpening Stone"}},
+            {"id": 7976, "name": {"en_US": "Plans: Something Else"}},
+        ]
+        return [d for d in docs if d["id"] > after]
+
+    out = rl.load(db, api.get, ov, search=search)
+    assert out["recipe_items_queued"] == 1
+    assert db.execute("SELECT status FROM item WHERE item_id = 7975").fetchone() == ("pending",)
+    assert db.execute("SELECT 1 FROM item WHERE item_id = 7976").fetchone() is None

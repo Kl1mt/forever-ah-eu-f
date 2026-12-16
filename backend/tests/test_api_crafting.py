@@ -148,3 +148,23 @@ def test_settings_save_recalculates(ctx: tuple[TestClient, psycopg.Connection]) 
     r = c.put("/api/settings", json={"allow_subcraft": False})
     assert r.json()["recalculated"] is True and r1_source() == "ah"
     assert c.put("/api/settings", json={"budget": 5}).json()["recalculated"] is False
+
+
+def test_skill_on_table_and_detail(ctx: tuple[TestClient, psycopg.Connection]) -> None:
+    """Spec 08 section 2b: `required_skill` and `able` on rows; `mine` drops recipes no
+    character has the skill for."""
+    c, db = ctx
+    db.execute(
+        "INSERT INTO item (item_id, name, status, class_id, source, skill_profession_id,"
+        " skill_level) VALUES (990201, 'Plans: Synthetic Blade', 'ok', 9, 'blizzard', 164, 280)"
+    )
+    rows = {r["recipe_id"]: r for r in _get(c, "/api/crafting")["rows"]}
+    assert rows[RECIPE]["required_skill"] == 280 and rows[RECIPE]["able"] is None
+    assert rows[SUB_RECIPE]["required_skill"] is None
+    smith = {"name": "A", "house_id": 111, "professions": [{"id": 164, "skill": 270}]}
+    setting(db, "characters", [smith])
+    rows = {r["recipe_id"]: r for r in _get(c, "/api/crafting")["rows"]}
+    assert rows[RECIPE]["able"] is False and rows[SUB_RECIPE]["able"] is True
+    assert [r["recipe_id"] for r in _get(c, "/api/crafting?mine=true")["rows"]] == [SUB_RECIPE]
+    d = _get(c, f"/api/recipes/{RECIPE}")
+    assert d["recipe"]["required_skill"] == 280 and d["able"] is False and d["mine"] is True

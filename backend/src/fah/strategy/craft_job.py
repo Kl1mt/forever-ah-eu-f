@@ -36,7 +36,20 @@ class CraftSettings:
     professions: dict[int, int | None] = field(default_factory=dict)  # id -> skill or None
     allow_subcraft: bool = True
     cooldowns_ready: bool = False  # sub-craft through cooldown recipes (up to their cap)
-    characters: dict[int, int] = field(default_factory=dict)  # profession -> characters
+    # profession -> the skill of each character with it (None: not entered)
+    skills: dict[int, list[int | None]] = field(default_factory=dict)
+
+    def able(self, r: cr.RecipeDef) -> int:
+        """Characters able to craft `r` (spec 08 section 2b)."""
+        return cr.able_characters(r.required_skill, self.skills.get(r.profession_id, []))
+
+    def able_for(self, profession_id: int, required: int | None) -> bool | None:
+        """Can a character craft a recipe needing `required`? None: no character has
+        the profession."""
+        skills = self.skills.get(profession_id)
+        if not skills:
+            return None
+        return cr.able_characters(required, skills) > 0
 
 
 def load_craft_settings(conn: psycopg.Connection) -> CraftSettings:
@@ -48,15 +61,22 @@ def load_craft_settings(conn: psycopg.Connection) -> CraftSettings:
     )
     chars = rows.get("characters")
     profs = {p["id"]: p["skill"] for p in professions_of(chars)}
-    count: Counter[int] = Counter()
+    skills: dict[int, list[int | None]] = {}
     for c in chars if isinstance(chars, list) else []:
-        ids = {p.get("id") for p in c.get("professions") or [] if isinstance(p, dict)}
-        count.update(i for i in ids if isinstance(i, int))
+        best: dict[int, int | None] = {}
+        for p in c.get("professions") or []:
+            if not isinstance(p, dict) or not isinstance(p.get("id"), int):
+                continue
+            s = p.get("skill") if isinstance(p.get("skill"), int) else None
+            old = best.get(p["id"])
+            best[p["id"]] = s if old is None else (old if s is None else max(old, s))
+        for pid, s in best.items():
+            skills.setdefault(pid, []).append(s)
     return CraftSettings(
         profs,
         bool(rows.get("allow_subcraft", True)),
         rows.get("cooldowns_ready") is True,
-        dict(count),
+        skills,
     )
 
 
@@ -77,10 +97,13 @@ def load_recipes(conn: psycopg.Connection) -> list[cr.RecipeDef]:
             reagents=tuple(reagents.get(int(rid), ())),
             cooldown_s=cd,
             flags=tuple(flags or ()),
+            required_skill=req,
         )
-        for rid, pid, name, prod, lo, hi, cd, flags in conn.execute(
-            "SELECT recipe_id, profession_id, name, crafted_item_id, yield_min, yield_max,"
-            " cooldown_s, flags FROM recipe WHERE status = 'ok' ORDER BY recipe_id"
+        for rid, pid, name, prod, lo, hi, cd, flags, req in conn.execute(
+            "SELECT r.recipe_id, r.profession_id, r.name, r.crafted_item_id, r.yield_min,"
+            " r.yield_max, r.cooldown_s, r.flags, s.required_skill"
+            " FROM recipe r LEFT JOIN recipe_skill s USING (recipe_id)"
+            " WHERE r.status = 'ok' ORDER BY r.recipe_id"
         ).fetchall()
     ]
 
@@ -179,13 +202,11 @@ def calculate(
     """Pure: every recipe on one house."""
     makers: dict[int, list[cr.RecipeDef]] = {}
     for r in recipes:
-        if r.profession_id in cs.professions:
+        if r.profession_id in cs.professions and cs.able(r) > 0:
             makers.setdefault(r.product, []).append(r)
 
     def cap(r: cr.RecipeDef) -> int | None:
-        return cr.cooldown_cap(
-            r.cooldown_s, cs.characters.get(r.profession_id, 1), settings.horizon_days
-        )
+        return cr.cooldown_cap(r.cooldown_s, cs.able(r), settings.horizon_days)
 
     limits: dict[int, int] = {}
     if cs.cooldowns_ready:
@@ -243,6 +264,9 @@ def calculate(
             continue
         if cs.professions and r.profession_id not in cs.professions:
             counts["reject: profession not set"] += 1
+            continue
+        if cs.professions and cs.able(r) == 0:
+            counts["reject: skill too low"] += 1
             continue
         opps.append((opp, calc.details))
     return Result(calcs, opps, counts)

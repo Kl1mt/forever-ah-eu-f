@@ -30,6 +30,13 @@ OVERRIDES_PATH = Path(__file__).with_name("recipe_overrides.yaml")
 SERVICE_PREFIXES = ("Enchant ", "Tinker: ")
 
 Fetch = Callable[[str], Any]  # path -> JSON document or None (404)
+# after_id -> item search results (`data` documents) with id > after_id, ordered by id
+SearchPage = Callable[[int], list[dict[str, Any]]]
+
+RECIPE_ITEM_CLASS = 9
+# The item search returns at most this many results per query and no further pages
+# (`resultCountCapped`), so it is paged by id instead (P09 finding).
+SEARCH_PAGE = 1000
 
 
 class RecipeLoadError(ValueError):
@@ -232,9 +239,12 @@ def load(
     conn: psycopg.Connection,
     fetch: Fetch,
     overrides_path: Path = OVERRIDES_PATH,
+    search: SearchPage | None = None,
 ) -> dict[str, Any]:
     """Walk the API, apply the overrides and replace `profession`, `recipe` and
-    `recipe_reagent` in one transaction. Returns counts."""
+    `recipe_reagent` in one transaction. With `search`, also queue every recipe item
+    (`<Prefix>: <recipe name>`) for metadata: its document holds the skill the recipe
+    needs (spec 08 section 2b). Returns counts."""
     overrides = parse_overrides(overrides_path.read_text()) if overrides_path.exists() else {}
     faction = home_faction(conn)
     names = items_by_name(conn)
@@ -254,6 +264,10 @@ def load(
             doc, profession_id=pid, tier=tier, category=cat, faction=faction, items_by_name=names
         )
         recipes[rid] = apply_override(r, overrides.get(rid))
+    recipe_items = 0
+    if search is not None:
+        wanted = {r.name for r in recipes.values()}
+        recipe_items = queue_items(conn, match_recipe_items(class_items(search), wanted))
     unknown = set(overrides) - set(recipes)
     if unknown:
         log.warning("overrides for unknown recipes: %s", sorted(unknown))
@@ -267,7 +281,62 @@ def load(
         "status": by_status,
         "overrides": sum(1 for r in recipes.values() if r.source == "override"),
         "recipe_calls": calls,
+        "recipe_items_queued": recipe_items,
     }
+
+
+def class_items(search: SearchPage) -> list[tuple[int, str]]:
+    """`(item id, English name)` of every recipe-class item, paged by id."""
+    out: list[tuple[int, str]] = []
+    after = 0
+    while True:
+        docs = search(after)
+        for d in docs:
+            name, _ = _name(d.get("name"))
+            if isinstance(d.get("id"), int) and name:
+                out.append((int(d["id"]), name))
+        ids = [d["id"] for d in docs if isinstance(d.get("id"), int)]
+        if len(docs) < SEARCH_PAGE or not ids or max(ids) <= after:
+            return out
+        after = max(ids)
+
+
+def match_recipe_items(items: Iterable[tuple[int, str]], recipe_names: set[str]) -> list[int]:
+    """Ids of the items named `<Prefix>: <recipe name>` for a known recipe name (pure)."""
+    out = []
+    for item_id, name in items:
+        _, sep, rest = name.partition(": ")
+        if sep and rest in recipe_names:
+            out.append(item_id)
+    return sorted(set(out))
+
+
+def queue_items(conn: psycopg.Connection, item_ids: list[int]) -> int:
+    """Add items the metadata job has not seen yet (status `pending`). Returns how many."""
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO item (item_id) VALUES (%s) ON CONFLICT DO NOTHING",
+            [(i,) for i in item_ids],
+        )
+        return max(cur.rowcount, 0)
+
+
+def blizzard_class_search(get: Callable[[dict[str, str]], Any]) -> SearchPage:
+    """`SearchPage` over `GET /data/wow/search/item` for the recipe class; `get(params)`
+    returns the parsed body (fixture `search_item_class9.json`)."""
+
+    def page(after: int) -> list[dict[str, Any]]:
+        body = get(
+            {
+                "item_class.id": str(RECIPE_ITEM_CLASS),
+                "id": f"({after},]",
+                "orderby": "id",
+                "_pageSize": str(SEARCH_PAGE),
+            }
+        )
+        return [x["data"] for x in (body or {}).get("results", []) if "data" in x]
+
+    return page
 
 
 def store(conn: psycopg.Connection, professions: dict[int, str], recipes: list[Recipe]) -> None:

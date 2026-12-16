@@ -36,6 +36,7 @@ class RecipeDef:
     reagents: tuple[tuple[int, int], ...]  # (item_id, qty per craft)
     cooldown_s: int | None = None
     flags: tuple[str, ...] = ()
+    required_skill: int | None = None  # from the recipe item; None when unknown
 
     @property
     def expected_yield(self) -> float:
@@ -161,6 +162,13 @@ class Cost:
     @property
     def complete(self) -> bool:
         return self.cost is not None
+
+
+def able_characters(required: int | None, skills: Sequence[int | None]) -> int:
+    """Characters able to craft a recipe: `skills` holds the skill of each character with
+    the recipe's profession. An unknown skill on either side counts as able (spec 08
+    section 2b)."""
+    return sum(1 for s in skills if required is None or s is None or s >= required)
 
 
 def cooldown_cap(cooldown_s: int | None, characters: int, horizon_days: float) -> int | None:

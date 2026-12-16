@@ -36,7 +36,9 @@ def test_expected_fixtures_present() -> None:
         "profession_index.json",
     ):
         assert required in names
-    assert sum(n.startswith("item_") for n in names) == 4  # 3 from P01, item_3041 from P03
+    # 3 from P01, item_3041 from P03, item_14526 (a recipe item's skill) from P09
+    assert sum(n.startswith("item_") for n in names) == 5
+    assert "search_item_class9.json" in names
     # P03: a commodity, a weapon, all three coins, no sell price, a recipe, a 404, a suffix
     assert sum(n.startswith("wowhead_") for n in names) == 7
     assert any(n.startswith("item_") and n.endswith("_404.json") for n in names)

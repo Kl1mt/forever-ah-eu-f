@@ -1,0 +1,211 @@
+{
+ "page": 1,
+ "pageSize": 1000,
+ "maxPageSize": 1000,
+ "pageCount": 1,
+ "resultCountCapped": true,
+ "results": [
+  {
+   "key": {
+    "href": "https://eu.api.blizzard.com/data/wow/item/728?namespace=static-1.60.1_70399-forever-eu"
+   },
+   "data": {
+    "level": 15,
+    "required_level": 0,
+    "sell_price": 50,
+    "item_subclass": {
+     "name": {
+      "it_IT": "Cucina",
+      "ru_RU": "Кулинария",
+      "en_GB": "Cooking",
+      "zh_TW": "烹飪",
+      "ko_KR": "요리",
+      "en_US": "Cooking",
+      "es_MX": "Cocina",
+      "pt_BR": "Culinária",
+      "es_ES": "Cocina",
+      "zh_CN": "烹饪",
+      "fr_FR": "Cuisine",
+      "de_DE": "Kochkunst"
+     },
+     "id": 5
+    },
+    "is_equippable": false,
+    "purchase_quantity": 1,
+    "media": {
+     "id": 728
+    },
+    "item_class": {
+     "name": {
+      "it_IT": "Ricette",
+      "ru_RU": "Рецепты",
+      "en_GB": "Recipe",
+      "zh_TW": "配方",
+      "ko_KR": "제조법",
+      "en_US": "Recipe",
+      "es_MX": "Receta",
+      "pt_BR": "Receita",
+      "es_ES": "Receta",
+      "zh_CN": "配方",
+      "fr_FR": "Recette",
+      "de_DE": "Rezept"
+     },
+     "id": 9
+    },
+    "quality": {
+     "name": {
+      "it_IT": "Comune",
+      "ru_RU": "Обычное",
+      "en_GB": "Common",
+      "zh_TW": "普通",
+      "ko_KR": "일반",
+      "en_US": "Common",
+      "es_MX": "Común",
+      "pt_BR": "Comum",
+      "es_ES": "Común",
+      "zh_CN": "普通",
+      "fr_FR": "Commun",
+      "de_DE": "Verbreitet"
+     },
+     "type": "COMMON"
+    },
+    "max_count": 0,
+    "is_stackable": false,
+    "name": {
+     "it_IT": "Ricetta: Stufato delle Marche Occidentali",
+     "ru_RU": "Рецепт: похлебка Западного Края",
+     "en_GB": "Recipe: Westfall Stew",
+     "zh_TW": "食譜：雜味燉肉",
+     "ko_KR": "조리법: 서부정통 스튜",
+     "en_US": "Recipe: Westfall Stew",
+     "es_MX": "Receta: estofado de los Páramos de Poniente",
+     "pt_BR": "Receita: Ensopado de Cerro Oeste",
+     "es_ES": "Receta: estofado de Páramos de Poniente",
+     "zh_CN": "食谱：杂味炖肉",
+     "fr_FR": "Recette : Ragoût de la marche de l'Ouest",
+     "de_DE": "Rezept: Westfall-Eintopf"
+    },
+    "purchase_price": 200,
+    "id": 728,
+    "inventory_type": {
+     "name": {
+      "it_IT": "Non equipaggiabile",
+      "ru_RU": "Неэкипируемое",
+      "en_GB": "Non-equippable",
+      "zh_TW": "無法裝備",
+      "ko_KR": "착용 불가",
+      "en_US": "Non-equippable",
+      "es_MX": "No equipable",
+      "pt_BR": "Não equipável",
+      "es_ES": "No se puede equipar",
+      "zh_CN": "无法装备",
+      "fr_FR": "Objet hors équipement",
+      "de_DE": "Nicht anlegbar"
+     },
+     "type": "NON_EQUIP"
+    }
+   }
+  },
+  {
+   "key": {
+    "href": "https://eu.api.blizzard.com/data/wow/item/1164?namespace=static-1.60.1_70399-forever-eu"
+   },
+   "data": {
+    "level": 1,
+    "required_level": 0,
+    "sell_price": 0,
+    "item_subclass": {
+     "name": {
+      "it_IT": "Libro",
+      "ru_RU": "Книга",
+      "en_GB": "Book",
+      "zh_TW": "書籍",
+      "ko_KR": "책",
+      "en_US": "Book",
+      "es_MX": "Libro",
+      "pt_BR": "Livro",
+      "es_ES": "Libro",
+      "zh_CN": "书籍",
+      "fr_FR": "Livre",
+      "de_DE": "Buch"
+     },
+     "id": 0
+    },
+    "is_equippable": false,
+    "purchase_quantity": 1,
+    "media": {
+     "id": 1164
+    },
+    "item_class": {
+     "name": {
+      "it_IT": "Ricette",
+      "ru_RU": "Рецепты",
+      "en_GB": "Recipe",
+      "zh_TW": "配方",
+      "ko_KR": "제조법",
+      "en_US": "Recipe",
+      "es_MX": "Receta",
+      "pt_BR": "Receita",
+      "es_ES": "Receta",
+      "zh_CN": "配方",
+      "fr_FR": "Recette",
+      "de_DE": "Rezept"
+     },
+     "id": 9
+    },
+    "quality": {
+     "name": {
+      "it_IT": "Comune",
+      "ru_RU": "Обычное",
+      "en_GB": "Common",
+      "zh_TW": "普通",
+      "ko_KR": "일반",
+      "en_US": "Common",
+      "es_MX": "Común",
+      "pt_BR": "Comum",
+      "es_ES": "Común",
+      "zh_CN": "普通",
+      "fr_FR": "Commun",
+      "de_DE": "Verbreitet"
+     },
+     "type": "COMMON"
+    },
+    "max_count": 0,
+    "is_stackable": false,
+    "name": {
+     "it_IT": "Tomo di Sam",
+     "ru_RU": "Фолиант Сэма",
+     "en_GB": "Sam's Tome",
+     "zh_TW": "山姆的卷冊",
+     "ko_KR": "샘의 일지",
+     "en_US": "Sam's Tome",
+     "es_MX": "Escrito de Sam",
+     "pt_BR": "Tomo de Sam",
+     "es_ES": "Escrito de Sam",
+     "zh_CN": "Sam's Tome",
+     "fr_FR": "Tome de Sam",
+     "de_DE": "Sams Foliant"
+    },
+    "purchase_price": 0,
+    "id": 1164,
+    "inventory_type": {
+     "name": {
+      "it_IT": "Non equipaggiabile",
+      "ru_RU": "Неэкипируемое",
+      "en_GB": "Non-equippable",
+      "zh_TW": "無法裝備",
+      "ko_KR": "착용 불가",
+      "en_US": "Non-equippable",
+      "es_MX": "No equipable",
+      "pt_BR": "Não equipável",
+      "es_ES": "No se puede equipar",
+      "zh_CN": "无法装备",
+      "fr_FR": "Objet hors équipement",
+      "de_DE": "Nicht anlegbar"
+     },
+     "type": "NON_EQUIP"
+    }
+   }
+  }
+ ]
+}
