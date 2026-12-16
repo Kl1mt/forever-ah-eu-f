@@ -78,8 +78,9 @@ Each phase is one session. Kickoff prompt for every session:
 | P07 | Statistics, seasonality, forecast | P06, a week of data | deploy |
 | P08 | Fees, opportunity engine, Flips page | P07 | set budget and risk profile; deploy |
 | P09 | Recipes and crafting | P08 | tell it your professions; deploy |
-| P10 | Ledger, inventory, sell advisor | P08 | deploy; start logging trades |
-| P11 | Alerts, Discord, daily plan | P10 | create a Discord webhook; deploy |
+| P09B | Multiple users (accounts, per-user settings, characters, admin) | P09 | create the users; share the Tailscale machine |
+| P10 | Ledger, inventory, sell advisor | P09B | deploy; start logging trades |
+| P11 | Alerts, Discord, daily plan | P10 (per-user, after P09B) | create a Discord webhook; deploy |
 | P12 | Backtest and calibration | P11, three weeks of data | deploy |
 | P13 | Hardening, backups, security review | P12 | test a restore; deploy |
 | P14 | Optional: in-game companion addon | P10 | install the addon |
@@ -89,7 +90,8 @@ snapshot the collector stores, and nothing can recover the hours before it. P03 
 can follow at any pace. P07 gives real results after about a week of data and P12 after
 about three; both can be built earlier, but their acceptance checks on real data wait.
 
-**Order can flex.** P09, P10 and P11 are independent of each other once P08 is merged.
+**Order can flex.** P09, P10 and P11 are independent of each other once P08 is merged,
+except that P09B (added 2026-12-16) must come before P10 and P11: they store per-user data.
 
 **If a session runs long.** P02, P04 and P08 are the largest. A session that grows too
 big commits its work, writes a Resume note in STATUS.md and asks you to start a fresh one

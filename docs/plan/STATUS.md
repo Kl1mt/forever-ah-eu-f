@@ -19,6 +19,7 @@ Updated by every session. Newest notes at the top of each section.
   review waits for VPS history with tiers A to C, see hand-off)
 - [ ] P09 Recipes and crafting (in progress: backend done, tasks 1, 2, 4 to 7; see the
   Resume note)
+- [ ] P09B Multiple users (added 2026-12-16 at the user's request; before P10)
 - [ ] P10 Ledger, inventory, sell advisor
 - [ ] P11 Alerts, Discord, daily plan
 - [ ] P12 Backtest and calibration
@@ -87,9 +88,11 @@ Updated by every session. Newest notes at the top of each section.
   "Requires <Profession> (<skill>)", a possible later source).
 - **Several users (2026-12-16, P09):** the tool will be used by more people than the
   owner; each needs their own login, settings (home house, budget, risk profile, time
-  zone) and characters with professions. Not decided yet: when (proposed: a phase between
-  P09 and P10, before the ledger, which is per-user data), how many users, admin role,
-  and how they reach the app (access is Tailscale-only today). Today's code is
+  zone) and characters with professions. Answers: about 10 users now, maybe more; same
+  realm and faction now, may change (home house stays per user); one admin, the owner,
+  who alone sees the System pages and an admin panel; access via Tailscale sharing for
+  now, a real public domain later (P09B prepares for it, a later phase moves). Planned as
+  phase P09B between P09 and P10 (`docs/plan/phases/P09B-users.md`). Today's code is
   single-user: one password (`APP_PASSWORD_HASH`), one `setting` table, opportunities and
   craft calculations generated with one user's settings.
 - Budget and risk profile (2026-12-16, P08): the user has about 300 g; recommended and
@@ -267,7 +270,10 @@ what the next session must know, open problems.
   of task 11).**
   **Resume:** start a new session with "Continue phase P09". Done and pushed on branch
   `claude/p09-crafting`. Task 3 was closed later in this session (see
-  the vendor review below). Left: the user's professions (for the Settings page), task 8 Crafting page and recipe detail (`/crafting`, `/crafting/:id`: table with the
+  the vendor review below). Settings page (task 11): store characters, not a flat list: a
+  setting `characters` = `[{name, house_id, professions: [{id, skill}]}]` (the user's
+  three characters are in "User answers"), with the crafting job reading the union, so
+  P09B only moves it into per-user tables. Left: task 8 Crafting page and recipe detail (`/crafting`, `/crafting/:id`: table with the
   filters of spec 08 section 5, detail with reagent table and make-or-buy from
   `details.reagents[].options`, cost curve from `details.curve`, shopping list copy,
   cooldown marker, payback), task 9 Item page "Made by" / "Used in" (`GET
