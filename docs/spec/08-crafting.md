@@ -54,7 +54,7 @@ per cooldown.
 |---|---|---|
 | `ah` | `buy_cost(book, n)` (spec 03) | the book holds at least `n` units |
 | `vendor` | `n * vendor_item.price` | the item is in `vendor_item` |
-| `craft` | cost of `ceil(n / yield)` crafts of a recipe producing it | setting `allow_subcraft` is on, the user has the profession, depth <= 3, and the item is not already being resolved higher up (cycle guard) |
+| `craft` | cost of `ceil(n / yield)` crafts of a recipe producing it | setting `allow_subcraft` is on, the user has the profession, depth <= 3, the item is not already being resolved higher up (cycle guard), and for a recipe with a cooldown: setting `cooldowns_ready` is on and `ceil(n / yield) <= cooldown_cap` |
 
 Take the cheapest available source for the whole `n` (sources are not mixed in version 1);
 on equal cost vendor before auction house before craft. None available: the recipe is
@@ -67,7 +67,30 @@ recipe's own product counts as being resolved (a reagent is never made from the 
 union of the professions of the characters in the setting `characters` (spec 09), the
 highest skill each; with none set, no sub-crafts. Each `acquire` walks its book from the cheapest unit, so a reagent
 needed both directly and inside a sub-craft is costed twice from the bottom of the book
-(slightly optimistic; version 1).
+(slightly optimistic; version 1). The user's skill is not checked: the data has no required
+skill (only recipe items' tooltips carry one), so a sub-craft the character cannot make yet
+may be costed.
+
+**Cooldowns** (the user's choice, 2026-12-16). A recipe with `cooldown_s` can be crafted
+`cooldown_cap = max(1, c) * (1 + floor(HORIZON_DAYS * 86,400 / cooldown_s))` times in the
+horizon, `c` = the number of the user's characters with its profession, assuming the
+cooldown is ready now. As a sub-craft it is used only when the user says the cooldowns are
+up (`cooldowns_ready`, default off: such reagents are bought) and only for at most
+`cooldown_cap` crafts; a need above the cap buys the reagent. The recipe's own quantity
+walk (section 3) stops after `cooldown_cap` crafts, stop reason `cooldown`.
+
+| Recipe | cooldown | c | cap (2-day horizon) |
+|---|---|---|---|
+| Mooncloth | 342,000 s (3.958 days) | 1 | 1 |
+| Mooncloth | 342,000 s | 2 | 2 |
+| Transmute: Arcanite | 169,200 s (1.958 days) | 1 | 1 + 1 = 2 |
+| Elemental transmute | 82,800 s (23 h) | 1 | 1 + 2 = 3 |
+| Transmute: Iron to Gold | 3,600 s | 1 | 1 + 48 = 49 |
+
+Example: Mooncloth from 2 Felcloth (vendor 3 here), book 100 a unit, cooldowns up, one
+tailor: 1 Mooncloth is crafted for 6 (options ah 100, craft 6); 2 Mooncloth need 2 crafts,
+above the cap of 1, so both are bought for 200. With the worked example of section 3 and a
+cap of 2, the walk stops at `best_qty` 2, `profit_total` 418, stop `cooldown`.
 
 The item's own vendor list price is never used unless the item is in `vendor_item`
 (spec 01 section 6).
@@ -180,7 +203,7 @@ unit cost, limit price, `options` = cost per available source for the make-or-bu
 comparison, sub-craft tree), `shopping` (leaf purchases merged per item and source),
 `sale` (duration, `q`, days to sell, deposit), `curve` (`[k, cost, revenue, profit]` for
 k = 1 up to the first failing step, at most 100 points), `stop` (why the walk ended:
-`incomplete`, `market_share`, `unprofitable`, `no_added_profit`, `no_market`), `flags`
+`incomplete`, `market_share`, `unprofitable`, `no_added_profit`, `no_market`, `cooldown`), `flags`
 (`no_market`, `incomplete`, `deposit_unknown`, `cooldown`, `zero_qty_reagent`,
 `cap_below_one_craft`). With `best_qty` 0 the reagents and shopping list are those of one
 craft.

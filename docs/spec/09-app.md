@@ -111,7 +111,10 @@ Settings keys (P05; later phases add theirs): `home_house` (one of `FAH_HOUSES`,
 `characters` (list of at most 50 `{name, house_id, professions}`: name 1 to 40 characters
 after trimming, unique ignoring case; `house_id` one of `FAH_HOUSES`; `professions` at most
 20 `{id, skill}` with skill 1 to 300 or null, merged per id; default empty) and
-`allow_subcraft` (boolean, default true). The user's professions are the union over the
+`allow_subcraft` (boolean, default true) and `cooldowns_ready` (boolean, default false; spec 08
+section 2). Saving `characters`, `allow_subcraft` or `cooldowns_ready` recalculates the
+home house's recipes at once (`recalculated` in the response); otherwise the job waits for
+the next snapshot. The user's professions are the union over the
 characters, the highest skill each (a skill beats none); `GET /api/settings` returns them
 as `professions` (read-only) and the profession list as `options.professions`; `PUT` returns
 `settings` and `professions`.

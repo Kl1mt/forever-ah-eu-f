@@ -7,6 +7,7 @@ import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
 import { SnapshotAge } from '@/components/SnapshotAge'
+import { SourcingSwitches } from '@/components/SourcingSwitches'
 import { Badge } from '@/components/ui/badge'
 import { Input, Label, NativeSelect } from '@/components/ui/input'
 import type { CraftingRow } from '@/lib/api'
@@ -205,6 +206,7 @@ export function CraftingPage() {
           product sells or how many to make, and it ignores deposits lost on unsold listings. A guide for a single craft, not a recommendation.
         </p>
       )}
+      <SourcingSwitches />
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
           <Label htmlFor="craft-basis">Prices from</Label>
