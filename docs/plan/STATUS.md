@@ -327,6 +327,10 @@ what the next session must know, open problems.
   2026-12-16): sold by three Argent Dawn quartermasters, unlimited, stack of 10, for 1 of
   a currency item (not gold) and with a reputation requirement, so it stays off the list
   (`vendor_items.yaml` is for items bought with gold, open to anyone).
+  Rhapsody Malt (user's screenshot): Alliance innkeepers and general supplies in Dun
+  Morogh, Loch Modan and the Hinterlands, unlimited, 47c to 52c by vendor (likely
+  reputation discounts); added to `vendor_items.yaml` at the API price of 50c (loads
+  cleanly: 32 items). Pristine Scale and Light Feather: the user is checking.
   **Timing:** all 2,311 calculable recipes with synthetic 40-level books for every item
   and 100 sold a day: 0.4 s (0.7 s with sub-crafts over six professions); on the dev
   dataset the job takes 0.2 s in all.
