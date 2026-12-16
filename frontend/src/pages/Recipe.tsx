@@ -272,6 +272,15 @@ export function RecipePage() {
                     <GoldAmount copper={c.profit_per_day} signed />
                   </Fact>
                 </dl>
+                {det.today ? (
+                  <p data-testid="today-estimate">
+                    At today’s lowest listing, <GoldAmount copper={det.today.price} /> each: revenue{' '}
+                    <GoldAmount copper={det.today.revenue_one} />, profit <GoldAmount copper={det.today.profit_one} signed /> per craft.{' '}
+                    <span className="text-xs text-muted-foreground">An estimate without history: not a recommendation.</span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">The product is not listed on this house today.</p>
+                )}
                 {det.stop && (
                   <p className="text-muted-foreground">
                     {best > 0 ? `Stops at ${formatInt(best)} crafts: ` : 'No craft recommended: '}
