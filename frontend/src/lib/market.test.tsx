@@ -50,6 +50,15 @@ describe('item charts', () => {
     expect(series[2].data[0][1]).toBeNull()
   })
 
+  it('marks fair value and, with a position, your average cost (P10)', () => {
+    const pts = [{ ts: '2026-12-15T13:03:00Z', min_price: 90, mkt_price: 100, median_price: 100, qty: 5, sold_qty: null, expired_qty: null, cancelled_qty: null, new_qty: null }]
+    const lines = (o: ReturnType<typeof historyOption>) =>
+      ((o.series as { markLine?: { data: { yAxis: number }[] } }[])[0].markLine?.data ?? []).map((d) => d.yAxis)
+    expect(lines(historyOption(pts, 'hour', 100, 90))).toEqual([100])
+    expect(lines(historyOption(pts, 'hour', 100, 90, 85))).toEqual([100, 85])
+    expect(lines(historyOption(pts, 'hour', null, null, 85))).toEqual([85])
+  })
+
   it('cuts the depth chart at three times the lowest price', () => {
     const lv = (p: number, c: number) => ({ unit_price: p, qty: 1, n_auctions: 1, cum_qty: c, cum_cost: 0 })
     const opt = depthOption([lv(100, 1), lv(250, 2), lv(300, 3), lv(301, 4)])

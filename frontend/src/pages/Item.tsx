@@ -13,6 +13,7 @@ import { ItemRecipes } from '@/components/ItemRecipes'
 import { ItemSearch } from '@/components/ItemSearch'
 import { OpportunityPlan, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { PageHeader } from '@/components/Layout'
+import { TradeDialog, type TradeFormInit } from '@/components/TradeForm'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -20,11 +21,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { NativeSelect } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { api, HOUSE_NAMES, QUALITY_NAMES, type BookLevel, type HistoryPoint, type OpportunitiesResponse, type SkuDetail, type SkuStats } from '@/lib/api'
+import { api, HOUSE_NAMES, QUALITY_NAMES, type PositionRow, type BookLevel, type HistoryPoint, type OpportunitiesResponse, type SkuDetail, type SkuStats } from '@/lib/api'
 import { formatDays, formatGold, formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
-import { useOpportunities, useSettings, useSku, useSkuBook, useSkuHistory, useSkuHouses } from '@/lib/queries'
+import { useOpportunities, usePositions, useSettings, useSku, useSkuBook, useSkuHistory, useSkuHouses } from '@/lib/queries'
 import { cn } from '@/lib/utils'
+import { LedgerTable, PositionsTable, soldInit } from '@/pages/Inventory'
 import { AnalyticsStats, ForecastCard, SeasonalityCard } from '@/pages/ItemAnalytics'
 
 const RANGES = [
@@ -54,6 +56,7 @@ export function ItemPage() {
   const house = Number(params.get('house')) || settings.data?.settings.home_house || null
   const detail = useSku(sku, house)
   const opps = useOpportunities(`sku=${sku}`, Number.isInteger(sku) && sku > 0)
+  const positions = usePositions()
 
   if (!Number.isInteger(sku) || sku <= 0) return <p className="text-sm text-destructive">Not an item id: {skuId}</p>
   if (detail.isError)
@@ -81,7 +84,13 @@ export function ItemPage() {
     <div className="flex min-w-0 flex-col gap-4 [&>*]:min-w-0">
       <Header d={d} house={d.house.house_id} onHouse={setHouse} houseOptions={settings.data?.options.home_house ?? [111, 114, 117]} />
       {d.variants.length > 1 && <Variants d={d} />}
-      <PriceChart sku={sku} house={d.house.house_id} fv={d.analytics?.fv ?? null} fvCons={d.analytics?.fv_cons ?? null} />
+      <PriceChart
+        sku={sku}
+        house={d.house.house_id}
+        fv={d.analytics?.fv ?? null}
+        fvCons={d.analytics?.fv_cons ?? null}
+        avgCost={positions.data?.items.find((p) => p.sku_id === sku && p.house_id === d.house.house_id)?.avg_cost ?? null}
+      />
       <ItemOpportunities data={opps.data} pending={opps.isPending} />
       <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
         <SeasonalityCard sku={sku} house={d.house.house_id} />
@@ -96,8 +105,8 @@ export function ItemPage() {
         />
         <RawStats d={d} />
       </div>
+      <MyPosition d={d} rows={positions.data?.items.filter((p) => p.sku_id === sku) ?? []} />
       <ItemRecipes itemId={d.sku.item_id} house={d.house.house_id} />
-      <Slots />
     </div>
   )
 }
@@ -347,17 +356,22 @@ function goldAxis(v: number): string {
 
 /** Fair value as a line and the band down to the conservative value (spec 06 section 1),
  * drawn across the chart on the market price series. */
-function fvMarks(fv: number | null, fvCons: number | null) {
-  if (fv == null) return {}
+function fvMarks(fv: number | null, fvCons: number | null, avgCost: number | null = null) {
+  if (fv == null && avgCost == null) return {}
   const label = (name: string) => ({ show: true, position: 'insideEndTop' as const, formatter: name, color: '#c0c6cf', fontSize: 11 })
+  const lines = []
+  if (fv != null) lines.push({ yAxis: fv, label: label('fair value') })
+  // P10: the average cost of the units you hold on this house
+  if (avgCost != null)
+    lines.push({ yAxis: avgCost, label: { ...label('your avg cost'), position: 'insideStartTop' as const }, lineStyle: { color: '#f2c94c', type: 'dashed' as const, width: 1.5 } })
   return {
     markLine: {
       symbol: 'none',
       silent: true,
       lineStyle: { color: '#3fb950', type: 'solid' as const, width: 1.5 },
-      data: [{ yAxis: fv, label: label('fair value') }],
+      data: lines,
     },
-    ...(fvCons != null
+    ...(fv != null && fvCons != null
       ? {
           markArea: {
             silent: true,
@@ -369,7 +383,13 @@ function fvMarks(fv: number | null, fvCons: number | null) {
   }
 }
 
-export function historyOption(points: HistoryPoint[], res: 'hour' | 'day', fv: number | null = null, fvCons: number | null = null): EChartsOption {
+export function historyOption(
+  points: HistoryPoint[],
+  res: 'hour' | 'day',
+  fv: number | null = null,
+  fvCons: number | null = null,
+  avgCost: number | null = null,
+): EChartsOption {
   const t = points.map((p) => p.ts)
   const tip = (v: unknown) => (typeof v === 'number' ? formatGold(Math.round(v)) : '–')
   return {
@@ -402,7 +422,7 @@ export function historyOption(points: HistoryPoint[], res: 'hour' | 'day', fv: n
         showSymbol: points.length < 40,
         data: t.map((x, i) => [x, points[i].mkt_price]),
         connectNulls: false,
-        ...fvMarks(fv, fvCons),
+        ...fvMarks(fv, fvCons, avgCost),
       },
       {
         name: 'Lowest',
@@ -433,7 +453,7 @@ export function historyOption(points: HistoryPoint[], res: 'hour' | 'day', fv: n
   }
 }
 
-function PriceChart({ sku, house, fv, fvCons }: { sku: number; house: number; fv: number | null; fvCons: number | null }) {
+function PriceChart({ sku, house, fv, fvCons, avgCost }: { sku: number; house: number; fv: number | null; fvCons: number | null; avgCost: number | null }) {
   const [range, setRange] = useState<RangeKey>('7d')
   const hours = RANGES.find((r) => r.key === range)?.hours ?? null
   // Rounded to the hour so the query key is stable between renders.
@@ -447,7 +467,7 @@ function PriceChart({ sku, house, fv, fvCons }: { sku: number; house: number; fv
   const history = useSkuHistory(sku, house, from)
   const data = history.data
   const pts = data?.points ?? NO_POINTS
-  const option = useMemo(() => historyOption(data?.points ?? NO_POINTS, data?.res ?? 'hour', fv, fvCons), [data, fv, fvCons])
+  const option = useMemo(() => historyOption(data?.points ?? NO_POINTS, data?.res ?? 'hour', fv, fvCons, avgCost), [data, fv, fvCons, avgCost])
   return (
     <Card>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
@@ -788,20 +808,33 @@ function RawStats({ d }: { d: SkuDetail }) {
   )
 }
 
-// ---------------------------------------------------------------- later phases
+// ---------------------------------------------------------------- my position (P10)
 
-function SlotNote({ phase, text }: { phase: string; text: string }) {
+/** Your position in this item per house, its sell advice and your trades in it. */
+function MyPosition({ d, rows }: { d: SkuDetail; rows: PositionRow[] }) {
+  const [form, setForm] = useState<TradeFormInit | null>(null)
+  const it = d.sku
+  const item = { sku_id: it.sku_id, name: it.name, quality: it.quality, icon: it.icon, suffix_name: it.suffix_name }
   return (
-    <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground" data-slot={phase}>
-      Coming in {phase}: {text}.
-    </p>
-  )
-}
-
-function Slots() {
-  return (
-    <div className="grid gap-3 md:grid-cols-2">
-      <SlotNote phase="P10" text="your position and trades in this item" />
-    </div>
+    <Card data-testid="my-position">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <div>
+          <CardTitle>My position</CardTitle>
+          <CardDescription>What you hold of this item, the advice on selling it, and your trades in it.</CardDescription>
+        </div>
+        <Button size="sm" onClick={() => setForm({ item, sku_id: it.sku_id, house_id: d.house.house_id })}>
+          Log trade
+        </Button>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">You hold none of this item.</p>
+        ) : (
+          <PositionsTable rows={rows} onSold={(p) => setForm(soldInit(p))} />
+        )}
+        <LedgerTable sku={it.sku_id} onEdit={setForm} />
+      </CardContent>
+      {form && <TradeDialog init={form} onClose={() => setForm(null)} />}
+    </Card>
   )
 }

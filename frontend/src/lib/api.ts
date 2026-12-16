@@ -575,7 +575,8 @@ export interface PlanResponse {
   needs_budget: boolean
   buys: Opportunity[]
   crafts: Opportunity[]
-  sells: unknown[]
+  /** Open positions with sell advice, best expected profit first (P10). */
+  sells: PositionRow[]
   totals: { budget: number; capital: number; exp_profit: number; cons_profit: number } | null
   skipped: Record<string, number>
 }
@@ -787,4 +788,175 @@ export interface ItemRecipesResponse {
   used_in: ItemRecipeRow[]
   /** A recipe item: the recipes it teaches and its payback (spec 08 section 5). */
   teaches: { recipe_id: number; name: string; profession: string; profit_one: number | null; min_price: number | null; crafts_to_pay_back: number | null }[]
+}
+
+// ------------------------------------------------------------------ P10 ledger
+
+export type TradeSide = 'buy' | 'sell' | 'vendor_sell' | 'craft_in' | 'craft_out' | 'deposit_lost' | 'adjust' | 'move'
+
+export const SIDE_LABEL: Record<TradeSide, string> = {
+  buy: 'Buy',
+  sell: 'Sale',
+  vendor_sell: 'Vendor sale',
+  craft_in: 'Craft: reagent',
+  craft_out: 'Craft: product',
+  deposit_lost: 'Lost deposit',
+  adjust: 'Adjustment',
+  move: 'Move',
+}
+
+/** Sides a user enters by hand (crafts go through "crafted k"). */
+export const FORM_SIDES: TradeSide[] = ['buy', 'sell', 'vendor_sell', 'deposit_lost', 'adjust', 'move']
+
+/** A `trade` row (spec 02 section 5) with item fields. */
+export interface Trade extends Partial<ItemCols> {
+  trade_id: number
+  ts: string
+  house_id: number
+  sku_id: number
+  side: TradeSide
+  qty: number
+  unit_price: number
+  total: number
+  cut: number
+  strategy: Strategy | null
+  opp_id: number | null
+  batch: number | null
+  to_house: number | null
+  note: string
+  source: string
+  /** Profit booked by a sale (sum over its lots). */
+  realized?: number | null
+  /** A crafted product's cost. */
+  craft_cost?: number | null
+}
+
+export type TradesResponse = Paged<Trade> & { user_id: number }
+
+/** A form body for POST/PUT /api/trades. Money as copper; `unit_price` or `total`. */
+export interface TradeInput {
+  side: TradeSide
+  house_id: number
+  sku_id: number
+  qty: number
+  unit_price?: number | null
+  total?: number | null
+  cut?: number | null
+  ts?: string
+  strategy?: Strategy | null
+  opp_id?: number | null
+  to_house?: number | null
+  move_to?: number | null
+  note?: string
+}
+
+export type AdviceOptionName = 'now' | 'fair' | 'peak' | 'vendor'
+
+export interface AdviceOption {
+  name: AdviceOptionName
+  price: number
+  net: number
+  value: number
+  duration: number | null
+  q: number | null
+  expected_days: number
+  wait_days: number
+  horizon: number | null
+}
+
+/** Sell advice for one position (spec 07 section 5). */
+export interface Advice {
+  option: AdviceOption | null
+  options: AdviceOption[]
+  profit: number | null
+  flags: string[]
+  loss: number | null
+  reason: string
+  fv_move?: number
+}
+
+export interface PositionRow extends Partial<ItemCols> {
+  house_id: number
+  sku_id: number
+  qty: number
+  avg_cost: number
+  cost_basis: number
+  first_ts: string | null
+  strategies: Strategy[]
+  min_price: number | null
+  fv: number | null
+  liquidation: number | null
+  fair: number | null
+  unrealized: number | null
+  advice: Advice | null
+}
+
+export interface WalletState {
+  set: { copper: number; ts: string } | null
+  estimated: number | null
+}
+
+export interface PositionsResponse {
+  user_id: number
+  items: PositionRow[]
+  totals: { cost_basis: number; liquidation: number; fair: number }
+  wallet: WalletState
+  net_worth: number | null
+}
+
+export type PnlGroup = 'day' | 'item' | 'strategy' | 'house'
+
+export interface PnlRow extends Partial<ItemCols> {
+  key: string | number | null
+  qty: number
+  proceeds: number
+  cost: number
+  profit: number
+  trades: number
+}
+
+export interface PnlResponse {
+  group: PnlGroup
+  from: string
+  to: string
+  rows: PnlRow[]
+  total: number
+}
+
+export interface NetworthPoint {
+  day: string
+  wallet: number | null
+  positions: number
+  at_cost: number
+  cost_basis: number
+  total: number | null
+}
+
+export interface NetworthResponse {
+  from: string
+  to: string
+  wallet_set: boolean
+  points: NetworthPoint[]
+}
+
+export interface AdviceScore extends Partial<ItemCols> {
+  opp_id: number
+  strategy: Strategy
+  sku_id: number | null
+  house_id: number | null
+  ts: string | null
+  bought: number
+  sold: number
+  pred_profit: number
+  realized: number
+  error: number
+  pred_days: number | null
+  days: number | null
+  done: boolean
+}
+
+export interface AdviceScoresResponse {
+  user_id: number
+  items: AdviceScore[]
+  totals: { pred_profit: number; realized: number }
 }

@@ -7,6 +7,7 @@ import { ConfidenceMeter, Estimated, NotEnoughHistory } from '@/components/Confi
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
+import { CraftDialog } from '@/components/TradeForm'
 import { ShoppingTable } from '@/components/OpportunityPlan'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { Badge } from '@/components/ui/badge'
@@ -154,6 +155,7 @@ export function RecipePage() {
   const [params] = useSearchParams()
   const house = Number(params.get('house')) || null
   const q = useRecipe(Number(recipeId), house)
+  const [crafted, setCrafted] = useState(false)
 
   const shopping: ShoppingLine[] = useMemo(() => {
     const d = q.data
@@ -177,8 +179,25 @@ export function RecipePage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={r.name}>
-        <SnapshotAge ts={c?.computed_at} label={`${houseName(d.house)} calculated`} />
+        <div className="flex items-center gap-2">
+          <SnapshotAge ts={c?.computed_at} label={`${houseName(d.house)} calculated`} />
+          {r.crafted_item_id != null && (
+            <Button size="sm" variant="outline" onClick={() => setCrafted(true)}>
+              I crafted this
+            </Button>
+          )}
+        </div>
       </PageHeader>
+      {crafted && (
+        <CraftDialog
+          recipeId={r.recipe_id}
+          recipe={r.name}
+          house={d.house}
+          yieldMin={r.yield_min}
+          oppId={d.opportunity?.opp_id}
+          onClose={() => setCrafted(false)}
+        />
+      )}
       <div className="-mt-2 flex flex-wrap items-center gap-2 text-sm">
         <Badge variant="outline">{r.profession}</Badge>
         {r.category && <span className="text-muted-foreground">{r.category}</span>}

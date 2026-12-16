@@ -24,7 +24,7 @@ ROLLUP_EVERY = timedelta(hours=1)
 
 _DAY_COLUMNS = (
     "open_mkt, close_mkt, low_mkt, high_mkt, median_mkt, low_min, avg_qty, sold_qty,"
-    " sold_value, expired_qty, cancelled_qty, new_qty, n_snapshots"
+    " sold_value, expired_qty, cancelled_qty, new_qty, n_snapshots, close_min"
 )
 
 # median of an even count: mean of the two middle values, rounded half up. The two
@@ -47,7 +47,9 @@ SELECT house_id, sku_id, (ts AT TIME ZONE 'Europe/Paris')::date AS day,
        sum(expired_qty)::int AS expired_qty,
        sum(cancelled_qty)::int AS cancelled_qty,
        sum(new_qty)::int AS new_qty,
-       count(mkt_price)::smallint AS n_snapshots
+       count(mkt_price)::smallint AS n_snapshots,
+       (array_agg(min_price ORDER BY ts DESC) FILTER (WHERE min_price IS NOT NULL))[1]
+           AS close_min
 FROM sku_hour
 WHERE ts >= %(lo)s AND ts < %(hi)s
 GROUP BY 1, 2, 3""",

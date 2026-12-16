@@ -24,6 +24,7 @@ from psycopg.types.json import Jsonb
 from fah.analytics import seasonality as seas
 from fah.analytics import stats as astats
 from fah.db.jobs import job
+from fah.strategy import personal
 from fah.strategy import strategies as st
 from fah.strategy.planner import Book, House, Reject, SellStats, eligible
 from fah.strategy.settings import PROFILES, StrategySettings
@@ -489,6 +490,9 @@ class Replanner:
         self._effects: dict[tuple[int, int], list[float] | None] = {}
         self._items: dict[int, ItemInfo | None] = {}
         self._loaded: set[tuple[str, int, int]] = set()
+        # units other users logged as bought per (house, sku) from the current snapshot;
+        # taken off the cheap end of the book before re-planning (P10)
+        self.taken: dict[tuple[int, int], int] = {}
 
     def prefetch(self, opps: list[st.Opportunity]) -> None:
         books: dict[int, set[int]] = {}
@@ -513,7 +517,9 @@ class Replanner:
             return
         got = load_books(self.conn, h, want)
         for s in want:
-            self._books[(h, s)] = got.get(s, [])
+            book = got.get(s, [])
+            n = self.taken.get((h, s), 0)
+            self._books[(h, s)] = personal.take(book, n) if n > 0 else book
             self._loaded.add(("b", h, s))
 
     def _load_stats(self, h: int, skus: set[int]) -> None:

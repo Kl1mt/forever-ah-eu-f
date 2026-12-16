@@ -138,3 +138,28 @@ def test_count_others() -> None:
     k2 = ("craft", 111, 111, 7, 99)
     assert personal.count_others([{k1}, {k1, k2}, set()]) == {k1: 2, k2: 1}
     assert personal.count_others([]) == {}
+
+
+def test_size_subtracts_the_position_cost() -> None:
+    """P10: the room is the position cap minus the cost basis held in the sku."""
+    s = StrategySettings.for_profile("conservative", budget=300_000)  # cap 30,000
+    o = Opportunity("dip", 111, 111, 1, 30, 700, 20_000, 1000, 5_000, 2_000, 0.25, 1, 1, 1)
+    seen: list[int | None] = []
+
+    def rp(x: Opportunity, cap: int | None, _: StrategySettings) -> Opportunity | None:
+        seen.append(cap)
+        return replace(x, buy_cost=cap or 0)
+
+    assert personal.size(o, s, rp, 5_000) is o  # 20,000 fits in 25,000
+    assert personal.size(o, s, rp, 15_000) is not None and seen == [15_000]
+    assert personal.size(o, s, rp, 30_000) is None  # no room left
+    v = replace(o, strategy="vendor")
+    assert personal.size(v, s, rp, 30_000) is v  # vendor flips have no cap
+
+
+def test_take_removes_units_from_the_cheap_end() -> None:
+    book = [(600, 30), (700, 30), (1000, 200)]
+    assert personal.take(book, 10) == [(600, 20), (700, 30), (1000, 200)]
+    assert personal.take(book, 30) == [(700, 30), (1000, 200)]
+    assert personal.take(book, 45) == [(700, 15), (1000, 200)]
+    assert personal.take(book, 999) == []

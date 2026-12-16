@@ -35,6 +35,7 @@ export function ItemLink({
   icon,
   suffix,
   className,
+  link: asLink = true,
 }: {
   skuId: number
   name: string
@@ -43,14 +44,13 @@ export function ItemLink({
   icon?: string | null
   suffix?: string | null
   className?: string
+  /** False: the same look without the link (a picker's option). */
+  link?: boolean
 }) {
   const q = typeof quality === 'number' ? (QUALITY_NAMES[quality] ?? 'Common') : (quality ?? 'COMMON')
   const src = iconUrl(icon)
-  const link = (
-    <Link
-      to={`/item/${skuId}`}
-      className={cn('inline-flex max-w-full items-center gap-2 hover:underline', className)}
-    >
+  const inner = (
+    <>
       <img
         src={src}
         alt=""
@@ -66,7 +66,15 @@ export function ItemLink({
         {name}
         {suffix ? ` ${suffix}` : ''}
       </span>
+    </>
+  )
+  const cls = cn('inline-flex max-w-full items-center gap-2', asLink && 'hover:underline', className)
+  const link = asLink ? (
+    <Link to={`/item/${skuId}`} className={cls}>
+      {inner}
     </Link>
+  ) : (
+    <span className={cls}>{inner}</span>
   )
   return <ItemTooltipHover skuId={skuId}>{link}</ItemTooltipHover>
 }

@@ -74,6 +74,7 @@ sku_day(house_id SMALLINT, sku_id INT, day DATE,     -- day in Europe/Paris
         open_mkt BIGINT, close_mkt BIGINT, low_mkt BIGINT, high_mkt BIGINT,
         median_mkt BIGINT, low_min BIGINT, avg_qty INT, sold_qty INT, sold_value BIGINT,
         expired_qty INT, cancelled_qty INT, new_qty INT, n_snapshots SMALLINT,
+        close_min BIGINT,   -- P10 (0013): the day's last min_price, for net worth
         PRIMARY KEY (house_id, sku_id, day))
 ```
 
@@ -220,11 +221,23 @@ character_profession(character_id INT FK character ON DELETE CASCADE,
                      PRIMARY KEY (character_id, profession_id))
 watchlist(user_id INT FK app_user ON DELETE CASCADE, sku_id INT, house_id SMALLINT,
           note TEXT, added_at timestamptz, PRIMARY KEY (user_id, sku_id, house_id))
-trade(trade_id BIGSERIAL PK, ts timestamptz, house_id SMALLINT, sku_id INT,
+trade(trade_id BIGSERIAL PK, user_id INT FK app_user ON DELETE CASCADE, ts timestamptz,
+      house_id SMALLINT, sku_id INT,
       side TEXT CHECK (side IN ('buy','sell','vendor_sell','craft_in','craft_out',
-                                'deposit_lost','adjust')),
-      qty INT, unit_price BIGINT, total BIGINT, cut BIGINT, strategy TEXT,
-      opp_id BIGINT, note TEXT, source TEXT)
+                                'deposit_lost','adjust','move')),
+      qty INT CHECK (<> 0; < 0 only for adjust), unit_price BIGINT, total BIGINT,
+      cut BIGINT, strategy TEXT, opp_id BIGINT,
+      batch BIGINT,          -- P10: ties a craft's craft_in rows to its craft_out
+      to_house SMALLINT,     -- P10: destination of a move (set exactly for moves)
+      note TEXT, source TEXT, created_at timestamptz)   -- index (user_id, ts, trade_id)
+wallet_log(user_id INT FK app_user ON DELETE CASCADE, ts timestamptz, copper BIGINT,
+           PRIMARY KEY (user_id, ts))          -- P10: each wallet gold entry
+trade_advice(trade_id BIGINT PK FK trade ON DELETE CASCADE, user_id INT, opp_id BIGINT,
+             strategy TEXT, profile TEXT, snapshot_ts timestamptz, qty INT,
+             buy_cost BIGINT, sell_price BIGINT, exp_profit BIGINT, cons_profit BIGINT,
+             days_to_sell REAL, created_at timestamptz)
+             -- P10: the opportunity as the user saw it when logging "I bought this";
+             -- the realized side comes from the ledger (advice scoring, P12)
 alert_rule(rule_id SERIAL PK, kind TEXT, params JSONB, enabled BOOL, created_at timestamptz)
 alert_event(event_id BIGSERIAL PK, rule_id INT, fired_at timestamptz, payload JSONB,
             delivered BOOL)
@@ -243,6 +256,9 @@ of `setting` (`home_house`, `budget`, `risk_profile`, `time_zone`, `allow_subcra
 and gives every watchlist row to user 1. Strategy overrides stay in `setting`; the
 strategy settings of a user are `setting` overlaid by that user's `user_setting`.
 P10 and P11 tables (`trade`, `alert_rule`, `alert_event`) carry `user_id` too.
+Migration 0013 (P10) creates `trade`, `wallet_log`, `trade_advice` and the sequence
+`trade_batch_seq`, and adds `sku_day.close_min` (NULL on older days until
+`fah rollup --from` recomputes them).
 
 Migration 0012 (P09B, second session) adds `opportunity.profile` (today's flip rows get the
 admin's profile, vendor rows NULL) and `opportunity.user_id`, `craft_calc.user_id` (today's

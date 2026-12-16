@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
   type BookResponse,
@@ -22,6 +22,12 @@ import {
   type SkuDetail,
   type SystemInfo,
   type TooltipResponse,
+  type AdviceScoresResponse,
+  type NetworthResponse,
+  type PnlGroup,
+  type PnlResponse,
+  type PositionsResponse,
+  type TradesResponse,
 } from '@/lib/api'
 
 export const useHealth = () =>
@@ -160,3 +166,46 @@ export const useItemRecipes = (itemId: number | null, house: number | null) =>
     enabled: itemId != null,
     staleTime: MARKET_REFRESH,
   })
+
+// ------------------------------------------------------------------ P10 ledger
+
+/** `?user=` lets an admin read another user's ledger (P09B decision 2). */
+const asUser = (user?: number) => (user != null ? `user=${user}` : '')
+
+export const useTrades = (params: string, user?: number) =>
+  useQuery({
+    queryKey: ['ledger', 'trades', params, user],
+    queryFn: () => api<TradesResponse>(`/trades?${[params, asUser(user)].filter(Boolean).join('&')}`),
+    placeholderData: keepPreviousData,
+  })
+
+export const usePositions = (user?: number) =>
+  useQuery({
+    queryKey: ['ledger', 'positions', user],
+    queryFn: () => api<PositionsResponse>(`/positions?${asUser(user)}`),
+    refetchInterval: MARKET_REFRESH,
+  })
+
+export const usePnl = (group: PnlGroup, from: string | null, user?: number) =>
+  useQuery({
+    queryKey: ['ledger', 'pnl', group, from, user],
+    queryFn: () => api<PnlResponse>(`/pnl?group=${group}${from ? `&from=${from}` : ''}&${asUser(user)}`),
+  })
+
+export const useNetworth = (user?: number) =>
+  useQuery({ queryKey: ['ledger', 'networth', user], queryFn: () => api<NetworthResponse>(`/networth?${asUser(user)}`) })
+
+export const useAdviceScores = (user?: number) =>
+  useQuery({ queryKey: ['ledger', 'scores', user], queryFn: () => api<AdviceScoresResponse>(`/advice-scores?${asUser(user)}`) })
+
+/** A ledger write changes positions, profit, the plan (position caps, sells) and the
+ * opportunities (units others bought); refetch all of them. */
+export function useLedgerWrite<T, V>(fn: (v: V) => Promise<T>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      for (const key of ['ledger', 'plan', 'opportunities', 'crafting']) void qc.invalidateQueries({ queryKey: [key] })
+    },
+  })
+}

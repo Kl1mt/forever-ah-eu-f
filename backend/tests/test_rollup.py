@@ -60,8 +60,9 @@ def test_rollup_day_in_realm_time(db: psycopg.Connection) -> None:
     d15 = rows[date(2026, 12, 15)]
     # open, close, low, high, median (103, 104 -> 103.5 -> 104), low_min, avg_qty
     assert d15[3:10] == (100, 110, 100, 110, 104, 99, 20)
-    # sold_qty, sold_value, expired, cancelled, new, n_snapshots (4 priced rows of 5)
-    assert d15[10:] == (10, 1000, 4, 8, 12, 4)
+    # sold_qty, sold_value, expired, cancelled, new, n_snapshots (4 priced rows of 5),
+    # close_min (P10: the last snapshot's lowest price)
+    assert d15[10:] == (10, 1000, 4, 8, 12, 4, 109)
     assert rows[date(2026, 12, 14)][3:5] == (90, 90)
     assert rows[date(2026, 12, 14)][10] is None  # no flows yet
     assert rows[date(2026, 12, 16)][7] == 200

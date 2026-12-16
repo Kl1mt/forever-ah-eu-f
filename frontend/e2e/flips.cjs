@@ -64,7 +64,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     assert.match(text, /Fair value/)
     assert.match(text, /units listed at or below the limit/)
     assert.match(text, /sold per day/)
-    assert.ok(await plan.getByRole('button', { name: 'I bought this' }).isDisabled())
+    assert.ok(await plan.getByRole('button', { name: 'I bought this' }).isEnabled())
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'flips-plan-1440.png'), fullPage: true })
   })
 

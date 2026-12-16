@@ -72,3 +72,44 @@ def test_export_import_round_trip(db: psycopg.Connection, tmp_path: Path) -> Non
     with pytest.raises(RuntimeError):
         devdata.import_dev(db, fresh, data / "export" / "dev")
     assert devdata.import_dev(db, fresh, data / "export" / "dev", force=True)["sku"] == 5
+
+
+def test_export_has_no_user_data(db: psycopg.Connection, tmp_path: Path) -> None:
+    """P10 acceptance: no `trade`, `setting`, `watchlist` or `alert` rows in the export."""
+    migrate(db)
+    data = tmp_path / "data"
+    body = orjson.dumps({"auctions": COM["auctions"]})
+    run.ingest(db, data / "raw", house=111, kind="commodities", ts=TS, body=body, fetched_at=TS)
+    sku = db.execute("SELECT min(sku_id) FROM sku").fetchone()[0]  # type: ignore[index]
+    marker = "secret-user-note-7f3a"
+    db.execute(
+        "INSERT INTO trade (user_id, ts, house_id, sku_id, side, qty, unit_price, total, note)"
+        " VALUES (1, %s, 111, %s, 'buy', 1, 5, 5, %s)",
+        (TS, sku, marker),
+    )
+    db.execute(
+        "INSERT INTO setting (key, value) VALUES ('x_marker', to_jsonb(%s::text))", (marker,)
+    )
+    db.execute(
+        "INSERT INTO watchlist (user_id, sku_id, house_id, note) VALUES (1, %s, 111, %s)",
+        (sku, marker),
+    )
+    db.execute("INSERT INTO wallet_log (user_id, ts, copper) VALUES (1, %s, 123456789)", (TS,))
+    devdata.export_dev(db, data, days=21, top=5, now=TS + timedelta(hours=1))
+    out = data / "export" / "dev"
+    names = {p.stem for p in out.glob("*.parquet")}
+    assert names == {
+        "item",
+        "sku",
+        "bonus_suffix",
+        "vendor_item",
+        "snapshot",
+        "sku_hour",
+        "sku_day",
+    }
+    assert not any(
+        n.startswith(("trade", "setting", "watchlist", "alert", "wallet", "user")) for n in names
+    )
+    for p in out.rglob("*"):
+        if p.is_file():
+            assert marker.encode() not in p.read_bytes(), p

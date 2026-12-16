@@ -1,3 +1,4 @@
+import { boughtInit, CraftDialog, TradeDialog } from '@/components/TradeForm'
 import { AlertTriangle, ArrowRight, Check, ClipboardList, Plane, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
@@ -96,8 +97,9 @@ export function PlanSentence({ o }: { o: Opportunity }) {
 }
 
 /** The expanded row: the full plan, the conservative case, the reasons and the flags. */
-export function OpportunityPlan({ o, showItemLink = true }: { o: Opportunity; showItemLink?: boolean }) {
+export function OpportunityPlan({ o, showItemLink = true, readOnly = false }: { o: Opportunity; showItemLink?: boolean; readOnly?: boolean }) {
   const d = o.details
+  const [form, setForm] = useState<'buy' | 'craft' | null>(null)
   const flags = d.flags ?? []
   const vendor = o.strategy === 'vendor'
   return (
@@ -189,9 +191,16 @@ export function OpportunityPlan({ o, showItemLink = true }: { o: Opportunity; sh
         </ul>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" disabled title="The trade ledger arrives in P10">
-          I bought this
-        </Button>
+        {!readOnly &&
+          (o.strategy === 'craft' && o.recipe_id != null ? (
+            <Button size="sm" variant="outline" onClick={() => setForm('craft')}>
+              I crafted this
+            </Button>
+          ) : (
+            <Button size="sm" variant="outline" onClick={() => setForm('buy')}>
+              I bought this
+            </Button>
+          ))}
         {o.strategy === 'craft' && o.recipe_id != null && (
           <Button size="sm" variant="ghost" asChild>
             <Link to={`/crafting/${o.recipe_id}?house=${o.buy_house}`}>Open recipe</Link>
@@ -203,6 +212,10 @@ export function OpportunityPlan({ o, showItemLink = true }: { o: Opportunity; sh
           </Button>
         )}
       </div>
+      {form === 'buy' && <TradeDialog init={boughtInit(o)} onClose={() => setForm(null)} />}
+      {form === 'craft' && o.recipe_id != null && (
+        <CraftDialog recipeId={o.recipe_id} recipe={d.recipe ?? o.name ?? 'recipe'} house={o.buy_house} oppId={o.opp_id} onClose={() => setForm(null)} />
+      )}
     </div>
   )
 }

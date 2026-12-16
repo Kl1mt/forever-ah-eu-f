@@ -1,6 +1,9 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { DailyPlan } from '@/components/DailyPlan'
 import { DataTable } from '@/components/DataTable'
+import { GoldAmount } from '@/components/GoldAmount'
+import { Button } from '@/components/ui/button'
+import { Link } from 'react-router'
 import { PageHeader } from '@/components/Layout'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { Badge } from '@/components/ui/badge'
@@ -9,7 +12,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { streamName, type StreamHealth } from '@/lib/api'
 import { ageMinutes, formatBytes, formatDuration, formatInt, formatPct, formatTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
-import { useHealth, useSession, useSystem } from '@/lib/queries'
+import { daysBefore } from '@/lib/ledger'
+import { useHealth, usePnl, usePositions, useSession, useSystem } from '@/lib/queries'
 
 function NextExpected({ ts }: { ts?: string }) {
   const now = useNow()
@@ -54,6 +58,34 @@ function Later({ title, phase, text }: { title: string; phase: string; text: str
         <CardDescription>Arrives in {phase}.</CardDescription>
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">{text}</CardContent>
+    </Card>
+  )
+}
+
+/** Realized profit today, 7 and 30 days (realm days) and net worth (P10). */
+function ProfitCard() {
+  const pnl = usePnl('day', null)
+  const pos = usePositions()
+  const d = pnl.data
+  const since = (n: number) => (d ? d.rows.filter((r) => String(r.key) >= daysBefore(d.to, n - 1)).reduce((a, r) => a + r.profit, 0) : null)
+  return (
+    <Card data-testid="dashboard-profit">
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
+        <CardTitle>Profit and net worth</CardTitle>
+        <Button size="sm" variant="ghost" asChild>
+          <Link to="/inventory">Inventory</Link>
+        </Button>
+      </CardHeader>
+      <CardContent className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <Stat label="Realized today" value={<GoldAmount copper={since(1)} signed />} />
+        <Stat label="7 days" value={<GoldAmount copper={since(7)} signed />} />
+        <Stat label="30 days" value={<GoldAmount copper={d?.total} signed />} />
+        <Stat
+          label="Net worth"
+          value={<GoldAmount copper={pos.data?.net_worth} compact />}
+          sub={pos.data && !pos.data.wallet.set ? 'enter your wallet gold' : `${formatInt(pos.data?.items.length ?? 0)} positions`}
+        />
+      </CardContent>
     </Card>
   )
 }
@@ -178,7 +210,7 @@ export function DashboardPage() {
       </Card>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <Later title="Profit and net worth" phase="P10" text="Realised profit and the value of what you hold." />
+        <ProfitCard />
         <Later title="Recent alerts" phase="P11" text="Price and opportunity alerts as they fire." />
       </div>
     </div>

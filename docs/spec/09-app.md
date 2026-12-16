@@ -104,12 +104,19 @@ Endpoints (each phase adds its own; names are fixed here):
 | P07 | `GET /api/sku/{id}/seasonality?house=` | 168 effects, windows, kind, consistency |
 | P07 | `GET /api/sku/{id}/forecast?house=` | quantiles per horizon, skill flags |
 | P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, newest snapshot per house with age and `stale` (75 minutes or more). P09B: the session user's rows, selected and sized as in spec 07 section 6b (`sized` true on a row re-planned to the position cap), each with `others` (the counter of other plans) |
-| P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag; P09B: the user's sized rows, each with `others`), `crafts` (P09: craft opportunities share the budget with the buys) and `sells` (empty until P10), `totals` (budget, capital, expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
+| P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag; P09B: the user's sized rows, each with `others`), `crafts` (P09: craft opportunities share the budget with the buys) and `sells` (P10: the open positions with their sell advice, best expected profit first), `totals` (budget, capital, expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
 | P09 | `GET /api/crafting?house=&profession=&mine=&profitable=&min_sold=&q=&basis=` | recipe table (`craft_calc` rows with recipe, profession and product, and `today_price`, `today_revenue`, `today_profit` from spec 08 section 3a, `required_skill` and `able` from spec 08 section 2b; `mine=true` keeps rows with `able`), professions with recipe counts, the user's professions; `basis=today` makes `profitable` mean a positive today profit and sorts by it (default `fair`) |
 | P09 | `GET /api/recipes/{id}?house=` | recipe detail: recipe, reagents with item, lowest price, vendor price and the recipes that make them, product, `craft_calc` row, active craft opportunity, recipe-item payback, `recipe.required_skill` and `able` (spec 08 section 2b) |
 | P09 | `GET /api/items/{id}/recipes?house=` | Item page: `made_by` and `used_in` recipes with their numbers on the house; `teaches` for a recipe item (`<Prefix>: <recipe name>`, class Recipe): the recipes it teaches, its lowest price on the house and the crafts to pay it back |
-| P10 | `GET/POST/PUT/DELETE /api/trades`, `POST /api/trades/import` | ledger |
-| P10 | `GET /api/positions`, `GET /api/pnl?from=&to=&group=` | positions with advice, profit and loss |
+| P10 | `GET /api/trades?sku=&house=&side=&strategy=&from=&to=` (paged, newest first) | the ledger with item fields; per trade `realized` (profit booked by a sale) and `craft_cost` (a crafted product's cost) |
+| P10 | `POST /api/trades`, `PUT /api/trades/{id}`, `DELETE /api/trades/{id}` | log, edit, delete a trade; every write replays the whole ledger first and a change that breaks it (selling more than held) is a 400 naming the trade. POST: `opp_id` keeps the prediction (`trade_advice`) and fills `strategy`; `move_to` follows a buy with a move (a route). DELETE of a craft row deletes the whole craft (`batch`) |
+| P10 | `POST /api/trades/craft` | "crafted k of recipe": `craft_in` per reagent, one `craft_out` (body `recipe_id`, `crafts`, optional `product_qty`, `house_id`, `ts`, `opp_id`); a vendor-sold reagent not held is bought first at its vendor price, a missing auction reagent is a 400 |
+| P10 | `GET /api/trades/export`, `POST /api/trades/import?dry_run=` | CSV (columns in `fah.ledger.csvio`); import appends, all rows or none, errors per line; `dry_run` writes nothing |
+| P10 | `GET /api/positions` | open positions with value (liquidation, fair), sell advice (spec 07 section 5), totals, wallet and net worth |
+| P10 | `GET /api/pnl?from=&to=&group=day\|item\|strategy\|house` | realized profit rows and `total` (realm days; default the last 30) |
+| P10 | `GET /api/networth?from=&to=`, `GET/PUT /api/wallet` | net worth per realm day; the wallet gold entered (`{"copper"}`) and its estimate now |
+| P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this", `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / qty`, rounded half up), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P12 reads the same pairs) |
+| P10 | `?user=` on the GET endpoints above | admins only: another user's ledger, read-only (P09B decision 2) |
 | P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
 | P12 | `GET /api/backtests`, `GET /api/model-quality` | backtest results, calibration |
 | P05 | `GET /api/diagnostics?name=&house=&latest=` (admin only from P09B) | diagnostics (spec 04 section 5); by default the newest row per name and house; sort `run_at`, `name`, `house_id` |
@@ -249,14 +256,49 @@ Settings has a Password card (current, new, repeat; 12 characters or more).
 P09B, second session: rows on Flips, the daily plan (Dashboard and the admin's view) and
 the Crafting table show a badge "in N other plans" when other active users have the same
 deal in their plan (`others` > 0, spec 07 section 6b); nothing when N is 0.
+As built in P10 (frontend): Inventory (`/inventory`) shows totals (net worth, wallet
+estimate with "enter"/"update", positions at cost, if sold now, at fair value,
+unrealized), the positions table (held, average cost, cost basis, unrealized, the advice
+as "Sell now / List at fair value / Wait for the peak / Vendor it: price · duration" with
+the reason and flags `below cost`, `falling market`, `no history`, expected profit, a
+"Sold" button that opens the sale form prefilled with the quantity and the advised price;
+a row opens every option valued), the net worth chart (net worth, wallet, positions),
+realized profit by day (bars; 7, 30, 90 or 365 days) with by-item and by-strategy tables,
+"Advice against outcome" (`/api/advice-scores`), and the ledger (filter by type, paged,
+edit and delete; a craft row deletes the whole craft, craft rows are not edited), with
+Log trade, CSV Import (Check = dry run, then Import) and Export. The trade form (a dialog)
+has item search, type, house (and to-house for a move), quantity, price each or total in
+typed gold, cut for sales (empty = computed), time (empty = now), strategy and note.
+"I bought this" on a flip row prefills the plan's quantity, cost and buy house, keeps
+`opp_id` and, for a route, moves the units to the sell house; a craft row and the recipe
+page have "I crafted this" (`POST /api/trades/craft`, the missing reagent named in the
+form). The Item page has "My position" (positions, trades, Log trade) and the average cost
+of the units held on the house as a dashed line on the price chart. The dashboard has
+"Profit and net worth" (realized today, 7 and 30 realm days, net worth) and the plan's
+Sell list with "Sold". Admins open a user's inventory read-only at
+`/admin/users/:id/inventory`. Rows of `/api/opportunities` and `/api/plan` carry `taken`
+when other users bought from the same book (spec 07 section 6b).
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 
 ## 3. Ledger (`fah.ledger`)
 
-`trade` rows (spec 02). Sides: `buy`, `sell`, `vendor_sell`, `craft_in` (reagents
-consumed), `craft_out` (product received, valued at the reagents' cost), `deposit_lost`,
-`adjust`.
+`trade` rows (spec 02), per user. Sides: `buy`, `sell`, `vendor_sell`, `craft_in`
+(reagents consumed), `craft_out` (product received, valued at the reagents' cost),
+`deposit_lost`, `adjust`, `move` (P10: units carried from `house_id` to `to_house` at
+cost, e.g. bought on Blackwater to sell at home; positions are per house).
+
+As built (P10, `fah.ledger.core`, pure): trades replay in `(ts, trade_id)` order and the
+first that cannot apply stops the replay, so a write is checked against the whole ledger
+and an edit or delete recomputes everything after it. A partial lot's cost is its share
+rounded half up (the rest stays on the lot); a sale over several lots books one
+realization per lot with the proceeds split by quantity (the parts add up exactly) and the
+lot's strategy and `opp_id`. `adjust` with `qty > 0` adds a lot at `total` (holdings
+entered at their real cost); with `qty < 0` it removes units first in, first out and books
+`total - cost` (a write-off when `total` is 0). `craft_in` rows and their `craft_out` share
+a `batch`; the product's cost is the reagents' cost in the replay (a `craft_out` without a
+batch costs its `total`). Cash flows: `buy` and `deposit_lost` out, `sell` (total - cut)
+and `vendor_sell` in, the rest none.
 
 - **Positions** per (house, sku): first in, first out. Quantity held, average cost,
   cost basis.
@@ -266,7 +308,11 @@ consumed), `craft_out` (product received, valued at the reagents' cost), `deposi
 - **Unrealized value** of `n` units held: two figures, liquidation
   (`proceeds(n * (min_price - UNDERCUT))`) and fair (`proceeds(n * fv)`).
 - **Net worth** = wallet gold (a setting the user updates) + liquidation value of
-  positions; one point per day.
+  positions; one point per day. As built: each wallet entry is kept (`wallet_log`); the
+  wallet at a time is the last entry before it plus the ledger's cash flows since (before
+  the first entry: that entry minus the flows in between). The day's positions are priced
+  at `sku_day.close_min` (the last snapshot's lowest price), carried forward up to 7 days;
+  a position without a price counts at cost (`at_cost` in the point).
 - Entry: a form (item search, side, quantity, unit price or total, time defaulting to
   now); prefilled from an opportunity (which also stores `opp_id`, so advice can be
   scored against what happened); CSV import and export with a documented column layout.

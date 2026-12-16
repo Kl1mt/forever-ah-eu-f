@@ -21,6 +21,7 @@ from psycopg.rows import dict_row
 from fah.api.common import JSON, ApiError
 from fah.api.market import _ITEM_COLS, _st, _uid
 from fah.api.routes import Conn, private
+from fah.ledger import core, store
 from fah.strategy import craft_job, generate, personal
 from fah.strategy.allocator import allocate
 from fah.strategy.settings import StrategySettings
@@ -120,6 +121,7 @@ class Advice:
     rows: list[dict[str, Any]]  # with the sized numbers
     opps: list[Opportunity]  # the sized plans, in the order of `rows`
     replanner: generate.Replanner
+    held: dict[int, int]  # cost basis of open positions per sku (P10)
 
 
 def user_settings(conn: psycopg.Connection, uid: int) -> tuple[StrategySettings, int]:
@@ -144,9 +146,29 @@ def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
             continue
         cands.append((r, o))
     cap = personal.position_cap(settings)
-    rp.prefetch([o for _, o in cands if cap is not None and o.buy_cost > cap])
+    held = position_costs(conn, uid)
+    taken = taken_by_others(conn, uid, {r["snapshot_ts"] for r, _ in cands})
+    rp.taken = {(h, s): n for (h, s, _), n in taken.items()}
+    gone = {
+        id(o): n
+        for r, o in cands
+        if o.strategy != "craft" and (n := taken.get((o.buy_house, o.sku_id, r["snapshot_ts"])))
+    }
+    rp.prefetch(
+        [
+            o
+            for _, o in cands
+            if id(o) in gone or (cap is not None and o.buy_cost > cap - held.get(o.sku_id, 0))
+        ]
+    )
     for r, o in cands:
-        sized = personal.size(o, settings, rp.replan)
+        if id(o) in gone:
+            # others bought n units from this book since the snapshot: re-plan without them
+            left = rp.replan(o, None, settings)
+            if left is None:
+                continue
+            r, o = {**r, **_numbers(left), "taken": gone[id(o)]}, left
+        sized = personal.size(o, settings, rp.replan, held.get(o.sku_id, 0))
         if sized is None:
             continue
         if sized is not o:
@@ -154,7 +176,45 @@ def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
         picked.append((r, sized))
     picked.sort(key=lambda p: (-p[1].score, p[0]["opp_id"]))
     _name_shopping(conn, [r for r, _ in picked])
-    return Advice(settings, [r for r, _ in picked], [o for _, o in picked], rp)
+    return Advice(settings, [r for r, _ in picked], [o for _, o in picked], rp, held)
+
+
+def taken_by_others(
+    conn: psycopg.Connection, uid: int, snapshots: set[datetime]
+) -> dict[tuple[int, int, datetime], int]:
+    """Units other users logged as bought ("I bought this") from a flip of these
+    snapshots, per (buy house, sku, snapshot): they are gone from that book for everyone
+    until the next snapshot shows it (P10; P09B decision). Any flip strategy counts, since
+    the units leave the same book; craft purchases are not tracked per reagent."""
+    if not snapshots:
+        return {}
+    rows = conn.execute(
+        "SELECT o.buy_house, o.sku_id, o.snapshot_ts, sum(t.qty) FROM trade t"
+        " JOIN trade_advice ad USING (trade_id) JOIN opportunity o ON o.opp_id = ad.opp_id"
+        " WHERE t.user_id <> %s AND t.side = 'buy' AND o.strategy <> 'craft'"
+        " AND o.snapshot_ts = ANY(%s) GROUP BY 1, 2, 3",
+        (uid, sorted(snapshots)),
+    ).fetchall()
+    return {(int(h), int(s), ts): int(n) for h, s, ts, n in rows}
+
+
+def sell_list(conn: psycopg.Connection, uid: int) -> list[dict[str, Any]]:
+    """The plan's sell list (spec 07 section 6 step 3): positions with advice."""
+    from fah.api.ledger import positions_body  # late: the ledger API imports this module
+
+    rows = [r for r in positions_body(conn, uid)["items"] if (r.get("advice") or {}).get("option")]
+    rows.sort(key=lambda r: -(r["advice"]["option"]["value"] - r["cost_basis"]))
+    return rows
+
+
+def position_costs(conn: psycopg.Connection, uid: int) -> dict[int, int]:
+    """Cost basis of the user's open positions per sku, on every house (spec 07 section 2
+    step 4; P10)."""
+    led = core.replay(store.load_trades(conn, uid))
+    out: dict[int, int] = {}
+    for p in led.open_positions():
+        out[p.sku_id] = out.get(p.sku_id, 0) + p.cost_basis
+    return out
 
 
 def _numbers(o: Opportunity) -> dict[str, Any]:
@@ -269,14 +329,17 @@ def plan_with_others(conn: psycopg.Connection, houses: tuple[int, ...], uid: int
     return body
 
 
-def build_plan(conn: psycopg.Connection, houses: tuple[int, ...], user_id: int) -> dict[str, Any]:
-    """The plan of one user (also the admin's read-only view of it)."""
+def build_plan(
+    conn: psycopg.Connection, houses: tuple[int, ...], user_id: int, *, with_sells: bool = True
+) -> dict[str, Any]:
+    """The plan of one user (also the admin's read-only view of it). `sells` (P10): the
+    open positions with their sell advice, the best expected profit first."""
     settings, _ = user_settings(conn, user_id)
     base: dict[str, Any] = {
         "settings": settings_view(settings),
         "snapshots": snapshots(conn, houses),
         "crafts": [],
-        "sells": [],
+        "sells": sell_list(conn, user_id) if with_sells else [],
     }
     if not settings.budget:
         return {**base, "needs_budget": True, "buys": [], "totals": None, "skipped": {}}
@@ -284,7 +347,13 @@ def build_plan(conn: psycopg.Connection, houses: tuple[int, ...], user_id: int) 
     row_of = {id(o): r for o, r in zip(adv.opps, adv.rows, strict=True)}
     classes = {r["sku_id"]: r["class_id"] for r in adv.rows}
 
+    cap = personal.position_cap(settings)
+
     def replan(o: Opportunity, room: int) -> Opportunity | None:
+        if cap is not None and o.strategy in personal.SIZED:
+            room = min(room, cap - adv.held.get(o.sku_id, 0))
+            if room < 1:
+                return None
         return adv.replanner.replan(o, room, settings)
 
     result = allocate(adv.opps, settings.budget, classes.get, replan)
@@ -356,7 +425,7 @@ def plan_keys(
         hit = _plan_cache.get(uid)
     if hit is not None and hit[0] == stamp and now - hit[1] < PLAN_CACHE_S:
         return hit[2]
-    body = build_plan(conn, houses, uid)
+    body = build_plan(conn, houses, uid, with_sells=False)
     keys = frozenset(row_key(r) for r in body["buys"] + body["crafts"])
     with _cache_lock:
         _plan_cache[uid] = (stamp, now, keys)

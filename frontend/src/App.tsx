@@ -4,12 +4,13 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { Layout } from '@/components/Layout'
 import { setUnauthorizedHandler } from '@/lib/api'
 import { useSession } from '@/lib/queries'
-import { AdminPage, AdminUserPage } from '@/pages/Admin'
+import { AdminPage, AdminUserInventoryPage, AdminUserPage } from '@/pages/Admin'
 import { CraftingPage } from '@/pages/Crafting'
 import { DashboardPage } from '@/pages/Dashboard'
 import { DevComponentsPage } from '@/pages/DevComponents'
 import { FlipsPage } from '@/pages/Flips'
 import { HelpRecommendationsPage } from '@/pages/HelpRecommendations'
+import { InventoryPage } from '@/pages/Inventory'
 import { ItemPage } from '@/pages/Item'
 import { LoginPage } from '@/pages/Login'
 import { MarketPage } from '@/pages/Market'
@@ -62,11 +63,13 @@ export function App() {
             <Route path="crafting/:recipeId" element={<RecipePage />} />
             <Route path="help/how-recommendations-work" element={<HelpRecommendationsPage />} />
             <Route path="item/:skuId" element={<ItemPage />} />
+            <Route path="inventory" element={<InventoryPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route element={<RequireAdmin />}>
               <Route path="system" element={<SystemPage />} />
               <Route path="admin" element={<AdminPage />} />
               <Route path="admin/users/:userId" element={<AdminUserPage />} />
+              <Route path="admin/users/:userId/inventory" element={<AdminUserInventoryPage />} />
             </Route>
             <Route path="dev/components" element={<DevComponentsPage />} />
             <Route path="*" element={<NotFoundPage />} />

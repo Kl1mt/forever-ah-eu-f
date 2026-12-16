@@ -14,7 +14,17 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
 
-from fah.api import admin, analytics, auth, crafting, market, opportunities, routes, tooltip
+from fah.api import (
+    admin,
+    analytics,
+    auth,
+    crafting,
+    ledger,
+    market,
+    opportunities,
+    routes,
+    tooltip,
+)
 from fah.api.common import EXCEPTION_HANDLERS, JSON, error_response
 from fah.config import Settings
 from fah.db import users
@@ -113,6 +123,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     assert tooltip.CACHE
     assert crafting.RECIPE_CLASS  # and the P09 ones
     assert admin.INSIGHT  # and the P09B ones
+    assert ledger.STRATEGIES  # and the P10 ones
     app.include_router(routes.public)
     app.include_router(routes.private)
     app.include_router(routes.admin)
