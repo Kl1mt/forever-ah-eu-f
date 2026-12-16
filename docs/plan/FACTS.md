@@ -22,6 +22,7 @@ Phase P01 re-measures every API fact with `fah verify` and updates this file.
 | Cut on a sale: 5% on Alliance and Horde houses, 15% on Blackwater, rounded down to the copper, taken only when the item sells. Confirmed on 63,704 recorded sales. | COMMUNITY |
 | Deposit: a share of (vendor sell price x quantity), rounded down, minimum 1 copper. Faction houses: 5%, 20% or 60%. Blackwater: 25%, 100% or 300%. Returned on sale (pro rata on partial sale), lost on expiry or cancel. Confirmed on 61,048 postings. | COMMUNITY |
 | The sell tab offers exactly three auction lengths: 2 h, 8 h and 24 h. | MEASURED 2026-12-15 (in-game check C2, user) |
+| Item quality in Forever is 0-5 (Poor to Legendary); Artifact (6) and Heirloom (7) are retail-only and no Forever item has them. | ASSUMED — run `SELECT quality, count(*) FROM item GROUP BY 1` on the VPS; expect no 6 or 7 |
 | The three deposit rates belong to auction lengths 2 h, 8 h and 24 h, in that order. | ASSUMED — deposits per length not yet read in game (C2 second half, P08 needs it) |
 | Sale proceeds arrive by mail after about an hour. | COMMUNITY |
 | Stackable goods are "commodities": listed with a unit price, bought by quantity. The buy window defaults to the cheapest price; a buyer may pick a higher price, but the purchase still fills from the cheapest units up to that price (all 20c units go before any 21c unit). So commodities are bought cheapest first. Other items are listed one per auction. | MEASURED 2026-12-15 (in-game check C1, user); diagnostic D2 confirms on data |

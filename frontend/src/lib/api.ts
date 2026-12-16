@@ -157,7 +157,8 @@ export function streamName(house: number, kind: Kind): string {
 
 // ------------------------------------------------------------------ P06 market and items
 
-/** Blizzard quality ids as stored in item.quality. */
+/** Blizzard quality ids as stored in item.quality. Forever uses 0-5 only; 6 and 7 are
+ * kept so an unexpected value still gets a name, but filters offer 0-5. */
 export const QUALITY_NAMES = ['Poor', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Artifact', 'Heirloom']
 
 export interface ItemCols {

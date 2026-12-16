@@ -574,3 +574,5 @@ what the next session must know, open problems.
 - P02: the poll interval is no longer a fixed 3 minutes; it drops to 20 s around the
   expected hourly snapshot (user request after the D4 measurement; specs 01 and 10
   updated).
+- Market page: the Quality filter offers Poor to Legendary only; Artifact and Heirloom
+  (retail-only qualities) were removed (user request). Spec 01 and FACTS.md updated.

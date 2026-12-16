@@ -119,6 +119,8 @@ delayed. `fah items backfill` drains the queue at once, without the hourly caps.
    and the raw JSON. `source='blizzard'`. The API has no stack size (`max_count` is the
    unique-equip count), so `max_stack` stays NULL for these items; `is_stackable` is kept.
    Quality types map to Wowhead's numbers (POOR 0 ... LEGENDARY 5, ARTIFACT 6, HEIRLOOM 7).
+   Forever has only qualities 0-5; 6 and 7 are mapped only so an unexpected value is not
+   lost. UI filters offer Poor to Legendary.
 2. **Wowhead**, only when Blizzard answers 404:
    `GET https://nether.wowhead.com/forever/tooltip/item/{id}` with a plain generic
    `User-Agent`, at most one request per second, no retries beyond two. Parse `name`,
