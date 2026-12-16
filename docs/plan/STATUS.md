@@ -12,8 +12,7 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P04 Listing lifecycle and inferred sales (code done; VPS validation pending, see
   hand-off: replay, gate, sanity check, timing, dev dataset)
 - [x] P05 API, login, web shell, HTTPS (PR 11; VPS checked 2026-12-16)
-- [x] P06 Market and item pages (code done; VPS check pending: three items against the
-  game, see hand-off)
+- [x] P06 Market and item pages (PR 14; VPS check passed 2026-12-16)
 - [ ] P07 Statistics, seasonality, forecast
 - [ ] P08 Fees, opportunity engine, Flips page
 - [ ] P09 Recipes and crafting
@@ -190,7 +189,10 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
-- **2026-12-15, P06 (code done; VPS check pending).**
+- **2026-12-15, P06 (done).**
+  **VPS check 2026-12-16 (user):** deployed; three items the user knows opened on the
+  Item page, lowest price matches the game within the snapshot age. All P06 acceptance
+  criteria met. (Item names were not reported.)
   Built: migration `0005_market_ui` (`sku_latest`, `watchlist`, `pg_trgm` and the GIN
   name index, `sales_rates` rewritten for speed), `fah.analytics.latest`
   (`refresh_stream` in the pipeline, `refresh_rates` / `run_rates` as worker job `rates`
@@ -231,9 +233,6 @@ what the next session must know, open problems.
   shows "not enough history" in the screenshots, and only 5 skus carry a bonus key.
   Republishing it from the VPS (`deploy/publish-dev-data.sh`) once a few days are
   collected would give P07 real rates to work with.
-  **Still to do on the VPS:** deploy (standard update commands; migration 0005 runs at
-  worker start), then open three items you know on the Item page and check that the
-  lowest price matches the game within the snapshot age. Record it here.
   Things the next sessions must know:
   - Market rows are listed skus only. A sku that sold out is absent from `sku_latest`
     but its Item page still works (`last_seen`, history).
