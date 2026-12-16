@@ -23,7 +23,8 @@ PR description ends with those commands.
   Tailscale address, never `0.0.0.0`. PostgreSQL is not published.
 - Volumes: `pgdata`, and a bind mount `./data` for raw archive, state, icons, backups.
 - Config through `deploy/.env` (from `env.example`): `BLIZZARD_CLIENT_ID`,
-  `BLIZZARD_CLIENT_SECRET`, `POSTGRES_PASSWORD`, `APP_PASSWORD_HASH`, `SESSION_SECRET`,
+  `BLIZZARD_CLIENT_SECRET`, `POSTGRES_PASSWORD`, `APP_PASSWORD_HASH` (the admin's first
+  password only, P09B), `ADMIN_USERNAME`, `SESSION_SECRET`,
   `SITE_ADDRESS`, `CADDY_PORT`, `DISCORD_WEBHOOK_URL` (optional), retention values.
 - The worker is one process with one loop: poll every 3 minutes, and every 20 s
   around the expected hourly snapshot (spec 01 section 2); run the pipeline for

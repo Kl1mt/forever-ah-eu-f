@@ -1,0 +1,282 @@
+"""P09B: accounts, the upgrade from P09, per-user scoping and the admin routes."""
+
+from __future__ import annotations
+
+import shutil
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
+
+from fah import cli
+from fah.api import auth, usersettings
+from fah.api.app import create_app, make_pool
+from fah.db import users
+from fah.db.migrate import MIGRATIONS_DIR, migrate
+from fah.strategy import craft_job, generate
+from tests import conftest
+from tests.test_api import BASE, HASH, PASSWORD, _settings
+from tests.test_generate import NOW, _seed
+
+pytestmark = pytest.mark.db
+
+BOB_PW = "bob's long password"
+CHARS = [
+    {
+        "name": "Main",
+        "house_id": 111,
+        "professions": [{"id": 165, "skill": 250}, {"id": 393, "skill": 300}],
+    },
+    {"name": "Alt", "house_id": 114, "professions": [{"id": 197, "skill": None}]},
+]
+
+
+# ---------------------------------------------------------------- task 1: the upgrade
+
+
+def test_upgrade_from_p09_keeps_everything(db: psycopg.Connection, tmp_path: Path) -> None:
+    p09 = tmp_path / "p09"
+    p09.mkdir()
+    for f in MIGRATIONS_DIR.glob("*.sql"):
+        if int(f.name[:4]) <= 10:
+            shutil.copy(f, p09 / f.name)
+    assert migrate(db, p09)[-1] == 10
+    values = {
+        "home_house": 114,
+        "budget": 3_000_000,
+        "risk_profile": "conservative",
+        "time_zone": "Europe/Paris",
+        "characters": CHARS,
+        "allow_subcraft": False,
+        "cooldowns_ready": True,
+        "min_profit": 500,  # a strategy override: installation-wide, stays
+    }
+    for k, v in values.items():
+        db.execute("INSERT INTO setting (key, value) VALUES (%s, %s)", (k, Jsonb(v)))
+    db.execute("INSERT INTO setting (key, value) VALUES ('collector', '{\"newest_ts\": null}')")
+    db.execute("INSERT INTO watchlist (sku_id, house_id, note) VALUES (5, 111, 'farm')")
+    db.execute(
+        "INSERT INTO opportunity (generated_at, snapshot_ts, strategy, buy_house, sell_house,"
+        " sku_id, qty, max_buy_price, buy_cost, sell_price, exp_profit, cons_profit, roi,"
+        " days_to_sell, confidence, score) VALUES"
+        " (now(), now(), 'dip', 111, 111, 5, 3, 100, 300, 200, 150, 100, 0.5, 1, 0.8, 9)"
+    )
+
+    assert migrate(db) == [11]
+
+    houses = (111, 114, 117)
+    got = users.read_settings(db, 1, houses)
+    assert got == {k: v for k, v in values.items() if k != "min_profit"}
+    assert usersettings.validate_value("characters", got["characters"], houses) == CHARS
+    left: dict[str, Any] = dict(db.execute("SELECT key, value FROM setting").fetchall())
+    assert left == {"min_profit": 500, "collector": {"newest_ts": None}}
+    assert db.execute("SELECT user_id, sku_id, note FROM watchlist").fetchall() == [(1, 5, "farm")]
+    assert db.execute("SELECT count(*) FROM opportunity WHERE active").fetchone() == (1,)
+    # The strategy settings in effect are the same as before the upgrade.
+    s = generate.load_settings(db)
+    assert (s.profile, s.budget, s.home_house, s.min_profit) == (
+        "conservative",
+        3_000_000,
+        114,
+        500,
+    )
+    cs = craft_job.load_craft_settings(db)
+    assert cs.professions == {165: 250, 197: None, 393: 300}
+    assert (cs.allow_subcraft, cs.cooldowns_ready) == (False, True)
+
+    # The admin exists; the API start (or `fah migrate`) gives it its name and password.
+    admin = users.get_user(db, 1)
+    assert admin is not None and admin.is_admin and admin.password_hash == ""
+    assert users.bootstrap_admin(db, HASH, "Owner")
+    admin = users.get_user(db, 1)
+    assert admin is not None and (admin.username, admin.password_hash) == ("Owner", HASH)
+    assert not users.bootstrap_admin(db, auth.hash_password("x" * 12), "Other")
+
+
+def test_fresh_database_has_one_admin(db: psycopg.Connection) -> None:
+    migrate(db)
+    assert [(u.user_id, u.username, u.is_admin) for u in users.list_users(db)] == [
+        (1, "admin", True)
+    ]
+    assert users.read_settings(db, 1, (111,)) == usersettings.DEFAULTS
+    with pytest.raises(users.UserError):
+        users.create_user(db, "ADMIN", HASH)  # names ignore case
+    with pytest.raises(users.UserError):
+        users.create_user(db, "no spaces", HASH)
+    with pytest.raises(users.UserError):
+        users.update_flags(db, 1, disabled=True)  # the last admin stays
+    bob = users.create_user(db, "bob", HASH, is_admin=True)
+    users.update_flags(db, 1, is_admin=False)
+    with pytest.raises(users.UserError):
+        users.update_flags(db, bob.user_id, is_admin=False)
+
+
+# ---------------------------------------------------------------- two users over HTTP
+
+
+@pytest.fixture
+def two(tmp_path: Path) -> Iterator[tuple[TestClient, TestClient, psycopg.Connection]]:
+    db_url = conftest.require_db_url()
+    with psycopg.connect(db_url, autocommit=True) as db:
+        db.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+        _seed(db)
+        generate.run_house(db, 111, NOW)
+        db.execute(
+            "INSERT INTO sku_latest (house_id, sku_id, kind, ts, snapshot_id, qty, n_auctions,"
+            " qty_5pct, qty_10pct, qty_25pct) VALUES (111, 1, 'commodities', now(), 1, 5, 1,"
+            " 5, 5, 5)"
+        )
+        users.create_user(db, "bob", auth.hash_password(BOB_PW))
+        settings = _settings(tmp_path, db_url)
+        pool: ConnectionPool = make_pool(settings, open_now=True)
+        try:
+            app = create_app(settings, pool=pool)
+            with TestClient(app, base_url=BASE) as a, TestClient(app, base_url=BASE) as b:
+                for c, name, pw in ((a, "admin", PASSWORD), (b, "bob", BOB_PW)):
+                    r = c.post("/api/login", json={"username": name, "password": pw})
+                    assert r.status_code == 200, r.text
+                yield a, b, db
+        finally:
+            pool.close()
+
+
+def _get(c: TestClient, url: str, status: int = 200) -> Any:
+    r = c.get(url)
+    assert r.status_code == status, (url, r.text)
+    return r.json()
+
+
+def test_user_data_is_private(two: tuple[TestClient, TestClient, psycopg.Connection]) -> None:
+    a, b, _ = two
+    r = b.put(
+        "/api/settings",
+        json={
+            "budget": 100_000,
+            "risk_profile": "aggressive",
+            "home_house": 114,
+            "characters": CHARS,
+        },
+    )
+    assert r.status_code == 200 and r.json()["recalculated"] is False  # not the admin
+    # settings
+    sa, sb = _get(a, "/api/settings"), _get(b, "/api/settings")
+    assert sa["settings"] == usersettings.DEFAULTS
+    assert sb["settings"]["budget"] == 100_000 and sb["settings"]["characters"] == CHARS
+    assert sa["professions"] == [] and len(sb["professions"]) == 3
+    # the home house is each user's default house
+    assert _get(a, "/api/market/classes")["house_id"] == 111
+    assert _get(b, "/api/market/classes")["house_id"] == 114
+    # watchlist, the market's watch filter and the sku's watched flag
+    assert b.put("/api/watchlist", json={"sku_id": 1, "house_id": 111}).status_code == 200
+    assert _get(a, "/api/watchlist")["total"] == 0
+    assert _get(b, "/api/watchlist")["total"] == 1
+    assert _get(a, "/api/market?house=111&watch=true")["total"] == 0
+    assert _get(b, "/api/market?house=111&watch=true")["total"] == 1
+    assert _get(a, "/api/sku/1?house=111")["watched"] is False
+    assert _get(b, "/api/sku/1?house=111")["watched"] is True
+    assert a.delete("/api/watchlist?sku_id=1&house=111").status_code == 404
+    # strategy settings and the plan
+    assert _get(a, "/api/opportunities")["settings"]["budget"] is None
+    ob = _get(b, "/api/opportunities")["settings"]
+    assert (ob["budget"], ob["profile"], ob["home_house"]) == (100_000, "aggressive", 114)
+    assert _get(a, "/api/plan")["needs_budget"] is True
+    pb = _get(b, "/api/plan")
+    assert pb["needs_budget"] is False and pb["totals"]["budget"] == 100_000
+    # crafting: "mine" is the user's union of professions
+    assert _get(a, "/api/crafting?house=111")["mine"] == []
+    assert {p["id"] for p in _get(b, "/api/crafting?house=111")["mine"]} == {165, 197, 393}
+
+
+ADMIN_ONLY = [
+    ("GET", "/api/system"),
+    ("GET", "/api/jobs"),
+    ("GET", "/api/diagnostics"),
+    ("GET", "/api/admin/users"),
+    ("POST", "/api/admin/users"),
+    ("GET", "/api/admin/users/1"),
+    ("PATCH", "/api/admin/users/1"),
+]
+
+
+def test_admin_routes(two: tuple[TestClient, TestClient, psycopg.Connection]) -> None:
+    a, b, db = two
+    for method, path in ADMIN_ONLY:
+        r = b.request(method, path, json={"disabled": True})
+        assert r.status_code == 403 and r.json() == {"error": "admin only"}, (method, path)
+    assert _get(a, "/api/system")["pipeline_version"] >= 1
+    assert _get(a, "/api/jobs")["total"] >= 0
+    assert _get(a, "/api/diagnostics")["total"] >= 0
+
+    listed = _get(a, "/api/admin/users")["items"]
+    assert [(u["username"], u["is_admin"]) for u in listed] == [("admin", True), ("bob", False)]
+    assert "password_hash" not in listed[0]
+
+    # create
+    r = a.post("/api/admin/users", json={"username": "carol", "password": "short"})
+    assert r.status_code == 422
+    r = a.post("/api/admin/users", json={"username": "Bob", "password": "x" * 12})
+    assert r.status_code == 409
+    r = a.post("/api/admin/users", json={"username": "carol", "password": "carol password"})
+    assert r.status_code == 201
+    carol = r.json()["user"]["user_id"]
+
+    # insight: bob's settings and plan, read-only
+    b.put("/api/settings", json={"budget": 100_000, "characters": CHARS})
+    bob = next(u["user_id"] for u in listed if u["username"] == "bob")
+    view = _get(a, f"/api/admin/users/{bob}")
+    assert view["user"]["username"] == "bob"
+    assert view["settings"]["budget"] == 100_000 and view["settings"]["characters"] == CHARS
+    assert view["plan"]["totals"]["budget"] == 100_000
+    assert view["plan"] == _get(b, "/api/plan") | {"snapshots": view["plan"]["snapshots"]}
+    _get(a, "/api/admin/users/999", 404)
+
+    # reset a password: bob's session ends, the new password works
+    assert (
+        a.patch(f"/api/admin/users/{bob}", json={"password": "a new bob password"}).status_code
+        == 200
+    )
+    assert b.get("/api/session").status_code == 401
+    r = b.post("/api/login", json={"username": "bob", "password": "a new bob password"})
+    assert r.status_code == 200
+    # disable, make admin
+    assert a.patch(f"/api/admin/users/{bob}", json={"disabled": True}).json()["user"]["disabled"]
+    assert b.get("/api/session").status_code == 401
+    r = a.patch(f"/api/admin/users/{carol}", json={"is_admin": True})
+    assert r.json()["user"]["is_admin"] is True
+    # an admin cannot lock themself out
+    assert a.patch("/api/admin/users/1", json={"disabled": True}).status_code == 422
+    assert a.patch("/api/admin/users/1", json={"is_admin": False}).status_code == 422
+    assert a.patch("/api/admin/users/1", json={"nope": 1}).status_code == 422
+    assert a.patch("/api/admin/users/1", json={"disabled": "yes"}).status_code == 422
+    assert users.get_user(db, 1).is_admin  # type: ignore[union-attr]
+
+
+def test_cli_users(
+    two: tuple[TestClient, TestClient, psycopg.Connection], monkeypatch: Any, capsys: Any
+) -> None:
+    import io
+
+    _, b, db = two
+    monkeypatch.setenv("DATABASE_URL", conftest.require_db_url())
+    monkeypatch.setattr("sys.stdin", io.StringIO("dave password 1\n"))
+    assert cli.main(["users", "add", "dave", "--stdin"]) == 0
+    assert users.find_user(db, "dave") is not None
+    monkeypatch.setattr("sys.stdin", io.StringIO("short\n"))
+    assert cli.main(["users", "add", "erin", "--stdin"]) == 1
+    monkeypatch.setattr("sys.stdin", io.StringIO("bob new password\n"))
+    assert cli.main(["users", "reset", "bob", "--stdin"]) == 0
+    assert b.get("/api/session").status_code == 401
+    assert cli.main(["users", "disable", "dave"]) == 0
+    assert users.find_user(db, "dave").disabled  # type: ignore[union-attr]
+    assert cli.main(["users", "enable", "dave"]) == 0
+    assert cli.main(["users", "disable", "admin"]) == 1  # the last admin
+    assert cli.main(["users", "reset", "nobody", "--stdin"]) == 1
+    capsys.readouterr()
+    assert cli.main(["users", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "dave" in out and "bob" in out and "admin" in out

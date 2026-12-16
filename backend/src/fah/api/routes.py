@@ -1,4 +1,7 @@
-"""P05 endpoints: health, login, houses, settings, diagnostics, system, job runs."""
+"""P05 endpoints: health, login, houses, settings, diagnostics, system, job runs.
+
+P09B: sessions belong to a user (`request.state.user`); settings are the user's own;
+diagnostics, system and job runs are on the `admin` router."""
 
 from __future__ import annotations
 
@@ -10,13 +13,13 @@ import orjson
 import psycopg
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
-from psycopg.types.json import Jsonb
 
 from fah.api import auth, usersettings
 from fah.api.common import JSON, ApiError, Page, page_params, paged, utc_now
 from fah.collector import archive
 from fah.collector.maintenance import disk_use
 from fah.collector.poller import STALE_AFTER, collector_stale, streams
+from fah.db import users
 from fah.metadata.coverage import coverage
 from fah.pipeline.run import PIPELINE_VERSION
 from fah.strategy import craft_job
@@ -36,17 +39,40 @@ def get_conn(request: Request) -> Any:
         yield conn
 
 
-def require_session(request: Request) -> None:
-    codec: auth.SessionCodec = _state(request).sessions
-    if not codec.valid(request.cookies.get(auth.COOKIE_NAME)):
+def require_session(request: Request) -> users.User:
+    """The logged-in user, or 401. The cookie must be valid, the user exist and be
+    enabled, and the password unchanged since the cookie was issued."""
+    st = _state(request)
+    got = st.sessions.read(request.cookies.get(auth.COOKIE_NAME))
+    if got is None:
         raise ApiError(401, "not logged in")
+    uid, fp = got
+    with st.pool.connection() as conn:
+        user = users.get_user(conn, uid)
+    if user is None or user.disabled or not auth.SessionCodec.matches(fp, user.password_hash):
+        raise ApiError(401, "not logged in")
+    request.state.user = user
+    return user
+
+
+def require_admin(user: Annotated[users.User, Depends(require_session)]) -> users.User:
+    if not user.is_admin:
+        raise ApiError(403, "admin only")
+    return user
+
+
+def user_id(request: Request) -> int:
+    """The session user's id (set by `require_session` on every private route)."""
+    return int(request.state.user.user_id)
 
 
 Conn = Annotated[Any, Depends(get_conn)]
 PageQ = Annotated[Page, Depends(page_params)]
+UserDep = Annotated[users.User, Depends(require_session)]
 
 public = APIRouter(prefix="/api")
 private = APIRouter(prefix="/api", dependencies=[Depends(require_session)])
+admin = APIRouter(prefix="/api", dependencies=[Depends(require_admin)])
 
 
 # ---------------------------------------------------------------- health, login
@@ -112,38 +138,94 @@ def health(request: Request) -> Response:
     )
 
 
-@public.post("/login")
-async def login(request: Request) -> Response:
+def _set_session(request: Request, resp: Response, user: users.User) -> None:
     st = _state(request)
-    addr = auth.client_addr(request)
-    wait = st.lockout.retry_after(addr)
-    if wait:
-        raise ApiError(429, "too many failed logins; try again later", {"Retry-After": str(wait)})
-    try:
-        body = orjson.loads(await request.body())
-    except orjson.JSONDecodeError as exc:
-        raise ApiError(400, 'body must be JSON: {"password": "..."}') from exc
-    password = body.get("password") if isinstance(body, dict) else None
-    if not isinstance(password, str) or not password:
-        raise ApiError(400, "password is required")
-    if not auth.verify_password(st.settings.app_password_hash.get(), password):
-        locked = st.lockout.fail(addr)
-        if locked:
-            raise ApiError(
-                429, "too many failed logins; try again later", {"Retry-After": str(locked)}
-            )
-        raise ApiError(401, "wrong password")
-    st.lockout.succeed(addr)
-    resp = JSON({"ok": True})
     resp.set_cookie(
         auth.COOKIE_NAME,
-        st.sessions.issue(),
+        st.sessions.issue(user.user_id, user.password_hash),
         max_age=auth.SESSION_SECONDS,
         httponly=True,
         secure=st.settings.cookie_secure,
         samesite="lax",
         path="/",
     )
+
+
+async def _json_body(request: Request, hint: str) -> Any:
+    try:
+        return orjson.loads(await request.body())
+    except orjson.JSONDecodeError as exc:
+        raise ApiError(400, f"body must be JSON: {hint}") from exc
+
+
+def _locked(wait: int) -> ApiError:
+    return ApiError(429, "too many failed logins; try again later", {"Retry-After": str(wait)})
+
+
+@public.post("/login")
+async def login(request: Request) -> Response:
+    """Body `{"username", "password"}`. Five failures lock the address and the username
+    for 15 minutes (429 with Retry-After)."""
+    st = _state(request)
+    addr = auth.client_addr(request)
+    body = await _json_body(request, '{"username": "...", "password": "..."}')
+    body = body if isinstance(body, dict) else {}
+    username, password = body.get("username"), body.get("password")
+    if not isinstance(username, str) or not username.strip():
+        raise ApiError(400, "username is required")
+    if not isinstance(password, str) or not password:
+        raise ApiError(400, "password is required")
+    name_key = "user:" + username.strip().casefold()[:64]
+    wait = max(st.lockout.retry_after(addr), st.lockout.retry_after(name_key))
+    if wait:
+        raise _locked(wait)
+    with st.pool.connection() as conn:
+        if st.settings.app_password_hash:
+            # Also here, not only at start: the API may start before `fah migrate`.
+            users.bootstrap_admin(
+                conn, st.settings.app_password_hash.get(), st.settings.admin_username
+            )
+        user = users.find_user(conn, username.strip())
+        ok = auth.verify_password(user.password_hash if user else "", password)
+        if not ok or user is None:
+            locked = max(st.lockout.fail(addr), st.lockout.fail(name_key))
+            if locked:
+                raise _locked(locked)
+            raise ApiError(401, "wrong username or password")
+        st.lockout.succeed(addr)
+        st.lockout.succeed(name_key)
+        if user.disabled:
+            raise ApiError(403, "this account is disabled")
+        users.touch_login(conn, user.user_id)
+    resp = JSON({"ok": True, "user": _session_user(user)})
+    _set_session(request, resp, user)
+    return resp
+
+
+def _session_user(user: users.User) -> dict[str, Any]:
+    return {"user_id": user.user_id, "username": user.username, "is_admin": user.is_admin}
+
+
+@private.post("/password")
+async def change_password(request: Request, user: UserDep) -> Response:
+    """Body `{"current", "new"}`. Ends every other session of the user; this one gets a
+    new cookie."""
+    st = _state(request)
+    body = await _json_body(request, '{"current": "...", "new": "..."}')
+    body = body if isinstance(body, dict) else {}
+    current, new = body.get("current"), body.get("new")
+    if not isinstance(current, str) or not auth.verify_password(user.password_hash, current):
+        raise ApiError(403, "the current password is wrong")
+    try:
+        new = users.check_password(new)
+    except users.UserError as exc:
+        raise ApiError(422, str(exc)) from exc
+    with st.pool.connection() as conn:
+        users.set_password_hash(conn, user.user_id, auth.hash_password(new))
+        fresh = users.get_user(conn, user.user_id)
+    assert fresh is not None
+    resp = JSON({"ok": True})
+    _set_session(request, resp, fresh)
     return resp
 
 
@@ -161,8 +243,8 @@ def logout(request: Request) -> Response:
 
 
 @private.get("/session")
-def session() -> Response:
-    return JSON({"authenticated": True})
+def session(user: UserDep) -> Response:
+    return JSON({"authenticated": True, "user": _session_user(user)})
 
 
 # ---------------------------------------------------------------- houses, settings
@@ -194,36 +276,31 @@ def houses(request: Request, conn: Conn) -> Response:
     return JSON({"items": items, "snapshot_ts": max(newest) if newest else None})
 
 
-def _read_settings(conn: psycopg.Connection, houses: tuple[int, ...]) -> dict[str, Any]:
-    keys = list(usersettings.DEFAULTS)
-    stored: dict[str, Any] = dict(
-        conn.execute("SELECT key, value FROM setting WHERE key = ANY(%s)", (keys,)).fetchall()
-    )
-    return usersettings.merged(stored, houses)
+def settings_body(conn: psycopg.Connection, uid: int, houses: tuple[int, ...]) -> dict[str, Any]:
+    """A user's settings with defaults, options and the union of professions."""
+    settings = users.read_settings(conn, uid, houses)
+    profs = conn.execute("SELECT profession_id, name FROM profession ORDER BY name").fetchall()
+    return {
+        "settings": settings,
+        "professions": usersettings.professions_of(settings["characters"]),
+        "defaults": usersettings.DEFAULTS,
+        "options": {
+            "home_house": list(houses),
+            "risk_profile": list(usersettings.RISK_PROFILES),
+            "professions": [{"id": r[0], "name": r[1]} for r in profs],
+        },
+    }
 
 
 @private.get("/settings")
 def get_settings(request: Request, conn: Conn) -> Response:
-    houses_ = _state(request).settings.houses
-    settings = _read_settings(conn, houses_)
-    profs = conn.execute("SELECT profession_id, name FROM profession ORDER BY name").fetchall()
-    return JSON(
-        {
-            "settings": settings,
-            "professions": usersettings.professions_of(settings["characters"]),
-            "defaults": usersettings.DEFAULTS,
-            "options": {
-                "home_house": list(houses_),
-                "risk_profile": list(usersettings.RISK_PROFILES),
-                "professions": [{"id": r[0], "name": r[1]} for r in profs],
-            },
-        }
-    )
+    return JSON(settings_body(conn, user_id(request), _state(request).settings.houses))
 
 
 @private.put("/settings")
 async def put_settings(request: Request, conn: Conn) -> Response:
     houses_ = _state(request).settings.houses
+    uid = user_id(request)
     try:
         body = orjson.loads(await request.body())
     except orjson.JSONDecodeError as exc:
@@ -232,17 +309,12 @@ async def put_settings(request: Request, conn: Conn) -> Response:
         values = usersettings.validate_update(body, houses_)
     except usersettings.SettingError as exc:
         raise ApiError(422, str(exc)) from exc
-    with conn.transaction():
-        for key, value in values.items():
-            conn.execute(
-                "INSERT INTO setting (key, value, updated_at) VALUES (%s, %s, now())"
-                " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
-                (key, Jsonb(value)),
-            )
-    settings = _read_settings(conn, houses_)
+    users.write_settings(conn, uid, values)
+    settings = users.read_settings(conn, uid, houses_)
     recalculated = False
-    if craft_job.RECALC_KEYS & values.keys():
+    if craft_job.RECALC_KEYS & values.keys() and uid == users.generation_user_id(conn):
         # Recipes otherwise wait for the next snapshot (up to an hour) to see the change.
+        # Until crafting runs per user (P09B task 5) only the admin's settings drive it.
         craft_job.run_crafting(conn, settings["home_house"], force=True)
         recalculated = True
     return JSON(
@@ -259,7 +331,7 @@ async def put_settings(request: Request, conn: Conn) -> Response:
 DIAG_SORT = {"run_at": "run_at", "name": "name", "house_id": "house_id"}
 
 
-@private.get("/diagnostics")
+@admin.get("/diagnostics")
 def diagnostics(
     conn: Conn,
     page: PageQ,
@@ -298,7 +370,7 @@ def diagnostics(
 JOB_SORT = {"started_at": "started_at", "job": "job", "status": "status", "duration": "dur"}
 
 
-@private.get("/jobs")
+@admin.get("/jobs")
 def jobs(
     conn: Conn,
     page: PageQ,
@@ -349,7 +421,7 @@ def _cached_coverage(request: Request, conn: psycopg.Connection) -> dict[str, An
     return {**cached[1], "computed_at": cached[2]}
 
 
-@private.get("/system")
+@admin.get("/system")
 def system(request: Request, conn: Conn) -> Response:
     settings = _state(request).settings
     tables = conn.execute(

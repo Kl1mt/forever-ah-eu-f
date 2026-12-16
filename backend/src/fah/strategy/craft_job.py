@@ -17,6 +17,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from fah.api.usersettings import professions_of
+from fah.db import users
 from fah.db.jobs import job
 from fah.strategy import crafting as cr
 from fah.strategy.generate import load_houses, load_settings, load_stats, newest_snapshot
@@ -52,13 +53,11 @@ class CraftSettings:
         return cr.able_characters(required, skills) > 0
 
 
-def load_craft_settings(conn: psycopg.Connection) -> CraftSettings:
-    rows: dict[str, Any] = dict(
-        conn.execute(
-            "SELECT key, value FROM setting"
-            " WHERE key IN ('characters', 'allow_subcraft', 'cooldowns_ready')"
-        ).fetchall()
-    )
+def load_craft_settings(conn: psycopg.Connection, user_id: int | None = None) -> CraftSettings:
+    """The user's characters and sourcing switches (P09B: per user). No `user_id`: the
+    user the shared job runs for (the first admin)."""
+    uid = users.generation_user_id(conn) if user_id is None else user_id
+    rows: dict[str, Any] = {} if uid is None else users.stored_settings(conn, uid)
     chars = rows.get("characters")
     profs = {p["id"]: p["skill"] for p in professions_of(chars)}
     skills: dict[int, list[int | None]] = {}

@@ -58,7 +58,10 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
     pool: ConnectionPool = make_pool(settings, open_now=True)
     try:
         with TestClient(create_app(settings, pool=pool), base_url=BASE) as c:
-            assert c.post("/api/login", json={"password": PASSWORD}).status_code == 200
+            assert (
+                c.post("/api/login", json={"username": "admin", "password": PASSWORD}).status_code
+                == 200
+            )
             yield c
     finally:
         pool.close()

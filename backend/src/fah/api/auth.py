@@ -1,15 +1,19 @@
-"""Single-user login (spec 09 section 1).
+"""Login and sessions (spec 09 section 1; per user since P09B).
 
-- The password is checked against the argon2 hash in `APP_PASSWORD_HASH`.
+- Accounts live in `app_user` (fah.db.users); passwords are argon2 hashes.
 - The session cookie is a value signed with `SESSION_SECRET` (itsdangerous, with the
-  issue time inside), HTTP-only, Secure, SameSite=Lax, valid 30 days. The signing salt
-  includes the password hash, so setting a new password ends every old session.
-- Five failed logins from one address lock that address out for 15 minutes.
+  issue time inside), HTTP-only, Secure, SameSite=Lax, valid 30 days. It carries the user
+  id and a fingerprint of the user's password hash: a new password ends every old
+  session of that user. Disabled users are refused on every request.
+- Five failed logins from one address, or for one username, lock that address or that
+  username out for 15 minutes.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import hmac
 import secrets
 import threading
 import time
@@ -35,8 +39,16 @@ def hash_password(password: str) -> str:
     return _hasher.hash(password)
 
 
+# Verified against for unknown usernames, so they take as long as known ones.
+_DUMMY_HASH = _hasher.hash("not a password of anyone")
+
+
 def verify_password(stored_hash: str, password: str) -> bool:
-    if not stored_hash or len(password.encode()) > MAX_PASSWORD_BYTES:
+    if len(password.encode()) > MAX_PASSWORD_BYTES:
+        return False
+    if not stored_hash:
+        with contextlib.suppress(VerificationError, InvalidHashError):
+            _hasher.verify(_DUMMY_HASH, password)
         return False
     try:
         return _hasher.verify(stored_hash, password)
@@ -57,25 +69,37 @@ class _Signer(TimestampSigner):
         return int(self._now())
 
 
+def fingerprint(password_hash: str) -> str:
+    return hashlib.sha256(password_hash.encode()).hexdigest()[:16]
+
+
 class SessionCodec:
-    """Issue and check session cookie values."""
+    """Issue and read session cookie values: `<user_id>:<fingerprint>:<random>`, signed."""
 
-    def __init__(self, secret: str, password_hash: str, now: Callable[[], float] = time.time):
-        salt = "fah-session-" + hashlib.sha256(password_hash.encode()).hexdigest()[:16]
-        self._signer = _Signer(secret, salt, now)
+    def __init__(self, secret: str, now: Callable[[], float] = time.time):
+        self._signer = _Signer(secret, "fah-session-v2", now)
 
-    def issue(self) -> str:
-        # A random id makes every cookie distinct; nothing is stored server side.
-        return self._signer.sign(secrets.token_urlsafe(12)).decode()
+    def issue(self, user_id: int, password_hash: str) -> str:
+        # A random part makes every cookie distinct; nothing is stored server side.
+        payload = f"{user_id}:{fingerprint(password_hash)}:{secrets.token_urlsafe(12)}"
+        return self._signer.sign(payload).decode()
 
-    def valid(self, value: str | None) -> bool:
+    def read(self, value: str | None) -> tuple[int, str] | None:
+        """(user id, password fingerprint) of a valid, unexpired cookie, else None."""
         if not value:
-            return False
+            return None
         try:
-            self._signer.unsign(value, max_age=SESSION_SECONDS)
-        except (SignatureExpired, BadSignature):
-            return False
-        return True
+            payload = self._signer.unsign(value, max_age=SESSION_SECONDS).decode()
+        except (SignatureExpired, BadSignature, UnicodeDecodeError):
+            return None
+        parts = payload.split(":")
+        if len(parts) != 3 or not parts[0].isdigit():
+            return None
+        return int(parts[0]), parts[1]
+
+    @staticmethod
+    def matches(fp: str, password_hash: str) -> bool:
+        return bool(password_hash) and hmac.compare_digest(fp, fingerprint(password_hash))
 
 
 @dataclass
@@ -85,10 +109,11 @@ class _Entry:
 
 
 class Lockout:
-    """Failed-login counter per client address, in memory (the API runs one process).
+    """Failed-login counter per key (client address, or username), in memory (the API
+    runs one process).
 
     Failures older than the lockout window do not count. The fifth failure inside the
-    window locks the address for `LOCKOUT_SECONDS`; a success clears its record."""
+    window locks the key for `LOCKOUT_SECONDS`; a success clears its record."""
 
     def __init__(self, now: Callable[[], float] = time.monotonic) -> None:
         self._now = now

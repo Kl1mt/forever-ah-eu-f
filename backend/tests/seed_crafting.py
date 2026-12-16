@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 import psycopg
 from psycopg.types.json import Jsonb
 
+from fah.db import users
 from fah.strategy import craft_job
 from tests import seed_flips
 from tests.craft_seed import R1, R2, seed_example
@@ -121,21 +122,19 @@ def main() -> None:
             " (990109, 'Plans: Synthetic Circlet', 'ok', 2, 9, 'Recipe', 'blizzard', 164, 310)"
             " ON CONFLICT DO NOTHING"
         )
-        db.execute(
-            "INSERT INTO setting (key, value) VALUES ('characters', %s)"
-            " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            (
-                Jsonb(
-                    [
-                        {
-                            "name": "Synthmain",
-                            "house_id": 111,
-                            "professions": [{"id": 164, "skill": 300}, {"id": 165, "skill": 250}],
-                        },
-                        {"name": "Synthalt", "house_id": 111, "professions": [{"id": 165}]},
-                    ]
-                ),
-            ),
+        users.write_settings(
+            db,
+            1,
+            {
+                "characters": [
+                    {
+                        "name": "Synthmain",
+                        "house_id": 111,
+                        "professions": [{"id": 164, "skill": 300}, {"id": 165, "skill": 250}],
+                    },
+                    {"name": "Synthalt", "house_id": 111, "professions": [{"id": 165}]},
+                ]
+            },
         )
         print(craft_job.run_house(db, 111, now))
 

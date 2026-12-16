@@ -37,7 +37,12 @@ def ctx(tmp_path: Path) -> Iterator[tuple[TestClient, psycopg.Connection]]:
         pool: ConnectionPool = make_pool(_settings(tmp_path, db_url), open_now=True)
         try:
             with TestClient(create_app(_settings(tmp_path, db_url), pool=pool), base_url=BASE) as c:
-                assert c.post("/api/login", json={"password": PASSWORD}).status_code == 200
+                assert (
+                    c.post(
+                        "/api/login", json={"username": "admin", "password": PASSWORD}
+                    ).status_code
+                    == 200
+                )
                 yield c, db
         finally:
             pool.close()

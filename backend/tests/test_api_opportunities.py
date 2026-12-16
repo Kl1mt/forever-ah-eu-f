@@ -31,7 +31,12 @@ def ctx(tmp_path: Path) -> Iterator[tuple[TestClient, psycopg.Connection]]:
         pool: ConnectionPool = make_pool(_settings(tmp_path, db_url), open_now=True)
         try:
             with TestClient(create_app(_settings(tmp_path, db_url), pool=pool), base_url=BASE) as c:
-                assert c.post("/api/login", json={"password": PASSWORD}).status_code == 200
+                assert (
+                    c.post(
+                        "/api/login", json={"username": "admin", "password": PASSWORD}
+                    ).status_code
+                    == 200
+                )
                 yield c, db
         finally:
             pool.close()
@@ -74,7 +79,9 @@ def test_plan_needs_budget(ctx: tuple[TestClient, psycopg.Connection]) -> None:
 
 def test_plan_fits_budget_and_class_cap(ctx: tuple[TestClient, psycopg.Connection]) -> None:
     c, db = ctx
-    db.execute("UPDATE setting SET value = %s WHERE key = 'budget'", (Jsonb(100_000),))
+    db.execute(
+        "UPDATE user_setting SET value = %s WHERE user_id = 1 AND key = 'budget'", (Jsonb(100_000),)
+    )
     d = _get(c, "/api/plan")
     assert d["needs_budget"] is False
     t = d["totals"]

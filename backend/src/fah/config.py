@@ -112,6 +112,7 @@ class Settings:
     log_level: str = "INFO"
     app_password_hash: Secret = field(default_factory=lambda: Secret(""))
     session_secret: Secret = field(default_factory=lambda: Secret(""))
+    admin_username: str = "admin"
     cookie_secure: bool = True
     serve_icons: bool = False
 
@@ -124,10 +125,9 @@ class Settings:
             raise ConfigError("DATABASE_URL must be set")
 
     def require_api(self) -> None:
-        if not self.app_password_hash or not self.session_secret:
-            raise ConfigError(
-                "APP_PASSWORD_HASH and SESSION_SECRET must be set (fah set-password prints both)"
-            )
+        # APP_PASSWORD_HASH is optional since P09B: it only bootstraps the admin account.
+        if not self.session_secret:
+            raise ConfigError("SESSION_SECRET must be set (fah set-password --session-secret)")
         if len(self.session_secret.get()) < 32:
             raise ConfigError("SESSION_SECRET must be at least 32 characters")
 
@@ -160,6 +160,7 @@ def load_settings(environ: dict[str, str] | None = None, env_file: Path | None =
         log_level=log_level,
         app_password_hash=Secret(env.get("APP_PASSWORD_HASH", "").strip()),
         session_secret=Secret(env.get("SESSION_SECRET", "").strip()),
+        admin_username=env.get("ADMIN_USERNAME", "admin").strip() or "admin",
         cookie_secure=_bool(env, "COOKIE_SECURE", True),
         serve_icons=_bool(env, "SERVE_ICONS", False),
     )

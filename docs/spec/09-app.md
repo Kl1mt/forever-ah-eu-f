@@ -6,17 +6,35 @@ JSON under `/api`. Money is integer copper; times are ISO 8601 UTC. Every list e
 takes `limit` (max 200), `offset`, `sort`, `order`. Every response that depends on market
 data carries `snapshot_ts`. Errors: `{"error": "..."}` with a 4xx or 5xx status.
 
-**Auth.** Single user. `POST /api/login` with the password checks an argon2 hash from
-`APP_PASSWORD_HASH` and sets a signed, HTTP-only, Secure, SameSite=Lax session cookie
-(30 days). Everything except `/api/health` and `/api/login` needs it. Five failed logins
-from an address lock that address out for 15 minutes.
+**Auth.** Several users since P09B (before: one password). `POST /api/login` with
+`{"username", "password"}` checks the user's argon2 hash in `app_user` (spec 02
+section 5) and sets a signed, HTTP-only, Secure, SameSite=Lax session cookie (30 days).
+Everything except `/api/health` and `/api/login` needs it. Five failed logins from an
+address, or for a username, lock that address or that username out for 15 minutes.
 
-As built in P05: the cookie `fah_session` holds a random id signed with `SESSION_SECRET`
-and its issue time (itsdangerous); nothing is stored server side, and the signing salt
-includes the password hash, so a new password ends every session. Logout clears the
+As built in P05: the cookie `fah_session` is signed with `SESSION_SECRET`
+and carries its issue time (itsdangerous); nothing is stored server side. Logout clears the
 cookie. The lockout is kept in memory by the single API process (failures older than
-15 minutes do not count; a success clears the record); a locked address gets 429 with
-`Retry-After`. The client address is Caddy's `X-Real-IP` (spec 10 section 3). An
+15 minutes do not count; a success clears the record); a locked address or username gets
+429 with `Retry-After`.
+As built in P09B: the cookie value is `<user_id>:<fingerprint>:<random>`, the
+fingerprint being the first 16 hex digits of SHA-256 of the user's password hash, so a
+new password ends every session of that user. Every request loads the user: a missing
+or disabled user, or a changed password, is a 401. Wrong username and wrong password
+both answer 401 `wrong username or password` (an unknown name still costs one argon2
+check); a disabled user with the right password gets 403 `this account is disabled`.
+Usernames are 1 to 32 of `A-Z a-z 0-9 . _ -`, unique ignoring case; passwords at least
+12 characters. `APP_PASSWORD_HASH` is optional since P09B: at the API start, at each
+login and at `fah migrate` it fills the password of an admin whose hash is still empty
+(the account migration 0011 creates) and renames it from `admin` to `ADMIN_USERNAME`
+(default `admin`); once that account has a password it is never read again. Admins get
+the `admin` router: `/api/system`, `/api/jobs`, `/api/diagnostics` and `/api/admin/...`
+answer 403 `admin only` to other users. Every user-data endpoint reads and writes the
+session user's rows: settings, characters, watchlist, the default house (the user's
+`home_house`), the plan (the user's budget and profile), `/api/opportunities`
+`settings`, and `mine`/`able` on the crafting endpoints. Until P09B task 4 and 5,
+opportunities and `craft_calc` are still generated once with the first enabled admin's
+settings (`users.generation_user_id`), so every user sees the same candidate rows. The client address is Caddy's `X-Real-IP` (spec 10 section 3). An
 unknown `/api/...` path is a JSON 404. List endpoints answer
 `{"items", "total", "limit", "offset"}`; `limit` defaults to 50, `order` to `desc`, and
 an unknown `sort` is a 400. Times are serialized as UTC with a `Z`.
@@ -58,9 +76,11 @@ Endpoints (each phase adds its own; names are fixed here):
 | P05 | `GET /api/health` | collector status, latest snapshot per stream, database ok |
 | P05 | `GET /api/houses` | houses with latest snapshot time |
 | P05 | `GET/PUT /api/settings` | all settings, defaults and options; PUT takes a partial object, validates every key and writes all or nothing (422 on a bad value) |
-| P05 | `POST /api/logout`, `GET /api/session` | clear the cookie; `{"authenticated": true}` for the frontend's session check |
-| P05 | `GET /api/system` | pipeline version, snapshots per pipeline version, disk, archive and database size, table sizes, last run per job with failures in 24 h, item coverage (cached 10 min), retention |
-| P05 | `GET /api/jobs?job=&status=` | `job_run` rows, paged; sort `started_at`, `job`, `status`, `duration` |
+| P05 | `POST /api/logout`, `GET /api/session` | clear the cookie; `{"authenticated": true, "user": {user_id, username, is_admin}}` for the frontend's session check (P09B adds `user`) |
+| P09B | `POST /api/password` | body `{"current", "new"}`: 403 on a wrong current password, 422 under 12 characters; ends the user's other sessions and sets a new cookie |
+| P09B | `GET/POST /api/admin/users`, `PATCH /api/admin/users/{id}`, `GET /api/admin/users/{id}` | admin only. List (user fields, `budget`, `risk_profile`, `home_house`, number of `characters`; never the hash); create `{"username", "password", "is_admin"?}` (201, 409 when taken); change any of `disabled`, `is_admin`, `password` (422 for the admin's own disable or demotion and for the last enabled admin); one user's `settings`, `professions`, `options` and today's `plan`, read-only |
+| P05 | `GET /api/system` (admin only from P09B) | pipeline version, snapshots per pipeline version, disk, archive and database size, table sizes, last run per job with failures in 24 h, item coverage (cached 10 min), retention |
+| P05 | `GET /api/jobs?job=&status=` (admin only from P09B) | `job_run` rows, paged; sort `started_at`, `job`, `status`, `duration` |
 | P06 | `GET /api/items/search?q=&house=&limit=` | items by name (substring or trigram) or id, at most 50; each with the sku to open |
 | P06 | `GET /api/market?house=&class=&subclass=&quality=&q=&kind=&min_sold=&watch=` (P07: `&max_z=&tier=&cycle=`) | market table rows: item, min, market price, quantity, change 24 h and 7 d, sold per day, days of supply; P07 adds `fv`, `fv_cons`, `vol`, `z`, `tier`, `regime`, `slope_7d`, `seas_kind`, `seas_amp`, `seas_consistency`, `tradable`, `insufficient` |
 | P06 | `GET /api/market/classes?house=` | item classes and subclasses listed on the house (filter options) |
@@ -80,7 +100,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P10 | `GET /api/positions`, `GET /api/pnl?from=&to=&group=` | positions with advice, profit and loss |
 | P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
 | P12 | `GET /api/backtests`, `GET /api/model-quality` | backtest results, calibration |
-| P05 | `GET /api/diagnostics?name=&house=&latest=` | diagnostics (spec 04 section 5); by default the newest row per name and house; sort `run_at`, `name`, `house_id` |
+| P05 | `GET /api/diagnostics?name=&house=&latest=` (admin only from P09B) | diagnostics (spec 04 section 5); by default the newest row per name and house; sort `run_at`, `name`, `house_id` |
 
 ## 2. Web app (`frontend/`)
 
@@ -92,7 +112,7 @@ sales-derived number, "not enough history" placeholder.
 
 | Page | Phase | Content |
 |---|---|---|
-| Login | P05 | password form |
+| Login | P05 | password form; from P09B username and password |
 | Dashboard | P05, grows | data health, snapshot age and next expected snapshot; from P08 the daily plan (buy, craft, sell lists with totals); from P10 profit and net worth; from P11 recent alerts |
 | Market | P06 | filterable, sortable table of all skus on the chosen house |
 | Item | P06, grows | header (prices, fair value, z, tier, regime); price chart (market price, lowest price, fair value band; sold and listed quantity as bars; range 24 h, 7 d, 30 d, all); order book depth chart and table; the three houses side by side; from P07 the hour-by-weekday heat map with best buy and sell windows and the forecast fan; from P08 current opportunities for the item; from P09 "used in" and "made by"; from P10 my position and trades |
@@ -101,8 +121,9 @@ sales-derived number, "not enough history" placeholder.
 | Inventory | P10 | positions with sell advice, trade ledger, profit and loss by day, item and strategy, net worth chart |
 | Alerts | P11 | rules, history, channel test button |
 | Model | P12 | backtest results per strategy and tier, forecast calibration, sales-inference check against own trades |
-| System | P04, grows | diagnostics, job runs, disk use, pipeline version |
-| Settings | P05, grows | home house, budget, risk profile, characters with their professions, sub-crafting, time zone, Discord webhook |
+| System | P04, grows | diagnostics, job runs, disk use, pipeline version; admins only from P09B |
+| Users | P09B | admin only: accounts (create, reset password, enable or disable, make admin) and a read-only view of one user's settings, characters and plan |
+| Settings | P05, grows | home house, budget, risk profile, characters with their professions, sub-crafting, time zone, Discord webhook; from P09B the user's own, plus a password change |
 
 Settings keys (P05; later phases add theirs): `home_house` (one of `FAH_HOUSES`, default
 111), `budget` (integer copper 0 to 10^15, default 0), `risk_profile` (`conservative`,
@@ -205,6 +226,14 @@ about 3 days of history and points to that select. The recipe page shows the tod
 estimate in its Profit card. The two sourcing switches ("Craft reagents myself when that
 is cheaper" = `allow_subcraft`, "My cooldowns are up" = `cooldowns_ready`) sit at the top of
 the Crafting page and save at once; the Settings page no longer has them.
+As built in P09B (first session): the login form asks for the username; the sidebar
+shows "Signed in as <name>"; System and Users are in the navigation of admins only, and
+their routes render the not-found page for other users. Users (`/admin`) lists the
+accounts (state badges, budget, profile, home house, characters, last login) with
+"Reset password", "Make admin"/"Remove admin" and "Enable"/"Disable" (the admin's own
+row cannot be demoted or disabled) and a "New account" form; a name opens
+`/admin/users/:id`, the read-only settings, characters and daily plan of that user.
+Settings has a Password card (current, new, repeat; 12 characters or more).
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 

@@ -8,7 +8,7 @@ import { CopyShoppingList, OpportunityPlan, SnapshotAges, StrategyBadge } from '
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import type { Opportunity } from '@/lib/api'
+import type { Opportunity, PlanResponse } from '@/lib/api'
 import { formatInt, formatPct } from '@/lib/format'
 import { itemLabel } from '@/lib/opportunities'
 import { usePlan } from '@/lib/queries'
@@ -88,15 +88,15 @@ function Total({ label, children }: { label: string; children: React.ReactNode }
 
 /** The dashboard's daily plan (spec 07 section 6): buys and crafts that share the budget,
  * with totals. The sell list arrives with P10. */
-export function DailyPlan() {
-  const plan = usePlan()
-  const p = plan.data
+export function DailyPlan({ given, owner }: { given?: PlanResponse; owner?: string } = {}) {
+  const plan = usePlan(given === undefined)
+  const p = given ?? plan.data
   const skipped = p ? Object.entries(p.skipped).filter(([, n]) => n > 0) : []
   return (
     <Card data-testid="daily-plan">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>Daily plan</CardTitle>
+          <CardTitle>{owner ? `Daily plan of ${owner}` : 'Daily plan'}</CardTitle>
           <div className="flex flex-wrap gap-2">
             <SnapshotAges snapshots={p?.snapshots} />
           </div>

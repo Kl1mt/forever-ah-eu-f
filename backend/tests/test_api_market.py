@@ -119,7 +119,12 @@ def mapi(db: psycopg.Connection, db_url: str, tmp_path: Path) -> Iterator[TestCl
     pool: ConnectionPool = make_pool(settings, open_now=True)
     try:
         with TestClient(create_app(settings, pool=pool), base_url=BASE) as client:
-            assert client.post("/api/login", json={"password": PASSWORD}).status_code == 200
+            assert (
+                client.post(
+                    "/api/login", json={"username": "admin", "password": PASSWORD}
+                ).status_code
+                == 200
+            )
             yield client
     finally:
         pool.close()

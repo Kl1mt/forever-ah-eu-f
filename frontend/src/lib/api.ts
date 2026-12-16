@@ -118,6 +118,41 @@ export interface SettingsResponse {
   options: { home_house: number[]; risk_profile: RiskProfile[]; professions: { id: number; name: string }[] }
 }
 
+/** The logged-in user (P09B). */
+export interface SessionUser {
+  user_id: number
+  username: string
+  is_admin: boolean
+}
+
+export interface SessionResponse {
+  authenticated: boolean
+  user: SessionUser
+}
+
+/** An account as the admin panel lists it. */
+export interface AdminUser extends SessionUser {
+  disabled: boolean
+  created_at: string
+  last_login_at: string | null
+  budget: number | null
+  risk_profile: RiskProfile | null
+  home_house: number | null
+  characters: number
+}
+
+/** The admin's read-only view of one user. */
+export interface AdminUserView {
+  user: Omit<AdminUser, 'budget' | 'risk_profile' | 'home_house' | 'characters'>
+  settings: UserSettings
+  professions: ProfessionSkill[]
+  options: SettingsResponse['options']
+  plan: PlanResponse
+}
+
+/** Shortest password the API accepts (P09B). */
+export const MIN_PASSWORD = 12
+
 export interface Diagnostic {
   name: string
   run_at: string

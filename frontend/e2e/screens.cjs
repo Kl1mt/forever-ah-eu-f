@@ -34,10 +34,12 @@ const widths = [
 
     await page.goto(`${base}/`)
     await page.waitForURL(/\/login/)
+    await page.getByLabel('Username').fill(process.env.DEV_USER ?? 'admin')
     await page.getByLabel('Password').fill('wrong password')
     await page.getByRole('button', { name: 'Sign in' }).click()
     await page.getByRole('alert').waitFor()
     await page.screenshot({ path: path.join(out, `login-${w.name}.png`), fullPage: true })
+    await page.getByLabel('Username').fill(process.env.DEV_USER ?? 'admin')
     await page.getByLabel('Password').fill(password)
     await page.getByRole('button', { name: 'Sign in' }).click()
     await page.waitForURL((u) => !u.pathname.startsWith('/login'))

@@ -31,6 +31,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
   }
 
   await page.goto(`${base}/login`)
+  await page.getByLabel('Username').fill(process.env.DEV_USER ?? 'admin')
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.waitForURL((u) => !u.pathname.startsWith('/login'))
