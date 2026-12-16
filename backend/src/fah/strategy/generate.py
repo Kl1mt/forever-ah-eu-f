@@ -190,13 +190,15 @@ def blackwater(houses: dict[int, tuple[House, str]]) -> int | None:
     return next((h for h, (_, f) in houses.items() if f == "blackwater"), None)
 
 
-def load_books(conn: psycopg.Connection, house_id: int) -> dict[int, Book]:
+def load_books(
+    conn: psycopg.Connection, house_id: int, skus: list[int] | None = None
+) -> dict[int, Book]:
     books: dict[int, list[tuple[int, int]]] = {}
     with conn.cursor() as cur:
         cur.execute(
             "SELECT sku_id, unit_price, qty FROM book_level WHERE house_id = %s"
-            " ORDER BY sku_id, unit_price",
-            (house_id,),
+            " AND (%s::int[] IS NULL OR sku_id = ANY(%s)) ORDER BY sku_id, unit_price",
+            (house_id, skus, skus),
         )
         for sku, price, qty in cur:
             books.setdefault(int(sku), []).append((int(price), int(qty)))
@@ -204,15 +206,20 @@ def load_books(conn: psycopg.Connection, house_id: int) -> dict[int, Book]:
 
 
 def load_stats(
-    conn: psycopg.Connection, house: House, settings: StrategySettings, now: datetime
+    conn: psycopg.Connection,
+    house: House,
+    settings: StrategySettings,
+    now: datetime,
+    skus: list[int] | None = None,
 ) -> tuple[dict[int, SellStats], dict[int, Cycle]]:
     """Statistics of the skus that can be eligible (tier allowed) and their cycles."""
     rows = conn.execute(
         "SELECT sku_id, tier, fv, fv_cons, vol, z, slope_7d, sold_per_day, days_seen,"
         " seas_kind, seas_amp, seas_consistency, seas_buy_how, seas_sell_how,"
         " (forecast->>'level')::float8"
-        " FROM sku_stats WHERE house_id = %s AND tier = ANY(%s)",
-        (house.house_id, list(settings.tiers)),
+        " FROM sku_stats WHERE house_id = %s AND tier = ANY(%s)"
+        " AND (%s::int[] IS NULL OR sku_id = ANY(%s))",
+        (house.house_id, list(settings.tiers), skus, skus),
     ).fetchall()
     house_id = house.house_id
     cut = house.cut_bps / 10000
@@ -408,6 +415,68 @@ def run_generation(
         with job(conn, "opportunities") as jr:
             jr.detail = {"house": h}
             jr.detail.update(run_house(conn, h))
+
+
+def replan(
+    conn: psycopg.Connection,
+    o: st.Opportunity,
+    max_cost: int,
+    settings: StrategySettings,
+    now: datetime | None = None,
+) -> st.Opportunity | None:
+    """The same opportunity with the buy cost capped at `max_cost` (allocator, spec 07
+    section 6), or None when the smaller plan no longer meets the emission rules."""
+    now = now or datetime.now(UTC)
+    houses = load_houses(conn)
+    if o.buy_house not in houses or o.sell_house not in houses:
+        return None
+    sku = o.sku_id
+    buy_h, sell_h = houses[o.buy_house][0], houses[o.sell_house][0]
+    buy_book = load_books(conn, o.buy_house, [sku]).get(sku, [])
+    info = load_items(conn, {sku}).get(sku)
+    vs = info.vendor_sell if info else None
+    r: st.Opportunity | Reject
+    if o.strategy == "vendor":
+        r = st.vendor(
+            sku, buy_book, buy_h, vs, info.bonus_key if info else None, settings, max_cost=max_cost
+        )
+        return None if isinstance(r, Reject) else r
+    stats, cycles = load_stats(conn, sell_h, settings, now, [sku])
+    if sku not in stats:
+        return None
+    if o.strategy == "dip":
+        r = st.dip(sku, buy_book, stats[sku], buy_h, vs, settings, max_cost=max_cost)
+    elif o.strategy == "route":
+        sell_book = load_books(conn, o.sell_house, [sku]).get(sku, [])
+        r = st.route(
+            sku, buy_book, buy_h, sell_book, stats[sku], sell_h, vs, settings, max_cost=max_cost
+        )
+    elif o.strategy == "cycle" and sku in cycles:
+        c = cycles[sku]
+        r = st.cycle(
+            sku,
+            buy_book,
+            stats[sku],
+            buy_h,
+            vs,
+            settings,
+            now=now,
+            kind=c.kind,
+            tradable=c.tradable,
+            buy_start=c.buy_start,
+            sell_start=c.sell_start,
+            effect=load_effects(conn, o.buy_house, [sku]).get(sku),
+            level=c.level,
+            max_cost=max_cost,
+        )
+    else:
+        return None
+    if isinstance(r, Reject):
+        return None
+    for k in ("sell_window",):
+        if k in o.details and k not in r.details:
+            r.details[k] = o.details[k]
+    return r
 
 
 def prune(conn: psycopg.Connection, now: datetime) -> int:

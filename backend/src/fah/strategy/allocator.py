@@ -18,7 +18,8 @@ Replan = Callable[[Opportunity, int], Opportunity | None]
 
 @dataclass(slots=True)
 class Pick:
-    opp: Opportunity
+    opp: Opportunity  # what to buy (the re-planned opportunity when `replanned`)
+    source: Opportunity  # the opportunity as generated
     replanned: bool = False
 
 
@@ -79,11 +80,11 @@ def allocate(
         room = min(remaining, class_cap - by_class.get(cls, 0))
         pick: Pick | None = None
         if o.buy_cost <= room:
-            pick = Pick(o)
+            pick = Pick(o, o)
         elif room > 0 and replan is not None:
             r = replan(o, room)
             if r is not None and r.buy_cost <= room:
-                pick = Pick(r, replanned=True)
+                pick = Pick(r, o, replanned=True)
         if pick is None:
             skip("does not fit")
             continue
