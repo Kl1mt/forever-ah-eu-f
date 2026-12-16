@@ -254,9 +254,8 @@ what the next session must know, open problems.
 - **2026-12-16, P09 first session (backend: tasks 1, 2, 4, 5, 6, 7 and the settings keys
   of task 11).**
   **Resume:** start a new session with "Continue phase P09". Done and pushed on branch
-  `claude/p09-crafting`. Left: task 3 (the user marks vendor goods in
-  `docs/plan/vendor-review-P09.md`, then update `vendor_items.yaml` and check it loads),
-  task 8 Crafting page and recipe detail (`/crafting`, `/crafting/:id`: table with the
+  `claude/p09-crafting`. Task 3 was closed later in this session (see
+  the vendor review below). Left: the user's professions (for the Settings page), task 8 Crafting page and recipe detail (`/crafting`, `/crafting/:id`: table with the
   filters of spec 08 section 5, detail with reagent table and make-or-buy from
   `details.reagents[].options`, cost curve from `details.curve`, shopping list copy,
   cooldown marker, payback), task 9 Item page "Made by" / "Used in" (`GET
@@ -332,7 +331,10 @@ what the next session must know, open problems.
   reputation discounts); added to `vendor_items.yaml` at the API price of 50c (loads
   cleanly: 32 items). Pristine Scale (user's screenshot): sold only by Mister Graphed,
   Agent of the Black Market (Riverglades), unlimited, for 45g each, against about 83s on
-  the auction house; not a supply option, left off. Light Feather: the user is checking.
+  the auction house; not a supply option, left off. Light Feather: no vendor in Forever
+  (user's check), left off. **Task 3 closed:** the four Wowhead-suggested candidates were
+  checked by the user; one added. The rest of the 194-row list was not gone through row by
+  row; the user can still flag items from it.
   **Timing:** all 2,311 calculable recipes with synthetic 40-level books for every item
   and 100 sold a day: 0.4 s (0.7 s with sub-crafts over six professions); on the dev
   dataset the job takes 0.2 s in all.
