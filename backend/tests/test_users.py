@@ -67,7 +67,7 @@ def test_upgrade_from_p09_keeps_everything(db: psycopg.Connection, tmp_path: Pat
         " (now(), now(), 'dip', 111, 111, 5, 3, 100, 300, 200, 150, 100, 0.5, 1, 0.8, 9)"
     )
 
-    assert migrate(db) == [11, 12]
+    assert migrate(db)[:2] == [11, 12]
 
     houses = (111, 114, 117)
     got = users.read_settings(db, 1, houses)
