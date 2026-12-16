@@ -43,6 +43,40 @@ const buyColumns: ColumnDef<Opportunity, unknown>[] = [
   { id: 'cons_profit', accessorKey: 'cons_profit', header: 'Conservative', meta: { numeric: true, label: 'Conservative profit' }, cell: ({ row }) => <GoldAmount copper={row.original.cons_profit} signed /> },
 ]
 
+const craftColumns: ColumnDef<Opportunity, unknown>[] = [
+  { id: 'expand', header: '', enableSorting: false, enableHiding: false, cell: () => <ChevronRight className="size-4 text-muted-foreground" aria-hidden /> },
+  {
+    id: 'recipe',
+    accessorFn: (o) => o.details.recipe ?? itemLabel(o),
+    header: 'Craft',
+    enableHiding: false,
+    cell: ({ row: { original: o } }) => (
+      <div className="flex flex-col gap-0.5">
+        {o.recipe_id != null ? (
+          <Link to={`/crafting/${o.recipe_id}?house=${o.buy_house}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+            {o.details.recipe ?? itemLabel(o)}
+          </Link>
+        ) : (
+          <span>{o.details.recipe ?? itemLabel(o)}</span>
+        )}
+        <ItemLink skuId={o.sku_id} name={o.name ?? `item ${o.item_id}`} quality={o.quality} icon={o.icon} className="max-w-64 text-xs" />
+        {o.replanned && (
+          <span>
+            <Badge variant="warn" title="Re-planned with a smaller quantity to fit the budget">
+              resized
+            </Badge>
+          </span>
+        )}
+      </div>
+    ),
+  },
+  { id: 'qty', accessorKey: 'qty', header: 'Crafts', meta: { numeric: true } },
+  { id: 'buy_cost', accessorKey: 'buy_cost', header: 'Reagents', meta: { numeric: true, label: 'Reagent cost' }, cell: ({ row }) => <GoldAmount copper={row.original.buy_cost} /> },
+  { id: 'sell_price', accessorKey: 'sell_price', header: 'List at', meta: { numeric: true }, cell: ({ row }) => <GoldAmount copper={row.original.sell_price} /> },
+  { id: 'exp_profit', accessorKey: 'exp_profit', header: 'Expected', meta: { numeric: true, label: 'Expected profit' }, cell: ({ row }) => <GoldAmount copper={row.original.exp_profit} signed /> },
+  { id: 'cons_profit', accessorKey: 'cons_profit', header: 'Conservative', meta: { numeric: true, label: 'Conservative profit' }, cell: ({ row }) => <GoldAmount copper={row.original.cons_profit} signed /> },
+]
+
 function Total({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
@@ -52,8 +86,8 @@ function Total({ label, children }: { label: string; children: React.ReactNode }
   )
 }
 
-/** The dashboard's daily plan (spec 07 section 6): buys that fit the budget, with totals.
- * Craft and sell lists arrive with P09 and P10. */
+/** The dashboard's daily plan (spec 07 section 6): buys and crafts that share the budget,
+ * with totals. The sell list arrives with P10. */
 export function DailyPlan() {
   const plan = usePlan()
   const p = plan.data
@@ -128,10 +162,21 @@ export function DailyPlan() {
                 Left out: {skipped.map(([why, n]) => `${formatInt(n)} ${why}`).join(', ')}.
               </p>
             )}
-            <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
-              <p className="rounded-md border border-dashed px-3 py-2">Craft list: arrives with crafting (P09).</p>
-              <p className="rounded-md border border-dashed px-3 py-2">Sell list: arrives with the inventory (P10).</p>
+            <div className="flex flex-col gap-2" data-testid="plan-crafts">
+              <h4 className="text-sm font-medium">Crafts</h4>
+              <DataTable
+                columns={craftColumns}
+                data={p.crafts}
+                showFilter={false}
+                pageSize={20}
+                getRowId={(o) => `${o.opp_id}`}
+                renderExpanded={(o) => <OpportunityPlan o={o} />}
+                initialHidden={NARROW ? { sell_price: true, exp_profit: true } : {}}
+                toolbar={<CopyShoppingList rows={p.crafts} />}
+                empty="No craft passes the rules today or fits the budget. The Crafting page lists every recipe; your professions are set in Settings."
+              />
             </div>
+            <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">Sell list: arrives with the inventory (P10).</p>
           </>
         )}
       </CardContent>

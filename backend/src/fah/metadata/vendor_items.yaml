@@ -37,6 +37,8 @@ items:
   - name: Mild Spices
   - name: Hot Spices
   - name: Soothing Spices
+  - name: Rhapsody Malt
+    note: "Alliance innkeepers and general supplies (Dun Morogh, Loch Modan, Hinterlands); Wowhead shows 47c to 52c, the API 50c (P09, user check)"
   - name: Ice Cold Milk
   - name: Refreshing Spring Water
   # Enchanting and engineering supplies

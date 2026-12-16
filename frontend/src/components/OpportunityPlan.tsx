@@ -6,7 +6,8 @@ import { GoldAmount } from '@/components/GoldAmount'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import type { HouseSnapshot, Opportunity } from '@/lib/api'
+import { ItemLink } from '@/components/ItemLink'
+import type { HouseSnapshot, Opportunity, ShoppingLine } from '@/lib/api'
 import { zWord } from '@/lib/analytics'
 import { formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
 import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, shoppingList } from '@/lib/opportunities'
@@ -49,6 +50,16 @@ function Fact({ label, children, title }: { label: string; children: React.React
 /** The plan sentence: buy up to N at or below X, list at Y for D (spec 07, a limit order). */
 export function PlanSentence({ o }: { o: Opportunity }) {
   const d = o.details
+  if (o.strategy === 'craft') {
+    return (
+      <p className="leading-relaxed">
+        Buy the reagents below on <b>{houseName(o.buy_house)}</b> (about <GoldAmount copper={o.buy_cost} /> now), craft{' '}
+        <b className="tabular">{formatInt(o.qty)}</b> × <b>{d.recipe ?? 'the recipe'}</b>, then list{' '}
+        {d.units != null && <b className="tabular">{formatInt(d.units)} </b>}at <GoldAmount copper={o.sell_price} /> each for{' '}
+        <b>{durationLabel(d.duration)}</b> on <b>{houseName(o.sell_house)}</b>.
+      </p>
+    )
+  }
   return (
     <p className="leading-relaxed">
       Buy up to <b className="tabular">{formatInt(o.qty)}</b> at or below <GoldAmount copper={o.max_buy_price} /> each on{' '}
@@ -131,7 +142,7 @@ export function OpportunityPlan({ o, showItemLink = true }: { o: Opportunity; sh
               )}
             </li>
           )}
-          {d.units != null && (
+          {d.units != null && o.strategy !== 'craft' && (
             <li>
               {formatInt(d.units)} units listed at or below the limit
               {d.units > o.qty && <span className="text-muted-foreground"> (sized down to {formatInt(o.qty)})</span>}
@@ -154,6 +165,7 @@ export function OpportunityPlan({ o, showItemLink = true }: { o: Opportunity; sh
           {d.sell_window && <li>Best sell window starts {formatTime(d.sell_window)}</li>}
         </ul>
       </div>
+      {o.strategy === 'craft' && d.shopping && <ShoppingTable lines={d.shopping} />}
       {flags.length > 0 && (
         <ul className="flex flex-col gap-1">
           {flags.map((f) => (
@@ -168,12 +180,56 @@ export function OpportunityPlan({ o, showItemLink = true }: { o: Opportunity; sh
         <Button size="sm" variant="outline" disabled title="The trade ledger arrives in P10">
           I bought this
         </Button>
+        {o.strategy === 'craft' && o.recipe_id != null && (
+          <Button size="sm" variant="ghost" asChild>
+            <Link to={`/crafting/${o.recipe_id}?house=${o.buy_house}`}>Open recipe</Link>
+          </Button>
+        )}
         {showItemLink && (
           <Button size="sm" variant="ghost" asChild>
             <Link to={`/item/${o.sku_id}?house=${o.sell_house}`}>Open item page</Link>
           </Button>
         )}
       </div>
+    </div>
+  )
+}
+
+/** A craft's shopping list: leaf purchases with the limit price (spec 08 section 5). */
+export function ShoppingTable({ lines, heading = true }: { lines: ShoppingLine[]; heading?: boolean }) {
+  return (
+    <div className="overflow-x-auto">
+      {heading && <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Shopping list</h4>}
+      <table className="w-full max-w-2xl text-sm" data-testid="shopping-list">
+        <thead className="text-xs text-muted-foreground">
+          <tr>
+            <th className="py-1 pr-3 text-left font-normal">Reagent</th>
+            <th className="py-1 pr-3 text-left font-normal">From</th>
+            <th className="py-1 pr-3 text-right font-normal">Qty</th>
+            <th className="py-1 pr-3 text-right font-normal">Buy at or below</th>
+            <th className="py-1 text-right font-normal">Cost now</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((s) => (
+            <tr key={`${s.item_id}-${s.source}`} className="border-t border-border/50">
+              <td className="py-1 pr-3">
+                {s.sku_id != null ? (
+                  <ItemLink skuId={s.sku_id} name={s.name ?? `item ${s.item_id}`} quality={s.quality} icon={s.icon} className="max-w-56" />
+                ) : (
+                  (s.name ?? `item ${s.item_id}`)
+                )}
+              </td>
+              <td className="py-1 pr-3 text-muted-foreground">{s.source === 'ah' ? 'auction house' : 'vendor'}</td>
+              <td className="tabular py-1 pr-3 text-right">{formatInt(s.qty)}</td>
+              <td className="py-1 pr-3 text-right">{s.limit != null ? <GoldAmount copper={s.limit} /> : '–'}</td>
+              <td className="py-1 text-right">
+                <GoldAmount copper={s.cost} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }

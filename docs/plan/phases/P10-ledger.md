@@ -4,7 +4,11 @@
 strategy, and tells you for each position whether to sell now, wait for a better window,
 or cut a loss.
 
-**Prerequisites.** P08 merged.
+**Prerequisites.** P08 and P09B merged. Every table and endpoint of this phase is per
+user (`user_id`, scoped by the session; P09B). Two additions decided with P09B
+(2026-12-16): (a) units other users logged as bought from an active opportunity are
+subtracted from the quantity recommended to everyone else; (b) the admin can view any
+user's trades, positions and profit read-only.
 
 **Read.** `docs/spec/09-app.md` (section 3 and P10 rows), `docs/spec/07-strategies.md`
 (sections 5 and 6), `docs/spec/05-fees-profit.md`, `docs/spec/02-data-model.md`

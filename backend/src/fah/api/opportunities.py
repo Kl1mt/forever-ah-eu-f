@@ -29,7 +29,7 @@ MAX_ROWS = 1000
 
 _OPP_COLS = (
     "o.opp_id, o.generated_at, o.snapshot_ts, o.strategy, o.buy_house, o.sell_house,"
-    " o.sku_id, o.qty, o.max_buy_price, o.buy_cost, o.sell_price, o.exp_profit,"
+    " o.sku_id, o.recipe_id, o.qty, o.max_buy_price, o.buy_cost, o.sell_price, o.exp_profit,"
     " o.cons_profit, o.roi, o.days_to_sell, o.confidence, o.score, o.details"
 )
 
@@ -92,13 +92,34 @@ def _rows(
         where.append("o.opp_id = ANY(%s)")
         args.append(ids)
     with conn.cursor(row_factory=dict_row) as cur:
-        return cur.execute(
+        rows = cur.execute(
             f"SELECT {_OPP_COLS}, {_ITEM_COLS}"  # noqa: S608 - fixed column lists
             " FROM opportunity o JOIN sku s ON s.sku_id = o.sku_id"
             " JOIN item i ON i.item_id = s.item_id"
             f" WHERE {' AND '.join(where)} ORDER BY o.score DESC, o.opp_id LIMIT {MAX_ROWS}",
             args,
         ).fetchall()
+    _name_shopping(conn, rows)
+    return rows
+
+
+def _name_shopping(conn: psycopg.Connection, rows: list[dict[str, Any]]) -> None:
+    """Craft opportunities store their shopping list by item id; add name, quality, icon
+    and base sku so the pages can show and copy it."""
+    lines = [s for r in rows for s in (r["details"] or {}).get("shopping") or []]
+    if not lines:
+        return
+    with conn.cursor(row_factory=dict_row) as cur:
+        found = cur.execute(
+            "SELECT i.item_id, i.name, i.quality, i.icon, i.icon_status, s.sku_id"
+            " FROM item i LEFT JOIN sku s ON s.item_id = i.item_id AND s.bonus_key = ''"
+            " WHERE i.item_id = ANY(%s)",
+            (sorted({int(x["item_id"]) for x in lines}),),
+        ).fetchall()
+    by_id = {int(f["item_id"]): f for f in found}
+    for x in lines:
+        f = by_id.get(int(x["item_id"])) or {}
+        x.update({k: f.get(k) for k in ("name", "quality", "icon", "icon_status", "sku_id")})
 
 
 @private.get("/opportunities")
@@ -156,7 +177,8 @@ def _to_opp(r: dict[str, Any]) -> Opportunity:
 @private.get("/plan")
 def plan(request: Request, conn: Conn) -> Response:
     """The daily plan: the opportunities that fit the budget (spec 07 section 6). Craft
-    (P09) and sell (P10) lists are empty until those phases."""
+    opportunities (P09) share the budget and are listed under `crafts`; sells (P10) are
+    empty until that phase."""
     houses = _st(request).settings.houses
     settings = generate.load_settings(conn)
     base: dict[str, Any] = {
@@ -177,10 +199,11 @@ def plan(request: Request, conn: Conn) -> Response:
         return generate.replan(conn, o, room, settings, now)
 
     result = allocate([o for o, _ in pairs], settings.budget, classes.get, replan)
-    buys = []
+    buys: list[dict[str, Any]] = []
+    crafts: list[dict[str, Any]] = []
     for pick in result.buys:
         o = pick.opp
-        buys.append(
+        (crafts if o.strategy == "craft" else buys).append(
             {
                 **row_of[id(pick.source)],
                 "qty": o.qty,
@@ -202,6 +225,7 @@ def plan(request: Request, conn: Conn) -> Response:
             **base,
             "needs_budget": False,
             "buys": buys,
+            "crafts": crafts,
             "totals": {
                 "budget": settings.budget,
                 "capital": result.capital,

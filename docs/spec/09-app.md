@@ -72,9 +72,10 @@ Endpoints (each phase adds its own; names are fixed here):
 | P07 | `GET /api/sku/{id}/seasonality?house=` | 168 effects, windows, kind, consistency |
 | P07 | `GET /api/sku/{id}/forecast?house=` | quantiles per horizon, skill flags |
 | P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, newest snapshot per house with age and `stale` (75 minutes or more) |
-| P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag), `crafts` and `sells` (empty until P09, P10), `totals` (budget, capital, expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
-| P09 | `GET /api/crafting?house=&profession=&mine=` | recipe table |
-| P09 | `GET /api/recipes/{id}?house=` | recipe detail |
+| P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag), `crafts` (P09: craft opportunities share the budget with the buys) and `sells` (empty until P10), `totals` (budget, capital, expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
+| P09 | `GET /api/crafting?house=&profession=&mine=&profitable=&min_sold=&q=` | recipe table (`craft_calc` rows with recipe, profession and product), professions with recipe counts, the user's professions |
+| P09 | `GET /api/recipes/{id}?house=` | recipe detail: recipe, reagents with item, lowest price, vendor price and the recipes that make them, product, `craft_calc` row, active craft opportunity, recipe-item payback |
+| P09 | `GET /api/items/{id}/recipes?house=` | Item page: `made_by` and `used_in` recipes with their numbers on the house; `teaches` for a recipe item (`<Prefix>: <recipe name>`, class Recipe): the recipes it teaches, its lowest price on the house and the crafts to pay it back |
 | P10 | `GET/POST/PUT/DELETE /api/trades`, `POST /api/trades/import` | ledger |
 | P10 | `GET /api/positions`, `GET /api/pnl?from=&to=&group=` | positions with advice, profit and loss |
 | P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
@@ -101,12 +102,19 @@ sales-derived number, "not enough history" placeholder.
 | Alerts | P11 | rules, history, channel test button |
 | Model | P12 | backtest results per strategy and tier, forecast calibration, sales-inference check against own trades |
 | System | P04, grows | diagnostics, job runs, disk use, pipeline version |
-| Settings | P05, grows | home house, budget, risk profile, professions, time zone, Discord webhook |
+| Settings | P05, grows | home house, budget, risk profile, characters with their professions, sub-crafting, time zone, Discord webhook |
 
 Settings keys (P05; later phases add theirs): `home_house` (one of `FAH_HOUSES`, default
 111), `budget` (integer copper 0 to 10^15, default 0), `risk_profile` (`conservative`,
 `balanced`, `aggressive`; default `balanced`), `time_zone` (IANA name, default
-`Europe/Berlin`). A stored value that stops validating reads as its default.
+`Europe/Berlin`). A stored value that stops validating reads as its default. P09 adds
+`characters` (list of at most 50 `{name, house_id, professions}`: name 1 to 40 characters
+after trimming, unique ignoring case; `house_id` one of `FAH_HOUSES`; `professions` at most
+20 `{id, skill}` with skill 1 to 300 or null, merged per id; default empty) and
+`allow_subcraft` (boolean, default true). The user's professions are the union over the
+characters, the highest skill each (a skill beats none); `GET /api/settings` returns them
+as `professions` (read-only) and the profession list as `options.professions`; `PUT` returns
+`settings` and `professions`.
 
 Gold amounts read `12g 34s 56c`: leading zero units are dropped, later units are padded
 to two digits (`1s 00c`, `1g 00s 00c`), gold is grouped (`1,234g 00s 00c`), negatives
@@ -164,6 +172,28 @@ the buy limit of an opportunity on that house. `GET /api/sku/{id}/book` returns
 sku's tooltip (`GET /api/sku/{id}/tooltip`, cached an hour); none when `html` is null;
 a line names a random suffix whose stats the item's tooltip lacks. The Item page header
 shows the same card on hover of its icon and title.
+As built in P09: Crafting (`/crafting`) keeps `house`, `profession`, `mine`, `profitable`,
+`min_sold` and `q` in the URL; columns recipe (with the product link), profession, cost of
+one craft, sells for, profit per craft, crafts (`best_qty`), total profit, sold per day
+(est.), flags (no market, incomplete, cooldown, floods market); sorted by total profit.
+The recipe page (`/crafting/:id?house=`) shows the product (list price, fair value, tier,
+sold per day, lowest listed, units ahead, listing length, sale chance, days to sell), the
+profit figures with the stop reason in words, the active craft opportunity or why there is
+none, the recipe-item payback, the reagent table (per craft, needed, source, unit cost,
+total, limit, make or buy with every source's cost, sub-crafts indented under their
+reagent, "made by" links), the cost curve (cost, revenue, profit in gold against crafts,
+best quantity marked) and the shopping list with a copy button. A cooldown shows as a
+badge on the table and the recipe page. Flips has the Crafting tab; a craft row expands to
+"Buy the reagents below ..., craft k x recipe, then list u at s each for D" with the
+shopping list table and an "Open recipe" link. "Copy shopping list" expands a craft row
+into its auction-house reagents (one line per item; the same item from several rows is
+merged, quantities added, the higher limit kept) and lists vendor reagents after a
+`# Vendor` line. `GET /api/opportunities` and `/api/plan` add `name`, `quality`, `icon`
+and `sku_id` to each craft shopping line. The dashboard plan lists crafts in their own
+table under the buys. The Item page's Crafting card lists "Made by" and the best 15 of
+"Used in", and for a recipe item what it teaches and its payback. Settings edits the
+characters (name, house, professions with optional skill) and `allow_subcraft`, and shows
+the union used for crafting.
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 

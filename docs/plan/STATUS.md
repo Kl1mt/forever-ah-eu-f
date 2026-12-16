@@ -17,7 +17,9 @@ Updated by every session. Newest notes at the top of each section.
   tier A band coverage wait for history until about 2027-01-12, see hand-off)
 - [x] P08 Fees, opportunity engine, Flips page (code done; the twenty-opportunity sanity
   review waits for VPS history with tiers A to C, see hand-off)
-- [ ] P09 Recipes and crafting
+- [x] P09 Recipes and crafting (code done; the fifteen-recipe sanity review, task 12,
+  waits for VPS history with statistics, see hand-off)
+- [ ] P09B Multiple users (added 2026-12-16 at the user's request; before P10)
 - [ ] P10 Ledger, inventory, sell advisor
 - [ ] P11 Alerts, Discord, daily plan
 - [ ] P12 Backtest and calibration
@@ -77,7 +79,25 @@ Updated by every session. Newest notes at the top of each section.
   will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
   Discord webhook: not created.
 - VPS: being reinstalled fresh (2026-12-15) before the P02 install.
-- Professions: not given.
+- Professions (2026-12-16, P09): main Leatherworking 250 (165) and Skinning 300 (393);
+  first alt Tailoring 148 (197) and Enchanting 169 (333); second alt Herbalism 60 (182),
+  Alchemy planned (171). Profession ids in brackets. The Settings page (P09 frontend)
+  should take characters with their professions, not one flat list (see the next item);
+  the crafting job uses the union, highest skill per profession. Skill is stored but not
+  used: Blizzard's recipe data has no required skill (Wowhead recipe-item tooltips show
+  "Requires <Profession> (<skill>)", a possible later source).
+- **Several users (2026-12-16, P09):** the tool will be used by more people than the
+  owner; each needs their own login, settings (home house, budget, risk profile, time
+  zone) and characters with professions. Answers: about 10 users now, maybe more; same
+  realm and faction now, may change (home house stays per user); one admin, the owner,
+  who alone sees the System pages and an admin panel; access via Tailscale sharing for
+  now, a real public domain later (P09B prepares for it, a later phase moves). Planned as
+  phase P09B between P09 and P10 (`docs/plan/phases/P09B-users.md`). Plan reviewed
+  with the user the same day; the five decisions (other-plans counter now and logged
+  purchases in P10; users private from each other but admin insight; no sign-up or
+  two-factor; characters as planned; two sessions) are in the phase file. Today's code is
+  single-user: one password (`APP_PASSWORD_HASH`), one `setting` table, opportunities and
+  craft calculations generated with one user's settings.
 - Budget and risk profile (2026-12-16, P08): the user has about 300 g; recommended and
   accepted: budget 300 g (3,000,000 copper) and the **conservative** profile (tier A only,
   `MIN_ROI` 0.25, at most 10% = 30 g per sku). To be set on the Settings page after the
@@ -229,6 +249,29 @@ PAGES="flips=/flips,dashboard=/,item=/item/6?house=111" node frontend/e2e/screen
 
 SQL: `SELECT * FROM sales_rates(111, now(), 7)` (spec 04 section 6; one sku: add its id).
 
+Crafting (P09):
+
+```bash
+uv run fah recipes load             # walk professions and recipes (about 2,500 calls, 4 minutes)
+uv run fah recipes coverage [--json]  # recipes per profession, product and item metadata shares
+uv run fah crafting [--house 111]   # recalculate every recipe now (the worker runs it after each snapshot)
+```
+
+SQL: `SELECT * FROM craft_calc WHERE house_id = 111 ORDER BY profit_total DESC NULLS LAST`.
+
+P09 page checks and screenshots (the P08 house plus five synthetic recipes, one craft
+opportunity, a recipe item, two characters; `flips.cjs` needs the plain P08 seed, as the
+craft row changes its counts):
+
+```bash
+cd backend && DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah DATA_DIR=../data \
+  uv run python -m tests.seed_crafting     # replaces database `fah`; then from the repo root:
+scripts/dev-stack.sh &                     # (npm run build first after frontend changes)
+node frontend/e2e/crafting.cjs
+PAGES="crafting=/crafting,recipe=/crafting/990010,recipe-subcraft=/crafting/990001,item=/item/10,dashboard=/,settings=/settings,flips-craft=/flips?strategy=craft" \
+  node frontend/e2e/screens.cjs docs/plan/screens/P09
+```
+
 On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`
 (or `... exec worker fah items coverage`).
 Deploy files and first install: `deploy/README.md`.
@@ -238,6 +281,145 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-16, P09 second session (frontend: tasks 8 to 11; task 12 open).**
+  The first session's Resume note is done. Built on branch `claude/vibrant-faraday-osykol`
+  (it carries the first session's `claude/p09-crafting` commits; the PR goes from here).
+  - **Settings (task 11):** setting `characters` = `[{name, house_id, professions: [{id,
+    skill}]}]` replaces the flat `professions` key (never deployed, so nothing to migrate).
+    The crafting job and `/api/crafting?mine=` use the union, highest skill per profession
+    (`usersettings.professions_of`); `GET /api/settings` returns it as `professions` with
+    `options.professions` (id, name) for the picker. The Settings page edits characters
+    (name, house, professions with optional skill) and `allow_subcraft`. P09B moves
+    `characters` into per-user tables. The user's three characters are not entered yet:
+    the user does that on the Settings page after the deploy (see "User answers").
+  - **Crafting page and recipe detail (task 8):** `/crafting` and `/crafting/:id` as spec 09
+    "As built in P09". The house selector was left out: only the home house is calculated,
+    so other houses would show an empty table (`?house=` still works).
+  - **Flips and plan:** the Crafting tab is on; craft rows expand to the craft plan with
+    the shopping list; `/api/opportunities` and `/api/plan` name the shopping lines. "Copy
+    shopping list" expands craft rows into reagents and merges equal items.
+  - **Item page (task 9):** Crafting card (made by, used in, and for a recipe item the
+    recipes it teaches with payback: new `teaches` field on `/api/items/{id}/recipes`).
+  - **Dashboard (task 10):** craft table under the buys; crafts share the budget as before.
+  - Tests: 395 backend (3 skips need the dev dataset), 32 frontend unit tests, 7 page
+    checks in `frontend/e2e/crafting.cjs`; screenshots in `docs/plan/screens/P09/`
+    (synthetic data only).
+  - **Open: task 12 sanity review.** Not possible here: no dev dataset in the session and
+    the VPS has about a day of history, so no product has a fair value or a sales rate and
+    every recipe reads `no_market`. When the VPS has tiers A to C (with the P08 review,
+    about a week): take the top fifteen of `SELECT r.name, c.* FROM craft_calc c JOIN
+    recipe r USING (recipe_id) WHERE house_id = 111 ORDER BY profit_total DESC NULLS LAST
+    LIMIT 15`, check each reagent's unit cost against its Item page book and the product's
+    `sold_per_day` and list price against its chart, and record the findings here.
+  - **Deploy:** standard update (`git pull && docker compose -f deploy/docker-compose.yml
+    up -d --build`, which applies migration 0009), then `docker compose -f
+    deploy/docker-compose.yml exec worker fah recipes load` (about 4 minutes; it queues
+    about 2,300 new items that the worker's metadata job fills under its hourly caps, or
+    run `... exec worker fah items backfill`), then enter the characters on the Settings
+    page. The crafting job then runs after each snapshot of the home house.
+
+- **2026-12-16, P09 first session (backend: tasks 1, 2, 4, 5, 6, 7 and the settings keys
+  of task 11).**
+  **Resume (done by the second session):** start a new session with "Continue phase P09". Done and pushed on branch
+  `claude/p09-crafting`. Task 3 was closed later in this session (see
+  the vendor review below). Settings page (task 11): store characters, not a flat list: a
+  setting `characters` = `[{name, house_id, professions: [{id, skill}]}]` (the user's
+  three characters are in "User answers"), with the crafting job reading the union, so
+  P09B only moves it into per-user tables. Left: task 8 Crafting page and recipe detail (`/crafting`, `/crafting/:id`: table with the
+  filters of spec 08 section 5, detail with reagent table and make-or-buy from
+  `details.reagents[].options`, cost curve from `details.curve`, shopping list copy,
+  cooldown marker, payback), task 9 Item page "Made by" / "Used in" (`GET
+  /api/items/{id}/recipes`), task 10 dashboard plan craft list (`/api/plan` already
+  returns `crafts`), task 11 Settings page fields (`professions` as `[{id, skill}]`,
+  `allow_subcraft`), task 12 sanity review, screenshots in `docs/plan/screens/P09/`
+  (seed: `tests/craft_seed.py` has the spec 08 example as rows; a `tests/seed_crafting.py`
+  for the page checks is still to write), then the PR and deploy notes.
+  Built: migration `0009_crafting` (`profession`, `recipe` with `status`, `product_by`,
+  `flags`; `recipe_reagent`; `craft_calc`), `fah.metadata.recipes` (walk, `parse_recipe`,
+  overrides, `load`, `coverage`), `recipe_overrides.yaml` (empty), weekly refresh after the
+  daily job in the worker, `fah.strategy.crafting` (`acquire`, `recipe_cost`, `evaluate`,
+  `conservative`, `craft_opportunity`, `shopping_list`), `fah.strategy.craft_job` (job
+  `crafting` after opportunity generation, home house), `fah.api.crafting`, crafts in
+  `/api/plan` (they share the budget), settings `professions` and `allow_subcraft`.
+  Flip generation no longer deactivates `craft` rows.
+  Tests: 398 backend. Every row and output of the spec 08 worked example (cost, duration,
+  deposit, loss, revenue, profit per k; best_qty 5, 893, 447, q 0.9305, totals 13.12, 8.35,
+  17.73; conservative 2,843, 2,035, 808) passed first time; no expected value changed.
+  **Live API (2026-12-16):** 12 professions plus the test profession (skipped), one skill
+  tier each, 2,494 recipes. No recipe has `alliance_crafted_item` or `horde_crafted_item`;
+  183 have no `crafted_item` (180 enchants, 3 tinkers: status `service`). 9 recipes have a
+  range yield (bombs and dynamite, e.g. 1 to 4), 29 yield 5, 8 yield 200. 30 Forever
+  tailoring recipes list Greater Astral or Nether Essence with quantity 0 (flag
+  `zero_qty_reagent`; not counted as a cost). Checked on Wowhead (spells 1257406 Pristine
+  Gown, 1257450 Nethergeld Shoulders): the essence is not a reagent there, and the products
+  bind on pickup, so these recipes never sell anyway.
+  **Cooldowns (user asked to check on Wowhead):** 14 overrides in
+  `recipe_overrides.yaml` from the Forever spell tooltips (see FACTS.md); Forever's
+  transmute cooldowns are much shorter than Classic's.
+  **Coverage (task 2, dev database with every product and reagent backfilled):**
+
+  | Profession | Recipes | Services | With product | Product and reagents named | Calculable |
+  |---|---|---|---|---|---|
+  | Alchemy | 196 | 0 | 196 (100.0%) | 181 (92.3%) | 196 |
+  | Blacksmithing | 507 | 0 | 507 (100.0%) | 440 (86.8%) | 507 |
+  | Cooking | 132 | 0 | 132 (100.0%) | 130 (98.5%) | 132 |
+  | Enchanting | 262 | 180 | 82 (100.0%) | 61 (74.4%) | 82 |
+  | Engineering | 275 | 3 | 272 (100.0%) | 252 (92.6%) | 272 |
+  | First Aid | 32 | 0 | 32 (100.0%) | 32 (100.0%) | 32 |
+  | Fishing | 3 | 0 | 3 (100.0%) | 3 (100.0%) | 3 |
+  | Herbalism | 3 | 0 | 3 (100.0%) | 3 (100.0%) | 3 |
+  | Leatherworking | 593 | 0 | 593 (100.0%) | 515 (86.8%) | 593 |
+  | Mining | 17 | 0 | 17 (100.0%) | 17 (100.0%) | 17 |
+  | Skinning | 3 | 0 | 3 (100.0%) | 3 (100.0%) | 3 |
+  | Tailoring | 471 | 0 | 471 (100.0%) | 421 (89.4%) | 471 |
+
+  Every profession has a product for 100% of its non-service recipes, so the Wowhead
+  spell-tooltip fallback was not needed and not explored. No unresolved recipe matches a
+  traded item; no override was needed. The "named" gaps are 263 items unknown to both
+  Blizzard and Wowhead (253 products, 16 reagents in 99 recipes): content not in the game
+  yet (ids 211xxx to 236xxx); those recipes show `no_market` or `incomplete`. Enchanting's
+  74.4% is item metadata, not recipe coverage. The recipe load queued 2,277 new items;
+  the backfill took about 25 minutes in the session (the VPS worker drains them under its
+  hourly caps, or run `fah items backfill`).
+  **Vendor review (task 3), waiting for the user:** `docs/plan/vendor-review-P09.md`
+  lists 194 reagents (119 listed above three times the API list price, 75 not listed on
+  house 111, mostly raid materials not released yet). The API's list price exists for
+  nearly every item, so the rule flags many non-vendor goods; the user marks the real ones.
+  Wowhead was tried for 20 likely ones: the item pages load, but the fetch drops the
+  "Sold by" rows (no vendor, price or stock). Only zone-level "Vendor Locations" text
+  showed for Rhapsody Malt, Pristine Scale and Drinkable Stratholme Holy Water. Light
+  Feather showed nothing, although reagent vendors sell it in Classic, so "nothing shown"
+  does not prove an item has no vendor. `vendor_items.yaml` stays unchanged until the user
+  confirms.
+  www.wowhead.com refuses requests from the session (CloudFront 403), so the "Sold by" tab
+  must be read by the user. Drinkable Stratholme Holy Water (user's screenshot,
+  2026-12-16): sold by three Argent Dawn quartermasters, unlimited, stack of 10, for 1 of
+  a currency item (not gold) and with a reputation requirement, so it stays off the list
+  (`vendor_items.yaml` is for items bought with gold, open to anyone).
+  Rhapsody Malt (user's screenshot): Alliance innkeepers and general supplies in Dun
+  Morogh, Loch Modan and the Hinterlands, unlimited, 47c to 52c by vendor (likely
+  reputation discounts); added to `vendor_items.yaml` at the API price of 50c (loads
+  cleanly: 32 items). Pristine Scale (user's screenshot): sold only by Mister Graphed,
+  Agent of the Black Market (Riverglades), unlimited, for 45g each, against about 83s on
+  the auction house; not a supply option, left off. Light Feather: no vendor in Forever
+  (user's check), left off. **Task 3 closed:** the four Wowhead-suggested candidates were
+  checked by the user; one added. The rest of the 194-row list was not gone through row by
+  row; the user can still flag items from it.
+  **Timing:** all 2,311 calculable recipes with synthetic 40-level books for every item
+  and 100 sold a day: 0.4 s (0.7 s with sub-crafts over six professions); on the dev
+  dataset the job takes 0.2 s in all.
+  **Sanity review (task 12):** the dev dataset has no fair values (9 hours, tier D), so
+  every recipe there is `no_market`; the review needs VPS history (tiers A to C), as P08's.
+  **Decisions recorded in spec 08:** craft opportunities also need the product to pass
+  spec 07's flip eligibility (tier allowed by the risk profile, 5 days seen, not a falling
+  knife) and, when professions are set, the recipe's profession; `max_buy_price` of a
+  craft row is the highest limit price of its shopping list; ties between sources go
+  vendor, auction house, craft; a reagent needed directly and inside a sub-craft is costed
+  from the bottom of its book twice (version 1).
+  **Deploy (after the whole phase):** standard update (applies migration 0009), then
+  `docker compose -f deploy/docker-compose.yml exec worker fah recipes load` and
+  `... exec worker fah items backfill` (or let the worker drain the 2,300 new items).
 
 - **2026-12-16, P08 third session (task 13, tooltips; phase done).**
   Built: migration `0008_tooltip` (`item.tooltip`, `tooltip_status`, `tooltip_at`;
@@ -755,6 +937,17 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P09: setting `characters` (name, house, professions) instead of a flat `professions`
+  list (the user's request: several characters); `teaches` on `/api/items/{id}/recipes`;
+  the Crafting page has no house selector (only the home house is calculated); copied
+  shopping lists merge equal items and list vendor reagents after `# Vendor` (specs 08 and
+  09 updated).
+- P09: recipe statuses `service` (enchants, tinkers) and `no_reagents`, `excluded`; column
+  `recipe.flags` (`zero_qty_reagent`), `product_by`, `loaded_at`; extra endpoint
+  `GET /api/items/{id}/recipes` and filters `profitable`, `min_sold`, `q` on
+  `/api/crafting` (specs 02, 08, 09 updated). Craft opportunities need flip eligibility
+  of the product (spec 08 section 4 updated).
 
 - P08: "Copy shopping list" adds a `# House` line before each house's items when the rows
   buy on more than one house (the phase asked for plain `Item; qty; max price` lines).

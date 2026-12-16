@@ -179,13 +179,19 @@ advised, used to score its advice later.
 profession(profession_id INT PK, name TEXT)
 recipe(recipe_id INT PK, profession_id INT, tier TEXT, category TEXT, name TEXT,
        crafted_item_id INT, yield_min REAL, yield_max REAL, cooldown_s INT,
-       source TEXT, status TEXT, raw JSONB)
+       source TEXT, status TEXT, product_by TEXT, flags TEXT[], loaded_at timestamptz,
+       raw JSONB)
 recipe_reagent(recipe_id INT, item_id INT, qty INT, PRIMARY KEY (recipe_id, item_id))
 craft_calc(house_id SMALLINT, recipe_id INT, computed_at timestamptz, cost_one BIGINT,
            revenue_one BIGINT, profit_one BIGINT, best_qty INT, profit_total BIGINT,
            profit_per_day BIGINT, complete BOOL, details JSONB,
            PRIMARY KEY (house_id, recipe_id))
 ```
+
+Status values and `details` are in spec 08. Money columns of `craft_calc` are NULL when
+not known (`no_market` rows have only `cost_one`). The job replaces a house's rows each
+run; craft opportunities carry `recipe_id` and are replaced by the crafting job only (flip
+generation leaves them alone).
 
 ## 5. User data (P05, P10, P11)
 

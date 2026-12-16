@@ -223,6 +223,41 @@ def _cmd_items_coverage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_recipes_load(args: argparse.Namespace) -> int:
+    import json
+
+    from fah.blizzard import BlizzardClient
+    from fah.db import connect
+    from fah.db.jobs import job
+    from fah.metadata import recipes
+
+    settings = load_settings()
+    with (
+        BlizzardClient.from_settings(settings, max_rps=10) as bz,
+        connect(settings) as conn,
+        job(conn, "recipes") as jr,
+    ):
+        jr.detail = recipes.load(conn, lambda path: bz.get_json(path, recipes.STATIC))
+    print(json.dumps(jr.detail))
+    return 0
+
+
+def _cmd_recipes_coverage(args: argparse.Namespace) -> int:
+    import orjson
+
+    from fah.db import connect
+    from fah.metadata import recipes
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        cov = recipes.coverage(conn)
+    if args.json:
+        print(orjson.dumps(cov, option=orjson.OPT_INDENT_2).decode())
+    else:
+        print(recipes.render_coverage(cov))
+    return 0
+
+
 def _ts_arg(value: str) -> datetime:
     """ISO date or time; without a zone it is UTC."""
     ts = datetime.fromisoformat(value)
@@ -309,6 +344,23 @@ def _cmd_opportunities(args: argparse.Namespace) -> int:
                 jr.detail = {"house": h}
                 jr.detail.update(generate.run_house(conn, h))
             print(json.dumps(jr.detail, default=str))
+    return 0
+
+
+def _cmd_crafting(args: argparse.Namespace) -> int:
+    import json
+
+    from fah.db import connect
+    from fah.db.jobs import job
+    from fah.strategy import craft_job, generate
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        h = args.house or generate.load_settings(conn).home_house
+        with job(conn, "crafting") as jr:
+            jr.detail = {"house": h}
+            jr.detail.update(craft_job.run_house(conn, h))
+    print(json.dumps(jr.detail, default=str))
     return 0
 
 
@@ -529,6 +581,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--house", type=int, help="one house (default: all)")
     p.set_defaults(func=_cmd_opportunities)
 
+    p = sub.add_parser("crafting", help="recalculate every recipe now (spec 08)")
+    p.add_argument("--house", type=int, help="house (default: the home house)")
+    p.set_defaults(func=_cmd_crafting)
+
     p = sub.add_parser("model-quality", help="forecast skill and band coverage per tier")
     p.add_argument("--house", type=int, help="one house (default: all)")
     p.set_defaults(func=_cmd_model_quality)
@@ -556,6 +612,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = items.add_parser("coverage", help="share of skus and listed quantity with metadata")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_cmd_items_coverage)
+
+    recipes = sub.add_parser("recipes", help="professions and recipes (P09)").add_subparsers(
+        dest="recipes_command", required=True
+    )
+    p = recipes.add_parser("load", help="load every recipe from the API (about 4 minutes)")
+    p.set_defaults(func=_cmd_recipes_load)
+    p = recipes.add_parser("coverage", help="recipe coverage per profession (spec 08)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=_cmd_recipes_coverage)
     return parser
 
 
