@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-# Minutes to deposit percent. The mapping of rates to lengths is ASSUMED (FACTS.md, C2).
+# Minutes to deposit percent; measured in game 2026-12-16 (FACTS.md, check C2).
 DEPOSIT_RATE_PCT: dict[int, int] = {120: 5, 480: 20, 1440: 60}
 DURATIONS: tuple[int, ...] = (1440, 480, 120)  # longest first: ties go to the longer one
 COMPETITION = 1.5

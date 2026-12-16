@@ -67,7 +67,9 @@ Updated by every session. Newest notes at the top of each section.
     buyer may pick a higher one, but the purchase still fills from the cheapest units up
     to it. Cheapest first holds. Commodity tolerance kept at 0 as a config value
     (`COMMODITY_TOL`); D2 on VPS data decides whether to loosen it (user's choice).
-  - C2 durations 2 h, 8 h, 24 h (matches `DURATIONS_MIN`). Deposit per length not read yet.
+  - C2 durations 2 h, 8 h, 24 h (matches `DURATIONS_MIN`). Deposits per length (2026-12-16,
+    P08): Dragonbreath Chili, vendor 3s, faction house: 2 h 15c, 8 h 60c, 24 h 1s 80c, i.e.
+    5%, 20%, 60% as `fees.DEPOSIT_RATE_PCT` assumed. C2 fully passed.
   - C3 passed (house 111 is the user's Alliance AH; FACTS.md section 3).
   - C4 equal unit price: the most recently posted listing sells first.
   - C5 weekly reset Wednesday 05:00 CET. The user runs TSM; addons work (P14).
@@ -263,10 +265,8 @@ what the next session must know, open problems.
   **Today on the VPS** every sku is tier D (rates need 48 covered hours, tiers A to C
   need history): expect only vendor flips until tiers appear; the conservative profile
   needs tier A.
-  **Open question for the user (FACTS.md C2, second half):** which deposit belongs to
-  which length is still `ASSUMED` (5% for 2 h, 20% for 8 h, 60% for 24 h on faction
-  houses). The code follows that order (`fees.DEPOSIT_RATE_PCT`). Please read the three
-  deposits in game for one item with a known vendor price.
+  **FACTS.md C2 settled (2026-12-16):** the user read the deposits in game (5%, 20%, 60%
+  for 2 h, 8 h, 24 h); the code was already right, no change.
 
 - **2026-12-16, P07 (code done; tasks 6 to 8 in the second session).** Built: endpoints
   `GET /api/sku/{id}/seasonality` and `/forecast` (module `fah.api.analytics`); `sku_stats`

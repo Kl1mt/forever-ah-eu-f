@@ -46,7 +46,7 @@ the definition holds.
  max(1, vendor_sell * qty * rate_pct[duration] * deposit_mult // 100)`
 
 with `rate_pct = {120: 5, 480: 20, 1440: 60}` (minutes to percent; the mapping of rates to
-durations is `ASSUMED`, FACTS check C2) and `deposit_mult` 1 on faction houses, 5 on
+durations was measured in game, FACTS check C2, 2026-12-16) and `deposit_mult` 1 on faction houses, 5 on
 Blackwater.
 
 - `vendor_sell` NULL (unknown): the function returns NULL and callers set the flag
