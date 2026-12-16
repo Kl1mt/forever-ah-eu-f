@@ -40,6 +40,10 @@ Notes (P03, migration 0003): `item` also has `is_stackable BOOL`, `icon_status T
 `pending`, `ok` or `unknown`, and `source` is `blizzard` or `wowhead`. The `item` table is
 the metadata queue (spec 01 section 5). `bonus_suffix` holds one suffix name per bonus
 key; `sku.suffix_name` is copied from it.
+Migration 0008 (P08): `item.tooltip TEXT`, `tooltip_status TEXT` (NULL to fetch, `ok`,
+`none` for a Wowhead 404, `failed`), `tooltip_at timestamptz`; `bonus_suffix.tooltip TEXT`,
+`tooltip_at timestamptz` (NULL: fetch again). The HTML is stored as Wowhead sent it and
+sanitised when served (spec 01 section 5, "Tooltips").
 
 A **sku** is the unit of trade: an item id plus its bonus key (spec 03). Every fact table
 is keyed by `sku_id`.
@@ -153,6 +157,10 @@ backtest_trade(run_id INT, strategy TEXT, sku_id INT, house_id SMALLINT, opened 
   seas_buy_how, seas_sell_how, seas_consistency)`, PK `(house_id, sku_id)`: the windows
   of each profile, written with `seasonal_profile` by the daily run and copied into
   `sku_stats` by the hourly runs. Both are replaced per house by the daily run.
+- `sku_stats.forecast` (JSONB, NULL when nothing was issued): one key per horizon
+  (`"6"`, `"24"`, `"72"`, `"168"` hours) with the model band, `naive` with the naive bands, and
+  (added in P08) `level`, the forecast level `l` at the newest slot (a natural-log price,
+  spec 06 section 5). Cycle trades price from `level` (spec 07 section 4).
 - **Residual cache** (spec 06 section 5): not a table. One Parquet file per house,
   `data/state/forecast/<house>.parquet`, rewritten atomically by each run, columns
   `sku_id INT32, h INT16, u INT32` (issue hour slot, hours since the Unix epoch),

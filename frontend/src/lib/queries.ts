@@ -9,10 +9,13 @@ import {
   type HistoryResponse,
   type HouseRow,
   type MarketResponse,
+  type OpportunitiesResponse,
+  type PlanResponse,
   type SearchItem,
   type SettingsResponse,
   type SkuDetail,
   type SystemInfo,
+  type TooltipResponse,
 } from '@/lib/api'
 
 export const useHealth = () =>
@@ -93,4 +96,26 @@ export const useSkuForecast = (sku: number, house: number | null) =>
     queryKey: ['sku-forecast', sku, house],
     queryFn: () => api<ForecastResponse>(`/sku/${sku}/forecast?${houseQ(house)}`),
     refetchInterval: MARKET_REFRESH,
+  })
+
+/** Opportunities are regenerated after each snapshot (spec 07 section 7). */
+export const useOpportunities = (params: string, enabled = true) =>
+  useQuery({
+    queryKey: ['opportunities', params],
+    queryFn: () => api<OpportunitiesResponse>(`/opportunities?${params}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: MARKET_REFRESH,
+    enabled,
+  })
+
+export const usePlan = () =>
+  useQuery({ queryKey: ['plan'], queryFn: () => api<PlanResponse>('/plan'), refetchInterval: MARKET_REFRESH })
+
+/** Fetched on the first hover of an item link; tooltips change rarely. */
+export const useTooltip = (sku: number, enabled: boolean) =>
+  useQuery({
+    queryKey: ['tooltip', sku],
+    queryFn: () => api<TooltipResponse>(`/sku/${sku}/tooltip`),
+    enabled,
+    staleTime: 60 * 60_000,
   })

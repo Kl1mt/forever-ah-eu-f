@@ -288,6 +288,7 @@ def _forecast_json(
     q_model: pl.DataFrame,
     q_naive: pl.DataFrame,
     quality: dict[str, Any],
+    level: np.ndarray | None = None,
 ) -> tuple[list[dict[str, Any] | None], list[dict[str, bool]]]:
     qn = [f"q{q}" for q in fc.QUANTILES]
     lookup: dict[tuple[str, int, int], dict[str, float]] = {}
@@ -313,6 +314,8 @@ def _forecast_json(
                 naive[str(h)] = fc.band(float(y_now[i]), qv)
         if naive:
             doc["naive"] = naive
+        if doc and level is not None and not math.isnan(level[i]):
+            doc["level"] = float(level[i])
         out.append(doc or None)
     return out, skill
 
@@ -509,6 +512,7 @@ def run_house(
     effect = profile_matrix(profile, ids)
     b = fc.damped_b(_arr(tr, "slope_14d", ids), _arr(tr, "slope_7d", ids))
     yhat = fc.point_forecast(grid, effect, b)
+    level = fc.current_level(grid, effect)
     cache = fc.resolve(load_cache(state_dir, house_id), grid)
     tiers = liq.join(pl.DataFrame({"sku_id": ids}), on="sku_id", how="right")["tier"]
     tiers_np = tiers.fill_null("D").to_numpy()
@@ -531,8 +535,10 @@ def run_house(
     q_model = fc.residual_quantiles(cache, groups, "r")
     q_naive = fc.residual_quantiles(cache, groups, "rn")
     quality = _quality(conn, house_id)
-    fcast, skill = _forecast_json(yhat, grid.y[:, -1], ids, tiers_np, q_model, q_naive, quality)
-    detail["forecasts"] = sum(1 for f in fcast if f and any(k != "naive" for k in f))
+    fcast, skill = _forecast_json(
+        yhat, grid.y[:, -1], ids, tiers_np, q_model, q_naive, quality, level
+    )
+    detail["forecasts"] = sum(1 for f in fcast if f and any(k not in ("naive", "level") for k in f))
     detail["cache_rows"] = cache.height
     lap("forecast")
 

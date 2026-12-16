@@ -81,3 +81,29 @@ body {
 .tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/* Wowhead tooltip HTML (P08 task 13), sanitised by the API; our own styles, never
+   Wowhead's tooltips.js or CSS. Classes: q (item level), q0-q5 (quality), whtt-sellprice,
+   moneygold / moneysilver / moneycopper. */
+.wh-tooltip {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #fff;
+}
+.wh-tooltip table { border-collapse: collapse; }
+.wh-tooltip table table { width: 100%; }
+.wh-tooltip td, .wh-tooltip th { padding: 0; vertical-align: top; text-align: left; font-weight: normal; }
+.wh-tooltip th { text-align: right; padding-left: 1.5em; }
+.wh-tooltip b { font-size: 14px; font-weight: 600; }
+.wh-tooltip a { color: inherit; text-decoration: none; }
+.wh-tooltip .q { color: #ffd100; }
+.wh-tooltip .q0 { color: var(--color-q-poor); }
+.wh-tooltip .q1 { color: var(--color-q-common); }
+.wh-tooltip .q2 { color: var(--color-q-uncommon); }
+.wh-tooltip .q3 { color: var(--color-q-rare); }
+.wh-tooltip .q4 { color: var(--color-q-epic); }
+.wh-tooltip .q5 { color: var(--color-q-legendary); }
+.wh-tooltip .whtt-sellprice { margin-top: 2px; }
+.wh-tooltip .moneygold::after { content: 'g'; color: var(--gold); font-size: 0.85em; margin-left: 1px; }
+.wh-tooltip .moneysilver::after { content: 's'; color: var(--silver); font-size: 0.85em; margin-left: 1px; }
+.wh-tooltip .moneycopper::after { content: 'c'; color: var(--copper); font-size: 0.85em; margin-left: 1px; }

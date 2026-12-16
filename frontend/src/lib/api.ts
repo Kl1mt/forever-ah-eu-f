@@ -404,6 +404,9 @@ export type BookResponse = Paged<BookLevel> & {
   min_price: number | null
   house_id: number
   snapshot_ts: string | null
+  cut_bps: number | null
+  /** Smallest price whose proceeds repay the cheapest unit (spec 05 section 2). */
+  break_even: number | null
 }
 
 export type HouseRow = Partial<LatestCols> & {
@@ -413,4 +416,96 @@ export type HouseRow = Partial<LatestCols> & {
   cut_bps: number
   net_min_price: number | null
   net_mkt_price: number | null
+}
+
+// ------------------------------------------------------------------ P08 opportunities
+
+export type Strategy = 'dip' | 'route' | 'vendor' | 'cycle' | 'craft'
+
+export interface OpportunityDetails {
+  duration?: number
+  q?: number
+  s_cons?: number
+  z?: number | null
+  fv?: number | null
+  regime?: string | null
+  ahead?: number
+  units?: number
+  sold_per_day?: number | null
+  deposit?: number
+  n_cons?: number
+  cost_cons?: number
+  flags?: string[]
+  travel?: boolean
+  vendor_sell?: number
+  sell_window?: string
+  cycle?: 'daily' | 'weekly'
+}
+
+/** An `opportunity` row (spec 02 section 3) with the item fields. */
+export interface Opportunity extends ItemCols {
+  opp_id: number
+  generated_at: string
+  snapshot_ts: string
+  strategy: Strategy
+  buy_house: number
+  sell_house: number
+  sku_id: number
+  qty: number
+  max_buy_price: number
+  buy_cost: number
+  sell_price: number
+  exp_profit: number
+  cons_profit: number
+  roi: number
+  days_to_sell: number
+  confidence: number
+  score: number
+  details: OpportunityDetails
+  /** Plan rows only: the allocator re-planned the quantity to fit. */
+  replanned?: boolean
+}
+
+export interface StrategySettingsView {
+  profile: string
+  budget: number | null
+  min_roi: number
+  tiers: string[]
+  max_position_pct: number
+  min_profit: number
+  vendor_min_profit: number
+  home_house: number
+}
+
+export interface HouseSnapshot {
+  house_id: number
+  ts: string | null
+  age_minutes: number | null
+  stale: boolean
+}
+
+export interface OpportunitiesResponse {
+  settings: StrategySettingsView
+  snapshots: HouseSnapshot[]
+  counts: Partial<Record<Strategy, number>>
+  rows: Opportunity[]
+}
+
+export interface PlanResponse {
+  settings: StrategySettingsView
+  snapshots: HouseSnapshot[]
+  needs_budget: boolean
+  buys: Opportunity[]
+  crafts: unknown[]
+  sells: unknown[]
+  totals: { budget: number; capital: number; exp_profit: number; cons_profit: number } | null
+  skipped: Record<string, number>
+}
+
+/** `GET /api/sku/{id}/tooltip`: sanitised Wowhead tooltip HTML (P08). `suffix` names a
+ * random suffix whose stats the item's plain tooltip does not show. */
+export interface TooltipResponse {
+  html: string | null
+  source: 'bonus' | 'item' | null
+  suffix: string | null
 }

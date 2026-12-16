@@ -141,6 +141,12 @@ value that chose the window. `details` carries the sell window as a time.
 
 **Crafting** (`craft`). Spec 08 writes these rows.
 
+As built (P08): houses per strategy. Dip and cycle trades run on the home house. Vendor
+flips run on the home house and on Blackwater (both open to the user's character).
+Routes run home -> Blackwater and Blackwater -> home. Nothing is generated on the other
+faction's house. A plan that is not emitted is returned as a reason (`Reject`), counted
+in the job's detail.
+
 ## 5. Sell advisor
 
 For each open position (house, sku, `n` units, average cost) from the ledger (spec 09),
@@ -179,6 +185,14 @@ Input: active opportunities, `budget`, open positions.
    section 2 step 8.
 3. Output: the buy list (item, quantity, limit price, cost), the craft list, the sell list
    from the sell advisor, totals (capital used, expected profit, conservative profit).
+
+As built (P08): "a sku is bought once" means across houses too: after step 1 the walk
+skips a sku already taken, so the next-best house's opportunity for it can only be taken
+when the first did not fit. The class rule reads "after taking it, the class holds at
+most `floor(0.5 * budget)`"; the room for a re-plan is the smaller of the remaining
+budget and the class's remaining room. Vendor flips count against the budget like any
+buy. A budget of 0 (the Settings default) means "not set": generation applies no
+per-sku cap and the plan asks for a budget.
 
 ## 7. When opportunities are generated
 

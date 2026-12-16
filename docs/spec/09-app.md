@@ -71,8 +71,8 @@ Endpoints (each phase adds its own; names are fixed here):
 | P06 | `GET/PUT/DELETE /api/watchlist` | watchlist |
 | P07 | `GET /api/sku/{id}/seasonality?house=` | 168 effects, windows, kind, consistency |
 | P07 | `GET /api/sku/{id}/forecast?house=` | quantiles per horizon, skill flags |
-| P08 | `GET /api/opportunities?strategy=&house=&min_conf=` | active opportunities |
-| P08 | `GET /api/plan` | the daily plan (spec 07 section 6) |
+| P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, newest snapshot per house with age and `stale` (75 minutes or more) |
+| P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag), `crafts` and `sells` (empty until P09, P10), `totals` (budget, capital, expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
 | P09 | `GET /api/crafting?house=&profession=&mine=` | recipe table |
 | P09 | `GET /api/recipes/{id}?house=` | recipe detail |
 | P10 | `GET/POST/PUT/DELETE /api/trades`, `POST /api/trades/import` | ledger |
@@ -84,8 +84,8 @@ Endpoints (each phase adds its own; names are fixed here):
 ## 2. Web app (`frontend/`)
 
 Dark theme, desktop first, usable on a phone. Shared components: gold amount
-(`12g 34s 56c`, coloured), item link with icon and quality colour (on hover it will show the stored Wowhead
-tooltip, styled by our own CSS; spec 01 section 5, not built yet), snapshot-age badge
+(`12g 34s 56c`, coloured), item link with icon and quality colour (on hover it shows the stored Wowhead
+tooltip, styled by our own CSS; spec 01 section 5; fetched on the first hover), snapshot-age badge
 (green under 75 minutes, amber at 75 minutes or more), confidence meter, "estimated" marker on every
 sales-derived number, "not enough history" placeholder.
 
@@ -146,6 +146,23 @@ the browser's time zone when it differs from realm time by whole hours, else in 
 time, labelled "Weekly pattern" or "Daily pattern"; the fan uses the model's quantiles
 only for horizons with skill and the naive band elsewhere, with the "no forecast skill"
 note when no horizon has skill.
+As built in P08: Flips (`/flips`) keeps `strategy`, `house`, `min_conf` and `q` (item
+name, filtered in the browser) in the URL; tabs All and one per strategy with counts
+(crafting from P09); a row click expands the plan (the plan sentence as a limit order,
+expected and conservative profit, days to sell, sale chance, deposit, the conservative
+case, reasons, flags in words, a travel note for routes); "I bought this" is disabled
+until P10. "Copy shopping list" copies `Item name; quantity; max price` lines for the rows
+shown; when they buy on more than one house, each house's lines follow a `# House` line.
+Snapshot ages per house head the Flips page, the plan card and the Item card; a warning
+shows when a house the listed plans use is stale. The dashboard's plan card shows
+budget, capital used, expected and conservative profit, the buy list (re-planned rows
+marked "resized") and the skipped counts. The Item page's Opportunities card lists the
+sku's plans; the order book's depth chart marks `break_even` of the cheapest unit and
+the buy limit of an opportunity on that house. `GET /api/sku/{id}/book` returns
+`cut_bps` and `break_even` (spec 05 section 2, of `min_price`). The explain page is
+`/help/how-recommendations-work`. Item links open a hover card after 250 ms with the
+sku's tooltip (`GET /api/sku/{id}/tooltip`, cached an hour); none when `html` is null;
+a line names a random suffix whose stats the item's tooltip lacks.
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 

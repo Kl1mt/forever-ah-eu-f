@@ -8,7 +8,8 @@ Each run does, within a call budget and a deadline:
 1. items: Blizzard `item/{id}`; on 404 the Wowhead tooltip; both missing -> 'unknown',
    retried after 7 days. A transport or server failure retries after an hour.
 2. suffix names: one Wowhead tooltip with `?bonus=` per bonus key not yet named.
-3. icons: Blizzard media for Blizzard items, the Wowhead icon name otherwise; each icon
+3. tooltips: the Wowhead tooltip HTML of every named item that has none yet (P08).
+4. icons: Blizzard media for Blizzard items, the Wowhead icon name otherwise; each icon
    file is downloaded once.
 """
 
@@ -90,6 +91,9 @@ class Counters:
     suffixes_named: int = 0
     suffixes_none: int = 0
     suffixes_failed: int = 0
+    tooltips_ok: int = 0
+    tooltips_none: int = 0
+    tooltips_failed: int = 0
     icons_ok: int = 0
     icons_missing: int = 0
     blizzard_calls: int = 0
@@ -156,6 +160,13 @@ def store_item(conn: psycopg.Connection, row: dict[str, Any], raw: Any) -> None:
         " retry_at = NULL, raw = %s WHERE item_id = %s",
         (*params, Jsonb(raw), row["item_id"]),
     )
+    if row["source"] == "wowhead" and isinstance(raw, dict):
+        html = raw.get("tooltip")
+        conn.execute(
+            "UPDATE item SET tooltip = %s, tooltip_status = %s, tooltip_at = now()"
+            " WHERE item_id = %s",
+            (html if isinstance(html, str) else None, "ok" if html else "none", row["item_id"]),
+        )
 
 
 def mark(conn: psycopg.Connection, item_id: int, *, unknown: bool, retry: timedelta) -> None:
@@ -254,7 +265,8 @@ def run_items(
 
 
 def due_bonus_keys(conn: psycopg.Connection, limit: int) -> list[tuple[str, int]]:
-    """`(bonus_key, sample item id)` without a suffix name yet, most listed first."""
+    """`(bonus_key, sample item id)` without a suffix name yet, most listed first; then
+    keys named before tooltips were stored (migration 0008), for their tooltip."""
     rows = conn.execute(
         "WITH listed AS ("
         "  SELECT s.bonus_key, sum(b.n_auctions) AS n FROM book_level b"
@@ -265,10 +277,12 @@ def due_bonus_keys(conn: psycopg.Connection, limit: int) -> list[tuple[str, int]
         "  LEFT JOIN bonus_suffix bs USING (bonus_key)"
         "  WHERE s.bonus_key <> '' AND i.status = 'ok'"
         "    AND (bs.bonus_key IS NULL"
-        "         OR (bs.status = 'failed' AND bs.fetched_at < now() - %s))"
+        "         OR (bs.status = 'failed' AND bs.fetched_at < now() - %s)"
+        "         OR (bs.tooltip_at IS NULL AND bs.source <> 'manual'))"
         "  GROUP BY s.bonus_key)"
         " SELECT t.bonus_key, t.item_id FROM todo t LEFT JOIN listed l USING (bonus_key)"
-        " ORDER BY coalesce(l.n, 0) DESC, t.bonus_key LIMIT %s",
+        " LEFT JOIN bonus_suffix b2 USING (bonus_key)"
+        " ORDER BY (b2.bonus_key IS NULL) DESC, coalesce(l.n, 0) DESC, t.bonus_key LIMIT %s",
         (SUFFIX_RETRY, limit),
     ).fetchall()
     return [(str(r[0]), int(r[1])) for r in rows]
@@ -318,18 +332,86 @@ def run_suffixes(
                     c.suffixes_none += 1
                 else:
                     c.suffixes_failed += 1
+            html = doc.get("tooltip") if doc else None
             conn.execute(
                 "INSERT INTO bonus_suffix (bonus_key, suffix_name, status, source,"
-                " sample_item_id, fetched_at) VALUES (%s, %s, %s, 'wowhead', %s, now())"
-                " ON CONFLICT (bonus_key) DO UPDATE SET suffix_name = EXCLUDED.suffix_name,"
-                " status = EXCLUDED.status, sample_item_id = EXCLUDED.sample_item_id,"
-                " fetched_at = now() WHERE bonus_suffix.source <> 'manual'",
-                (bonus_key, name, status, item_id),
+                " sample_item_id, fetched_at, tooltip, tooltip_at)"
+                " VALUES (%s, %s, %s, 'wowhead', %s, now(), %s, now())"
+                " ON CONFLICT (bonus_key) DO UPDATE SET"
+                # a failed re-fetch (for the tooltip) keeps what was found earlier
+                " suffix_name = CASE WHEN EXCLUDED.status = 'failed'"
+                "   THEN bonus_suffix.suffix_name ELSE EXCLUDED.suffix_name END,"
+                " status = CASE WHEN EXCLUDED.status = 'failed'"
+                "   THEN bonus_suffix.status ELSE EXCLUDED.status END,"
+                " sample_item_id = CASE WHEN EXCLUDED.status = 'failed'"
+                "   THEN bonus_suffix.sample_item_id ELSE EXCLUDED.sample_item_id END,"
+                " fetched_at = now(),"
+                " tooltip = coalesce(EXCLUDED.tooltip, bonus_suffix.tooltip), tooltip_at = now()"
+                " WHERE bonus_suffix.source <> 'manual'",
+                (bonus_key, name, status, item_id, html if isinstance(html, str) else None),
             )
     apply_suffixes(conn)
 
 
-# -- step 3: icons --------------------------------------------------------------------
+# -- step 3: tooltips of Blizzard-sourced items -------------------------------------
+
+TOOLTIP_RETRY = timedelta(days=1)
+
+
+def due_tooltips(conn: psycopg.Connection, limit: int) -> list[int]:
+    """Named items without a stored tooltip, most listed first. Wowhead-sourced items
+    got theirs with the item; a failure is retried after a day."""
+    rows = conn.execute(
+        f"WITH listed AS ({_LISTED})"  # noqa: S608 - fixed query text
+        " SELECT i.item_id FROM item i LEFT JOIN listed l USING (item_id)"
+        " WHERE i.status = 'ok'"
+        "   AND (i.tooltip_status IS NULL"
+        "        OR (i.tooltip_status = 'failed' AND i.tooltip_at < now() - %s))"
+        " ORDER BY coalesce(l.n, 0) DESC, i.item_id LIMIT %s",
+        (TOOLTIP_RETRY, limit),
+    ).fetchall()
+    return [int(r[0]) for r in rows]
+
+
+def run_tooltips(
+    conn: psycopg.Connection,
+    wh: WowheadClient,
+    budget: Budget,
+    c: Counters,
+    should_stop: Callable[[], bool],
+) -> None:
+    while True:
+        todo = due_tooltips(conn, BATCH)
+        if not todo:
+            return
+        for item_id in todo:
+            if budget.wowhead <= 0 or should_stop() or budget.out_of_time():
+                return
+            budget.wowhead -= 1
+            c.wowhead_calls += 1
+            try:
+                doc = wh.tooltip(item_id)
+            except WowheadError as exc:
+                log.warning("tooltip %s: %s", item_id, exc)
+                c.wowhead_failed += 1
+                c.tooltips_failed += 1
+                html, status = None, "failed"
+            else:
+                raw = doc.get("tooltip") if doc else None
+                html = raw if isinstance(raw, str) and raw else None
+                status = "ok" if html else "none"
+                if html:
+                    c.tooltips_ok += 1
+                else:
+                    c.tooltips_none += 1
+            conn.execute(
+                "UPDATE item SET tooltip = coalesce(%s, tooltip), tooltip_status = %s,"
+                " tooltip_at = now() WHERE item_id = %s",
+                (html, status, item_id),
+            )
+
+
+# -- step 4: icons --------------------------------------------------------------------
 
 
 def run_icons(
@@ -396,6 +478,7 @@ def run(
     c = Counters()
     run_items(conn, bz, wh, budget, c, should_stop)
     run_suffixes(conn, wh, budget, c, should_stop)
+    run_tooltips(conn, wh, budget, c, should_stop)
     run_icons(conn, bz, http, icons_dir, budget, c, should_stop)
     detail: dict[str, Any] = c.as_dict()
     detail["queue_left"] = queue_size(conn)

@@ -30,7 +30,7 @@ interface NavItem {
 export const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/market', label: 'Market', icon: Store },
-  { to: '/flips', label: 'Flips', icon: ArrowLeftRight, phase: 'P08' },
+  { to: '/flips', label: 'Flips', icon: ArrowLeftRight },
   { to: '/crafting', label: 'Crafting', icon: Hammer, phase: 'P09' },
   { to: '/inventory', label: 'Inventory', icon: Boxes, phase: 'P10' },
   { to: '/alerts', label: 'Alerts', icon: Bell, phase: 'P11' },

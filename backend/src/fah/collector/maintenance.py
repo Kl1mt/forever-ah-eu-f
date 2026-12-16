@@ -18,6 +18,7 @@ from fah.collector import archive
 from fah.config import Settings
 from fah.db.jobs import job, record_diagnostic
 from fah.metadata.coverage import diagnostic_d3
+from fah.strategy import generate
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +102,7 @@ def run_daily(
         )
         detail["d3"] = diagnostic_d3(conn)["n_in_both"]
         detail["lifecycle"] = diagnostics.record_daily(conn, now)
+        detail["opportunities_pruned"] = generate.prune(conn, now)
         for t in ("snapshot", "sku", "item", "book_level", "sku_day"):
             conn.execute(f"VACUUM (ANALYZE) {t}")
         conn.execute("ANALYZE sku_hour")

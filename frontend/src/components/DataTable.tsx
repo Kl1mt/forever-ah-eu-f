@@ -12,7 +12,7 @@ import {
   useReactTable,
 } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ArrowUpDown, Columns3 } from 'lucide-react'
-import { useState } from 'react'
+import { Fragment, type ReactNode, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -50,6 +50,9 @@ export function DataTable<T>({
   server,
   empty = 'Nothing to show.',
   className,
+  renderExpanded,
+  getRowId,
+  toolbar,
 }: {
   columns: ColumnDef<T, unknown>[]
   data: T[]
@@ -61,6 +64,11 @@ export function DataTable<T>({
   server?: ServerSide
   empty?: string
   className?: string
+  /** A row click (outside links and buttons) toggles this content under the row. */
+  renderExpanded?: (row: T) => ReactNode
+  getRowId?: (row: T) => string
+  /** Extra controls left of the column chooser. */
+  toolbar?: ReactNode
 }) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting)
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize })
@@ -71,6 +79,8 @@ export function DataTable<T>({
   )
   const [filter, setFilter] = useState('')
   const [chooser, setChooser] = useState(false)
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const toggle = (id: string) => setExpanded((e) => ({ ...e, [id]: !e[id] }))
 
   // eslint-disable-next-line react-hooks/incompatible-library -- no React Compiler here
   const table = useReactTable({
@@ -94,6 +104,7 @@ export function DataTable<T>({
     getFilteredRowModel: server ? undefined : getFilteredRowModel(),
     getPaginationRowModel: server ? undefined : getPaginationRowModel(),
     autoResetPageIndex: !server,
+    getRowId,
   })
 
   const total = server ? server.rowCount : table.getFilteredRowModel().rows.length
@@ -113,6 +124,7 @@ export function DataTable<T>({
             aria-label="Filter rows"
           />
         )}
+        {toolbar}
         <div className="relative ml-auto">
           <Button variant="outline" size="sm" onClick={() => setChooser((v) => !v)} aria-expanded={chooser}>
             <Columns3 /> Columns
@@ -170,16 +182,36 @@ export function DataTable<T>({
               </TableRow>
             ) : (
               table.getRowModel().rows.map((row) => (
-                <TableRow key={row.id}>
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell
-                      key={cell.id}
-                      className={(cell.column.columnDef.meta as ColumnMeta | undefined)?.numeric ? 'text-right tabular' : undefined}
-                    >
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </TableCell>
-                  ))}
-                </TableRow>
+                <Fragment key={row.id}>
+                  <TableRow
+                    className={renderExpanded ? 'cursor-pointer' : undefined}
+                    aria-expanded={renderExpanded ? !!expanded[row.id] : undefined}
+                    onClick={
+                      renderExpanded
+                        ? (e) => {
+                            if ((e.target as HTMLElement).closest('a,button,input,select,label')) return
+                            toggle(row.id)
+                          }
+                        : undefined
+                    }
+                  >
+                    {row.getVisibleCells().map((cell) => (
+                      <TableCell
+                        key={cell.id}
+                        className={(cell.column.columnDef.meta as ColumnMeta | undefined)?.numeric ? 'text-right tabular' : undefined}
+                      >
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                  {renderExpanded && expanded[row.id] && (
+                    <TableRow className="bg-muted/20 hover:bg-muted/20">
+                      <TableCell colSpan={table.getVisibleLeafColumns().length} className="whitespace-normal p-0">
+                        {renderExpanded(row.original)}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </Fragment>
               ))
             )}
           </TableBody>

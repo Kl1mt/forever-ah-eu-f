@@ -1,4 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table'
+import { DailyPlan } from '@/components/DailyPlan'
 import { DataTable } from '@/components/DataTable'
 import { PageHeader } from '@/components/Layout'
 import { SnapshotAge } from '@/components/SnapshotAge'
@@ -136,6 +137,8 @@ export function DashboardPage() {
         </Card>
       </div>
 
+      <DailyPlan />
+
       <Card>
         <CardHeader>
           <CardTitle>Data health per stream</CardTitle>
@@ -168,8 +171,7 @@ export function DashboardPage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <Later title="Daily plan" phase="P08" text="Buy, craft and sell lists with totals." />
+      <div className="grid gap-4 md:grid-cols-2">
         <Later title="Profit and net worth" phase="P10" text="Realised profit and the value of what you hold." />
         <Later title="Recent alerts" phase="P11" text="Price and opportunity alerts as they fire." />
       </div>
