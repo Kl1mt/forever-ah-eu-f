@@ -40,6 +40,10 @@ Notes (P03, migration 0003): `item` also has `is_stackable BOOL`, `icon_status T
 `pending`, `ok` or `unknown`, and `source` is `blizzard` or `wowhead`. The `item` table is
 the metadata queue (spec 01 section 5). `bonus_suffix` holds one suffix name per bonus
 key; `sku.suffix_name` is copied from it.
+Migration 0008 (P08): `item.tooltip TEXT`, `tooltip_status TEXT` (NULL to fetch, `ok`,
+`none` for a Wowhead 404, `failed`), `tooltip_at timestamptz`; `bonus_suffix.tooltip TEXT`,
+`tooltip_at timestamptz` (NULL: fetch again). The HTML is stored as Wowhead sent it and
+sanitised when served (spec 01 section 5, "Tooltips").
 
 A **sku** is the unit of trade: an item id plus its bonus key (spec 03). Every fact table
 is keyed by `sku_id`.

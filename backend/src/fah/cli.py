@@ -141,6 +141,34 @@ def _cmd_items_backfill(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_items_tooltips(args: argparse.Namespace) -> int:
+    """One-off tooltip backfill (P08): bonus-key tooltips, then every named item's, until
+    nothing is due or the Wowhead call cap is reached (one call a second)."""
+    import orjson
+
+    from fah.db import connect
+    from fah.db.jobs import job
+    from fah.db.migrate import migrate
+    from fah.metadata import job as metadata
+    from fah.metadata.wowhead import WowheadClient
+
+    settings = load_settings()
+    with connect(settings) as conn, WowheadClient() as wowhead:
+        migrate(conn)
+        print(
+            f"due: {len(metadata.due_bonus_keys(conn, 100_000)):,} bonus keys,"
+            f" {len(metadata.due_tooltips(conn, 100_000)):,} items"
+        )
+        budget = metadata.Budget(blizzard=0, wowhead=args.max_wowhead)
+        c = metadata.Counters()
+        with job(conn, "metadata") as jr:
+            metadata.run_suffixes(conn, wowhead, budget, c, lambda: False)
+            metadata.run_tooltips(conn, wowhead, budget, c, lambda: False)
+            jr.detail = c.as_dict()
+        print(orjson.dumps(jr.detail, option=orjson.OPT_INDENT_2).decode())
+    return 0
+
+
 def _cmd_items_show(args: argparse.Namespace) -> int:
     import orjson
 
@@ -518,6 +546,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-wowhead", type=int, default=10_000)
     p.add_argument("--vendors", action="store_true", help="load vendor_items.yaml first")
     p.set_defaults(func=_cmd_items_backfill)
+    p = items.add_parser("tooltips", help="fetch every missing Wowhead tooltip now (P08)")
+    p.add_argument("--max-wowhead", type=int, default=20_000)
+    p.set_defaults(func=_cmd_items_tooltips)
     p = items.add_parser("show", help="one item's metadata, skus and vendor price")
     p.add_argument("id", type=int)
     p.add_argument("--raw", action="store_true", help="include the stored API document")
