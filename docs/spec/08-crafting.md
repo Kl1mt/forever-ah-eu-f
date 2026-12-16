@@ -15,7 +15,18 @@ For each recipe:
   default 1. The expected yield is their mean.
 - Reagents: `reagents[].reagent.id` and `quantity`.
 - A recipe with no reagents or no product is kept with a status and excluded from
-  calculations.
+  calculations. `status`: `ok` (calculated), `no_product`, `service` (no product and the
+  name starts with `Enchant ` or `Tinker: `: enchants and tinkers have no tradable
+  product by nature, out of scope), `no_reagents`, `excluded` (override). `product_by`
+  records how the product was found (`api`, `faction`, `name`, `override`).
+- A reagent listed with `quantity` 0 (30 Forever tailoring recipes list Greater Astral or
+  Nether Essence so, measured in P09) is not counted as a cost; the recipe carries the
+  flag `zero_qty_reagent`, shown in the UI.
+- Professions whose name contains `[DNT]` (the test profession 2933) are skipped.
+
+Products and reagents missing from `item` are queued for metadata (status `pending`).
+The worker refreshes the recipes weekly, after the daily job (`job_run` name `recipes`);
+`fah recipes load` does it by hand.
 
 `backend/src/fah/metadata/recipe_overrides.yaml` can set, per recipe id: `crafted_item_id`,
 `yield`, `cooldown_s`, `exclude`. Overrides win and are marked `source='override'`.
@@ -41,8 +52,17 @@ per cooldown.
 | `vendor` | `n * vendor_item.price` | the item is in `vendor_item` |
 | `craft` | cost of `ceil(n / yield)` crafts of a recipe producing it | setting `allow_subcraft` is on, the user has the profession, depth <= 3, and the item is not already being resolved higher up (cycle guard) |
 
-Take the cheapest available source for the whole `n` (sources are not mixed in version 1).
-None available: the recipe is `complete = false` for that quantity.
+Take the cheapest available source for the whole `n` (sources are not mixed in version 1);
+on equal cost vendor before auction house before craft. None available: the recipe is
+`complete = false` for that quantity.
+
+Depth: the reagents of the recipe being evaluated are at depth 1; the reagents of a
+sub-craft at depth `d` are at depth `d + 1`. An item at depth 4 cannot be crafted. The
+recipe's own product counts as being resolved (a reagent is never made from the product).
+"The user has the profession" means the profession is in the setting `professions`; with
+none set, no sub-crafts. Each `acquire` walks its book from the cheapest unit, so a reagent
+needed both directly and inside a sub-craft is costed twice from the bottom of the book
+(slightly optimistic; version 1).
 
 The item's own vendor list price is never used unless the item is in `vendor_item`
 (spec 01 section 6).
@@ -121,7 +141,11 @@ For each recipe with `best_qty >= 1`, `profit_total >= MIN_PROFIT` and
   any sub-craft depth, rounded half up (books move before the user buys). Vendor
   purchases cost what they cost.
 
-Emit only when `cons_profit > 0` as well. Confidence as in spec 07 section 3 using the
+Emit only when `cons_profit > 0` as well, the product passes the flip eligibility rules
+of spec 07 section 2 (tier allowed by the risk profile, fair value, at least 5 days seen,
+not a falling knife), and, when the setting `professions` is not empty, the recipe's
+profession is in it. `max_buy_price` of a craft opportunity is the highest limit price of
+its shopping list; `details` carries the shopping list. Confidence as in spec 07 section 3 using the
 product's statistics, times 0.9 for each reagent sourced from the auction house whose
 book holds less than twice the needed quantity. Score as in spec 07, with
 `days_to_sell` of the base sale plan.
@@ -142,4 +166,16 @@ recipe table but writes no opportunity; the return of 893 / 1,950 = 0.458 would 
   book price used).
 - **Used in**: on an item page, the recipes that consume the item and those that make it.
 - **Recipe item payback**: when an item of class Recipe named `<Prefix>: <recipe name>` is
-  listed, show its lowest price and `price / profit_one` crafts to pay it back.
+  listed, show its lowest price and `price / profit_one` crafts to pay it back (rounded
+  up; prefixes Recipe, Plans, Pattern, Schematic, Formula, Manual).
+
+`craft_calc.details` (what the UI reads): `product` (item, sku, price `s`, `fv`, tier,
+`sold_per_day`, units at `best_qty`), `reagents` (per reagent: source, quantity, cost,
+unit cost, limit price, `options` = cost per available source for the make-or-buy
+comparison, sub-craft tree), `shopping` (leaf purchases merged per item and source),
+`sale` (duration, `q`, days to sell, deposit), `curve` (`[k, cost, revenue, profit]` for
+k = 1 up to the first failing step, at most 100 points), `stop` (why the walk ended:
+`incomplete`, `market_share`, `unprofitable`, `no_added_profit`, `no_market`), `flags`
+(`no_market`, `incomplete`, `deposit_unknown`, `cooldown`, `zero_qty_reagent`,
+`cap_below_one_craft`). With `best_qty` 0 the reagents and shopping list are those of one
+craft.

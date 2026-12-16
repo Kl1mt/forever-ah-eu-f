@@ -72,9 +72,10 @@ Endpoints (each phase adds its own; names are fixed here):
 | P07 | `GET /api/sku/{id}/seasonality?house=` | 168 effects, windows, kind, consistency |
 | P07 | `GET /api/sku/{id}/forecast?house=` | quantiles per horizon, skill flags |
 | P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, newest snapshot per house with age and `stale` (75 minutes or more) |
-| P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag), `crafts` and `sells` (empty until P09, P10), `totals` (budget, capital, expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
-| P09 | `GET /api/crafting?house=&profession=&mine=` | recipe table |
-| P09 | `GET /api/recipes/{id}?house=` | recipe detail |
+| P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag), `crafts` (P09: craft opportunities share the budget with the buys) and `sells` (empty until P10), `totals` (budget, capital, expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
+| P09 | `GET /api/crafting?house=&profession=&mine=&profitable=&min_sold=&q=` | recipe table (`craft_calc` rows with recipe, profession and product), professions with recipe counts, the user's professions |
+| P09 | `GET /api/recipes/{id}?house=` | recipe detail: recipe, reagents with item, lowest price, vendor price and the recipes that make them, product, `craft_calc` row, active craft opportunity, recipe-item payback |
+| P09 | `GET /api/items/{id}/recipes?house=` | Item page: `made_by` and `used_in` recipes with their numbers on the house |
 | P10 | `GET/POST/PUT/DELETE /api/trades`, `POST /api/trades/import` | ledger |
 | P10 | `GET /api/positions`, `GET /api/pnl?from=&to=&group=` | positions with advice, profit and loss |
 | P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
