@@ -31,7 +31,10 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P12 Onboarding and help (new 2026-12-17). Session 1: tasks 1 to 5 (PR 37, branch
   `claude/jolly-shannon-vsxyvj`); session 2: tasks 6 to 10 (branch
   `claude/ecstatic-franklin-gowsro`, holds both sessions). Not deployed yet, see hand-off
-- [ ] P13 Hardening, backups, security review (moved in front of the backtest 2026-12-17).
+- [x] P13 Hardening, backups, security review (moved in front of the backtest 2026-12-17).
+  Session 1: tasks 1 to 3, the lockout; session 2: tasks 4 to 8 (branch
+  `claude/magical-hopper-xe547k`, holds both). Code done; the VPS restore and the
+  server-side checklist items wait for the deploy, see hand-off
   Session 1 (branch `claude/sharp-turing-38f4ok`): tasks 1, 2, 3 and the lockout part
   of 6 done; see the Resume note in the hand-off
 - [ ] P14 Redesign (new 2026-12-17)
@@ -105,6 +108,10 @@ Finished phases kept their numbers, P09B included.
 
 ## User answers
 
+- **P13 retention (2026-12-17, session 2), option A of three:** `HOURLY_RETENTION_DAYS=70`
+  (the weekly forecast recompute reads 68 days), `RAW_RETENTION_DAYS=14`, Docker build
+  cache 1 GB. Projection under "Data collection". `sku_day` thinning or a bigger disk is
+  P17's decision (the disk passes 80% after about 10 months).
 - **P13 decisions (2026-12-17), all as recommended:** off-site backups are **pulled by
   the user's own computer** over Tailscale (no credentials for another system on the
   VPS); **no two-factor login for now** (12+ character passwords, argon2, lockout and
@@ -413,7 +420,7 @@ Backups (P13). The worker writes one daily after maintenance; by hand, and the r
 check into a scratch database (spec 10 section 4):
 
 ```bash
-uv run fah backup [--rewrite-from 2026-12-16]   # dump + hourly files into $DATA_DIR/backups
+uv run fah backup [--rewrite-from 2026-12-16]   # dump + hourly/ and daily/ files in $DATA_DIR/backups
 uv run fah restore latest --into fah_restore --replace --migrate --drop-after   # prints counts
 bash deploy/restore.sh test          # on the VPS, from /opt/fah: the same in the worker image
 bash deploy/restore.sh live fah-20261218T040012Z.dump   # disaster only: replaces `fah`
@@ -442,9 +449,85 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-17, P13 second session (tasks 4 to 8).** Branch `claude/magical-hopper-xe547k`,
+  built on the first session's branch (`claude/sharp-turing-38f4ok`, no PR), so it holds
+  both. The first session's Resume note is done.
+  - **Capacity (task 4):** the user's per-table sizes (22:00 UTC 2026-12-17):
+    `sku_hour_202612` 757 MB for 4,145,313 rows (183 bytes a row with indexes, about 13 MB
+    an hour), `sku_day` 106 MB for 325,406 rows, `sku_stats` 91 MB, `book_level` 50 MB,
+    `item` 50 MB, `sku_latest` 31 MB, `craft_calc` 13 MB, `sku` 10 MB: the 169 MB outside
+    `sku_hour` and `sku_day` is real tables rewritten in place, not bloat. `sku_hour` is
+    now in **week pieces** (migration 0016; December keeps its monthly partition, the
+    empty January one is dropped), `sku_day` goes to per-day backup files, and the
+    retention is 70 / 14 (User answers). Projection in "Data collection". Retention test
+    on a scratch database: `test_rollup.py::test_retention_job_on_week_pieces` (the
+    daily job drops the week pieces wholly older than 30 days, keeps less than a week
+    more, keeps every `sku_day` row, prunes the normalized archive). The proof on the
+    VPS needs data older than 70 days: P17 (first drop about 2027-03-12, when the
+    December partition ends 70 days back). Memory: the worker's `memory.peak` was 1,016 MB
+    (limit raised to 1,500 MB in session 1); **P17: read `memory.peak` after the Monday
+    2026-12-21 full recompute and a week of `docker stats`.**
+  - **Performance (task 5):** autovacuum keeps up: `n_dead_tup` 0 on `sku_hour_202612`,
+    `sku_day`, `sku_stats`, `book_level`, `sku_latest`; `opportunity` (41 live, 40 dead)
+    is under autovacuum's threshold. The api now keeps response times per route (last
+    500 calls, p50, p95, max) and `/api/system` reports them and the 7-day job durations
+    (System page, Performance card). **The five slowest endpoints and three slowest jobs
+    are read from that card a day after the deploy** (user, see the PR); nothing was over
+    target in the session (dev dataset). P17 repeats it with the backtest.
+  - **Security (task 6):** `/security-review` ran as a repository-wide review (subagent).
+    Fixed: request body limits (Caddy 16 KB on `/api/login`, 6 MB on `/api/*`, the api
+    refuses a `Content-Length` over 6 MB: an anonymous huge login body could OOM-kill the
+    api and so clear every lockout); login looks up ASCII names only (Unicode look-alikes
+    had their own lockout key); problem reports keep only same-site page paths; one
+    Discord test message a minute per user; a trade naming another user's craft
+    opportunity gets no advice from it; Caddy mounts `data/icons` only (not `backups/`);
+    a root `.dockerignore`. Audits: `npm audit` 0; `pip-audit`: **orjson 3.13.0 (newest)
+    has PYSEC-2026-4403 to -4406, no fixed release**: request bodies are now parsed by
+    the standard library, API responses use `OPT_INDENT_2` (the overflows are in the
+    compact format only); the worker still parses Blizzard and Wowhead bodies with
+    orjson (trusted sources, no user input). **Upgrade orjson when a fix ships** (P17
+    checks). Accepted and recorded: anyone can lock an account for up to 24 h (restart
+    the api to clear); `/api/password` does not count wrong current passwords (a stolen
+    cookie is needed first); a cookie stays valid 30 days after logout (stateless
+    sessions); `/api/health` is public. Two-factor and the login limit: decided in
+    session 1 (User answers).
+
+    | Spec 10 section 8 item | Evidence |
+    |---|---|
+    | No secret in the repository | `git grep` clean; `.gitignore` has `.env`, `.env.*`, `data/` |
+    | No secret in images | Dockerfiles copy only `backend/pyproject.toml`, `uv.lock`, `backend/src`, `frontend/`, the Caddyfile; `.dockerignore` added. **VPS:** `docker history` (operations.md section 9) |
+    | No secret in logs | `Secret` masks its value (`config.py`), webhook paths redacted (`alerts/channels.py`), httpx at WARNING. **VPS:** grep of 24 h of logs |
+    | `.env` mode 600 | `bootstrap.sh` creates it 600. **VPS:** `stat` |
+    | Cookie flags, argon2, CSRF and origin check, rate limits per user | `test_login_paths` (HttpOnly, Secure, SameSite=Lax), `auth.py`, `app.py` csrf middleware, `routes.py` rate limits; tests pass |
+    | Login limit | escalating lockout (`auth.LOCKOUT_STEPS`) + Caddy 10 a minute per address + body limits |
+    | Forced password change holds through the API | `require_session` refuses every path but the password ones (`test_onboarding.py`); P12 page check |
+    | No port open but 80 and 443 (public mode), nothing else on a public address | compose: only Caddy publishes. **VPS:** `ufw status`, `ss -tlnp` |
+    | SSH by key only, Tailscale key expiry off | **user confirms** |
+    | Dependencies pinned, audits clean or explained | `uv.lock`, `package-lock.json`; images pinned (task 7); orjson explained above |
+    | Outbound hosts | code: Blizzard, Wowhead, Discord, GitHub (dev data); **VPS:** not measured (no egress filter) |
+
+  - **Upgrades (task 7):** images pinned: `postgres:17.12-trixie` (same digest as
+    `postgres:17` on 2026-12-17, so the VPS's glibc collation is unchanged; the user checks
+    `SELECT version()`), `python:3.13.18-slim-trixie`; CI uses the same PostgreSQL. The
+    migration test is `deploy/restore.sh test` before `up` (operations.md section 2);
+    the PostgreSQL minor and major procedures are in operations.md section 7.
+  - **Documentation (task 8):** `docs/operations.md` (update, backups and the off-site
+    pull with a read-only `rrsync` account, restore, common failures, secret rotation,
+    upgrades, the build-cache cap for an existing `daemon.json`, security re-checks).
+  - Small changes: `fah restore --hourly-dir` is now `--backups-dir` (holds `hourly/` and
+    `daily/`); help values `route_times_keep`, `lockout_steps`; the admin help article
+    and what's new updated. Tests: 560 backend, 73 frontend; ruff, mypy, eslint, tsc
+    clean. No page check run (one new card on the System page).
+  - **Waiting for the user after the deploy** (commands in the PR): the restore test on
+    the VPS (acceptance), the `.env` retention values and the build-cache cap, the
+    security evidence commands, the Performance card a day later.
+  - **P17 list from P13:** `sku_day` thinning or a bigger disk; the retention proof on
+    the VPS (after about 2027-03-12); worker memory after the Monday recompute; orjson
+    upgrade; a page check of the System page's Performance card (P14 restyles it).
+
 - **2026-12-17, P13 first session.** Branch `claude/sharp-turing-38f4ok` (pushed, no PR
   yet: the PR goes up at the end of the phase).
-  - **Resume:** start a new session with "Continue phase P13". Done: **1** backups
+  - **Resume (done by the second session):** Done: **1** backups
     (code, tests, a restore checked in the session; the VPS restore and the off-site
     pull are left, see below), **2** failure drills, **3** schema drift drill, the
     lockout part of **6**, and the build-cache cap of **4** in `bootstrap.sh`. Left:
@@ -1622,6 +1705,12 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P13 (second session): `sku_hour` in week pieces (migration 0016; spec 02 said monthly);
+  `sku_day` out of the dump into per-day files, hourly files kept retention + 8 days
+  (spec 10 said `sku_day` always in the dump and hourly files retention + 31 days);
+  retention 70 / 14 and build cache 1 GB (user); API responses indented and request
+  bodies parsed by the standard library (orjson advisories); request body limits;
+  ASCII-only login lookup; specs 02 and 10 updated.
 - P13 (first session): backups write `sku_hour` as per-day files and leave all its rows
   out of the dump (spec 10 said "except the oldest partitions"); the backup is its own
   job `backup` after maintenance; `fah backup`, `fah restore` and `deploy/restore.sh`;
