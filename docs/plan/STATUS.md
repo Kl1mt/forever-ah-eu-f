@@ -83,10 +83,12 @@ Updated by every session. Newest notes at the top of each section.
   - C5 weekly reset Wednesday 05:00 CET. The user runs TSM; addons work (P14).
 - **Public domain (2026-12-17):** the app will move from the tailnet name to a public
   domain with **plain DNS** (an A record to the VPS, Caddy's own Let's Encrypt
-  certificate), chosen over a Cloudflare Tunnel. SSH stays on Tailscale. The repository
-  is prepared (spec 10 section 3, `deploy/README.md`); the move itself waits for the P13
-  backups and the user's domain.
-- Access: Tailscale only, no port open to the internet (2026-12-15). The app's hostname
+  certificate), chosen over a Cloudflare Tunnel. SSH stays on Tailscale. **Moved
+  2026-12-17** (spec 10 section 3, `deploy/README.md`). The domain is in `deploy/.env`
+  (`PUBLIC_DOMAIN`), not in this public repository; its DNS is at Cloudflare as an apex A
+  record, "DNS only" (never proxied: the lockout needs real client addresses), no AAAA.
+- Access (superseded for the web app on 2026-12-17, see above): Tailscale only, no port
+  open to the internet (2026-12-15). The app's hostname
   will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
   Discord webhook: not created.
 - **Alerts (2026-12-16, P11):** one Discord webhook in `deploy/.env`
@@ -339,6 +341,16 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-17, public domain live.** The user ran the move from `deploy/README.md`: a
+  manual `pg_dump` and `.env` copy taken off the VPS first (P13's automated, tested backups
+  are still to come); new `SESSION_SECRET`; `tailscale serve` off; `ufw allow 80,443/tcp`;
+  `up` with both compose files. Checked: Let's Encrypt certificate obtained, the site
+  loads, Caddy sees the browser's real public address, port 8000 unreachable, `ss -tlnp`
+  shows only 80 and 443 (docker-proxy) and sshd (ufw admits 22 on `tailscale0` only).
+  **Every `up` on the VPS now needs both files:**
+  `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.public.yml up -d --build`
+  (`exec`, `logs`, `run` work with the main file alone). Users still to change their
+  passwords; two-factor and a stricter login limit to reconsider in P13.
 - **2026-12-17, public domain prepared (outside the phase plan, at the user's request).**
   New `deploy/docker-compose.public.yml` (Caddy on 80, 443, 443/udp; `SITE_ADDRESS` from
   the new `PUBLIC_DOMAIN`, required); the Caddyfile chooses the client-address source by
