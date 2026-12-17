@@ -1,20 +1,39 @@
 # Caddy in front of the app (spec 10 sections 1 and 3).
 #
-# Access is Tailscale only: `tailscale serve` on the VPS terminates HTTPS for
-# https://fah.<tailnet>.ts.net and forwards to Caddy on 127.0.0.1:8080, which speaks
-# plain HTTP. SITE_ADDRESS defaults to `:80` (inside the container). With a public
-# domain instead, set SITE_ADDRESS to it and publish 80 and 443; Caddy then gets the
-# certificate itself.
+# Two access modes, chosen by CLIENT_IP_MODE (set by the compose files):
+# - tailscale (default): `tailscale serve` on the VPS terminates HTTPS for
+#   https://fah.<tailnet>.ts.net and forwards to Caddy on 127.0.0.1:8080, which speaks
+#   plain HTTP. SITE_ADDRESS is `:80` (inside the container).
+# - public: deploy/docker-compose.public.yml publishes 80 and 443 and sets SITE_ADDRESS
+#   to PUBLIC_DOMAIN; Caddy gets a Let's Encrypt certificate itself and redirects HTTP
+#   to HTTPS.
+
+# Where the client's address comes from (the API's login lockout keys on it).
+# Snippets must be defined before they are imported, so these precede the global block.
+(client-ip-tailscale) {
+	# tailscale serve (via Docker's port forward) sets X-Forwarded-For to the
+	# tailnet address of the browser; trust it only from private ranges.
+	trusted_proxies static private_ranges
+	client_ip_headers X-Forwarded-For
+}
+
+(client-ip-public) {
+	# No proxy in front: the client address is the connection's own, and any
+	# X-Forwarded-For a browser sends is ignored.
+}
+
 {
 	admin off
 	# rate_limit is a plugin directive and needs a place in the handler order.
 	order rate_limit before basic_auth
 	servers {
-		# tailscale serve (via Docker's port forward) sets X-Forwarded-For to the
-		# tailnet address of the browser; trust it only from private ranges.
-		trusted_proxies static private_ranges
-		client_ip_headers X-Forwarded-For
+		import client-ip-{$CLIENT_IP_MODE:tailscale}
 	}
+}
+
+# Container health check only; this port is never published.
+http://:8081 {
+	respond "ok" 200
 }
 
 {$SITE_ADDRESS::80} {
