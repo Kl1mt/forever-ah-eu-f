@@ -12,7 +12,7 @@ import { CraftingPage } from '@/pages/Crafting'
 import { DashboardPage } from '@/pages/Dashboard'
 import { DevComponentsPage } from '@/pages/DevComponents'
 import { FlipsPage } from '@/pages/Flips'
-import { HelpRecommendationsPage } from '@/pages/HelpRecommendations'
+import { HelpArticlePage, HelpIndexPage, HelpReportPage } from '@/pages/Help'
 import { InventoryPage } from '@/pages/Inventory'
 import { ItemPage } from '@/pages/Item'
 import { LoginPage } from '@/pages/Login'
@@ -82,7 +82,9 @@ export function App() {
             <Route path="flips" element={<FlipsPage />} />
             <Route path="crafting" element={<CraftingPage />} />
             <Route path="crafting/:recipeId" element={<RecipePage />} />
-            <Route path="help/how-recommendations-work" element={<HelpRecommendationsPage />} />
+            <Route path="help" element={<HelpIndexPage />} />
+            <Route path="help/report" element={<HelpReportPage />} />
+            <Route path="help/:slug" element={<HelpArticlePage />} />
             <Route path="item/:skuId" element={<ItemPage />} />
             <Route path="inventory" element={<InventoryPage />} />
             <Route path="alerts" element={<AlertsPage />} />

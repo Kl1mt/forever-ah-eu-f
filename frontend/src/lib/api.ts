@@ -1129,3 +1129,19 @@ export interface AlertEventsResponse {
   /** The collector is stale (everyone, for the banner). */
   stale: boolean
 }
+
+/** P12: a problem report as the admin panel lists it. */
+export interface FeedbackItem {
+  feedback_id: number
+  user_id: number | null
+  username: string | null
+  created_at: string
+  page: string
+  body: string
+  resolved: boolean
+}
+
+export interface FeedbackResponse {
+  items: FeedbackItem[]
+  open: number
+}

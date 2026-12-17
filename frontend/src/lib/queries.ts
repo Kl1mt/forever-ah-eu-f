@@ -245,3 +245,7 @@ export function useAlertWrite<T, V>(fn: (v: V) => Promise<T>) {
   const qc = useQueryClient()
   return useMutation({ mutationFn: fn, onSuccess: () => void qc.invalidateQueries({ queryKey: ['alerts'] }) })
 }
+
+/** P12: the values the help articles name (the code's constants); they change with a deploy. */
+export const useHelpValues = () =>
+  useQuery({ queryKey: ['help-values'], queryFn: () => api<{ values: Record<string, string> }>('/help/values'), staleTime: Infinity })

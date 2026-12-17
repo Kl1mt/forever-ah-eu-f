@@ -107,3 +107,18 @@ body {
 .wh-tooltip .moneygold::after { content: 'g'; color: var(--gold); font-size: 0.85em; margin-left: 1px; }
 .wh-tooltip .moneysilver::after { content: 's'; color: var(--silver); font-size: 0.85em; margin-left: 1px; }
 .wh-tooltip .moneycopper::after { content: 'c'; color: var(--copper); font-size: 0.85em; margin-left: 1px; }
+
+/* P12: help articles (Markdown) */
+.help-prose { font-size: 0.875rem; line-height: 1.65; max-width: 46rem; }
+.help-prose > * + * { margin-top: 0.75rem; }
+.help-prose h2 { margin-top: 1.75rem; font-size: 1.05rem; font-weight: 600; letter-spacing: -0.01em; }
+.help-prose h3 { margin-top: 1.25rem; font-size: 0.95rem; font-weight: 600; }
+.help-prose ul, .help-prose ol { padding-left: 1.25rem; }
+.help-prose ul { list-style: disc; }
+.help-prose ol { list-style: decimal; }
+.help-prose li + li { margin-top: 0.35rem; }
+.help-prose a { text-decoration: underline; text-underline-offset: 2px; }
+.help-prose a:hover { color: var(--color-foreground); }
+.help-prose code { font-size: 0.8rem; padding: 0.05rem 0.3rem; border-radius: 0.25rem; background: var(--color-muted); }
+.help-prose blockquote { border-left: 2px solid var(--color-border); padding-left: 0.75rem; color: var(--color-muted-foreground); }
+.help-prose h2:target, .help-prose h3:target, .help-prose .help-target { color: var(--color-primary); }

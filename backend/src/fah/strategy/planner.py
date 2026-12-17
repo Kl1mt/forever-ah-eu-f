@@ -15,6 +15,8 @@ Book = Sequence[tuple[int, int]]  # (unit_price, qty), ascending
 
 EPS = 1e-9
 TIER_FACTOR = {"A": 1.0, "B": 0.8, "C": 0.5}
+HISTORY_FULL_DAYS = 14  # days seen for the full history factor (spec 07 section 3)
+UNKNOWN_DEPOSIT = 0.9  # confidence factor when the vendor price (deposit) is unknown
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,10 +117,10 @@ def confidence(
     track_record: float = 1.0,
 ) -> float:
     """Spec 07 section 3."""
-    history = min(1.0, days_seen / 14)
+    history = min(1.0, days_seen / HISTORY_FULL_DAYS)
     certainty = 0.5 + 0.5 * sold_certain_qty_7d / sold_qty_7d if sold_qty_7d > 0 else 0.5
     stability = 1.0 if vol <= 0.10 else 0.8 if vol <= 0.20 else 0.6
-    deposit = 1.0 if vendor_sell_known else 0.9
+    deposit = 1.0 if vendor_sell_known else UNKNOWN_DEPOSIT
     return history * TIER_FACTOR.get(tier, 0.0) * certainty * stability * deposit * track_record
 
 

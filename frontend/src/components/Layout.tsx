@@ -6,26 +6,29 @@ import {
   Boxes,
   FlaskConical,
   Hammer,
+  HelpCircle,
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquareWarning,
   Settings,
   Store,
   Users,
   X,
 } from 'lucide-react'
 import { useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
+import { helpFor, newestNews } from '@/help'
 import { api } from '@/lib/api'
-import { useSession } from '@/lib/queries'
+import { hasUnseenNews } from '@/lib/help'
+import { useOnboarding, useSession } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 interface NavItem {
   to: string
   label: string
   icon: typeof Activity
-  /** Phase that builds the page; shown disabled until then. */
   /** Not built yet: shown greyed out with this note (no phase numbers: P12). */
   soon?: string
   /** Shown to admins only (P09B). */
@@ -43,10 +46,14 @@ export const NAV: NavItem[] = [
   { to: '/system', label: 'System', icon: Activity, admin: true },
   { to: '/admin', label: 'Users', icon: Users, admin: true },
   { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/help', label: 'Help', icon: HelpCircle },
 ]
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const isAdmin = useSession().data?.user.is_admin ?? false
+  const onboarding = useOnboarding().data
+  // P12: a dot on Help until the newest "what's new" entry was opened.
+  const news = onboarding != null && hasUnseenNews(newestNews, onboarding.state.seen_news)
   return (
     <nav className="flex flex-col gap-0.5" aria-label="Main">
       {NAV.filter((n) => isAdmin || !n.admin).map(({ to, label, icon: Icon, soon }) =>
@@ -76,6 +83,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
           >
             <Icon className="size-4" />
             {label}
+            {to === '/help' && news && <span className="ml-auto size-2 rounded-full bg-primary" aria-label="new in help" data-testid="nav-news-dot" />}
           </NavLink>
         ),
       )}
@@ -104,8 +112,14 @@ export function Layout() {
     },
   })
   const username = useSession().data?.user.username
+  const { pathname } = useLocation()
   const logoutButton = (
     <div className="flex flex-col gap-1">
+      <Button variant="ghost" size="sm" className="justify-start text-muted-foreground" asChild>
+        <Link to={`/help/report?from=${encodeURIComponent(pathname)}`} onClick={() => setOpen(false)} data-testid="report-link">
+          <MessageSquareWarning /> Report a problem
+        </Link>
+      </Button>
       {username && (
         <span className="truncate px-2 text-xs text-muted-foreground" data-testid="session-user">
           Signed in as <span className="font-medium text-foreground">{username}</span>
@@ -142,10 +156,27 @@ export function Layout() {
   )
 }
 
-export function PageHeader({ title, children }: { title: string; children?: React.ReactNode }) {
+/** A page's title and actions. The "?" links the page's help article (P12): found from the
+ * path, or given as `help` (null: none, as on the help pages themselves). */
+export function PageHeader({ title, help, children }: { title: string; help?: string | null; children?: React.ReactNode }) {
+  const { pathname } = useLocation()
+  const to = help === undefined ? helpFor(pathname) : help
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+        {title}
+        {to && (
+          <Link
+            to={to}
+            className="grid size-5 place-items-center rounded-full border text-xs font-normal text-muted-foreground hover:bg-accent hover:text-foreground"
+            aria-label={`Help: ${title}`}
+            title="Help for this page"
+            data-testid="page-help"
+          >
+            ?
+          </Link>
+        )}
+      </h1>
       <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
   )
