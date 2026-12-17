@@ -121,7 +121,9 @@ else
 fi
 # The code stays owned by root (updates run `git pull` as root); only data/ is the
 # worker's, which runs as the fah user's uid (FAH_UID).
-mkdir -p "$APP_DIR/data"
+# data/icons before the first `up`: Caddy mounts it alone (P13), and Docker would create
+# a missing one owned by root, where the worker could not write icons.
+mkdir -p "$APP_DIR/data/icons"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR/data"
 
 say "Configuration (deploy/.env)"
