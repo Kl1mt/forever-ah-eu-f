@@ -352,6 +352,9 @@ def test_login_body_checks_need_no_database(nodb_client: TestClient) -> None:
     assert c.post("/api/login", json={"username": "admin"}).status_code == 400
     assert c.post("/api/login", json={"username": "admin", "password": 5}).status_code == 400
     assert c.post("/api/login", json={"username": " ", "password": "x"}).status_code == 400
+    # P13: a body over the limit is refused before it is read
+    big = c.post("/api/login", content=b"[" * 16, headers={"content-length": str(7 * 1024 * 1024)})
+    assert big.status_code == 413 and big.json() == {"error": "request body too large"}
 
 
 def test_unknown_api_path_is_json_404(nodb_client: TestClient) -> None:
@@ -382,6 +385,8 @@ def test_login_paths(api: TestClient) -> None:
     assert r.status_code == 401 and r.json() == {"error": "wrong username or password"}
     assert auth.COOKIE_NAME not in r.cookies
     assert _login(c, "nobody", PASSWORD).status_code == 401
+    # a non-ASCII look-alike of "admin" (U+0130) is no account, whatever lower() does
+    assert _login(c, "adm\u0130n", PASSWORD).status_code == 401
 
     r = _login(c, "ADMIN", PASSWORD)  # usernames ignore case
     assert r.status_code == 200

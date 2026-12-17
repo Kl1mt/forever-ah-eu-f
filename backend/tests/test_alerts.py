@@ -18,6 +18,8 @@ from psycopg_pool import ConnectionPool
 
 from fah.alerts import channels as ch
 from fah.alerts import engine, rules, timer
+from fah.api import alerts as alerts_api
+from fah.api import auth
 from fah.api.app import create_app, make_pool
 from fah.config import Secret, Settings
 from tests import conftest
@@ -500,6 +502,9 @@ def test_test_message(two: Two) -> None:  # noqa: F811
     try:
         assert _send(a, "POST", "/api/alerts/test", {}, 200)["discord"] == "sent"
         assert fake.sent == ["[admin] Test message from Forever AH Trader, sent by admin."]
+        # P13: one test a minute per user (the channel is shared)
+        assert _send(a, "POST", "/api/alerts/test", {}, 429)
+        a.app.state.test_rate = auth.RateLimit(alerts_api.TESTS_PER_MINUTE)  # type: ignore[attr-defined]
         fake.fail = True
         assert _send(a, "POST", "/api/alerts/test", {}, 200)["discord"] == "failed"
     finally:

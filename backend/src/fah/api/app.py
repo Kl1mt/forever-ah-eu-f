@@ -37,6 +37,9 @@ from fah.db import users
 
 log = logging.getLogger(__name__)
 SLOW_MS = 300.0
+# Largest request body accepted (P13): the trades CSV import allows 5 MB. Caddy limits
+# bodies too (deploy/Caddyfile), also those sent without a Content-Length.
+MAX_BODY_BYTES = 6 * 1024 * 1024
 
 
 def _configure(conn: psycopg.Connection) -> None:
@@ -108,6 +111,9 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     async def csrf(request: Request, call_next: Any) -> Response:
         # Every state-changing API call, the login included (P09B task 8, spec 10).
         if request.url.path.startswith("/api/"):
+            size = request.headers.get("content-length", "")
+            if size.isdigit() and int(size) > MAX_BODY_BYTES:
+                return error_response(413, "request body too large")
             problem = auth.csrf_problem(request)
             if problem is not None:
                 log.warning("refused %s %s: %s", request.method, request.url.path, problem)

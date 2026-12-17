@@ -348,11 +348,14 @@ export function AdminFeedbackPage() {
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <span className="font-medium text-foreground">{f.username ?? 'deleted user'}</span>
                   <span>{formatTime(f.created_at, { withDate: true })}</span>
-                  {f.page && (
-                    <Link to={f.page.startsWith('/') ? f.page : '/'} className="underline">
-                      {f.page}
-                    </Link>
-                  )}
+                  {f.page &&
+                    (/^\/(?![/\\])/.test(f.page) ? (
+                      <Link to={f.page} className="underline">
+                        {f.page}
+                      </Link>
+                    ) : (
+                      <span>{f.page}</span>
+                    ))}
                   {f.resolved && <Badge variant="outline">resolved</Badge>}
                   <Button
                     variant="ghost"

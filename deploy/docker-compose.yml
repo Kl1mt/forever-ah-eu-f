@@ -123,7 +123,7 @@ services:
       # mode (docker-compose.public.yml) adds 80 and 443 on purpose.
       - "127.0.0.1:${CADDY_PORT:-8080}:80"
     volumes:
-      - ../data:/fah-data:ro   # /icons is served from here
+      - ../data/icons:/fah-data/icons:ro   # /icons only (P13: not backups/ or state/)
       - caddy_data:/data
       - caddy_config:/config
     healthcheck:

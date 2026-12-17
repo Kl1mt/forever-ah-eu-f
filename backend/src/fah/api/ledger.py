@@ -196,11 +196,13 @@ def _advice_for(conn: psycopg.Connection, uid: int, opp_id: int) -> dict[str, An
     with conn.cursor(row_factory=dict_row) as cur:
         stored = cur.execute(
             "SELECT opp_id, strategy, profile, snapshot_ts, qty, buy_cost, sell_price,"
-            " exp_profit, cons_profit, days_to_sell, sku_id, buy_house, sell_house"
+            " exp_profit, cons_profit, days_to_sell, sku_id, buy_house, sell_house, user_id"
             " FROM opportunity WHERE opp_id = %s",
             (opp_id,),
         ).fetchone()
-    if stored is None:
+    # Craft rows belong to one user (0: the shared run); another user's is not advice
+    # this user saw (P13 security review).
+    if stored is None or stored.pop("user_id") not in (None, 0, uid):
         return None
     for r in user_advice(conn, uid, sku=stored["sku_id"]).rows:
         if r["opp_id"] == opp_id:

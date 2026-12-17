@@ -18,9 +18,12 @@ from psycopg.types.json import Jsonb
 from fah.alerts import channels as ch
 from fah.alerts import engine
 from fah.alerts import rules as r
+from fah.api import auth
 from fah.api.common import JSON, ApiError, parse_json
 from fah.api.market import _st, _uid
 from fah.api.routes import Conn, private
+
+TESTS_PER_MINUTE = 1  # test messages per user (P13: the Discord channel is shared)
 
 MAX_RULES = 200  # per user
 MAX_EVENTS = 200  # per page
@@ -211,6 +214,14 @@ def send_test(request: Request, conn: Conn) -> Response:
     """An in-app test event, and a Discord message when the webhook is configured."""
     st = _st(request)
     user = request.state.user
+    # P13: the Discord channel is shared, so tests are limited per user
+    if not hasattr(st, "test_rate"):
+        st.test_rate = auth.RateLimit(TESTS_PER_MINUTE)
+    wait = st.test_rate.hit(user.user_id)
+    if wait:
+        raise ApiError(
+            429, "one test message a minute; try again shortly", headers={"Retry-After": str(wait)}
+        )
     channel = getattr(st, "alert_channel", None)
     webhook = channel is not None or bool(st.settings.discord_webhook_url)
     text = f"Test message from Forever AH Trader, sent by {user.username}."

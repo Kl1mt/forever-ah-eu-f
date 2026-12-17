@@ -64,6 +64,16 @@ http://:8081 {
 		}
 	}
 
+	# Request body limits (P13): the API reads a body whole before parsing it, so an
+	# unlimited one could exhaust its memory. The largest legitimate body is the trades
+	# CSV import (5 MB, ledger.py); a login body is tiny.
+	request_body /api/login {
+		max_size 16KB
+	}
+	request_body /api/* {
+		max_size 6MB
+	}
+
 	handle /api/* {
 		reverse_proxy api:8000 {
 			header_up X-Real-IP {client_ip}

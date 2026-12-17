@@ -203,7 +203,12 @@ async def login(request: Request) -> Response:
             users.bootstrap_admin(
                 conn, st.settings.app_password_hash.get(), st.settings.admin_username
             )
-        user = users.find_user(conn, username.strip())
+        # Every account name is ASCII (users.USERNAME_RE). Anything else cannot be an
+        # account, and is not looked up: PostgreSQL's lower() and Python's casefold()
+        # differ outside ASCII, so a look-alike name could find an account under a
+        # lockout key of its own (P13 security review).
+        name = username.strip()
+        user = users.find_user(conn, name) if users.USERNAME_RE.match(name) else None
         ok = auth.verify_password(user.password_hash if user else "", password)
         if not ok or user is None:
             name_locked = st.lockout.fail(name_key)

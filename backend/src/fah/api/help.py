@@ -8,6 +8,7 @@ fails on a key this module does not serve.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from fastapi import Query, Request
@@ -184,7 +185,12 @@ def check_feedback(body: dict[str, Any]) -> tuple[str, str]:
     text = text.strip()
     if len(text) > FEEDBACK_MAX_BODY:
         raise ApiError(422, f"at most {FEEDBACK_MAX_BODY} characters")
-    return text, page.strip()[:FEEDBACK_MAX_PAGE]
+    page = page.strip()[:FEEDBACK_MAX_PAGE]
+    # Only a path of this site: "//host" or "/\\host" would be an outside link in the
+    # admin panel (P13 security review).
+    if not re.match(r"^/(?![/\\])", page):
+        page = ""
+    return text, page
 
 
 @private.post("/feedback")

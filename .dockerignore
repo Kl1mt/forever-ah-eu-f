@@ -1,0 +1,11 @@
+# Build context is the repository root (deploy/Dockerfile.*). Keep data, secrets and
+# local build output out of it (P13 security review).
+.git
+data/
+deploy/.env
+deploy/.env.*
+**/.env
+**/node_modules
+**/.venv
+**/__pycache__
+frontend/dist
