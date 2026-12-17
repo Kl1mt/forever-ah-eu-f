@@ -12,7 +12,9 @@ x-logging: &logging
 
 services:
   db:
-    image: postgres:17
+    # Pinned (P13): minor upgrades by editing this tag, see docs/operations.md. Same Debian
+    # (trixie) as the `postgres:17` image first installed, so the glibc collation matches.
+    image: postgres:17.12-trixie
     restart: unless-stopped
     environment:
       POSTGRES_USER: fah

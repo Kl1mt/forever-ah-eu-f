@@ -13,7 +13,7 @@ jobs:
         working-directory: backend
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17.12-trixie
         env:
           POSTGRES_USER: fah
           POSTGRES_PASSWORD: fah

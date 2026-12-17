@@ -8,12 +8,12 @@ PR description ends with those commands.
 
 | Service | Image | Role | Memory limit |
 |---|---|---|---|
-| `db` | `postgres:17` | database, volume `pgdata` | 1.5 GB |
+| `db` | `postgres:17.12-trixie` (pinned in P13; `docs/operations.md` for upgrades) | database, volume `pgdata` | 1.5 GB |
 | `worker` | backend image | poller, pipeline, hourly and daily jobs | 1.5 GB (1.2 GB until P13) |
 | `api` | backend image | FastAPI on port 8000 (internal) | 400 MB |
 | `caddy` | `caddy:2` + rate-limit module (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve`, or by Caddy itself in public mode (section 3) | 100 MB |
 
-- One backend image (multi-stage Dockerfile, Python 3.13 slim, `uv sync --frozen`). The
+- One backend image (multi-stage Dockerfile, `python:3.13.18-slim-trixie`, `uv` 0.11.32, `uv sync --frozen`). The
   frontend is built in a Node stage and copied into the Caddy image.
 - All services `restart: unless-stopped`, with health checks, and log rotation
   (`max-size: 10m`, `max-file: 3`).
