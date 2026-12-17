@@ -9,13 +9,12 @@ import time
 from datetime import timedelta
 from typing import Annotated, Any
 
-import orjson
 import psycopg
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from fah.api import auth, usersettings
-from fah.api.common import JSON, ApiError, Page, page_params, paged, utc_now
+from fah.api.common import JSON, ApiError, Page, page_params, paged, parse_json, utc_now
 from fah.collector import archive
 from fah.collector.maintenance import disk_use
 from fah.collector.poller import STALE_AFTER, collector_stale, streams
@@ -171,8 +170,8 @@ def _set_session(request: Request, resp: Response, user: users.User) -> None:
 
 async def _json_body(request: Request, hint: str) -> Any:
     try:
-        return orjson.loads(await request.body())
-    except orjson.JSONDecodeError as exc:
+        return parse_json(await request.body())
+    except ValueError as exc:
         raise ApiError(400, f"body must be JSON: {hint}") from exc
 
 
@@ -183,7 +182,8 @@ def _locked(wait: int) -> ApiError:
 @public.post("/login")
 async def login(request: Request) -> Response:
     """Body `{"username", "password"}`. Five failures lock the address and the username
-    for 15 minutes (429 with Retry-After)."""
+    (429 with Retry-After): 15 minutes, longer on repeated lockouts (`auth.LOCKOUT_STEPS`);
+    a locked account is reported to the admins."""
     st = _state(request)
     addr = auth.client_addr(request)
     body = await _json_body(request, '{"username": "...", "password": "..."}')
@@ -203,10 +203,18 @@ async def login(request: Request) -> Response:
             users.bootstrap_admin(
                 conn, st.settings.app_password_hash.get(), st.settings.admin_username
             )
-        user = users.find_user(conn, username.strip())
+        # Every account name is ASCII (users.USERNAME_RE). Anything else cannot be an
+        # account, and is not looked up: PostgreSQL's lower() and Python's casefold()
+        # differ outside ASCII, so a look-alike name could find an account under a
+        # lockout key of its own (P13 security review).
+        name = username.strip()
+        user = users.find_user(conn, name) if users.USERNAME_RE.match(name) else None
         ok = auth.verify_password(user.password_hash if user else "", password)
         if not ok or user is None:
-            locked = max(st.lockout.fail(addr), st.lockout.fail(name_key))
+            name_locked = st.lockout.fail(name_key)
+            locked = max(st.lockout.fail(addr), name_locked)
+            if name_locked and user is not None:
+                _lockout_alert(request, conn, user.username, name_locked, name_key)
             if locked:
                 raise _locked(locked)
             raise ApiError(401, "wrong username or password")
@@ -218,6 +226,32 @@ async def login(request: Request) -> Response:
     resp = JSON({"ok": True, "user": _session_user(user)})
     _set_session(request, resp, user)
     return resp
+
+
+def _lockout_alert(
+    request: Request, conn: psycopg.Connection, username: str, seconds: int, key: str
+) -> None:
+    """Tell the admins (in the app and the shared Discord channel) that an account was
+    locked. No address: the channel is shared by every user."""
+    from fah.alerts import engine
+
+    st = _state(request)
+    webhook = getattr(st, "alert_channel", None) is not None or bool(
+        st.settings.discord_webhook_url
+    )
+    span = f"{seconds // 3600} h" if seconds >= 3600 else f"{seconds // 60} min"
+    n = st.lockout.strikes(key)
+    engine.add_event(
+        conn,
+        None,
+        "login_lockout",
+        {
+            "text": f"**Login lockout**: the account {username} is locked for {span} after"
+            f" repeated wrong passwords (lockout {n} in a row)."
+        },
+        subject=username,
+        discord=webhook,
+    )
 
 
 def _session_user(user: users.User) -> dict[str, Any]:
@@ -339,8 +373,8 @@ async def put_settings(request: Request, conn: Conn) -> Response:
     houses_ = _state(request).settings.houses
     uid = user_id(request)
     try:
-        body = orjson.loads(await request.body())
-    except orjson.JSONDecodeError as exc:
+        body = parse_json(await request.body())
+    except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     try:
         values = usersettings.validate_update(body, houses_)
@@ -485,6 +519,13 @@ def system(request: Request, conn: Conn) -> Response:
             " AND started_at > now() - interval '24 hours' GROUP BY job"
         ).fetchall()
     )
+    job_times = conn.execute(
+        "SELECT job, count(*), percentile_disc(0.5) WITHIN GROUP (ORDER BY d),"
+        " percentile_disc(0.95) WITHIN GROUP (ORDER BY d), max(d) FROM"
+        " (SELECT job, extract(epoch FROM finished_at - started_at) AS d FROM job_run"
+        "  WHERE status = 'ok' AND started_at > now() - interval '7 days') j"
+        " GROUP BY job ORDER BY 4 DESC"
+    ).fetchall()
     versions = conn.execute(
         "SELECT pipeline_version, count(*), count(*) FILTER (WHERE flows_done)"
         " FROM snapshot GROUP BY 1 ORDER BY 1"
@@ -515,6 +556,18 @@ def system(request: Request, conn: Conn) -> Response:
                     "failed_24h": fails.get(j, 0),
                 }
                 for j, s, f, st, e, d in last_jobs
+            ],
+            # P13 task 5: response times since the api started, and job durations
+            "endpoints": _state(request).route_times.slowest(10),
+            "job_durations_7d": [
+                {
+                    "job": j,
+                    "runs": n,
+                    "p50_s": round(float(p50), 2),
+                    "p95_s": round(float(p95), 2),
+                    "max_s": round(float(mx), 2),
+                }
+                for j, n, p50, p95, mx in job_times
             ],
             "coverage": _cached_coverage(request, conn),
             "retention": {

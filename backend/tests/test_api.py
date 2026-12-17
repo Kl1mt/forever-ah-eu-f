@@ -119,6 +119,33 @@ def test_lockout_window_and_success_reset() -> None:
     assert lock.fail("b") == 0
 
 
+def test_lockout_escalates_on_repeated_lockouts() -> None:
+    """P13: 15 min, 1 h, 6 h, then 24 h for each lockout within 24 h of the end of the
+    previous one."""
+    clock = [0.0]
+    lock = auth.Lockout(now=lambda: clock[0])
+
+    def five() -> int:
+        return max(lock.fail("user:bob") for _ in range(5))
+
+    assert five() == 900  # t 0: first lockout
+    clock[0] = 900.0
+    assert five() == 3600  # t 15 min: second
+    clock[0] = 4500.0
+    assert five() == 21600  # t 1 h 15: third
+    clock[0] = 26100.0
+    assert five() == 86400  # t 7 h 15: fourth
+    clock[0] = 112500.0
+    assert five() == 86400  # t 31 h 15, as the fourth ends: still 24 h
+    assert lock.strikes("user:bob") == 5
+    clock[0] = 112500.0 + 86400 + 86400  # 24 h after the fifth ended: starts over
+    assert five() == 900
+    lock.succeed("user:bob")  # a success forgets everything
+    assert lock.strikes("user:bob") == 0
+    # about 20 guesses in the first day: 4 lockouts of 5 failures
+    assert sum(auth.LOCKOUT_STEPS[:3]) < 24 * 3600
+
+
 def test_settings_validation() -> None:
     houses = (111, 114, 117)
     assert usersettings.merged({}, houses) == {
@@ -239,9 +266,20 @@ def test_json_times_are_utc_z_and_money_int() -> None:
         __import__("zoneinfo").ZoneInfo("Europe/Paris")
     )
     out = to_json({"ts": paris, "naive": datetime(2026, 1, 1), "price": 1_234_567})  # noqa: DTZ001
-    assert (
-        out == b'{"ts":"2026-12-15T15:03:00+01:00","naive":"2026-01-01T00:00:00Z","price":1234567}'
+    # same values as before P13; indented since P13 (orjson advisories, see to_json)
+    assert out.replace(b"\n", b"").replace(b" ", b"") == (
+        b'{"ts":"2026-12-15T15:03:00+01:00","naive":"2026-01-01T00:00:00Z","price":1234567}'
     )
+    assert out.startswith(b"{\n  ")
+
+
+def test_request_bodies_are_parsed_without_orjson() -> None:
+    from fah.api.common import parse_json
+
+    assert parse_json(b'{"a": [1, "x"], "b": null}') == {"a": [1, "x"], "b": None}
+    for bad in (b'{"a": NaN}', b'{"a": Infinity}', b"{", b"\xff"):
+        with pytest.raises(ValueError):
+            parse_json(bad)
 
 
 def test_require_api_settings(tmp_path: Path) -> None:
@@ -314,6 +352,9 @@ def test_login_body_checks_need_no_database(nodb_client: TestClient) -> None:
     assert c.post("/api/login", json={"username": "admin"}).status_code == 400
     assert c.post("/api/login", json={"username": "admin", "password": 5}).status_code == 400
     assert c.post("/api/login", json={"username": " ", "password": "x"}).status_code == 400
+    # P13: a body over the limit is refused before it is read
+    big = c.post("/api/login", content=b"[" * 16, headers={"content-length": str(7 * 1024 * 1024)})
+    assert big.status_code == 413 and big.json() == {"error": "request body too large"}
 
 
 def test_unknown_api_path_is_json_404(nodb_client: TestClient) -> None:
@@ -344,6 +385,8 @@ def test_login_paths(api: TestClient) -> None:
     assert r.status_code == 401 and r.json() == {"error": "wrong username or password"}
     assert auth.COOKIE_NAME not in r.cookies
     assert _login(c, "nobody", PASSWORD).status_code == 401
+    # a non-ASCII look-alike of "admin" (U+0130) is no account, whatever lower() does
+    assert _login(c, "adm\u0130n", PASSWORD).status_code == 401
 
     r = _login(c, "ADMIN", PASSWORD)  # usernames ignore case
     assert r.status_code == 200
@@ -387,6 +430,10 @@ def test_login_lockout_per_address_and_username(api: TestClient, db: psycopg.Con
     other = {"X-Real-IP": "100.64.0.9"}
     assert _login(c, "admin", PASSWORD, headers=other).status_code == 429
     assert _login(c, "bob", "bob password 12", headers=other).status_code == 200
+    # P13: the admins hear of a locked account, without the address
+    ev = db.execute("SELECT user_id, kind, subject, payload->>'text' FROM alert_event").fetchall()
+    assert len(ev) == 1 and ev[0][:3] == (None, "login_lockout", "admin")
+    assert "locked for 15 min" in ev[0][3] and "testclient" not in ev[0][3]
 
 
 @pytest.mark.db
@@ -581,6 +628,10 @@ def test_jobs_and_system(api: TestClient, db: psycopg.Connection) -> None:
         {"pipeline_version": 2, "snapshots": 12, "with_flows": 6}
     ]
     assert body["disk"]["total"] > 0
+    # P13: response times per route template since the api started
+    routes = {(e["method"], e["route"]): e for e in body["endpoints"]}
+    assert routes[("GET", "/api/jobs")]["count"] == 2
+    assert isinstance(body["job_durations_7d"], list)
 
 
 @pytest.mark.db

@@ -5,6 +5,7 @@ Money is integer copper and stays an int in JSON. Times are ISO 8601 UTC with a 
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -21,10 +22,31 @@ DEFAULT_LIMIT = 50
 
 def to_json(content: Any) -> bytes:
     """orjson with UTC `Z` times. Naive datetimes are taken as UTC (the database returns
-    timestamptz as aware values, so this only guards hand-built ones)."""
+    timestamptz as aware values, so this only guards hand-built ones).
+
+    Indented on purpose (P13): orjson 3.13.0, the newest release, can overflow its
+    buffer when its default compact format writes a list holding user-controlled
+    strings (PYSEC-2026-4404, -4406, no fixed version yet); the advisories name only
+    the compact format. Caddy compresses the whitespace away."""
     return orjson.dumps(
-        content, option=orjson.OPT_UTC_Z | orjson.OPT_NAIVE_UTC | orjson.OPT_NON_STR_KEYS
+        content,
+        option=orjson.OPT_UTC_Z
+        | orjson.OPT_NAIVE_UTC
+        | orjson.OPT_NON_STR_KEYS
+        | orjson.OPT_INDENT_2,
     )
+
+
+def _no_constant(name: str) -> Any:
+    raise ValueError(f"{name} is not JSON")
+
+
+def parse_json(raw: bytes | str) -> Any:
+    """A request body, parsed by the standard library rather than orjson: orjson 3.13.0
+    caches object keys by a 64-bit hash without comparing them (PYSEC-2026-4403), so a
+    crafted key could rename a field of this or a later request. Rejects NaN and
+    Infinity like orjson did. Raises `ValueError`."""
+    return json.loads(raw, parse_constant=_no_constant)
 
 
 class JSON(Response):

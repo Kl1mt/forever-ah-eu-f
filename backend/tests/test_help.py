@@ -118,7 +118,9 @@ def test_feedback_reaches_admins(app_db: tuple[Any, psycopg.Connection]) -> None
         assert r.status_code == 201, r.text
         assert b.get("/api/admin/feedback").status_code == 403
         for _ in range(help.FEEDBACK_PER_HOUR - 1):
-            assert b.post("/api/feedback", json={"body": "again"}).status_code == 201
+            # P13: a page that is not a path of this site is not kept (no outside link)
+            again = {"body": "again", "page": "//evil.example/login"}
+            assert b.post("/api/feedback", json=again).status_code == 201
         r = b.post("/api/feedback", json={"body": "one too many"})
         assert r.status_code == 429 and r.headers["Retry-After"] == "3600"
     # one built-in event per report: admins only, its text never in it
@@ -133,6 +135,7 @@ def test_feedback_reaches_admins(app_db: tuple[Any, psycopg.Connection]) -> None
     with _client(app, admin_name, PASSWORD) as a:
         out = a.get("/api/admin/feedback").json()
         assert out["open"] == help.FEEDBACK_PER_HOUR
+        assert {i["page"] for i in out["items"]} == {"", "/item/1"}
         first = out["items"][-1]
         assert first["body"] == "The chart is empty" and first["page"] == "/item/1"
         assert first["username"] == "bob" and first["resolved"] is False

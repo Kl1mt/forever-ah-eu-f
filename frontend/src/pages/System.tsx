@@ -166,6 +166,45 @@ function Storage({ s }: { s: SystemInfo }) {
   )
 }
 
+function Performance({ s }: { s: SystemInfo }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Performance</CardTitle>
+        <CardDescription>Slowest API routes by their 95th percentile since the api started (last 500 calls each), and job durations over 7 days.</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4 lg:grid-cols-2">
+        <DataTable
+          columns={[
+            { accessorKey: 'route', header: 'Route', cell: ({ row }) => `${row.original.method} ${row.original.route}` },
+            { accessorKey: 'count', header: 'Calls', meta: { numeric: true }, cell: ({ getValue }) => formatInt(getValue() as number) },
+            { accessorKey: 'p50_ms', header: 'p50 ms', meta: { numeric: true } },
+            { accessorKey: 'p95_ms', header: 'p95 ms', meta: { numeric: true } },
+            { accessorKey: 'max_ms', header: 'max ms', meta: { numeric: true } },
+          ]}
+          data={s.endpoints}
+          showFilter={false}
+          pageSize={10}
+          empty="No API calls since the api started."
+        />
+        <DataTable
+          columns={[
+            { accessorKey: 'job', header: 'Job' },
+            { accessorKey: 'runs', header: 'Runs', meta: { numeric: true }, cell: ({ getValue }) => formatInt(getValue() as number) },
+            { accessorKey: 'p50_s', header: 'p50 s', meta: { numeric: true } },
+            { accessorKey: 'p95_s', header: 'p95 s', meta: { numeric: true } },
+            { accessorKey: 'max_s', header: 'max s', meta: { numeric: true } },
+          ]}
+          data={s.job_durations_7d}
+          showFilter={false}
+          pageSize={10}
+          empty="No finished jobs in the last 7 days."
+        />
+      </CardContent>
+    </Card>
+  )
+}
+
 export function SystemPage() {
   const system = useSystem()
   const diags = useQuery({ queryKey: ['diagnostics'], queryFn: () => api<Paged<Diagnostic>>('/diagnostics?limit=200&sort=name&order=asc') })
@@ -197,6 +236,7 @@ export function SystemPage() {
       </Card>
       <JobRuns />
       {s ? <Storage s={s} /> : <Skeleton className="h-64" />}
+      {s ? <Performance s={s} /> : <Skeleton className="h-48" />}
     </div>
   )
 }

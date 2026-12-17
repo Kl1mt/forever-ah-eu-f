@@ -25,8 +25,8 @@ from fah.blizzard import BlizzardClient
 from fah.collector import maintenance
 from fah.collector.poller import SLOW_INTERVAL, newest_snapshots, next_poll_at, poll_all
 from fah.config import Settings
-from fah.db import connect
-from fah.db.jobs import job
+from fah.db import backup, connect
+from fah.db.jobs import close_abandoned, job
 from fah.db.migrate import migrate
 from fah.metadata import job as metadata
 from fah.metadata.wowhead import WowheadClient
@@ -136,6 +136,7 @@ class Worker:
         signal.signal(signal.SIGINT, self._on_signal)
         with connect(s) as conn:
             applied = migrate(conn)
+            close_abandoned(conn)
         if applied:
             log.info("applied migrations %s", applied)
         root = s.data_dir / "raw"
@@ -194,6 +195,13 @@ class Worker:
                         ):
                             maintenance.run_daily(conn, s)
                             self._refresh_recipes(conn, client)
+                        if not self.stop.is_set() and backup.backup_due(
+                            conn, datetime.now(UTC), maintenance.daily_slot(datetime.now(UTC))
+                        ):
+                            try:
+                                backup.run_backup(conn, s)
+                            except Exception:  # recorded in job_run; retried in an hour
+                                log.exception("backup failed")
                         next_at = next_poll_at(started, newest_snapshots(conn, s.houses))
                         if not self.stop.is_set():
                             run_metadata(

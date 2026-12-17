@@ -12,8 +12,8 @@ def test_defaults(tmp_path: Path) -> None:
     assert s.blizzard_region == "eu"
     assert s.ruleset_id == 2
     assert s.houses == (111, 114, 117)
-    assert s.hourly_retention_days == 120
-    assert s.raw_retention_days == 60
+    assert s.hourly_retention_days == 70
+    assert s.raw_retention_days == 14
     with pytest.raises(ConfigError):
         s.require_blizzard()
 

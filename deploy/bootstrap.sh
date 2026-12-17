@@ -39,6 +39,16 @@ if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; t
     apt-get -o DPkg::Lock::Timeout=900 install -yq docker-ce docker-ce-cli containerd.io docker-buildx-plugin \
         docker-compose-plugin
 fi
+# Cap BuildKit's build cache (P13): every `up --build` adds to it; 7 GB was seen after
+# P05. An existing daemon.json is left alone (add the "builder" block to it by hand).
+if [[ ! -f /etc/docker/daemon.json ]]; then
+    install -m 0755 -d /etc/docker
+    echo '{"builder": {"gc": {"enabled": true, "defaultKeepStorage": "1GB"}}}' \
+        > /etc/docker/daemon.json
+    systemctl restart docker 2>/dev/null || true
+elif ! grep -q '"builder"' /etc/docker/daemon.json; then
+    echo "note: /etc/docker/daemon.json has no build-cache cap; see docs/operations.md"
+fi
 systemctl enable --now docker
 
 say "Unattended security upgrades"
@@ -111,7 +121,9 @@ else
 fi
 # The code stays owned by root (updates run `git pull` as root); only data/ is the
 # worker's, which runs as the fah user's uid (FAH_UID).
-mkdir -p "$APP_DIR/data"
+# data/icons before the first `up`: Caddy mounts it alone (P13), and Docker would create
+# a missing one owned by root, where the worker could not write icons.
+mkdir -p "$APP_DIR/data/icons"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR/data"
 
 say "Configuration (deploy/.env)"

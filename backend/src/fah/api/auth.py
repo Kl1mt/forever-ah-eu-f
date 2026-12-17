@@ -6,7 +6,9 @@
   id and a fingerprint of the user's password hash: a new password ends every old
   session of that user. Disabled users are refused on every request.
 - Five failed logins from one address, or for one username, lock that address or that
-  username out for 15 minutes.
+  username out: 15 minutes, then 1 hour, 6 hours and 24 hours for each further lockout
+  within 24 hours of the end of the previous one (P13: about 20 guesses a day per
+  username).
 """
 
 from __future__ import annotations
@@ -29,7 +31,9 @@ COOKIE_NAME = "fah_session"
 SESSION_DAYS = 30
 SESSION_SECONDS = SESSION_DAYS * 24 * 3600
 MAX_FAILURES = 5
-LOCKOUT_SECONDS = 15 * 60
+LOCKOUT_SECONDS = 15 * 60  # the first lockout, and the window failures are counted in
+LOCKOUT_STEPS = (LOCKOUT_SECONDS, 3600, 6 * 3600, 24 * 3600)  # 1st, 2nd, 3rd, later
+STRIKE_MEMORY = 24 * 3600  # a lockout this long after the previous one ended starts over
 MAX_PASSWORD_BYTES = 1024
 RATE_PER_MINUTE = 600  # API requests per user and minute (a page makes about ten)
 WRITE_RATE_PER_MINUTE = 60  # of which state-changing
@@ -108,6 +112,7 @@ class SessionCodec:
 class _Entry:
     failures: list[float] = field(default_factory=list)
     locked_until: float = 0.0
+    strikes: int = 0  # lockouts in a row, each within STRIKE_MEMORY of the last one's end
 
 
 class Lockout:
@@ -115,7 +120,9 @@ class Lockout:
     runs one process).
 
     Failures older than the lockout window do not count. The fifth failure inside the
-    window locks the key for `LOCKOUT_SECONDS`; a success clears its record."""
+    window locks the key, for `LOCKOUT_STEPS[n]` on its n-th lockout in a row (a
+    lockout `STRIKE_MEMORY` or more after the previous one ended counts as the
+    first again); a success clears its record."""
 
     def __init__(self, now: Callable[[], float] = time.monotonic) -> None:
         self._now = now
@@ -139,12 +146,22 @@ class Lockout:
             entry.failures = [t for t in entry.failures if now - t < LOCKOUT_SECONDS]
             entry.failures.append(now)
             if len(entry.failures) >= MAX_FAILURES:
-                entry.locked_until = now + LOCKOUT_SECONDS
+                if entry.strikes and now - entry.locked_until >= STRIKE_MEMORY:
+                    entry.strikes = 0
+                seconds = LOCKOUT_STEPS[min(entry.strikes, len(LOCKOUT_STEPS) - 1)]
+                entry.strikes += 1
+                entry.locked_until = now + seconds
                 entry.failures.clear()
-                return LOCKOUT_SECONDS
+                return seconds
             if len(self._entries) > 10_000:  # bound memory against address churn
                 self._prune(now)
             return 0
+
+    def strikes(self, addr: str) -> int:
+        """Lockouts of `addr` in a row (0 if none)."""
+        with self._lock:
+            entry = self._entries.get(addr)
+            return entry.strikes if entry else 0
 
     def succeed(self, addr: str) -> None:
         with self._lock:
@@ -154,7 +171,9 @@ class Lockout:
         stale = [
             a
             for a, e in self._entries.items()
-            if e.locked_until <= now and all(now - t >= LOCKOUT_SECONDS for t in e.failures)
+            if e.locked_until <= now
+            and all(now - t >= LOCKOUT_SECONDS for t in e.failures)
+            and now - e.locked_until >= STRIKE_MEMORY
         ]
         for a in stale:
             del self._entries[a]

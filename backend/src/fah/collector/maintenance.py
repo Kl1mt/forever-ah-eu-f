@@ -16,7 +16,7 @@ from fah.analytics import diagnostics
 from fah.analytics.rollup import apply_hourly_retention
 from fah.collector import archive
 from fah.config import Settings
-from fah.db.jobs import job, record_diagnostic
+from fah.db.jobs import close_abandoned, job, record_diagnostic
 from fah.metadata.coverage import diagnostic_d3
 from fah.strategy import generate
 
@@ -37,13 +37,19 @@ _SIZED_TABLES = (
 )
 
 
-def daily_due(conn: psycopg.Connection, now: datetime) -> bool:
-    """True once today's 05:00 realm time has passed and no maintenance run started
-    after it."""
+def daily_slot(now: datetime) -> datetime:
+    """The most recent 05:00 realm time at or before `now`."""
     local = now.astimezone(REALM_TZ)
     slot = datetime.combine(local.date(), DAILY_AT, REALM_TZ)
     if local < slot:
-        slot -= timedelta(days=1)
+        slot = datetime.combine(local.date() - timedelta(days=1), DAILY_AT, REALM_TZ)
+    return slot
+
+
+def daily_due(conn: psycopg.Connection, now: datetime) -> bool:
+    """True once today's 05:00 realm time has passed and no maintenance run started
+    after it."""
+    slot = daily_slot(now)
     row = conn.execute(
         "SELECT 1 FROM job_run WHERE job = 'maintenance' AND status = 'ok' AND started_at >= %s",
         (slot,),
@@ -52,11 +58,12 @@ def daily_due(conn: psycopg.Connection, now: datetime) -> bool:
 
 
 def ensure_partitions(conn: psycopg.Connection, now: datetime) -> list[str]:
-    nxt = (now.astimezone(UTC).replace(day=1) + timedelta(days=32)).replace(day=1)
-    return [
-        str(conn.execute("SELECT ensure_sku_hour_partition(%s)", (t,)).fetchone()[0])  # type: ignore[index]
-        for t in (now, nxt)
-    ]
+    """The `sku_hour` partitions of the coming eight days (week pieces, spec 02
+    section 7); the pipeline also creates its own when one is missing."""
+    rows = conn.execute(
+        "SELECT ensure_sku_hour_partitions(%s, %s)", (now, now + timedelta(days=8))
+    ).fetchall()
+    return [str(r[0]) for r in rows]
 
 
 def table_sizes(conn: psycopg.Connection) -> dict[str, int]:
@@ -95,6 +102,7 @@ def run_daily(
     with job(conn, "maintenance") as jr:
         detail: dict[str, Any] = {}
         detail["partitions"] = ensure_partitions(conn, now)
+        detail["abandoned_jobs"] = close_abandoned(conn)
         detail["prune_json"] = archive.prune(root, "json", archive.RAW_JSON_RETENTION_DAYS, now)
         detail["prune_norm"] = archive.prune(root, "norm", settings.raw_retention_days, now)
         detail["hourly_retention"] = apply_hourly_retention(

@@ -31,11 +31,15 @@ from fah.api import (
     tooltip,
 )
 from fah.api.common import EXCEPTION_HANDLERS, JSON, error_response
+from fah.api.timing import RouteTimes
 from fah.config import Settings
 from fah.db import users
 
 log = logging.getLogger(__name__)
 SLOW_MS = 300.0
+# Largest request body accepted (P13): the trades CSV import allows 5 MB. Caddy limits
+# bodies too (deploy/Caddyfile), also those sent without a Content-Length.
+MAX_BODY_BYTES = 6 * 1024 * 1024
 
 
 def _configure(conn: psycopg.Connection) -> None:
@@ -51,6 +55,8 @@ def make_pool(settings: Settings, *, open_now: bool = False) -> ConnectionPool:
         max_size=4,
         kwargs={"autocommit": True},
         configure=_configure,
+        # A connection broken by a database restart is replaced before use (P13 drill).
+        check=ConnectionPool.check_connection,
         open=open_now,
         name="fah-api",
     )
@@ -105,6 +111,9 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     async def csrf(request: Request, call_next: Any) -> Response:
         # Every state-changing API call, the login included (P09B task 8, spec 10).
         if request.url.path.startswith("/api/"):
+            size = request.headers.get("content-length", "")
+            if size.isdigit() and int(size) > MAX_BODY_BYTES:
+                return error_response(413, "request body too large")
             problem = auth.csrf_problem(request)
             if problem is not None:
                 log.warning("refused %s %s: %s", request.method, request.url.path, problem)
@@ -119,6 +128,9 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
         response: Response = await call_next(request)
         ms = (time.perf_counter() - t0) * 1000
         response.headers["Server-Timing"] = f"app;dur={ms:.1f}"
+        route = getattr(request.scope.get("route"), "path", None)
+        if route is not None and request.url.path.startswith("/api/"):
+            request.app.state.route_times.record(request.method, route, ms)
         if request.url.path.startswith("/api/") and ms > SLOW_MS:
             path, status = request.url.path, response.status_code
             log.info("slow %s %s %d %.0f ms", request.method, path, status, ms)
@@ -127,6 +139,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     app.state.settings = settings
     app.state.pool = the_pool
     app.state.sessions = auth.SessionCodec(settings.session_secret.get())
+    app.state.route_times = RouteTimes()
     app.state.lockout = auth.Lockout()
     app.state.rate = auth.RateLimit(auth.RATE_PER_MINUTE)
     app.state.write_rate = auth.RateLimit(auth.WRITE_RATE_PER_MINUTE)

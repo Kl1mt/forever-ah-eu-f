@@ -126,7 +126,12 @@ def test_maintenance_and_status(mdb: psycopg.Connection, tmp_path: Path) -> None
     now = datetime(2026, 12, 16, 4, 30, tzinfo=UTC)  # 05:30 Paris
     assert maintenance.daily_due(mdb, now)
     detail = maintenance.run_daily(mdb, settings, now)
-    assert detail["partitions"] == ["sku_hour_202612", "sku_hour_202701"]
+    # the next eight days: December's monthly partition while it exists (made by 0002
+    # when the tests run in December 2026), else week pieces
+    assert detail["partitions"] in (
+        ["sku_hour_202612"],
+        ["sku_hour_20261214", "sku_hour_20261221"],
+    )
     assert detail["prune_json"] == {"files": 0, "dirs": 0}  # 2026-12-15 is within 3 days
     assert detail["hourly_retention"]["dropped"] == []
     assert detail["tables"]["sku_hour"] > 0

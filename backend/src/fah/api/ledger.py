@@ -13,13 +13,12 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
 
-import orjson
 import psycopg
 from fastapi import Depends, Query, Request
 from fastapi.responses import Response
 from psycopg.rows import dict_row
 
-from fah.api.common import JSON, ApiError, Page, page_params, paged, utc_now
+from fah.api.common import JSON, ApiError, Page, page_params, paged, parse_json, utc_now
 from fah.api.market import _st, _uid
 from fah.api.routes import Conn, private
 from fah.ledger import core, csvio, store
@@ -48,8 +47,8 @@ def target_user(request: Request, user: int | None) -> int:
 
 def _body(raw: bytes) -> dict[str, Any]:
     try:
-        body = orjson.loads(raw)
-    except orjson.JSONDecodeError as exc:
+        body = parse_json(raw)
+    except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     if not isinstance(body, dict):
         raise ApiError(400, "body must be a JSON object")
@@ -197,11 +196,13 @@ def _advice_for(conn: psycopg.Connection, uid: int, opp_id: int) -> dict[str, An
     with conn.cursor(row_factory=dict_row) as cur:
         stored = cur.execute(
             "SELECT opp_id, strategy, profile, snapshot_ts, qty, buy_cost, sell_price,"
-            " exp_profit, cons_profit, days_to_sell, sku_id, buy_house, sell_house"
+            " exp_profit, cons_profit, days_to_sell, sku_id, buy_house, sell_house, user_id"
             " FROM opportunity WHERE opp_id = %s",
             (opp_id,),
         ).fetchone()
-    if stored is None:
+    # Craft rows belong to one user (0: the shared run); another user's is not advice
+    # this user saw (P13 security review).
+    if stored is None or stored.pop("user_id") not in (None, 0, uid):
         return None
     for r in user_advice(conn, uid, sku=stored["sku_id"]).rows:
         if r["opp_id"] == opp_id:

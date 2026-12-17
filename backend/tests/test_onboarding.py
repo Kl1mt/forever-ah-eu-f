@@ -70,7 +70,7 @@ def test_migration_flags_existing_non_admins(db: psycopg.Connection, tmp_path: P
             "INSERT INTO app_user (username, password_hash, is_admin) VALUES (%s, 'y', %s)",
             (name, admin),
         )
-    assert migrate(db) == [15]
+    assert migrate(db)[0] == 15  # and any later migrations
     flags: dict[str, bool] = dict(
         db.execute("SELECT username, must_change_password FROM app_user").fetchall()
     )

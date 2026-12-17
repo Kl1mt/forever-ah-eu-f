@@ -12,7 +12,9 @@ x-logging: &logging
 
 services:
   db:
-    image: postgres:17
+    # Pinned (P13): minor upgrades by editing this tag, see docs/operations.md. Same Debian
+    # (trixie) as the `postgres:17` image first installed, so the glibc collation matches.
+    image: postgres:17.12-trixie
     restart: unless-stopped
     environment:
       POSTGRES_USER: fah
@@ -69,7 +71,9 @@ services:
       timeout: 10s
       retries: 3
       start_period: 5m
-    mem_limit: 1200m
+    # Raised from 1200m in P13: memory.peak 1,016 MB after 2.6 days of history
+    # (2026-12-17), over the 900 MB mark P07 set; the Monday recompute peaks higher.
+    mem_limit: 1500m
     logging: *logging
 
   api:
@@ -119,7 +123,7 @@ services:
       # mode (docker-compose.public.yml) adds 80 and 443 on purpose.
       - "127.0.0.1:${CADDY_PORT:-8080}:80"
     volumes:
-      - ../data:/fah-data:ro   # /icons is served from here
+      - ../data/icons:/fah-data/icons:ro   # /icons only (P13: not backups/ or state/)
       - caddy_data:/data
       - caddy_config:/config
     healthcheck:

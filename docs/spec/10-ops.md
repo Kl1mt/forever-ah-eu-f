@@ -8,12 +8,12 @@ PR description ends with those commands.
 
 | Service | Image | Role | Memory limit |
 |---|---|---|---|
-| `db` | `postgres:17` | database, volume `pgdata` | 1.5 GB |
-| `worker` | backend image | poller, pipeline, hourly and daily jobs | 1.2 GB |
+| `db` | `postgres:17.12-trixie` (pinned in P13; `docs/operations.md` for upgrades) | database, volume `pgdata` | 1.5 GB |
+| `worker` | backend image | poller, pipeline, hourly and daily jobs | 1.5 GB (1.2 GB until P13) |
 | `api` | backend image | FastAPI on port 8000 (internal) | 400 MB |
 | `caddy` | `caddy:2` + rate-limit module (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve`, or by Caddy itself in public mode (section 3) | 100 MB |
 
-- One backend image (multi-stage Dockerfile, Python 3.13 slim, `uv sync --frozen`). The
+- One backend image (multi-stage Dockerfile, `python:3.13.18-slim-trixie`, `uv` 0.11.32, `uv sync --frozen`). The
   frontend is built in a Node stage and copied into the Caddy image.
 - All services `restart: unless-stopped`, with health checks, and log rotation
   (`max-size: 10m`, `max-file: 3`).
@@ -126,6 +126,42 @@ Daily job: `pg_dump` in custom format of everything except `book_level` and the 
 `sku_day`, user data (trades, settings, watchlist, alerts) and metadata are always in the
 dump. A restore script and a tested restore (into a scratch database) are part of P13.
 Off-site copies are the user's choice; P13 documents `rclone` and `scp` variants.
+
+As built in P13 (`fah.db.backup`; job `backup` in the worker right after the daily
+maintenance; retried an hour after a failure, never every cycle):
+
+- `data/backups/db/fah-<UTC stamp>.dump`: `pg_dump --format=custom --compress=zstd:3`
+  of everything except the rows of `book_level`, `sku_hour` and `sku_day` (their
+  definitions and every partition stay in). Kept: the 7 newest (one per UTC day), then the newest
+  of each of the 4 ISO weeks before them. Count-based, so a pause in backups never
+  deletes the old ones.
+- `data/backups/db/fah-<UTC stamp>.json`: row counts of the key tables, taken in the
+  same exported snapshot (`pg_export_snapshot`) as the dump and the day files.
+- `data/backups/hourly/sku_hour-<UTC day>.csv.zst`: `sku_hour` per UTC day (CSV with a
+  header, zstd 6), so an off-site pull copies about one new file a day. A finished day
+  is written once and again while it is among the last 3 days (`fah backup
+  --rewrite-from DAY` after a replay of older days); the current day is
+  `<day>.part.csv.zst`, replaced each run. A file is deleted only when its day is older
+  than `HOURLY_RETENTION_DAYS` plus 8 days (a week piece and a day) and older than the
+  oldest `sku_hour` partition still in the database, never because the table is empty.
+- `data/backups/daily/sku_day-<realm day>.csv.zst`: `sku_day` per realm day, written by
+  the same rules, never deleted. Out of the dump because `sku_day` grows by about
+  100,000 rows a day and is kept forever: in the dump each of the eleven copies would
+  carry all of it; as day files each day is written once (P13 session 2).
+- The book is not backed up (the next snapshot rebuilds it), nor `data/state` (lost
+  state costs one transition its flows), `data/icons` and the residual cache (refetched
+  and recomputed). The raw archive is optional off-site (about 70 MB a day).
+- `fah restore DUMP|latest --into NAME [--replace] [--migrate] [--drop-after]` creates
+  the database, `pg_restore`s the dump, loads every hourly and daily file and compares the counts
+  with the side file (`restore OK` or `restore check FAILED`); `--migrate` then applies
+  this code's pending migrations to the copy (the upgrade test).
+  `deploy/restore.sh test` does that into `fah_restore` and drops it;
+  `deploy/restore.sh live DUMP` stops `worker` and `api`, replaces `fah`, starts them.
+  After a live restore the worker processes the snapshots still in the raw archive.
+- The backend image carries `postgresql-client-17` (Debian 13), the server's major.
+- Off-site (the user's choice, 2026-12-17): the user's own computer pulls
+  `data/backups/` over Tailscale; nothing on the VPS holds credentials for another
+  system (`docs/operations.md`).
 
 ## 5. Monitoring
 

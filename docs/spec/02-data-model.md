@@ -113,12 +113,16 @@ sku_latest(house_id SMALLINT, sku_id INT, kind TEXT, ts timestamptz, snapshot_id
   until the next snapshot.
 - `item` starts in P02 with `item_id, name, is_commodity, status, first_seen,
   fetched_at`; P03 adds the metadata columns. `status = 'pending'` is the metadata queue.
-- Partitions are named `sku_hour_YYYYMM` with UTC month bounds and are created by the SQL
-  function `ensure_sku_hour_partition(ts)`, which the pipeline also calls before insert.
+- Partitions are week pieces `sku_hour_YYYYMMDD` (P13, migration 0016): from the UTC
+  Monday of a week to the next Monday, both clipped to the UTC month, so a month starts a
+  new piece and a piece is one to seven days long. A month that already had a monthly
+  partition `sku_hour_YYYYMM` (made before 0016: December 2026 on the VPS) keeps it. The SQL
+  function `ensure_sku_hour_partition(ts)` creates the one holding `ts` and the pipeline
+  calls it before insert; `ensure_sku_hour_partitions(lo, hi)` covers a range (imports).
 - If an item ever appears in both streams of a house at the same `ts`, the second
   stream's `sku_hour` and `book_level` rows for it are skipped (`ON CONFLICT DO NOTHING`)
   and counted in the pipeline job's `conflicts`.
-- Monthly partitions of `sku_hour` are created a month ahead by the daily maintenance job.
+- The daily maintenance job creates the partitions of the coming eight days.
 - Lifecycle state (one row per live auction) is **not** in PostgreSQL. It is a Parquet
   file per stream under `data/state/` (spec 04). Reason: 800,000 rows change every hour.
 
@@ -309,14 +313,16 @@ planning estimate:
 
 | Data | Rate (measured) | Retention (config) |
 |---|---|---|
-| `sku_hour` | 65,600 rows per hour (house 111: 29,461 + 1,427; 114: 26,656 + 1,412; 117: 5,425 + 1,198); 9.8 MB per hour with indexes (7.0 heap + 2.8 index), about 235 MB per day, 7 GB per month, before P04's flow columns are filled | `HOURLY_RETENTION_DAYS=120`; older partitions dropped after `sku_day` is verified complete |
-| `sku_day` | about 65,000 rows per day | forever |
+| `sku_hour` | 65,600 rows per hour (house 111: 29,461 + 1,427; 114: 26,656 + 1,412; 117: 5,425 + 1,198); 9.8 MB per hour with indexes (7.0 heap + 2.8 index), about 235 MB per day, 7 GB per month, before P04's flow columns are filled | `HOURLY_RETENTION_DAYS=70` (P13; the weekly forecast recompute reads 68 days); week pieces wholly older are dropped after `sku_day` is verified complete, so up to 77 days are held |
+| `sku_day` | about 65,000 rows per day planned; the VPS measured about 100,000 (325,406 rows, 106 MB, after about three realm days, 2026-12-17), about 1 GB per month | forever (P17 decides on thinning old rows: about 13 GB a year) |
 | `book_level` | 180,000 rows, replaced hourly | latest only |
-| normalized raw archive | 2.9 MB per hour, 70 MB per day | `RAW_RETENTION_DAYS=60` |
+| normalized raw archive | 2.9 MB per hour, 70 MB per day (VPS: 78) | `RAW_RETENTION_DAYS=14` (P13) |
 | raw JSON (zstd level 6) | 5.6 MB per hour, 134 MB per day | 3 days |
 
 P02 asks the user for the VPS disk size (`df -h`) and sets the two retention values so
 that projected use stays under 60% of the disk. A daily job checks free space (spec 10).
+P13 measured the VPS (2026-12-17: `sku_hour` 757 MB for 4.15 M rows, 183 bytes a row with
+indexes, about 13 MB an hour) and set 70 and 14; the projection is in STATUS.md.
 
 PostgreSQL settings for the 4 GB VPS: `shared_buffers=768MB`, `effective_cache_size=2GB`,
 `work_mem=32MB`, `maintenance_work_mem=256MB`, `max_connections=30`, `wal_compression=on`.
