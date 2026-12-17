@@ -293,3 +293,62 @@ def test_month_boundary_without_a_partition(url: str, root: Path) -> None:
         flows = c.execute("SELECT bool_and(flows_done) FROM snapshot WHERE ts = %s", (feb,))
         assert flows.fetchone() == (True,)
     _consistent(url, 4)
+
+
+# ---------------------------------------------------------------- schema drift (task 3)
+
+
+def test_schema_drift_drill(url: str, root: Path) -> None:
+    """A snapshot with a renamed field is rejected, kept for inspection and alerted;
+    collection resumes when the format returns, and the alert clears."""
+    from fah.alerts import engine
+    from fah.config import Secret, Settings
+
+    settings = Settings(database_url=Secret(url), data_dir=root.parent, houses=(111,))
+    renamed = BODIES["commodities"].replace(b'"unit_price"', b'"price"')
+    assert renamed != BODIES["commodities"]
+    client = Blizzard(TS)
+    assert _cycle(url, client, root) == ["processed", "processed"]
+
+    t2 = TS + timedelta(hours=1)
+    client.ts = t2
+    client.fail = lambda kind: (
+        ApiResponse(200, t2, renamed, 0.0, {}) if kind != "auctions" else None
+    )
+    assert _cycle(url, client, root) == ["processed", "drift"]
+    # kept for inspection: the raw body is archived, nothing normalized or stored
+    raw = archive.list_snapshots(root, "json", 111, "commodities")
+    assert [s.ts for s in raw] == [TS, t2]
+    assert archive.read_raw_json(raw[-1].path) == renamed
+    assert [s.ts for s in archive.list_snapshots(root, "norm", 111, "commodities")] == [TS]
+    with psycopg.connect(url, autocommit=True) as c:
+        err = c.execute(
+            "SELECT result->>'error' FROM diagnostic WHERE name = 'schema_drift'"
+        ).fetchall()
+        assert len(err) == 1 and "unit_price" in err[0][0]
+        engine.run_builtin(c, settings, t2 + timedelta(minutes=5), webhook=False)
+        active = [(a["kind"], a["subject"]) for a in engine.active_builtin(c)]
+        assert ("schema_drift", "111:commodities") in active
+        event = c.execute("SELECT kind, subject FROM alert_event WHERE kind = 'schema_drift'")
+        assert event.fetchall() == [("schema_drift", "111:commodities")]
+
+    # the same body again (this fake ignores If-Modified-Since): not processed, not
+    # re-recorded; recovery skips the drifted body
+    assert _cycle(url, client, root) == ["not_modified", "unchanged"]
+    with psycopg.connect(url) as c:
+        n = c.execute("SELECT count(*) FROM diagnostic WHERE name = 'schema_drift'").fetchone()
+        assert n == (1,)
+
+    # the format returns with the next snapshot
+    t3 = TS + timedelta(hours=2)
+    client.ts, client.fail = t3, None
+    assert _cycle(url, client, root) == ["processed", "processed"]
+    with psycopg.connect(url, autocommit=True) as c:
+        flows = c.execute(
+            "SELECT prev_ts, flows_done FROM snapshot WHERE kind = 'commodities' AND ts = %s",
+            (t3,),
+        ).fetchone()
+        assert flows == (TS, True)  # two hours from the last good one: flows kept
+        engine.run_builtin(c, settings, t3 + timedelta(minutes=5), webhook=False)
+        assert "schema_drift" not in [a["kind"] for a in engine.active_builtin(c)]
+    _consistent(url, 5)
