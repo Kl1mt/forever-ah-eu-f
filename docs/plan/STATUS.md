@@ -34,7 +34,7 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P13 Hardening, backups, security review (moved in front of the backtest 2026-12-17).
   Session 1: tasks 1 to 3, the lockout; session 2: tasks 4 to 8 (branch
   `claude/magical-hopper-xe547k`, holds both; PR 39). Deployed 2026-12-17, VPS restore
-  test passed; the server-side checklist items wait for the user, see hand-off
+  test passed, security checklist complete (SSH switched to keys only)
   Session 1 (branch `claude/sharp-turing-38f4ok`): tasks 1, 2, 3 and the lockout part
   of 6 done; see the Resume note in the hand-off
 - [ ] P14 Redesign (new 2026-12-17)
@@ -502,7 +502,7 @@ what the next session must know, open problems.
     | Login limit | escalating lockout (`auth.LOCKOUT_STEPS`) + Caddy 10 a minute per address + body limits |
     | Forced password change holds through the API | `require_session` refuses every path but the password ones (`test_onboarding.py`); P12 page check |
     | No port open but 80 and 443 (public mode), nothing else on a public address | compose: only Caddy publishes. **VPS:** `ufw status`, `ss -tlnp` |
-    | SSH by key only, Tailscale key expiry off | **found password login on** (2026-12-17): being switched off, see below; key expiry: user confirms |
+    | SSH by key only, Tailscale key expiry off | **found password login on**, switched off 2026-12-17 (user): `PasswordAuthentication no`, `PermitRootLogin prohibit-password`; key login works, a password-only login is refused; key expiry off (user) |
     | Dependencies pinned, audits clean or explained | `uv.lock`, `package-lock.json`; images pinned (task 7); orjson explained above |
     | Outbound hosts | code: Blizzard, Wowhead, Discord, GitHub (dev data); **VPS:** not measured (no egress filter) |
 
@@ -540,10 +540,13 @@ what the next session must know, open problems.
     `PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)`. **Open: SSH had
     `PasswordAuthentication yes` and `PermitRootLogin yes`** (nothing ever turned them
     off; `bootstrap.sh` does not touch `sshd_config`). Reachable only over Tailscale, but
-    the checklist says keys only: the user was given the switch to `no` and
-    `prohibit-password` after a key-only login test (operations.md section 9).
-  - **Still waiting for the user:** the SSH change confirmed, Tailscale key expiry off for
-    the server, and the Performance card a day after the deploy.
+    the checklist says keys only. **Fixed the same evening** (user): the user's existing
+    key added to root's `authorized_keys`, then `PasswordAuthentication no` and
+    `PermitRootLogin prohibit-password`; a key login works and a password-only login is
+    refused. Tailscale key expiry is off for the server. **The security checklist is
+    complete.**
+  - **Still waiting for the user:** the Performance card a day after the deploy (the five
+    slowest routes and three slowest jobs); P17 reads it if it does not come before.
   - **P17 list from P13:** `sku_day` thinning or a bigger disk; the retention proof on
     the VPS (after about 2027-03-12); worker memory after the Monday recompute; orjson
     upgrade; a page check of the System page's Performance card (P14 restyles it).
