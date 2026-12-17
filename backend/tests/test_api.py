@@ -135,6 +135,12 @@ def test_settings_validation() -> None:
         "digest_min_profit": 10_000,
         "digest_min_confidence": 0.6,
         "discord": True,
+        "onboarding": {
+            "wizard_done": False,
+            "dismissed": False,
+            "confirmed": [],
+            "seen_news": None,
+        },
     }
     chars = usersettings.validate_update(
         {

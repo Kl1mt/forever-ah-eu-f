@@ -24,6 +24,7 @@ from fah.api import (
     crafting,
     ledger,
     market,
+    onboarding,
     opportunities,
     routes,
     tooltip,
@@ -136,6 +137,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     assert admin.INSIGHT  # and the P09B ones
     assert ledger.STRATEGIES  # and the P10 ones
     assert alerts.MAX_EVENTS  # and the P11 ones
+    assert onboarding.STEPS  # and the P12 ones
     app.include_router(routes.public)
     app.include_router(routes.private)
     app.include_router(routes.admin)

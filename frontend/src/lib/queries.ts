@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  type OnboardingResponse,
   api,
   type BookResponse,
   type ForecastResponse,
@@ -38,6 +39,9 @@ export const useHealth = () =>
 /** Admins only (P09B): other users get 403, so they pass `enabled` false. */
 export const useSystem = (enabled = true) =>
   useQuery({ queryKey: ['system'], queryFn: () => api<SystemInfo>('/system'), refetchInterval: 120_000, enabled })
+
+export const useOnboarding = () =>
+  useQuery({ queryKey: ['onboarding'], queryFn: () => api<OnboardingResponse>('/onboarding') })
 
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => api<SettingsResponse>('/settings') })
 

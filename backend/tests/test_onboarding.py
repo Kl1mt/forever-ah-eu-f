@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from psycopg_pool import ConnectionPool
 
 from fah import cli
-from fah.api import auth, routes
+from fah.api import auth, onboarding, routes, usersettings
 from fah.api.app import create_app, make_pool
 from fah.db import users
 from fah.db.migrate import MIGRATIONS_DIR, migrate
@@ -136,3 +136,136 @@ def test_cli_sets_the_flag_unless_kept(
     assert cli.main(["users", "reset", "admin", "--stdin"]) == 0
     assert users.find_user(db, "admin").must_change_password  # type: ignore[union-attr]
     assert auth.verify_password(users.find_user(db, "admin").password_hash, "admin password 13")  # type: ignore[union-attr]
+
+
+# ---------------------------------------------------------------- task 2
+
+
+def _facts(**kw: Any) -> onboarding.Facts:
+    base: dict[str, Any] = {
+        "stored": frozenset(),
+        "budget": 0,
+        "profession_characters": 0,
+        "wallet_entries": 0,
+        "alert_rules": 0,
+        "trades": 0,
+    }
+    return onboarding.Facts(**{**base, **kw})
+
+
+def _done(facts: onboarding.Facts, confirmed: tuple[str, ...] = ()) -> set[str]:
+    return {s for s, _ in onboarding.STEPS if onboarding.step_done(s, facts, frozenset(confirmed))}
+
+
+def test_step_rules_new_user_has_nothing_done() -> None:
+    assert _done(_facts()) == set()
+    out = onboarding.summarize(usersettings.DEFAULTS["onboarding"], _facts())
+    assert out["open"] == len(onboarding.STEPS) == 9
+    assert out["show_wizard"] and out["show_card"]
+
+
+def test_step_rules_follow_the_data() -> None:
+    assert _done(_facts(budget=1)) == {"budget"}
+    assert _done(_facts(stored=frozenset({"budget"}), budget=0)) == set()  # 0 = not set
+    assert _done(_facts(stored=frozenset({"home_house"}))) == {"house"}
+    assert _done(_facts(stored=frozenset({"time_zone"}))) == {"house"}
+    assert _done(_facts(stored=frozenset({"risk_profile"}))) == {"risk_profile"}
+    assert _done(_facts(profession_characters=1)) == {"characters"}
+    assert _done(_facts(wallet_entries=2)) == {"wallet"}
+    assert _done(_facts(alert_rules=1)) == {"notifications", "alert"}
+    assert _done(_facts(stored=frozenset({"briefing_times"}))) == {"notifications"}
+    assert _done(_facts(stored=frozenset({"discord"}))) == {"notifications"}
+    assert _done(_facts(trades=3)) == {"trade"}
+
+
+def test_step_rules_confirmations() -> None:
+    confirmed = ("house", "risk_profile", "notifications", "plan")
+    assert set(confirmed) == set(usersettings.CONFIRMABLE_STEPS)
+    assert _done(_facts(), confirmed) == set(confirmed)
+    # budget, characters, wallet, trade and alert cannot be confirmed: only data ticks them
+    with pytest.raises(usersettings.SettingError):
+        usersettings.validate_value(
+            "onboarding",
+            {"wizard_done": False, "dismissed": False, "confirmed": ["budget"], "seen_news": None},
+            (111,),
+        )
+
+
+def test_summary_card_and_wizard() -> None:
+    state = {"wizard_done": True, "dismissed": False, "confirmed": [], "seen_news": None}
+    everything = _facts(
+        stored=frozenset({"home_house", "risk_profile", "discord"}),
+        budget=5,
+        profession_characters=1,
+        wallet_entries=1,
+        alert_rules=1,
+        trades=1,
+    )
+    out = onboarding.summarize(state, everything)
+    assert not out["show_wizard"]
+    assert out["open"] == 1 and out["show_card"] is True  # "plan" still open
+    out = onboarding.summarize({**state, "confirmed": ["plan"]}, everything)
+    assert out["open"] == 0 and out["show_card"] is False  # all done: the card goes
+    out = onboarding.summarize({**state, "dismissed": True}, _facts())
+    assert out["show_card"] is False
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        {},
+        {"wizard_done": True},
+        {"wizard_done": 1, "dismissed": False, "confirmed": [], "seen_news": None},
+        {"wizard_done": True, "dismissed": False, "confirmed": "plan", "seen_news": None},
+        {"wizard_done": True, "dismissed": False, "confirmed": [], "seen_news": "yesterday"},
+        {"wizard_done": True, "dismissed": False, "confirmed": [], "seen_news": "2026-13-01"},
+        {"wizard_done": True, "dismissed": False, "confirmed": [], "seen_news": None, "x": 1},
+    ],
+)
+def test_onboarding_setting_rejects(value: Any) -> None:
+    with pytest.raises(usersettings.SettingError):
+        usersettings.validate_value("onboarding", value, (111,))
+
+
+def test_onboarding_setting_normalizes() -> None:
+    got = usersettings.validate_value(
+        "onboarding",
+        {
+            "wizard_done": True,
+            "dismissed": False,
+            "confirmed": ["plan", "house", "plan"],
+            "seen_news": "2026-12-17",
+        },
+        (111,),
+    )
+    assert got["confirmed"] == ["house", "plan"]  # known order, no duplicates
+    assert got["seen_news"] == "2026-12-17"
+
+
+@pytest.mark.db
+def test_onboarding_endpoint_follows_settings(app_db: tuple[Any, psycopg.Connection]) -> None:
+    app, db = app_db
+    users.create_user(db, "bob", auth.hash_password(BOB_PW))
+    with _client(app, "bob", BOB_PW) as b:
+        out = b.get("/api/onboarding").json()
+        assert [s["id"] for s in out["steps"]] == [s for s, _ in onboarding.STEPS]
+        assert out["open"] == 9 and out["show_wizard"] and out["show_card"]
+
+        # A budget saved on the Settings page ticks the budget step.
+        assert b.put("/api/settings", json={"budget": 3_000_000}).status_code == 200
+        done = {s["id"] for s in b.get("/api/onboarding").json()["steps"] if s["done"]}
+        assert done == {"budget"}
+        chars = [{"name": "Main", "house_id": 111, "professions": [{"id": 165, "skill": 250}]}]
+        db.execute("INSERT INTO profession (profession_id, name) VALUES (165, 'Leatherworking')")
+        assert b.put("/api/settings", json={"characters": chars}).status_code == 200
+        assert b.put("/api/wallet", json={"copper": 1_000_000}).status_code == 200
+        state = {"wizard_done": True, "dismissed": False, "confirmed": ["house"], "seen_news": None}
+        assert b.put("/api/settings", json={"onboarding": state}).status_code == 200
+        out = b.get("/api/onboarding").json()
+        done = {s["id"] for s in out["steps"] if s["done"]}
+        assert done == {"budget", "characters", "wallet", "house"}
+        assert out["show_wizard"] is False and out["state"] == state
+        assert b.get("/api/settings").json()["settings"]["onboarding"] == state
+        bad = {**state, "confirmed": ["trade"]}
+        assert b.put("/api/settings", json={"onboarding": bad}).status_code == 422

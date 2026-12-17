@@ -130,6 +130,29 @@ export interface UserSettings {
   digest_min_confidence: number
   /** My alerts also go to the shared Discord channel. */
   discord: boolean
+  /** P12: the setup wizard and the "getting started" card. */
+  onboarding: OnboardingState
+}
+
+/** Steps a user can tick by hand; the others follow the data (P12). */
+export type ConfirmableStep = 'house' | 'risk_profile' | 'notifications' | 'plan'
+export type OnboardingStepId = ConfirmableStep | 'budget' | 'characters' | 'wallet' | 'trade' | 'alert'
+
+export interface OnboardingState {
+  wizard_done: boolean
+  dismissed: boolean
+  confirmed: ConfirmableStep[]
+  /** Date (YYYY-MM-DD) of the newest "what's new" entry the user has opened. */
+  seen_news: string | null
+}
+
+/** `GET /api/onboarding`: the state and each step's computed state. */
+export interface OnboardingResponse {
+  state: OnboardingState
+  steps: { id: OnboardingStepId; kind: 'setup' | 'action'; done: boolean }[]
+  open: number
+  show_wizard: boolean
+  show_card: boolean
 }
 
 export interface SettingsResponse {
