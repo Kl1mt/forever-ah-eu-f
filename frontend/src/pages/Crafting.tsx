@@ -7,6 +7,7 @@ import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
+import { ReadinessNote } from '@/components/Readiness'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { SourcingSwitches } from '@/components/SourcingSwitches'
 import { Badge } from '@/components/ui/badge'
@@ -214,11 +215,13 @@ export function CraftingPage() {
         without flooding the market. Recalculated after each snapshot.
       </p>
       {noHistory && !today && (
-        <p className="mb-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn" data-testid="no-history">
-          Prices and sales rates need about 3 days of history: a product gets its fair value after 3 days with 12 or more hourly snapshots,
-          and its sales rate after 2 days. Until then, recipes show cost only (“no market”). Switch <b>Prices from</b> to <b>today’s lowest
-          listing</b> for an estimate at the current prices.
-        </p>
+        <div className="mb-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn" data-testid="no-history">
+          <p>
+            No product has a fair value yet, so recipes show cost only (“no market”). Switch <b>Prices from</b> to <b>today’s lowest listing</b>{' '}
+            for an estimate at the current prices.
+          </p>
+          <ReadinessNote house={d?.house} className="mt-1 text-warn" />
+        </div>
       )}
       {today && (
         <p className="mb-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn" data-testid="today-note">

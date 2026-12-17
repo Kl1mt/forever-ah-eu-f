@@ -7,6 +7,7 @@ import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
+import { ReadinessNote } from '@/components/Readiness'
 import { CopyShoppingList, OpportunityPlan, OthersBadge, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { Input, Label, NativeSelect } from '@/components/ui/input'
 import { HOUSE_NAMES, type Opportunity, type Strategy } from '@/lib/api'
@@ -219,10 +220,11 @@ export function FlipsPage() {
           empty={
             data.isPending
               ? 'Loading…'
-              : 'No opportunity passes the rules right now. Statistics need days of history; until then only vendor flips can appear.'
+              : 'No opportunity passes the rules right now.'
           }
         />
       )}
+      {!data.isPending && rows.length === 0 && <ReadinessNote house={house ? Number(house) : undefined} className="mt-2" />}
       <p className="mt-2 text-xs text-muted-foreground">
         Sorted by score: conservative profit per copper per day, weighted by confidence. Click a row for the full plan. Every price is a limit:
         buy only what is listed at or below it.

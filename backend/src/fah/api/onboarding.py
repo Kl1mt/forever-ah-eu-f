@@ -10,13 +10,16 @@ or that leave no trace (reading the plan) need the user's confirmation.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import psycopg
-from fastapi import Request
+from fastapi import Query, Request
 from fastapi.responses import Response
 
+from fah.analytics import seasonality, stats
 from fah.api.common import JSON
+from fah.api.market import _house
 from fah.api.routes import Conn, private, user_id
 from fah.db import users
 
@@ -120,3 +123,63 @@ def get_onboarding(request: Request, conn: Conn) -> Response:
     houses = request.app.state.settings.houses
     state = users.read_settings(conn, uid, houses)["onboarding"]
     return JSON(summarize(dict(state), read_facts(conn, uid)))
+
+
+# ---------------------------------------------------------------- data readiness
+
+# What each length of history unlocks (spec 09 section 2, P12). The day counts are the
+# analytics constants themselves, so the text the app shows cannot drift from the code;
+# the words live in the web app, keyed by id.
+MILESTONES: tuple[tuple[str, float], ...] = (
+    ("now", 0.0),  # prices, order books, vendor flips, crafting at today's listing
+    ("sales", max(stats.TierThresholds().min_covered_hours, stats.VOL_MIN_POINTS) / 24),
+    ("fair_value", float(stats.FV_MIN_DAYS)),  # fair value, z, dip and route, crafting
+    ("fair_value_full", float(stats.FV_DAYS)),  # the full fair-value window
+    ("daily_cycle", float(seasonality.MIN_DAILY_DAYS)),
+    ("weekly_cycle", float(seasonality.MIN_WEEKLY_DAYS)),
+)
+
+
+# The per-item sufficiency rules the Item page names (spec 06 sections 1 to 4).
+RULES: dict[str, float] = {
+    "covered_min": stats.COVERED_MIN,  # priced hourly snapshots that make a covered day
+    "fv_min_days": stats.FV_MIN_DAYS,  # covered days for a fair value ...
+    "fv_days": stats.FV_DAYS,  # ... in the last this many days
+    "vol_min_points": stats.VOL_MIN_POINTS,  # hourly prices for volatility
+    "rate_min_hours": stats.TierThresholds().min_covered_hours,  # for sales per day
+    "min_daily_days": seasonality.MIN_DAILY_DAYS,
+    "min_weekly_days": seasonality.MIN_WEEKLY_DAYS,
+}
+
+
+def readiness(first_ts: datetime | None, as_of: datetime | None) -> dict[str, Any]:
+    """Days of history between the house's first and newest processed snapshot, and the
+    milestones reached. An item needs these days of its own (a covered day has
+    `stats.COVERED_MIN` priced snapshots), so a rarely listed item takes longer."""
+    days = 0.0
+    if first_ts is not None and as_of is not None:
+        days = max(0.0, (as_of - first_ts).total_seconds() / 86400)
+    out = [{"id": m, "days": d, "reached": days >= d} for m, d in MILESTONES]
+    upcoming = next((m for m in out if not m["reached"]), None)
+    return {
+        "first_ts": first_ts,
+        "as_of": as_of,
+        "days": round(days, 2),
+        "covered_min": stats.COVERED_MIN,
+        "rules": RULES,
+        "milestones": out,
+        "next": upcoming["id"] if upcoming else None,
+    }
+
+
+@private.get("/readiness")
+def get_readiness(request: Request, conn: Conn, house: int | None = Query(None)) -> Response:
+    """How much history the house (default: the user's home house) has and what that
+    unlocks (P12)."""
+    h = _house(request, conn, house)
+    row = conn.execute(
+        "SELECT min(ts), max(ts) FROM snapshot WHERE house_id = %s AND processed_at IS NOT NULL",
+        (h,),
+    ).fetchone()
+    first, last = (row[0], row[1]) if row else (None, None)
+    return JSON({"house": h, **readiness(first, last)})

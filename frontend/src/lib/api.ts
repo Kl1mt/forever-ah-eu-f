@@ -169,6 +169,28 @@ export interface SettingsResponse {
   }
 }
 
+/** P12 `GET /api/readiness`: days of history on a house and what they unlock. The day
+ * counts are the analytics constants (fah.api.onboarding.MILESTONES). */
+export type MilestoneId = 'now' | 'sales' | 'fair_value' | 'fair_value_full' | 'daily_cycle' | 'weekly_cycle'
+export interface ReadinessResponse {
+  house: number
+  first_ts: string | null
+  as_of: string | null
+  days: number
+  covered_min: number
+  rules: {
+    covered_min: number
+    fv_min_days: number
+    fv_days: number
+    vol_min_points: number
+    rate_min_hours: number
+    min_daily_days: number
+    min_weekly_days: number
+  }
+  milestones: { id: MilestoneId; days: number; reached: boolean }[]
+  next: MilestoneId | null
+}
+
 /** A risk profile's limits (spec 07 section 1), defaults plus installation overrides. */
 export interface ProfileParams {
   /** Smallest return on the money spent, as a share (0.25 = 25%). */

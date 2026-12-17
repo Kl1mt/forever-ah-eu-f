@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import re
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 from psycopg_pool import ConnectionPool
 
 from fah import cli
+from fah.analytics import seasonality, stats
 from fah.api import auth, onboarding, routes, usersettings
 from fah.api.app import create_app, make_pool
 from fah.db import users
@@ -269,3 +271,49 @@ def test_onboarding_endpoint_follows_settings(app_db: tuple[Any, psycopg.Connect
         assert b.get("/api/settings").json()["settings"]["onboarding"] == state
         bad = {**state, "confirmed": ["trade"]}
         assert b.put("/api/settings", json={"onboarding": bad}).status_code == 422
+
+
+# ---------------------------------------------------------------- task 4
+
+
+def test_readiness_thresholds_are_the_code_constants() -> None:
+    days = dict(onboarding.MILESTONES)
+    assert days["now"] == 0
+    assert days["sales"] == stats.TierThresholds().min_covered_hours / 24 == 2
+    assert days["sales"] >= stats.VOL_MIN_POINTS / 24
+    assert days["fair_value"] == stats.FV_MIN_DAYS == 3
+    assert days["fair_value_full"] == stats.FV_DAYS == 7
+    assert days["daily_cycle"] == seasonality.MIN_DAILY_DAYS == 10
+    assert days["weekly_cycle"] == seasonality.MIN_WEEKLY_DAYS == 21
+    assert list(days.values()) == sorted(days.values())
+
+
+def test_readiness_counts_days() -> None:
+    t0 = datetime(2026, 12, 15, 13, 3, tzinfo=UTC)
+    out = onboarding.readiness(t0, t0 + timedelta(days=2, hours=12))
+    assert out["days"] == 2.5
+    assert {m["id"]: m["reached"] for m in out["milestones"]} == {
+        "now": True,
+        "sales": True,
+        "fair_value": False,
+        "fair_value_full": False,
+        "daily_cycle": False,
+        "weekly_cycle": False,
+    }
+    assert out["next"] == "fair_value"
+    assert out["covered_min"] == stats.COVERED_MIN
+    assert out["rules"]["fv_min_days"] == stats.FV_MIN_DAYS
+    assert out["rules"]["vol_min_points"] == stats.VOL_MIN_POINTS
+    empty = onboarding.readiness(None, None)
+    assert empty["days"] == 0 and empty["next"] == "sales"
+    done = onboarding.readiness(t0, t0 + timedelta(days=30))
+    assert done["next"] is None
+
+
+@pytest.mark.db
+def test_readiness_endpoint(app_db: tuple[Any, psycopg.Connection]) -> None:
+    app, _ = app_db
+    with _client(app, "admin", PASSWORD) as a:
+        out = a.get("/api/readiness").json()
+        assert out["house"] == 111 and out["days"] == 0 and out["first_ts"] is None
+        assert a.get("/api/readiness?house=999").status_code == 400

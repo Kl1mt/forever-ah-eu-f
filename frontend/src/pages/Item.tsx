@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { ChangePct } from '@/components/Change'
 import { Chart } from '@/components/Chart'
 import { Estimated, NotEnoughHistory } from '@/components/Confidence'
+import { ReadinessNote } from '@/components/Readiness'
 import { GoldAmount } from '@/components/GoldAmount'
 import { iconUrl, ItemTooltipHover, PLACEHOLDER_ICON, QUALITY_CLASS } from '@/components/ItemLink'
 import { ItemRecipes } from '@/components/ItemRecipes'
@@ -685,7 +686,10 @@ function ItemOpportunities({ data, pending }: { data: OpportunitiesResponse | un
         {pending ? (
           <Skeleton className="h-16" />
         ) : rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No opportunity for this item right now.</p>
+          <>
+            <p className="text-sm text-muted-foreground">No opportunity for this item right now.</p>
+            <ReadinessNote className="text-xs" />
+          </>
         ) : (
           rows.map((o) => (
             <div key={o.opp_id} className="rounded-md border">

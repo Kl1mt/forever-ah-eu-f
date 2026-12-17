@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   type OnboardingResponse,
+  type ReadinessResponse,
   api,
   type BookResponse,
   type ForecastResponse,
@@ -43,6 +44,14 @@ export const useSystem = (enabled = true) =>
 export const useOnboarding = () =>
   // staleTime 0: the card re-reads on every visit, so a trade or alert logged elsewhere ticks it
   useQuery({ queryKey: ['onboarding'], queryFn: () => api<OnboardingResponse>('/onboarding'), staleTime: 0 })
+
+/** History on a house (default: the home house); it grows by an hour per snapshot. */
+export const useReadiness = (house?: number) =>
+  useQuery({
+    queryKey: ['readiness', house ?? null],
+    queryFn: () => api<ReadinessResponse>(`/readiness${house != null ? `?house=${house}` : ''}`),
+    staleTime: 10 * 60_000,
+  })
 
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => api<SettingsResponse>('/settings') })
 
