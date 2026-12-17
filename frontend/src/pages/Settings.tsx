@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { X } from 'lucide-react'
 import { toast } from 'sonner'
 import { CharactersEditor, characterErrors } from '@/components/CharactersEditor'
 import { GoldAmount } from '@/components/GoldAmount'
@@ -24,11 +25,149 @@ function zones(current: string): string[] {
   return list.includes(current) ? list : [current, ...list]
 }
 
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
+
+function alertSettingErrors(f: UserSettings, digestProfit: number | null): string[] {
+  const out: string[] = []
+  if (f.quiet_hours && (!HHMM.test(f.quiet_hours.start) || !HHMM.test(f.quiet_hours.end))) out.push('Quiet hours need a start and an end time.')
+  if (f.briefing_times.some((t) => !HHMM.test(t))) out.push('Each daily plan time needs hours and minutes.')
+  if (digestProfit == null) out.push('Digest: enter the minimum profit in gold, e.g. 1 or 1g 50s.')
+  if (!(f.digest_min_confidence >= 0 && f.digest_min_confidence <= 1)) out.push('Digest: confidence is a number from 0 to 1.')
+  return out
+}
+
+/** P11: quiet hours, daily plan times, the digest and the Discord switch (spec 09 section 4). */
+function AlertSettings({
+  form,
+  setForm,
+  digestText,
+  setDigestText,
+  digestProfit,
+  errors,
+}: {
+  form: UserSettings
+  setForm: (f: UserSettings) => void
+  digestText: string
+  setDigestText: (t: string) => void
+  digestProfit: number | null
+  errors: string[]
+}) {
+  const quiet = form.quiet_hours
+  return (
+    <Card data-testid="alert-settings">
+      <CardHeader>
+        <CardTitle>Alerts</CardTitle>
+        <CardDescription>
+          Times are in your time zone ({form.time_zone}). Your rules are on the{' '}
+          <Link to="/alerts" className="underline">
+            Alerts page
+          </Link>
+          .
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-5">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={form.discord} onChange={(e) => setForm({ ...form, discord: e.target.checked })} />
+          Send my alerts, daily plan and digest to the shared Discord channel
+        </label>
+        <div className="flex flex-col gap-2">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={quiet != null}
+              onChange={(e) => setForm({ ...form, quiet_hours: e.target.checked ? { start: '23:00', end: '08:00' } : null })}
+            />
+            Quiet hours
+          </label>
+          {quiet && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <Input type="time" aria-label="Quiet from" className="w-32" value={quiet.start} onChange={(e) => setForm({ ...form, quiet_hours: { ...quiet, start: e.target.value } })} />
+              to
+              <Input type="time" aria-label="Quiet until" className="w-32" value={quiet.end} onChange={(e) => setForm({ ...form, quiet_hours: { ...quiet, end: e.target.value } })} />
+            </div>
+          )}
+          <span className="text-xs text-muted-foreground">
+            Your alerts wait during quiet hours; one whose condition still holds when they end fires then. System alerts are never held.
+          </span>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label>Daily plan message</Label>
+          <div className="flex flex-wrap items-center gap-2">
+            {form.briefing_times.map((t, i) => (
+              <div key={i} className="flex items-center gap-1">
+                <Input
+                  type="time"
+                  aria-label={`Daily plan time ${i + 1}`}
+                  className="w-32"
+                  value={t}
+                  onChange={(e) => setForm({ ...form, briefing_times: form.briefing_times.map((x, j) => (j === i ? e.target.value : x)) })}
+                />
+                <Button type="button" size="icon" variant="ghost" aria-label={`Remove time ${i + 1}`} onClick={() => setForm({ ...form, briefing_times: form.briefing_times.filter((_, j) => j !== i) })}>
+                  <X className="size-4" />
+                </Button>
+              </div>
+            ))}
+            {form.briefing_times.length < 4 && (
+              <Button type="button" size="sm" variant="outline" onClick={() => setForm({ ...form, briefing_times: [...form.briefing_times, '08:00'] })}>
+                Add time
+              </Button>
+            )}
+          </div>
+          <span className="text-xs text-muted-foreground">
+            Top buys, crafts and sells with limit prices, and yesterday’s realized profit. {form.briefing_times.length === 0 ? 'No time: no daily plan message.' : ''}
+          </span>
+        </div>
+        <div className="flex flex-col gap-2">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" checked={form.digest} onChange={(e) => setForm({ ...form, digest: e.target.checked })} />
+            New-snapshot digest
+          </label>
+          <span className="text-xs text-muted-foreground">After each snapshot of your home house, one message with up to ten opportunities not listed before.</span>
+          {form.digest && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="digest_min_profit">Conservative profit at least</Label>
+                <Input id="digest_min_profit" inputMode="decimal" value={digestText} onChange={(e) => setDigestText(e.target.value)} aria-invalid={digestProfit == null} />
+                {digestProfit != null && (
+                  <span className="text-xs text-muted-foreground">
+                    = <GoldAmount copper={digestProfit} />
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="digest_min_confidence">Confidence at least (0 to 1)</Label>
+                <Input
+                  id="digest_min_confidence"
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={form.digest_min_confidence}
+                  onChange={(e) => setForm({ ...form, digest_min_confidence: e.target.value === '' ? NaN : Number(e.target.value) })}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+        {errors.length > 0 && (
+          <ul className="text-xs text-destructive">
+            {errors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 function SettingsForm({ data }: { data: SettingsResponse }) {
   const qc = useQueryClient()
   const [form, setForm] = useState<UserSettings>(data.settings)
   const [budgetText, setBudgetText] = useState(formatGold(data.settings.budget))
   const budget = parseGold(budgetText)
+  const [digestText, setDigestText] = useState(formatGold(data.settings.digest_min_profit))
+  const digestProfit = parseGold(digestText)
   const save = useMutation({
     mutationFn: (body: Partial<UserSettings>) =>
       api<Pick<SettingsResponse, 'settings' | 'professions'> & { recalculated: boolean }>('/settings', { method: 'PUT', json: body }),
@@ -38,14 +177,19 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
       void qc.invalidateQueries({ queryKey: ['recipe'] })
       setForm(res.settings)
       setBudgetText(formatGold(res.settings.budget))
+      setDigestText(formatGold(res.settings.digest_min_profit))
       toast.success(res.recalculated ? 'Settings saved; recipes recalculated' : 'Settings saved')
     },
     onError: (e) => toast.error(`Not saved: ${e.message}`),
   })
   const errors = characterErrors(form.characters)
+  const alertErrors = alertSettingErrors(form, digestProfit)
+  const invalid = budget == null || errors.length > 0 || alertErrors.length > 0
+  const typed = new Set<keyof UserSettings>(['budget', 'digest_min_profit'])
   const dirty =
     budget !== data.settings.budget ||
-    (Object.keys(form) as (keyof UserSettings)[]).some((k) => k !== 'budget' && JSON.stringify(form[k]) !== JSON.stringify(data.settings[k]))
+    digestProfit !== data.settings.digest_min_profit ||
+    (Object.keys(form) as (keyof UserSettings)[]).some((k) => !typed.has(k) && JSON.stringify(form[k]) !== JSON.stringify(data.settings[k]))
   const profName = new Map(data.options.professions.map((p) => [p.id, p.name]))
 
   return (
@@ -53,8 +197,8 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
       className="flex max-w-2xl flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault()
-        if (budget == null || errors.length > 0) return
-        save.mutate({ ...form, budget, characters: form.characters.map((c) => ({ ...c, name: c.name.trim() })) })
+        if (invalid || digestProfit == null) return
+        save.mutate({ ...form, budget, digest_min_profit: digestProfit, characters: form.characters.map((c) => ({ ...c, name: c.name.trim() })) })
       }}
     >
       <Card>
@@ -152,14 +296,9 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
           </p>
         </CardContent>
       </Card>
-      <Card className="border-dashed">
-        <CardHeader className="pb-4">
-          <CardTitle className="text-muted-foreground">Later</CardTitle>
-          <CardDescription>The Discord webhook (P11) is added here by its phase.</CardDescription>
-        </CardHeader>
-      </Card>
+      <AlertSettings form={form} setForm={setForm} digestText={digestText} setDigestText={setDigestText} digestProfit={digestProfit} errors={alertErrors} />
       <div className="flex gap-2">
-        <Button type="submit" disabled={!dirty || budget == null || errors.length > 0 || save.isPending}>
+        <Button type="submit" disabled={!dirty || invalid || save.isPending}>
           {save.isPending ? 'Saving…' : 'Save'}
         </Button>
         <Button
@@ -169,6 +308,7 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
           onClick={() => {
             setForm(data.settings)
             setBudgetText(formatGold(data.settings.budget))
+            setDigestText(formatGold(data.settings.digest_min_profit))
           }}
         >
           Reset
