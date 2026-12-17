@@ -16,6 +16,7 @@ from fastapi.responses import Response
 
 from fah.alerts import channels, engine, rules
 from fah.analytics import seasonality, stats
+from fah.api import auth, timing
 from fah.api.common import JSON, ApiError
 from fah.api.routes import Conn, admin, private, user_id
 from fah.api.usersettings import MAX_BRIEFINGS
@@ -57,6 +58,14 @@ def tier_list(tiers: tuple[str, ...]) -> str:
     if len(tiers) == 2:
         return f"{tiers[0]} and {tiers[1]}"
     return f"{tiers[0]} to {tiers[-1]}"
+
+
+def _duration(seconds: int) -> str:
+    """15 minutes, 1 hour, 6 hours."""
+    if seconds % 3600 == 0:
+        h = seconds // 3600
+        return f"{h} hour" if h == 1 else f"{h} hours"
+    return f"{seconds // 60} minutes"
 
 
 def code_values() -> dict[str, str]:
@@ -116,6 +125,9 @@ def code_values() -> dict[str, str]:
         "opp_alert_confidence": num(rules.DEFAULT_OPP_CONFIDENCE),
         # problem reports
         "feedback_per_hour": num(FEEDBACK_PER_HOUR),
+        # operations (P13)
+        "route_times_keep": num(timing.KEEP),
+        "lockout_steps": ", ".join(_duration(s) for s in auth.LOCKOUT_STEPS),
     }
     for tier, f in planner.TIER_FACTOR.items():
         v[f"tier_factor_{tier.lower()}"] = f"{f:.1f}"
