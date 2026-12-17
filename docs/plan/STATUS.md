@@ -28,7 +28,9 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P11 Alerts, Discord, daily plan (session 1: backend, tasks 1 to 5 and the task 6
   endpoints; session 2: pages, tasks 6 and 7; PR 32). VPS check passed 2026-12-17: test
   message and the stopped-worker `collector_stale` alert reached Discord
-- [ ] P12 Onboarding and help (new 2026-12-17)
+- [x] P12 Onboarding and help (new 2026-12-17). Session 1: tasks 1 to 5 (PR 37, branch
+  `claude/jolly-shannon-vsxyvj`); session 2: tasks 6 to 10 (branch
+  `claude/ecstatic-franklin-gowsro`, holds both sessions). Not deployed yet, see hand-off
 - [ ] P13 Hardening, backups, security review (moved in front of the backtest 2026-12-17)
 - [ ] P14 Redesign (new 2026-12-17)
 - [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17)
@@ -90,10 +92,15 @@ Finished phases kept their numbers, P09B included.
     "write the plan".
   - Onboarding is a phase of its own, not a "B" phase, and the phases are numbered in
     order again.
-  - **Not yet answered**, asked again by the phase files: the five P12 decisions
-    (checklist instead of a spotlight tour; help in the repository, not an editable wiki;
-    Markdown help with one new dependency; forced password change; problem reports to the
-    admin panel), the sites whose look the user likes, and the design direction (P14).
+  - **P12 decisions, answered 2026-12-17** (all as recommended): a setup wizard plus a
+    "getting started" checklist, no spotlight tour; help in the repository, not an
+    editable wiki; help as Markdown files under `frontend/src/help/` rendered with
+    **`react-markdown`** (the one new frontend dependency, approved; no `remark-gfm`);
+    forced password change, existing accounts with an admin-set password flagged too;
+    problem reports to the database and the admin panel, Discord gets one line without
+    the text.
+  - **Not yet answered**, asked again by the phase files: the sites whose look the user
+    likes, and the design direction (P14).
   - The review runs after the redesign and before the backtest (reasons in
     `docs/plan/phases/P15-review.md`); its first two sessions should be done before about
     2027-01-14 (see the hand-off note).
@@ -353,6 +360,23 @@ scripts/dev-stack.sh &                     # (npm run build first after frontend
 SHOTS=docs/plan/screens/P09B node frontend/e2e/users.cjs
 ```
 
+Onboarding and help (P12). The seeds of the earlier page checks (`seed_screens`, and so
+every seed built on it, `seed_users`, `scripts/seed-dev.sh`) mark their accounts through
+the setup wizard (`tests.seed_onboarded`, also runnable alone). The P12 check needs a
+fresh account an admin created; it changes that account, so re-seed (or reset `erin` and
+delete its `user_setting` and `wallet_log` rows) before running it again. Run
+`users.cjs` before it on the same seed only if the names differ (`users.cjs` creates
+`dave`):
+
+```bash
+cd backend && DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah DATA_DIR=../data \
+  uv run python -m tests.seed_users        # replaces database `fah`
+printf 'erin password 12\n' | DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah \
+  uv run fah users add erin --stdin        # then from the repo root:
+scripts/dev-stack.sh &                     # (npm run build first after frontend changes)
+SHOTS=docs/plan/screens/P12 node frontend/e2e/onboarding.cjs   # 14 checks
+```
+
 Since P09B every state-changing API call needs the header `X-Requested-With: fah` (the
 web app sends it; add `-H 'X-Requested-With: fah'` to curl, `headers=CSRF` to test
 clients). `frontend/e2e/flips.cjs` needs the plain P08 seed (`tests.seed_flips`), not the
@@ -370,6 +394,101 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-17, P12 second session (tasks 6 to 10).** Branch
+  `claude/ecstatic-franklin-gowsro`, built on the first session's branch (PR 37), so it
+  holds both sessions; PR 37 can be closed in favour of this one. The first session's
+  Resume note is done. Decisions: as confirmed in the first session (User answers).
+  - **Help** (`/help`, nav entry for everyone, dot until "what's new" is opened): articles
+    `getting-started`, `how-recommendations-work` (the old page, same URL), `dashboard`
+    (with the worked plan), `market` (Item page at `#item-page`), `flips`, `crafting`,
+    `inventory`, `alerts`, `glossary`, `faq`, `whats-new`, `admin`. **To add an
+    article** (P16 adds the Model page's): write `frontend/src/help/<slug>.md`, list it in
+    `frontend/src/help/index.ts` (`ARTICLES`, and `PAGE_HELP` for its page), give every
+    number as `{{key}}` served by `fah.api.help.code_values` (or `APP_VALUES` in
+    `lib/help.ts` for web-app constants). Tests fail on an unserved key, a broken help
+    link or a navigation page without an article.
+  - **Problem reports**: `POST /api/feedback` (5 per user an hour), `/help/report` (also a
+    "Report a problem" link in the menu with the current page), admin list
+    `/admin/feedback` (button on Users). Discord gets "Problem report: a new report arrived
+    (N open)" with a link when `APP_URL` is set, through the alert queue (built-in event,
+    so delivered by the api timer within five minutes).
+  - **Worked example**: the dev dataset covers only 11 hours (2026-12-15 13:03 to
+    2026-12-16 00:03 UTC), so it has no fair value and its only plans are vendor flips; the
+    Dashboard article uses its Runecloth vendor flip on Alliance (39 at or below 3s 99c,
+    vendor 4s, cost 86s 97c, expected 69s 3c, conservative 41s 41c) and explains "list at Y
+    for D hours" in words. Replace it with a dip plan once a longer dev dataset is exported
+    (P16 or P17).
+  - Small code changes for the help values: `planner.HISTORY_FULL_DAYS` and
+    `planner.UNKNOWN_DEPOSIT` (were literals 14 and 0.9), `analytics.Z_WORD` (1.5) in the
+    web app. Behaviour unchanged.
+  - Still typed by hand in the UI (not from the API): the Dashboard banner's "over 100
+    minutes" (`rules.STALE_MINUTES`). The help text takes it from the code; the banner
+    does not. Left for P14, which restyles that banner.
+  - Tests: 530 backend, 73 frontend; ruff, mypy, eslint, tsc clean. Page checks:
+    `onboarding.cjs` 14 of 14 (password, wizard, card, help search, every article with its
+    values filled, what's new, a report reaching the admin); `users.cjs` still passes on
+    the P09B seed. Screenshots in `docs/plan/screens/P12/`.
+  - **Deploy** (both compose files, see "How to run"): migration 0015 runs on start-up and
+    **flags every non-admin account**: tell the users their next login asks for a new
+    password, then shows the setup wizard once ("Skip setup" ends it).
+  - **Next session: "Execute phase P13"** (hardening), after this PR is merged.
+
+- **2026-12-17, P12 first session (tasks 1 to 5).** Branch `claude/jolly-shannon-vsxyvj`.
+  - **Resume (done by the second session):** done: **1** forced password change (migration
+    0015, API gate, CLI, password page), **2** the `onboarding` setting and step rules
+    (`fah.api.onboarding`, `GET /api/onboarding`), **3** the wizard (`/welcome`) and the
+    Dashboard "Getting started" card, **4** readiness (`GET /api/readiness`, Dashboard
+    "Price history" card, one-line notes on Flips, Crafting, Item), **5** phase numbers
+    removed, with a test. Left: **6** help section: `/help` route and nav entry for
+    everyone, article list, search over titles and glossary terms, the existing
+    `HelpRecommendations` page moved in with `/help/how-recommendations-work` still
+    working; install `react-markdown` (approved) and render `frontend/src/help/*.md`,
+    values from code through placeholders (as `TIER_HELP` does; note `TIER_HELP` in
+    `lib/analytics.ts` types its numbers in by hand: make it read
+    `stats.TierThresholds`, e.g. through `/api/readiness` `rules`, or keep it and say
+    so). **7** articles (getting started; how recommendations work; Dashboard and the
+    daily plan; Market and Item; Flips; Crafting; Inventory and logging trades; Alerts
+    and Discord; glossary; questions and answers; what's new), one worked plan example
+    from the dev dataset. **Links already point at** `/help` (card, wizard),
+    `/help/glossary#tier` (wizard) and `/help/faq#history` (readiness card and notes):
+    keep those slugs and anchors or change the links. A help link to reopen the
+    dismissed card: set `onboarding.dismissed` false (`useOnboardingWrite` in
+    `components/onboarding/GettingStarted.tsx`) or render `<GettingStarted force />`.
+    **8** "?" links on every page header and glossary links on the tier, confidence and
+    "est." markers; test that every nav entry has an article. **9** what's new (dot on
+    the Help entry until `onboarding.seen_news` is the newest date; add the CLAUDE.md
+    line) and the problem report: the **`feedback` table already exists** (migration
+    0015: `user_id`, `created_at`, `page` at most 200, `body` 1 to 4000, `resolved`);
+    build `POST /api/feedback` (rate limited per user), the admin list, the one-line
+    Discord message. **10** page checks and screenshots in `docs/plan/screens/P12/`:
+    `frontend/e2e/onboarding.cjs` exists (8 checks, all pass: password page, 403s,
+    wizard, settings written, card ticks, hide) and needs a fresh flagged user
+    (`printf 'dave password 12\n' | uv run fah users add dave --stdin` after
+    `tests.seed_users`; to rerun, reset dave and delete his `user_setting` and
+    `wallet_log` rows). Add help search and a problem report reaching the admin panel.
+  - **The older page checks (`frontend/e2e/*.cjs`) will now land on `/welcome`** after
+    login, because no seeded user has finished the wizard. Before running them, mark
+    the seeded users done (for example in the seed scripts:
+    `users.write_settings(db, uid, {"onboarding": {"wizard_done": True, "dismissed":
+    True, "confirmed": [], "seen_news": None}})`), or let each script press "Skip setup".
+    Not done in this session.
+  - **Accounts flagged by migration 0015: every non-admin account.**
+    `password_changed_at` is written by the same update for an admin reset and a user's
+    own change, so it cannot tell them apart. Admin accounts are not flagged. Every user
+    also sees the wizard once (existing users included; "Skip setup" ends it).
+  - **Readiness milestones** (days, from the constants): now 0; sales rates and tiers 2
+    (`TierThresholds.min_covered_hours` 48 h, and `VOL_MIN_POINTS` 48); fair value 3
+    (`FV_MIN_DAYS`); full window 7 (`FV_DAYS`); daily cycle 10, weekly cycle 21
+    (`seasonality.MIN_DAILY_DAYS`, `MIN_WEEKLY_DAYS`). Days are counted for the house
+    (first to newest processed snapshot); each item needs its own covered days. "Full
+    confidence" (the backtest) has no constant yet: P16 should add a milestone when it
+    defines its minimum history.
+  - `fah users add|reset` take `--keep` (no forced change: for the owner's own account);
+    `fah users list` shows "new pw due".
+  - Tests: 521 backend (3 skipped without the dev dataset), 62 frontend; ruff, mypy,
+    eslint, tsc clean. Not deployed: deploy after session 2 (the help links are 404
+    until then).
 
 - **2026-12-17, plan extended and renumbered (a planning session, no feature code).** New
   phase files P12 (onboarding and help), P14 (redesign), P15 (review), P17 (closing
@@ -1361,6 +1480,17 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P12 (second session): `GET /api/help/values` (not in the phase design) carries every
+  number of the help text, so the Markdown never types one; the feedback Discord line
+  goes through the alert queue as a built-in `feedback` event; the report is also linked
+  from the menu of every page; the dev dataset's worked example is a vendor flip (see
+  hand-off). Seeds mark their accounts through the wizard (`tests.seed_onboarded`).
+- P12 (first session): migration 0015 also creates the `feedback` table of task 9; the
+  password change refuses the given password as the new one (422); `fah users --keep`;
+  `options.profiles` in `GET /api/settings`; the readiness response carries `rules`; the
+  readiness card has no "full confidence" line until P16 has a constant (specs 02 and 09
+  updated).
 
 - 2026-12-17: four phases added (P12 onboarding and help, P14 redesign, P15 review, P17
   closing pass), hardening moved in front of the backtest, the backtest renumbered P12 to

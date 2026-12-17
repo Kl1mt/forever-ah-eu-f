@@ -22,7 +22,7 @@ from fah.collector.poller import STALE_AFTER, collector_stale, streams
 from fah.db import users
 from fah.metadata.coverage import coverage
 from fah.pipeline.run import PIPELINE_VERSION
-from fah.strategy import craft_job
+from fah.strategy import craft_job, generate
 
 SNAPSHOT_INTERVAL = timedelta(hours=1)
 COVERAGE_TTL_S = 600.0
@@ -39,9 +39,17 @@ def get_conn(request: Request) -> Any:
         yield conn
 
 
+# P12: while an account's password was set by someone else, only these paths answer;
+# everything else is a 403 with this message (the web app shows the password step).
+PASSWORD_CHANGE_REQUIRED = "password_change_required"  # noqa: S105 (an error code)
+PASSWORD_CHANGE_PATHS = frozenset({"/api/session", "/api/password", "/api/logout"})
+
+
 def require_session(request: Request) -> users.User:
     """The logged-in user, or 401. The cookie must be valid, the user exist and be
-    enabled, and the password unchanged since the cookie was issued."""
+    enabled, and the password unchanged since the cookie was issued. A user who must
+    change their password gets 403 `password_change_required` outside
+    `PASSWORD_CHANGE_PATHS`."""
     st = _state(request)
     got = st.sessions.read(request.cookies.get(auth.COOKIE_NAME))
     if got is None:
@@ -52,6 +60,8 @@ def require_session(request: Request) -> users.User:
         if user is None or user.disabled or not auth.SessionCodec.matches(fp, user.password_hash):
             raise ApiError(401, "not logged in")
         users.touch_seen(conn, uid)
+    if user.must_change_password and request.url.path not in PASSWORD_CHANGE_PATHS:
+        raise ApiError(403, PASSWORD_CHANGE_REQUIRED)
     wait = st.rate.hit(uid)
     if not wait and request.method in auth.UNSAFE_METHODS:
         wait = st.write_rate.hit(uid)
@@ -211,7 +221,12 @@ async def login(request: Request) -> Response:
 
 
 def _session_user(user: users.User) -> dict[str, Any]:
-    return {"user_id": user.user_id, "username": user.username, "is_admin": user.is_admin}
+    return {
+        "user_id": user.user_id,
+        "username": user.username,
+        "is_admin": user.is_admin,
+        "must_change_password": user.must_change_password,
+    }
 
 
 @private.post("/password")
@@ -228,6 +243,8 @@ async def change_password(request: Request, user: UserDep) -> Response:
         new = users.check_password(new)
     except users.UserError as exc:
         raise ApiError(422, str(exc)) from exc
+    if user.must_change_password and new == current:
+        raise ApiError(422, "choose a password different from the one you were given")
     with st.pool.connection() as conn:
         users.set_password_hash(conn, user.user_id, auth.hash_password(new))
         fresh = users.get_user(conn, user.user_id)
@@ -288,6 +305,17 @@ def settings_body(conn: psycopg.Connection, uid: int, houses: tuple[int, ...]) -
     """A user's settings with defaults, options and the union of professions."""
     settings = users.read_settings(conn, uid, houses)
     profs = conn.execute("SELECT profession_id, name FROM profession ORDER BY name").fetchall()
+    # P12: what each profile trades, as generation runs it (defaults plus the
+    # installation's overrides), so the wizard and Settings never restate the numbers.
+    profiles = {
+        name: {
+            "min_roi": s.min_roi,
+            "tiers": list(s.tiers),
+            "max_position_pct": s.max_position_pct,
+            "min_profit": s.min_profit,
+        }
+        for name, s in generate.profile_settings(conn, settings["home_house"]).items()
+    }
     return {
         "settings": settings,
         "professions": usersettings.professions_of(settings["characters"]),
@@ -296,6 +324,7 @@ def settings_body(conn: psycopg.Connection, uid: int, houses: tuple[int, ...]) -
             "home_house": list(houses),
             "risk_profile": list(usersettings.RISK_PROFILES),
             "professions": [{"id": r[0], "name": r[1]} for r in profs],
+            "profiles": profiles,
         },
     }
 

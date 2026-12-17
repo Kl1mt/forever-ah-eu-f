@@ -100,7 +100,7 @@ export function DailyPlan({ given, owner }: { given?: PlanResponse; owner?: stri
   const [sold, setSold] = useState<PositionRow | null>(null)
   const skipped = p ? Object.entries(p.skipped).filter(([, n]) => n > 0) : []
   return (
-    <Card data-testid="daily-plan">
+    <Card data-testid="daily-plan" id={owner ? undefined : 'plan'} className="scroll-mt-4">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>{owner ? `Daily plan of ${owner}` : 'Daily plan'}</CardTitle>

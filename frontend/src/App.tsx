@@ -2,15 +2,17 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Layout } from '@/components/Layout'
-import { setUnauthorizedHandler } from '@/lib/api'
-import { useSession } from '@/lib/queries'
+import { PasswordRequiredPage } from '@/components/onboarding/PasswordRequired'
+import { WizardPage } from '@/components/onboarding/Wizard'
+import { setPasswordRequiredHandler, setUnauthorizedHandler } from '@/lib/api'
+import { useOnboarding, useSession } from '@/lib/queries'
 import { AlertsPage } from '@/pages/Alerts'
-import { AdminPage, AdminUserInventoryPage, AdminUserPage } from '@/pages/Admin'
+import { AdminFeedbackPage, AdminPage, AdminUserInventoryPage, AdminUserPage } from '@/pages/Admin'
 import { CraftingPage } from '@/pages/Crafting'
 import { DashboardPage } from '@/pages/Dashboard'
 import { DevComponentsPage } from '@/pages/DevComponents'
 import { FlipsPage } from '@/pages/Flips'
-import { HelpRecommendationsPage } from '@/pages/HelpRecommendations'
+import { HelpArticlePage, HelpIndexPage, HelpReportPage } from '@/pages/Help'
 import { InventoryPage } from '@/pages/Inventory'
 import { ItemPage } from '@/pages/Item'
 import { LoginPage } from '@/pages/Login'
@@ -33,6 +35,11 @@ function UnauthorizedRedirect() {
     })
     return () => setUnauthorizedHandler(null)
   }, [navigate, location, qc])
+  useEffect(() => {
+    // P12: the password was reset by an admin while this tab was open.
+    setPasswordRequiredHandler(() => void qc.invalidateQueries({ queryKey: ['session'] }))
+    return () => setPasswordRequiredHandler(null)
+  }, [qc])
   return null
 }
 
@@ -40,6 +47,18 @@ function RequireSession() {
   const session = useSession()
   if (session.isPending) return <div className="p-8 text-sm text-muted-foreground">Loading…</div>
   if (session.isError) return <Navigate to="/login" replace />
+  if (session.data.user.must_change_password) return <PasswordRequiredPage username={session.data.user.username} />
+  return <WizardGate />
+}
+
+/** P12: until the setup wizard is finished or skipped, every page leads to it. */
+function WizardGate() {
+  const onboarding = useOnboarding()
+  const location = useLocation()
+  // Wait for the first answer, so a page does not flash before the redirect; an error
+  // (an older API) lets the app through.
+  if (onboarding.isPending) return <div className="p-8 text-sm text-muted-foreground">Loading…</div>
+  if (onboarding.data?.show_wizard && location.pathname !== '/welcome') return <Navigate to="/welcome" replace />
   return <Outlet />
 }
 
@@ -56,13 +75,16 @@ export function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route element={<RequireSession />}>
+          <Route path="welcome" element={<WizardPage />} />
           <Route element={<Layout />}>
             <Route index element={<DashboardPage />} />
             <Route path="market" element={<MarketPage />} />
             <Route path="flips" element={<FlipsPage />} />
             <Route path="crafting" element={<CraftingPage />} />
             <Route path="crafting/:recipeId" element={<RecipePage />} />
-            <Route path="help/how-recommendations-work" element={<HelpRecommendationsPage />} />
+            <Route path="help" element={<HelpIndexPage />} />
+            <Route path="help/report" element={<HelpReportPage />} />
+            <Route path="help/:slug" element={<HelpArticlePage />} />
             <Route path="item/:skuId" element={<ItemPage />} />
             <Route path="inventory" element={<InventoryPage />} />
             <Route path="alerts" element={<AlertsPage />} />
@@ -70,6 +92,7 @@ export function App() {
             <Route element={<RequireAdmin />}>
               <Route path="system" element={<SystemPage />} />
               <Route path="admin" element={<AdminPage />} />
+              <Route path="admin/feedback" element={<AdminFeedbackPage />} />
               <Route path="admin/users/:userId" element={<AdminUserPage />} />
               <Route path="admin/users/:userId/inventory" element={<AdminUserInventoryPage />} />
             </Route>

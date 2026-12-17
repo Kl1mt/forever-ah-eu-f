@@ -523,12 +523,13 @@ def _cmd_users(args: argparse.Namespace) -> int:
     with connect(settings) as conn:
         if args.users_command == "list":
             rows = users.list_users(conn)
-            print(f"{'id':>4}  {'username':<32} admin  disabled  last login")
+            print(f"{'id':>4}  {'username':<32} admin  disabled  new pw  last login")
             for u in rows:
                 last = u.last_login_at.isoformat(timespec="minutes") if u.last_login_at else "-"
                 print(
                     f"{u.user_id:>4}  {u.username:<32} {'yes' if u.is_admin else 'no':<5}"
-                    f"  {'yes' if u.disabled else 'no':<8}  {last}"
+                    f"  {'yes' if u.disabled else 'no':<8}"
+                    f"  {'due' if u.must_change_password else '-':<6}  {last}"
                 )
             return 0
         try:
@@ -539,15 +540,26 @@ def _cmd_users(args: argparse.Namespace) -> int:
                 users.check_password(password)
                 if args.users_command == "add":
                     u = users.create_user(
-                        conn, args.username, hash_password(password), is_admin=args.admin
+                        conn,
+                        args.username,
+                        hash_password(password),
+                        is_admin=args.admin,
+                        must_change_password=not args.keep,
                     )
                     print(f"created user {u.user_id} {u.username}")
                 else:
                     found = users.find_user(conn, args.username)
                     if found is None:
                         raise users.UserError(f"no user {args.username!r}")
-                    users.set_password_hash(conn, found.user_id, hash_password(password))
+                    users.set_password_hash(
+                        conn,
+                        found.user_id,
+                        hash_password(password),
+                        must_change_password=not args.keep,
+                    )
                     print(f"new password for {found.username}; their sessions have ended")
+                if not args.keep:
+                    print("they must choose a new password at their next login")
                 return 0
             found = users.find_user(conn, args.username)
             if found is None:
@@ -703,6 +715,11 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("username")
         if name in ("add", "reset"):
             p.add_argument("--stdin", action="store_true", help="read the password from stdin")
+            p.add_argument(
+                "--keep",
+                action="store_true",
+                help="do not ask for a new password at the next login (your own account)",
+            )
         if name == "add":
             p.add_argument("--admin", action="store_true", help="give admin rights")
         p.set_defaults(func=_cmd_users)

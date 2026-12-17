@@ -199,7 +199,7 @@ not known (`no_market` rows have only `cost_one`). The job replaces an owner's r
 house each run; craft opportunities carry `recipe_id` and `user_id` and are replaced by
 the crafting job only (flip generation leaves them alone).
 
-## 5. User data (P05, P09B, P10, P11)
+## 5. User data (P05, P09B, P10, P11, P12)
 
 ```sql
 setting(key TEXT PK, value JSONB, updated_at timestamptz)  -- installation-wide: strategy
@@ -208,8 +208,11 @@ app_user(user_id SERIAL PK, username TEXT CHECK (~ '^[A-Za-z0-9_.-]{1,32}$'),
          password_hash TEXT DEFAULT '', is_admin BOOL, disabled BOOL,
          created_at timestamptz, last_login_at timestamptz,
          password_changed_at timestamptz,
-         last_seen_at timestamptz)  -- P09B; unique index on lower(username); last_seen_at:
+         last_seen_at timestamptz,  -- P09B; unique index on lower(username); last_seen_at:
                                     -- last authenticated request, written at most hourly
+         must_change_password BOOL) -- P12: the password was set by an admin (create,
+                                    -- reset, `fah users add|reset`); cleared by the
+                                    -- user's own change
 user_setting(user_id INT FK app_user ON DELETE CASCADE, key TEXT, value JSONB,
              updated_at timestamptz, PRIMARY KEY (user_id, key))
                                      -- spec 09 Settings keys except `characters`
@@ -250,6 +253,9 @@ alert_event(event_id BIGSERIAL PK, user_id INT NULL FK app_user, rule_id INT NUL
             attempts SMALLINT, sent_at timestamptz)
             -- P11: kind also 'briefing', 'digest', 'test'; unique (user_id, kind, subject)
             -- for briefing and digest
+feedback(feedback_id BIGSERIAL PK, user_id INT NULL FK app_user ON DELETE SET NULL,
+         created_at timestamptz, page TEXT (at most 200), body TEXT (1 to 4000),
+         resolved BOOL)            -- P12: "report a problem", listed for admins
 job_run(job_run_id BIGSERIAL PK, job TEXT, started_at timestamptz, finished_at timestamptz,
         status TEXT CHECK (status IN ('running','ok','failed','skipped')), detail JSONB,
         error TEXT)                        -- created in P01 (0001_base)
@@ -269,6 +275,11 @@ Migration 0013 (P10) creates `trade`, `wallet_log`, `trade_advice` and the seque
 `trade_batch_seq`, and adds `sku_day.close_min` (NULL on older days until
 `fah rollup --from` recomputes them). Migration 0014 (P11) creates `alert_rule` (with the
 built-in rows), `alert_state` and `alert_event`.
+
+Migration 0015 (P12) adds `app_user.must_change_password` and sets it for every existing
+non-admin account (`password_changed_at` is written the same way for an admin-set and a
+user-set password, so it cannot tell them apart; admin accounts keep theirs), and creates
+`feedback`. The user setting `onboarding` (spec 09 Settings keys) holds the wizard state.
 
 Migration 0012 (P09B, second session) adds `opportunity.profile` (today's flip rows get the
 admin's profile, vendor rows NULL) and `opportunity.user_id`, `craft_calc.user_id` (today's

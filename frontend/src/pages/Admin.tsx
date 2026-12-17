@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api, HOUSE_NAMES, MIN_PASSWORD, type AdminUser } from '@/lib/api'
 import { formatTime } from '@/lib/format'
-import { useAdminUser, useAdminUsers, useSession } from '@/lib/queries'
+import { useAdminFeedback, useAdminUser, useAdminUsers, useSession } from '@/lib/queries'
 
 type Patch = { disabled?: boolean; is_admin?: boolean; password?: string }
 
@@ -25,7 +25,7 @@ function useUserMutations() {
     mutationFn: (body: { username: string; password: string; is_admin: boolean }) =>
       api<{ user: AdminUser }>('/admin/users', { method: 'POST', json: body }),
     onSuccess: (r) => {
-      toast.success(`Account ${r.user.username} created`)
+      toast.success(`Account ${r.user.username} created; they choose their own password at the first login`)
       done()
     },
     onError: (e) => toast.error(`Not created: ${e.message}`),
@@ -33,7 +33,7 @@ function useUserMutations() {
   const patch = useMutation({
     mutationFn: ({ id, body }: { id: number; body: Patch }) => api<{ user: AdminUser }>(`/admin/users/${id}`, { method: 'PATCH', json: body }),
     onSuccess: (r, v) => {
-      toast.success(v.body.password ? `New password set for ${r.user.username}; their sessions have ended` : `${r.user.username} updated`)
+      toast.success(v.body.password ? `New password set for ${r.user.username}; their sessions have ended${r.user.must_change_password ? " and they choose their own at the next login" : ""}` : `${r.user.username} updated`)
       done()
     },
     onError: (e) => toast.error(`Not changed: ${e.message}`),
@@ -113,6 +113,11 @@ function UserRow({ u, me }: { u: AdminUser; me: number | undefined }) {
           <div className="flex gap-1">
             {u.is_admin && <Badge variant="warn">admin</Badge>}
             {u.disabled ? <Badge variant="bad">disabled</Badge> : <Badge variant="ok">active</Badge>}
+            {u.must_change_password && (
+              <Badge variant="outline" title="Chooses a new password at the next login">
+                new password due
+              </Badge>
+            )}
           </div>
         </TableCell>
         <TableCell className="text-right">{u.budget ? <GoldAmount copper={u.budget} compact /> : <span className="text-muted-foreground">not set</span>}</TableCell>
@@ -182,9 +187,16 @@ function UserRow({ u, me }: { u: AdminUser; me: number | undefined }) {
 export function AdminPage() {
   const list = useAdminUsers()
   const me = useSession().data?.user.user_id
+  const reports = useAdminFeedback(false).data?.open
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Users" />
+      <PageHeader title="Users">
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/admin/feedback" data-testid="feedback-link">
+            Problem reports{reports ? ` (${reports} open)` : ''}
+          </Link>
+        </Button>
+      </PageHeader>
       <Card>
         <CardHeader>
           <CardTitle>Accounts</CardTitle>
@@ -302,4 +314,62 @@ export function AdminUserInventoryPage() {
   const id = Number(useParams().userId)
   const view = useAdminUser(id)
   return <InventoryPage user={id} owner={view.data?.user.username ?? `user ${id}`} />
+}
+
+/** `/admin/feedback`: the problem reports users sent from the help section (P12). */
+export function AdminFeedbackPage() {
+  const [showAll, setShowAll] = useState(false)
+  const list = useAdminFeedback(showAll ? null : false)
+  const qc = useQueryClient()
+  const resolve = useMutation({
+    mutationFn: ({ id, resolved }: { id: number; resolved: boolean }) =>
+      api(`/admin/feedback/${id}`, { method: 'PATCH', json: { resolved } }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['admin-feedback'] }),
+  })
+  return (
+    <div className="flex max-w-4xl flex-col gap-4">
+      <PageHeader title="Problem reports">
+        <Button variant="outline" size="sm" onClick={() => setShowAll((v) => !v)}>
+          {showAll ? 'Open only' : 'Show resolved too'}
+        </Button>
+        <Button variant="ghost" size="sm" asChild>
+          <Link to="/admin">Users</Link>
+        </Button>
+      </PageHeader>
+      {!list.data ? (
+        <Skeleton className="h-32" />
+      ) : list.data.items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No {showAll ? '' : 'open '}reports.</p>
+      ) : (
+        <div className="flex flex-col gap-2" data-testid="feedback-list">
+          {list.data.items.map((f) => (
+            <Card key={f.feedback_id} className={f.resolved ? 'opacity-60' : undefined} data-testid="feedback-item">
+              <CardContent className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <span className="font-medium text-foreground">{f.username ?? 'deleted user'}</span>
+                  <span>{formatTime(f.created_at, { withDate: true })}</span>
+                  {f.page && (
+                    <Link to={f.page.startsWith('/') ? f.page : '/'} className="underline">
+                      {f.page}
+                    </Link>
+                  )}
+                  {f.resolved && <Badge variant="outline">resolved</Badge>}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="ml-auto"
+                    disabled={resolve.isPending}
+                    onClick={() => resolve.mutate({ id: f.feedback_id, resolved: !f.resolved })}
+                  >
+                    {f.resolved ? 'Reopen' : 'Mark resolved'}
+                  </Button>
+                </div>
+                <p className="text-sm whitespace-pre-wrap">{f.body}</p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }

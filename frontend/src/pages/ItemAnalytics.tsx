@@ -3,7 +3,7 @@
 import type { EChartsOption } from 'echarts'
 import { useMemo } from 'react'
 import { Chart } from '@/components/Chart'
-import { NotEnoughHistory } from '@/components/Confidence'
+import { GlossaryLink, NotEnoughHistory } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -23,7 +23,7 @@ import {
 } from '@/lib/analytics'
 import type { HistoryPoint, SeasonalityResponse, SkuAnalytics } from '@/lib/api'
 import { formatGold, formatPct, formatTime } from '@/lib/format'
-import { useSkuForecast, useSkuHistory, useSkuSeasonality } from '@/lib/queries'
+import { useReadiness, useSkuForecast, useSkuHistory, useSkuSeasonality } from '@/lib/queries'
 import { useNow } from '@/lib/hooks'
 
 // Diverging scale for the heat map: blue = cheaper than usual (buy), orange = dearer
@@ -42,6 +42,8 @@ const viewerTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 /** Fair value, conservative value and the z, tier and regime chips (spec 06 sections
  * 1 to 3). A value whose sufficiency rule failed reads "not enough history". */
 export function AnalyticsStats({ a }: { a: SkuAnalytics | null }) {
+  // The sufficiency rules named below come from the analytics constants (P12).
+  const rules = useReadiness().data?.rules
   if (a == null)
     return (
       <p className="text-xs text-muted-foreground" data-testid="analytics-none">
@@ -52,9 +54,11 @@ export function AnalyticsStats({ a }: { a: SkuAnalytics | null }) {
   return (
     <div className="flex flex-col gap-3" data-testid="analytics">
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <Badge variant={a.tier === 'A' || a.tier === 'B' ? 'ok' : 'outline'} title={TIER_HELP[a.tier]} data-testid="chip-tier">
-          tier {a.tier}
-        </Badge>
+        <GlossaryLink term="tier" title={TIER_HELP[a.tier]}>
+          <Badge variant={a.tier === 'A' || a.tier === 'B' ? 'ok' : 'outline'} data-testid="chip-tier">
+            tier {a.tier}
+          </Badge>
+        </GlossaryLink>
         {a.z != null ? (
           <Badge
             variant={a.z <= -1.5 ? 'ok' : a.z >= 1.5 ? 'warn' : 'outline'}
@@ -82,14 +86,23 @@ export function AnalyticsStats({ a }: { a: SkuAnalytics | null }) {
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
         <Stat
-          label="Fair value (7 d)"
-          value={lacks.has('fv') ? <NotEnoughHistory need="3 covered days in the last 7" /> : <GoldAmount copper={a.fv} />}
+          label={rules ? `Fair value (${rules.fv_days} d)` : 'Fair value'}
+          value={
+            lacks.has('fv') ? (
+              <NotEnoughHistory need={rules && `${rules.fv_min_days} covered days in the last ${rules.fv_days}`} />
+            ) : (
+              <GoldAmount copper={a.fv} />
+            )
+          }
         />
         <Stat
           label="Conservative value"
-          value={a.fv_cons == null ? <NotEnoughHistory need="48 hourly prices" /> : <GoldAmount copper={a.fv_cons} />}
+          value={a.fv_cons == null ? <NotEnoughHistory need={rules && `${rules.vol_min_points} hourly prices`} /> : <GoldAmount copper={a.fv_cons} />}
         />
-        <Stat label="Hourly volatility" value={a.vol == null ? <NotEnoughHistory need="48 hourly prices" /> : formatPct(a.vol)} />
+        <Stat
+          label="Hourly volatility"
+          value={a.vol == null ? <NotEnoughHistory need={rules && `${rules.vol_min_points} hourly prices`} /> : formatPct(a.vol)}
+        />
         <Stat label="Covered days (30 d)" value={a.days_seen ?? '–'} />
       </dl>
     </div>

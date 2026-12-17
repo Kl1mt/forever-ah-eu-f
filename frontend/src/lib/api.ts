@@ -1,5 +1,6 @@
 // Typed client for the FastAPI backend (spec 09 section 1). Errors are `{"error": "..."}`.
-// A 401 on any call except login sends the browser to /login.
+// A 401 on any call except login sends the browser to /login; a 403
+// `password_change_required` (P12) re-reads the session, which shows the password step.
 
 export class ApiError extends Error {
   status: number
@@ -12,6 +13,13 @@ export class ApiError extends Error {
 let onUnauthorized: (() => void) | null = null
 export function setUnauthorizedHandler(fn: (() => void) | null): void {
   onUnauthorized = fn
+}
+
+/** The API's answer while the account still has a password someone else chose (P12). */
+export const PASSWORD_CHANGE_REQUIRED = 'password_change_required'
+let onPasswordRequired: (() => void) | null = null
+export function setPasswordRequiredHandler(fn: (() => void) | null): void {
+  onPasswordRequired = fn
 }
 
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
@@ -37,6 +45,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
       // not JSON (a proxy error page); keep the status text
     }
     if (res.status === 401 && path !== '/login') onUnauthorized?.()
+    if (res.status === 403 && message === PASSWORD_CHANGE_REQUIRED) onPasswordRequired?.()
     throw new ApiError(res.status, message)
   }
   return (await res.json()) as T
@@ -121,6 +130,29 @@ export interface UserSettings {
   digest_min_confidence: number
   /** My alerts also go to the shared Discord channel. */
   discord: boolean
+  /** P12: the setup wizard and the "getting started" card. */
+  onboarding: OnboardingState
+}
+
+/** Steps a user can tick by hand; the others follow the data (P12). */
+export type ConfirmableStep = 'house' | 'risk_profile' | 'notifications' | 'plan'
+export type OnboardingStepId = ConfirmableStep | 'budget' | 'characters' | 'wallet' | 'trade' | 'alert'
+
+export interface OnboardingState {
+  wizard_done: boolean
+  dismissed: boolean
+  confirmed: ConfirmableStep[]
+  /** Date (YYYY-MM-DD) of the newest "what's new" entry the user has opened. */
+  seen_news: string | null
+}
+
+/** `GET /api/onboarding`: the state and each step's computed state. */
+export interface OnboardingResponse {
+  state: OnboardingState
+  steps: { id: OnboardingStepId; kind: 'setup' | 'action'; done: boolean }[]
+  open: number
+  show_wizard: boolean
+  show_card: boolean
 }
 
 export interface SettingsResponse {
@@ -128,7 +160,47 @@ export interface SettingsResponse {
   /** The union of the characters' professions, highest skill each. */
   professions: ProfessionSkill[]
   defaults: UserSettings
-  options: { home_house: number[]; risk_profile: RiskProfile[]; professions: { id: number; name: string }[] }
+  options: {
+    home_house: number[]
+    risk_profile: RiskProfile[]
+    professions: { id: number; name: string }[]
+    /** P12: what each profile trades, as the opportunity engine runs it. */
+    profiles: Record<RiskProfile, ProfileParams>
+  }
+}
+
+/** P12 `GET /api/readiness`: days of history on a house and what they unlock. The day
+ * counts are the analytics constants (fah.api.onboarding.MILESTONES). */
+export type MilestoneId = 'now' | 'sales' | 'fair_value' | 'fair_value_full' | 'daily_cycle' | 'weekly_cycle'
+export interface ReadinessResponse {
+  house: number
+  first_ts: string | null
+  as_of: string | null
+  days: number
+  covered_min: number
+  rules: {
+    covered_min: number
+    fv_min_days: number
+    fv_days: number
+    vol_min_points: number
+    rate_min_hours: number
+    min_daily_days: number
+    min_weekly_days: number
+  }
+  milestones: { id: MilestoneId; days: number; reached: boolean }[]
+  next: MilestoneId | null
+}
+
+/** A risk profile's limits (spec 07 section 1), defaults plus installation overrides. */
+export interface ProfileParams {
+  /** Smallest return on the money spent, as a share (0.25 = 25%). */
+  min_roi: number
+  /** Statistics tiers the profile trades. */
+  tiers: Tier[]
+  /** Largest share of the budget one item may take. */
+  max_position_pct: number
+  /** Smallest expected profit of one deal, copper. */
+  min_profit: number
 }
 
 /** The logged-in user (P09B). */
@@ -136,6 +208,8 @@ export interface SessionUser {
   user_id: number
   username: string
   is_admin: boolean
+  /** P12: the password was set by an admin; nothing works until the user changes it. */
+  must_change_password: boolean
 }
 
 export interface SessionResponse {
@@ -1054,4 +1128,20 @@ export interface AlertEventsResponse {
   active: ActiveBuiltin[]
   /** The collector is stale (everyone, for the banner). */
   stale: boolean
+}
+
+/** P12: a problem report as the admin panel lists it. */
+export interface FeedbackItem {
+  feedback_id: number
+  user_id: number | null
+  username: string | null
+  created_at: string
+  page: string
+  body: string
+  resolved: boolean
+}
+
+export interface FeedbackResponse {
+  items: FeedbackItem[]
+  open: number
 }

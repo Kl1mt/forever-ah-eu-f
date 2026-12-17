@@ -1,5 +1,32 @@
 import { Popover } from 'radix-ui'
+import { Link } from 'react-router'
 import { cn } from '@/lib/utils'
+
+/** A marker that opens its glossary entry (P12). Rows that expand or navigate on click do
+ * not see the click. */
+export function GlossaryLink({
+  term,
+  title,
+  className,
+  children,
+}: {
+  term: 'tier' | 'confidence' | 'estimated' | 'z' | 'regime' | 'fair-value'
+  title?: string
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <Link
+      to={`/help/glossary#${term}`}
+      title={title}
+      className={cn('cursor-help no-underline', className)}
+      onClick={(e) => e.stopPropagation()}
+      data-glossary={term}
+    >
+      {children}
+    </Link>
+  )
+}
 
 /** Confidence 0..1 as five bars with a label (low under 0.4, medium under 0.7, high). */
 export function ConfidenceMeter({ value, className }: { value: number | null | undefined; className?: string }) {
@@ -9,22 +36,24 @@ export function ConfidenceMeter({ value, className }: { value: number | null | u
   const level = v < 0.4 ? 'low' : v < 0.7 ? 'medium' : 'high'
   const colour = v < 0.4 ? 'bg-destructive' : v < 0.7 ? 'bg-warn' : 'bg-ok'
   return (
-    <span
-      className={cn('inline-flex items-center gap-1.5', className)}
-      title={`confidence ${Math.round(v * 100)}%`}
-      role="meter"
-      aria-valuemin={0}
-      aria-valuemax={1}
-      aria-valuenow={v}
-      aria-label="confidence"
-    >
-      <span className="inline-flex items-end gap-0.5">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <span key={i} className={cn('w-1 rounded-sm', i < filled ? colour : 'bg-muted')} style={{ height: 6 + i * 2 }} />
-        ))}
+    <GlossaryLink term="confidence" title={`confidence ${Math.round(v * 100)}%: what it means`}>
+      <span
+        className={cn('inline-flex items-center gap-1.5', className)}
+        title={`confidence ${Math.round(v * 100)}%`}
+        role="meter"
+        aria-valuemin={0}
+        aria-valuemax={1}
+        aria-valuenow={v}
+        aria-label="confidence"
+      >
+        <span className="inline-flex items-end gap-0.5">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <span key={i} className={cn('w-1 rounded-sm', i < filled ? colour : 'bg-muted')} style={{ height: 6 + i * 2 }} />
+          ))}
+        </span>
+        <span className="text-xs text-muted-foreground">{level}</span>
       </span>
-      <span className="text-xs text-muted-foreground">{level}</span>
-    </span>
+    </GlossaryLink>
   )
 }
 
@@ -70,6 +99,9 @@ export function Estimated({ className }: { className?: string }) {
               <li key={b}>{b}</li>
             ))}
           </ul>
+          <Link to="/help/glossary#estimated" className="mt-2 inline-block underline" onClick={(e) => e.stopPropagation()}>
+            More in the glossary
+          </Link>
           <Popover.Arrow className="fill-border" />
         </Popover.Content>
       </Popover.Portal>

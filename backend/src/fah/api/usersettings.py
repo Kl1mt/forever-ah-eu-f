@@ -7,6 +7,7 @@ Pure validation here; the routes read and write the table. Later phases add keys
 from __future__ import annotations
 
 import contextlib
+from datetime import date
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
@@ -30,6 +31,8 @@ DEFAULTS: dict[str, Any] = {
     "digest_min_profit": 10_000,  # copper (conservative profit)
     "digest_min_confidence": 0.6,
     "discord": True,  # my alerts also go to the shared Discord channel
+    # P12: the setup wizard and the "getting started" card (fah.api.onboarding)
+    "onboarding": {"wizard_done": False, "dismissed": False, "confirmed": [], "seen_news": None},
 }
 ALERT_KEYS = (
     "quiet_hours",
@@ -39,6 +42,9 @@ ALERT_KEYS = (
     "digest_min_confidence",
     "discord",
 )
+# Steps of the "getting started" list a user can confirm by hand: those whose setting has
+# a default (the house, the profile) or that leave no trace in the data (reading the plan).
+CONFIRMABLE_STEPS = ("house", "risk_profile", "notifications", "plan")
 MAX_BRIEFINGS = 4
 MAX_SKILL = 300
 MAX_CHARACTERS = 50
@@ -71,6 +77,8 @@ def validate_value(key: str, value: Any, houses: tuple[int, ...]) -> Any:
         return _characters(value, houses)
     if key in ALERT_KEYS:
         return _alert_value(key, value)
+    if key == "onboarding":
+        return _onboarding(value)
     if key in ("allow_subcraft", "cooldowns_ready"):
         if not isinstance(value, bool):
             raise SettingError(f"{key} must be true or false")
@@ -149,6 +157,35 @@ def _alert_value(key: str, value: Any) -> Any:
     return float(value)
 
 
+def _onboarding(value: Any) -> dict[str, Any]:
+    """`{wizard_done, dismissed, confirmed, seen_news}`: two booleans, a list of
+    `CONFIRMABLE_STEPS`, and the date (YYYY-MM-DD) of the newest "what's new" entry the
+    user has opened, or null."""
+    keys = set(DEFAULTS["onboarding"])
+    if not isinstance(value, dict) or set(value) != keys:
+        raise SettingError(f"onboarding must be an object with {', '.join(sorted(keys))}")
+    for key in ("wizard_done", "dismissed"):
+        if not isinstance(value[key], bool):
+            raise SettingError(f"onboarding.{key} must be true or false")
+    confirmed = value["confirmed"]
+    if not isinstance(confirmed, list) or any(c not in CONFIRMABLE_STEPS for c in confirmed):
+        raise SettingError(f"onboarding.confirmed takes: {', '.join(CONFIRMABLE_STEPS)}")
+    seen = value["seen_news"]
+    if seen is not None:
+        try:
+            ok = isinstance(seen, str) and len(seen) == 10 and bool(date.fromisoformat(seen))
+        except ValueError:
+            ok = False
+        if not ok:
+            raise SettingError("onboarding.seen_news must be null or a date YYYY-MM-DD")
+    return {
+        "wizard_done": value["wizard_done"],
+        "dismissed": value["dismissed"],
+        "confirmed": [c for c in CONFIRMABLE_STEPS if c in confirmed],
+        "seen_news": seen,
+    }
+
+
 def professions_of(characters: Any) -> list[dict[str, Any]]:
     """The union of the characters' professions, the highest skill per profession (a
     skill beats none)."""
@@ -192,7 +229,7 @@ def validate_update(body: Any, houses: tuple[int, ...]) -> dict[str, Any]:
 def merged(stored: dict[str, Any], houses: tuple[int, ...]) -> dict[str, Any]:
     """Defaults overlaid by stored values. A stored value that no longer validates (for
     example a house removed from FAH_HOUSES) falls back to the default."""
-    out = dict(DEFAULTS)
+    out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
     for key, value in stored.items():
         if key in DEFAULTS:
             with contextlib.suppress(SettingError):

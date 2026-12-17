@@ -18,7 +18,7 @@ import psycopg
 from fah.api.auth import hash_password
 from fah.db import users
 from fah.strategy import craft_job
-from tests import seed_crafting
+from tests import seed_crafting, seed_onboarded
 
 BOB_PASSWORD = os.environ.get("BOB_PASSWORD", "bob-password-123")
 
@@ -40,6 +40,7 @@ def main() -> None:
         )
         carol = users.create_user(db, "carol", hash_password("carol-password-123"))
         users.update_flags(db, carol.user_id, disabled=True)
+        seed_onboarded.finish(db)
         # crafting per user (P09B): the admin's, bob's and the shared run
         print(craft_job.run_house(db, 111))
     print("users: admin, bob, carol (disabled)")

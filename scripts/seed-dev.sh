@@ -26,4 +26,5 @@ uv run -q fah import-dev --src ../data/export/dev --force
 # a rollup adds another, so the System page shows real rows.
 uv run -q fah maintenance >/dev/null
 uv run -q fah rollup --from 2026-12-15 >/dev/null
+uv run -q python -m tests.seed_onboarded >/dev/null  # page checks skip the setup wizard
 echo "seeded; export DATABASE_URL=$DATABASE_URL DATA_DIR=$DATA_DIR"

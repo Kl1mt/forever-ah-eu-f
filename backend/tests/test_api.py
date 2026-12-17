@@ -135,6 +135,12 @@ def test_settings_validation() -> None:
         "digest_min_profit": 10_000,
         "digest_min_confidence": 0.6,
         "discord": True,
+        "onboarding": {
+            "wizard_done": False,
+            "dismissed": False,
+            "confirmed": [],
+            "seen_news": None,
+        },
     }
     chars = usersettings.validate_update(
         {
@@ -341,14 +347,24 @@ def test_login_paths(api: TestClient) -> None:
 
     r = _login(c, "ADMIN", PASSWORD)  # usernames ignore case
     assert r.status_code == 200
-    assert r.json()["user"] == {"user_id": 1, "username": "admin", "is_admin": True}
+    assert r.json()["user"] == {
+        "user_id": 1,
+        "username": "admin",
+        "is_admin": True,
+        "must_change_password": False,
+    }
     cookie = r.headers["set-cookie"]
     assert "HttpOnly" in cookie and "Secure" in cookie and "SameSite=lax" in cookie
     assert f"Max-Age={30 * 24 * 3600}" in cookie
     body = c.get("/api/session").json()
     assert body == {
         "authenticated": True,
-        "user": {"user_id": 1, "username": "admin", "is_admin": True},
+        "user": {
+            "user_id": 1,
+            "username": "admin",
+            "is_admin": True,
+            "must_change_password": False,
+        },
     }
 
     r = c.post("/api/logout")

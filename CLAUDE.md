@@ -22,7 +22,9 @@ The work is split into phases. **One phase = one session.** The plan lives in `d
    session must know that is not in the code), and record every deviation from the specs.
 3. If a spec turned out wrong, fix the spec file in the same PR. Specs are the source of
    truth and must match the code.
-4. Commit, push, open a PR to `main`, and tell the user the exact deploy commands if the
+4. A phase that changes what users see adds a dated entry to
+   `frontend/src/help/whats-new.md` and updates the help article of each changed page.
+5. Commit, push, open a PR to `main`, and tell the user the exact deploy commands if the
    phase has a deploy step.
 
 ## Context budget

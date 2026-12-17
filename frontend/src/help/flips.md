@@ -1,0 +1,36 @@
+# Flips
+
+Buy-and-resell plans, sorted by score.
+
+## Strategies
+
+- **Dip buy**: bought below [fair value](/help/glossary#fair-value) and resold on the same
+  house when the price recovers.
+- **Cross-house**: bought on one house and resold on another; you need a character on both.
+- **Vendor flip**: bought below what a vendor pays, and sold to the vendor at once.
+- **Cycle trade**: bought in the cheap hours of a daily or weekly price pattern and sold in
+  the dear hours.
+- **Crafting**: recipes whose product sells for more than the reagents cost. See
+  [Crafting](/help/crafting).
+
+Dip buys, cross-house trades and the crafting plans that price at fair value need
+{{fv_min_days}} days of history on the item; cycle trades {{min_daily_days}} days or more.
+Vendor flips work from the first snapshot.
+
+## The table
+
+Filter by house, [confidence](/help/glossary#confidence) and item name. Each row shows the
+quantity, the price to buy at or below, the cost, the price to list at, the expected and
+the [conservative profit](/help/glossary#conservative-profit), the return, the days it
+should take to sell, the confidence and the [score](/help/glossary#score). Only the
+[tiers](/help/glossary#tier) your risk profile allows are listed. A banner warns when the
+house's data is {{app_fresh_minutes}} minutes old or more.
+
+Open a row for the whole plan: the plan sentence, the numbers behind it, *why* (fair
+value and z, units at the limit, sales per day, regime, cycle), warning flags, and the
+buttons "I bought this" (or "I crafted this") and "Open item page". When other users logged
+a purchase from the same order book since the snapshot, your plan already leaves out the
+units they took.
+
+See [how recommendations work](/help/how-recommendations-work) for how a plan is built,
+and the [Dashboard](/help/dashboard#reading-a-plan) for an example.
