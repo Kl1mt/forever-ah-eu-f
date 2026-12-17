@@ -31,7 +31,9 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P12 Onboarding and help (new 2026-12-17). Session 1: tasks 1 to 5 (PR 37, branch
   `claude/jolly-shannon-vsxyvj`); session 2: tasks 6 to 10 (branch
   `claude/ecstatic-franklin-gowsro`, holds both sessions). Not deployed yet, see hand-off
-- [ ] P13 Hardening, backups, security review (moved in front of the backtest 2026-12-17)
+- [ ] P13 Hardening, backups, security review (moved in front of the backtest 2026-12-17).
+  Session 1 (branch `claude/sharp-turing-38f4ok`): tasks 1, 2, 3 and the lockout part
+  of 6 done; see the Resume note in the hand-off
 - [ ] P14 Redesign (new 2026-12-17)
 - [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17)
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
@@ -80,6 +82,14 @@ Finished phases kept their numbers, P09B included.
   wire size is unknown.
 
 ## User answers
+
+- **P13 decisions (2026-12-17), all as recommended:** off-site backups are **pulled by
+  the user's own computer** over Tailscale (no credentials for another system on the
+  VPS); **no two-factor login for now** (12+ character passwords, argon2, lockout and
+  Caddy's login limit stay the defence; the app only reads and advises); **escalating
+  login lockout plus an admin alert**: 15 min, 1 h, 6 h, then 24 h per further lockout
+  of a username within 24 h of the previous one's end, and a `login_lockout` event to
+  the admins (built in P13 session 1, spec 09 section 1).
 
 - **Plan extended (2026-12-17), user experience.** The user asked for a first-login
   walkthrough, setup guidance and "a wiki", then for a redesign ("less like AI did it and
@@ -377,6 +387,21 @@ scripts/dev-stack.sh &                     # (npm run build first after frontend
 SHOTS=docs/plan/screens/P12 node frontend/e2e/onboarding.cjs   # 14 checks
 ```
 
+Backups (P13). The worker writes one daily after maintenance; by hand, and the restore
+check into a scratch database (spec 10 section 4):
+
+```bash
+uv run fah backup [--rewrite-from 2026-12-16]   # dump + hourly files into $DATA_DIR/backups
+uv run fah restore latest --into fah_restore --replace --migrate --drop-after   # prints counts
+bash deploy/restore.sh test          # on the VPS, from /opt/fah: the same in the worker image
+bash deploy/restore.sh live fah-20261218T040012Z.dump   # disaster only: replaces `fah`
+```
+
+Failure drills (P13): `uv run pytest tests/test_drills.py` (db), and the SIGKILL script
+`DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah_drill uv run python -m
+tests.drill_kill --delays 0.5,0.8,1.0,1.2,1.4` (empties that database; tune the delays so
+kills land in different steps: the pipeline of a 200,000-row body takes about 1.2 s here).
+
 Since P09B every state-changing API call needs the header `X-Requested-With: fah` (the
 web app sends it; add `-H 'X-Requested-With: fah'` to curl, `headers=CSRF` to test
 clients). `frontend/e2e/flips.cjs` needs the plain P08 seed (`tests.seed_flips`), not the
@@ -394,6 +419,74 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-17, P13 first session.** Branch `claude/sharp-turing-38f4ok` (pushed, no PR
+  yet: the PR goes up at the end of the phase).
+  - **Resume:** start a new session with "Continue phase P13". Done: **1** backups
+    (code, tests, a restore checked in the session; the VPS restore and the off-site
+    pull are left, see below), **2** failure drills, **3** schema drift drill, the
+    lockout part of **6**, and the build-cache cap of **4** in `bootstrap.sh`. Left:
+    **4** capacity (the projection needs the VPS sizes, asked of the user in the
+    session; add the backup files to it; decide the partition question below; the
+    retention test on a scratch database: partition drop and archive pruning), **5**
+    performance (the five slowest endpoints need a measurement: the api logs none
+    today, consider timing per route in memory shown on `/api/system`; jobs from
+    `job_run`; autovacuum from `pg_stat_user_tables` on `sku_hour` partitions and
+    `opportunity`), the rest of **6** (`/security-review` on the repository, `uv` and
+    `npm` audits, the spec 10 section 8 checklist item by item with VPS evidence:
+    `docker history`, logs, `.env` mode, `ufw status`, `ss -tlnp`, SSH by key, the
+    forced password change through the API), **7** (pin image versions: `postgres:17`
+    to a minor tag, Caddy, Node, uv already pinned, Python now `3.13-slim-trixie`; the
+    upgrade procedure; `deploy/restore.sh test` already applies pending migrations to a
+    copy, which is the migration test; a PostgreSQL major-upgrade note: the backend
+    image's `postgresql-client-17` must move with the server), **8**
+    `docs/operations.md` (also the off-site pull: an `rsync -a` of `/opt/fah/data/backups/`
+    from the user's computer over Tailscale on a schedule, Windows or Linux, plus a copy
+    of `deploy/.env` kept apart; the build-cache cap for an existing `daemon.json`), then
+    the what's new entry (a short one: backups, the stricter lockout), STATUS, the PR
+    with the deploy commands.
+  - **Backups (task 1):** spec 10 section 4 "As built". Measured on the dev dataset
+    (14,197 `sku_hour` rows, 2,387 `sku_day`): dump 273 KB, hourly files about 23.5 bytes
+    per `sku_hour` row, so the VPS (about 65,000 to 70,000 rows an hour) makes about 38 MB
+    of hourly files a day and up to about 3.5 GB at 60 days of retention plus a month.
+    The dump grows with `sku_day` (about 65,000 rows a day, kept forever): estimate it
+    from the first VPS dump and project 11 copies; if it gets large (over about 300 MB),
+    move `sku_day` into monthly files like `sku_hour` (left open). A backup run takes
+    about 0.3 s on the dev dataset; time it on the VPS (`job_run` detail).
+  - **Deviation:** the dump leaves out all `sku_hour` rows and writes them as per-day
+    files, where spec 10 section 4 said "except the oldest `sku_hour` partitions already
+    rolled up". Reason: a daily dump of the current month's partition would be up to
+    about 9 GB in the database and about 1 GB per copy, eleven copies, and an off-site
+    pull would copy it again every day; the per-day files are written once.
+  - **Failure drills (task 2), all passed** (`tests/test_drills.py`, 16 tests, and
+    `tests/drill_kill.py` with real SIGKILLs at 15 moments):
+
+    | Drill | Result |
+    |---|---|
+    | database connection killed during the pipeline's write | transaction lost, next cycle (fresh connection) recovers from the archive; the stuck `running` job rows are now marked failed after 2 h (`jobs.close_abandoned`, at worker start and in maintenance) |
+    | api pool after a database restart | **fixed**: the pool now checks a connection before use (`check_connection`); before, the first request on a dead connection failed |
+    | worker killed after the raw file, after the normalized file, inside the store, between commit and state file | consistent each time; restart recovers; the last case costs one transition its flows (state `missing`), as designed |
+    | SIGKILL of a real process at 0.3 to 8 s on a 200,000-row body (21 MB) | 15 runs, all consistent, kills landed in every step |
+    | disk full when writing the archive | nothing stored, no partial file, the next cycle fetches the snapshot again |
+    | Blizzard 401, 404, 429, 500 (after the client's own retries) | poll `failed`, nothing stored, next cycle normal |
+    | truncated body (a 200 with cut-off JSON) | **fixed bug**: the body was archived, then recovery failed on every poll and `If-Modified-Since` kept the good body away, so the stream stopped for good. Now invalid JSON is not archived and is fetched again; an unreadable body already in the archive is recorded as drift and skipped |
+    | corrupt state file | one transition without flows (`missing`), file rebuilt, the next one has flows |
+    | month boundary with no partition (January and February dropped, no maintenance) | the pipeline creates the partition itself; flows continue across the boundary |
+    | schema drift (task 3): `unit_price` renamed in commodities | rejected, raw body kept, no normalized file, one `schema_drift` diagnostic, built-in alert active for `111:commodities`, not re-recorded on later polls; the next good snapshot is processed with flows (two hours from the last good one) and the alert clears |
+
+    The live drill (`fah poll-once` against Blizzard, killed) could not run: this
+    session's environment has no Blizzard credential (token 401). The offline SIGKILL
+    script runs the same code on a VPS-sized body.
+  - **Capacity finding (task 4, not yet resolved):** `sku_hour` partitions are monthly
+    and a partition is dropped only when it is wholly older than
+    `HOURLY_RETENTION_DAYS`, so the database holds up to retention + 31 days (about 91
+    days at 60), not 60. At 12.3 MB an hour that peaks near 27 GB, not the 17.6 GB in
+    "Data collection". Options for session 2: lower the retention value to fit, or
+    switch new partitions to weekly ones (a new `ensure_sku_hour_partition`; existing
+    monthly partitions can stay, ranges must not overlap). Asked the user for the VPS
+    `sizes` diagnostics, `df`, `docker system df`, `du` of `data/`, `docker stats` and
+    the worker's `memory.peak`; their answer goes here.
+  - Tests: 557 backend; ruff, mypy clean. Frontend unchanged.
 
 - **2026-12-17, P12 second session (tasks 6 to 10).** Branch
   `claude/ecstatic-franklin-gowsro`, built on the first session's branch (PR 37), so it
@@ -1480,6 +1573,14 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P13 (first session): backups write `sku_hour` as per-day files and leave all its rows
+  out of the dump (spec 10 said "except the oldest partitions"); the backup is its own
+  job `backup` after maintenance; `fah backup`, `fah restore` and `deploy/restore.sh`;
+  `postgresql-client-17` in the backend image (base `python:3.13-slim-trixie`) and in
+  CI. Pipeline: invalid JSON in a 200 is not archived (fetched again). The api pool
+  checks connections; abandoned `running` job rows are closed after 2 h. Login lockouts
+  escalate and alert the admins (`login_lockout` event). Specs 09 and 10 updated.
 
 - P12 (second session): `GET /api/help/values` (not in the phase design) carries every
   number of the help text, so the Markdown never types one; the feedback Discord line
