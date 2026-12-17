@@ -6,11 +6,12 @@ import { toast } from 'sonner'
 import { CharactersEditor, characterErrors } from '@/components/CharactersEditor'
 import { GoldAmount } from '@/components/GoldAmount'
 import { PageHeader } from '@/components/Layout'
+import { PasswordForm } from '@/components/PasswordForm'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input, Label, NativeSelect } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, HOUSE_NAMES, MIN_PASSWORD, type RiskProfile, type SettingsResponse, type UserSettings } from '@/lib/api'
+import { api, HOUSE_NAMES, type RiskProfile, type SettingsResponse, type UserSettings } from '@/lib/api'
 import { formatGold, parseGold } from '@/lib/format'
 import { useSettings } from '@/lib/queries'
 
@@ -320,56 +321,19 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
 
 /** Change the own password (P09B). The API ends every other session of the user. */
 function PasswordCard() {
-  const [current, setCurrent] = useState('')
-  const [next, setNext] = useState('')
-  const [repeat, setRepeat] = useState('')
-  const change = useMutation({
-    mutationFn: () => api('/password', { method: 'POST', json: { current, new: next } }),
-    onSuccess: () => {
-      setCurrent('')
-      setNext('')
-      setRepeat('')
-      toast.success('Password changed; your other sessions are signed out')
-    },
-    onError: (e) => toast.error(`Not changed: ${e.message}`),
-  })
-  const problem =
-    next && next.length < MIN_PASSWORD ? `At least ${MIN_PASSWORD} characters.` : repeat && repeat !== next ? 'The two entries differ.' : null
   return (
-    <form
-      className="mt-4 max-w-2xl"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (!problem && current && next && next === repeat) change.mutate()
-      }}
-    >
-      <Card>
-        <CardHeader>
-          <CardTitle>Password</CardTitle>
-          <CardDescription>Changing it signs you out everywhere else.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-3">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="pw-current">Current password</Label>
-            <Input id="pw-current" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="pw-new">New password</Label>
-            <Input id="pw-new" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="pw-repeat">Repeat</Label>
-            <Input id="pw-repeat" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
-          </div>
-          {problem && <p className="text-xs text-destructive sm:col-span-3">{problem}</p>}
-          <div className="sm:col-span-3">
-            <Button type="submit" variant="outline" disabled={!current || !next || next !== repeat || !!problem || change.isPending}>
-              {change.isPending ? 'Changing…' : 'Change password'}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </form>
+    <Card className="mt-4 max-w-2xl">
+      <CardHeader>
+        <CardTitle>Password</CardTitle>
+        <CardDescription>Changing it signs you out everywhere else.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <PasswordForm
+          onDone={() => toast.success('Password changed; your other sessions are signed out')}
+          onError={(m) => toast.error(`Not changed: ${m}`)}
+        />
+      </CardContent>
+    </Card>
   )
 }
 

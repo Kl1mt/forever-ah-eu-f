@@ -1,7 +1,8 @@
 """P09B admin endpoints: accounts and read-only insight into a user's data (spec 09).
 
 Every route is on `routes.admin`: non-admins get 403. Admins cannot see passwords; a
-reset sets a new one, which ends that user's sessions.
+reset sets a new one, which ends that user's sessions. A created account and a reset
+password must be changed by the user at the next login (P12).
 """
 
 from __future__ import annotations
@@ -82,7 +83,9 @@ async def create_user(request: Request, conn: Conn) -> Response:
         password = users.check_password(body.get("password"))
         if users.find_user(conn, name) is not None:
             raise ApiError(409, f"username {name!r} is taken")
-        user = users.create_user(conn, name, auth.hash_password(password), is_admin=is_admin)
+        user = users.create_user(
+            conn, name, auth.hash_password(password), is_admin=is_admin, must_change_password=True
+        )
     except users.UserError as exc:
         raise ApiError(422, str(exc)) from exc
     return JSON({"user": user.public()}, status_code=201)
@@ -104,7 +107,14 @@ async def update_user(request: Request, conn: Conn, uid: int) -> Response:
     try:
         if "password" in body:
             password = users.check_password(body["password"])
-            users.set_password_hash(conn, uid, auth.hash_password(password))
+            # Another user's new password is the admin's choice: they replace it at
+            # their next login (P12). An admin setting their own does not.
+            users.set_password_hash(
+                conn,
+                uid,
+                auth.hash_password(password),
+                must_change_password=uid != user_id(request),
+            )
         if "disabled" in body or "is_admin" in body:
             users.update_flags(
                 conn, uid, disabled=body.get("disabled"), is_admin=body.get("is_admin")

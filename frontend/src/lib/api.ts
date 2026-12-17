@@ -1,5 +1,6 @@
 // Typed client for the FastAPI backend (spec 09 section 1). Errors are `{"error": "..."}`.
-// A 401 on any call except login sends the browser to /login.
+// A 401 on any call except login sends the browser to /login; a 403
+// `password_change_required` (P12) re-reads the session, which shows the password step.
 
 export class ApiError extends Error {
   status: number
@@ -12,6 +13,13 @@ export class ApiError extends Error {
 let onUnauthorized: (() => void) | null = null
 export function setUnauthorizedHandler(fn: (() => void) | null): void {
   onUnauthorized = fn
+}
+
+/** The API's answer while the account still has a password someone else chose (P12). */
+export const PASSWORD_CHANGE_REQUIRED = 'password_change_required'
+let onPasswordRequired: (() => void) | null = null
+export function setPasswordRequiredHandler(fn: (() => void) | null): void {
+  onPasswordRequired = fn
 }
 
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
@@ -37,6 +45,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
       // not JSON (a proxy error page); keep the status text
     }
     if (res.status === 401 && path !== '/login') onUnauthorized?.()
+    if (res.status === 403 && message === PASSWORD_CHANGE_REQUIRED) onPasswordRequired?.()
     throw new ApiError(res.status, message)
   }
   return (await res.json()) as T
@@ -136,6 +145,8 @@ export interface SessionUser {
   user_id: number
   username: string
   is_admin: boolean
+  /** P12: the password was set by an admin; nothing works until the user changes it. */
+  must_change_password: boolean
 }
 
 export interface SessionResponse {

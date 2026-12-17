@@ -2,7 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Layout } from '@/components/Layout'
-import { setUnauthorizedHandler } from '@/lib/api'
+import { PasswordRequiredPage } from '@/components/onboarding/PasswordRequired'
+import { setPasswordRequiredHandler, setUnauthorizedHandler } from '@/lib/api'
 import { useSession } from '@/lib/queries'
 import { AlertsPage } from '@/pages/Alerts'
 import { AdminPage, AdminUserInventoryPage, AdminUserPage } from '@/pages/Admin'
@@ -33,6 +34,11 @@ function UnauthorizedRedirect() {
     })
     return () => setUnauthorizedHandler(null)
   }, [navigate, location, qc])
+  useEffect(() => {
+    // P12: the password was reset by an admin while this tab was open.
+    setPasswordRequiredHandler(() => void qc.invalidateQueries({ queryKey: ['session'] }))
+    return () => setPasswordRequiredHandler(null)
+  }, [qc])
   return null
 }
 
@@ -40,6 +46,7 @@ function RequireSession() {
   const session = useSession()
   if (session.isPending) return <div className="p-8 text-sm text-muted-foreground">Loading…</div>
   if (session.isError) return <Navigate to="/login" replace />
+  if (session.data.user.must_change_password) return <PasswordRequiredPage username={session.data.user.username} />
   return <Outlet />
 }
 

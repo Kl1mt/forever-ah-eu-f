@@ -37,6 +37,7 @@ class User:
     disabled: bool
     created_at: datetime | None = None
     last_login_at: datetime | None = None
+    must_change_password: bool = False
 
     def public(self) -> dict[str, Any]:
         return {
@@ -46,10 +47,14 @@ class User:
             "disabled": self.disabled,
             "created_at": self.created_at,
             "last_login_at": self.last_login_at,
+            "must_change_password": self.must_change_password,
         }
 
 
-_COLS = "user_id, username, password_hash, is_admin, disabled, created_at, last_login_at"
+_COLS = (
+    "user_id, username, password_hash, is_admin, disabled, created_at, last_login_at,"
+    " must_change_password"
+)
 
 
 def _user(row: Any) -> User | None:
@@ -94,25 +99,42 @@ def check_password(password: Any) -> str:
 
 
 def create_user(
-    conn: psycopg.Connection, username: str, password_hash: str, *, is_admin: bool = False
+    conn: psycopg.Connection,
+    username: str,
+    password_hash: str,
+    *,
+    is_admin: bool = False,
+    must_change_password: bool = False,
 ) -> User:
+    """A new account. The admin API and `fah users add` pass `must_change_password`
+    (P12): a password someone else chose must be replaced at the first login."""
     check_username(username)
     if find_user(conn, username) is not None:
         raise UserError(f"username {username!r} is taken")
     row = conn.execute(
-        f"INSERT INTO app_user (username, password_hash, is_admin) VALUES (%s, %s, %s)"  # noqa: S608
-        f" RETURNING {_COLS}",
-        (username, password_hash, is_admin),
+        "INSERT INTO app_user (username, password_hash, is_admin, must_change_password)"  # noqa: S608
+        f" VALUES (%s, %s, %s, %s) RETURNING {_COLS}",
+        (username, password_hash, is_admin, must_change_password),
     ).fetchone()
     user = _user(row)
     assert user is not None
     return user
 
 
-def set_password_hash(conn: psycopg.Connection, user_id: int, password_hash: str) -> None:
+def set_password_hash(
+    conn: psycopg.Connection,
+    user_id: int,
+    password_hash: str,
+    *,
+    must_change_password: bool = False,
+) -> None:
+    """Store a new password. `must_change_password` is true when someone other than the
+    user chose it (an admin reset, `fah users reset`) and false on the user's own change,
+    which clears the flag (P12)."""
     conn.execute(
-        "UPDATE app_user SET password_hash = %s, password_changed_at = now() WHERE user_id = %s",
-        (password_hash, user_id),
+        "UPDATE app_user SET password_hash = %s, password_changed_at = now(),"
+        " must_change_password = %s WHERE user_id = %s",
+        (password_hash, must_change_password, user_id),
     )
 
 

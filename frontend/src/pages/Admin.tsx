@@ -25,7 +25,7 @@ function useUserMutations() {
     mutationFn: (body: { username: string; password: string; is_admin: boolean }) =>
       api<{ user: AdminUser }>('/admin/users', { method: 'POST', json: body }),
     onSuccess: (r) => {
-      toast.success(`Account ${r.user.username} created`)
+      toast.success(`Account ${r.user.username} created; they choose their own password at the first login`)
       done()
     },
     onError: (e) => toast.error(`Not created: ${e.message}`),
@@ -33,7 +33,7 @@ function useUserMutations() {
   const patch = useMutation({
     mutationFn: ({ id, body }: { id: number; body: Patch }) => api<{ user: AdminUser }>(`/admin/users/${id}`, { method: 'PATCH', json: body }),
     onSuccess: (r, v) => {
-      toast.success(v.body.password ? `New password set for ${r.user.username}; their sessions have ended` : `${r.user.username} updated`)
+      toast.success(v.body.password ? `New password set for ${r.user.username}; their sessions have ended${r.user.must_change_password ? " and they choose their own at the next login" : ""}` : `${r.user.username} updated`)
       done()
     },
     onError: (e) => toast.error(`Not changed: ${e.message}`),
@@ -113,6 +113,11 @@ function UserRow({ u, me }: { u: AdminUser; me: number | undefined }) {
           <div className="flex gap-1">
             {u.is_admin && <Badge variant="warn">admin</Badge>}
             {u.disabled ? <Badge variant="bad">disabled</Badge> : <Badge variant="ok">active</Badge>}
+            {u.must_change_password && (
+              <Badge variant="outline" title="Chooses a new password at the next login">
+                new password due
+              </Badge>
+            )}
           </div>
         </TableCell>
         <TableCell className="text-right">{u.budget ? <GoldAmount copper={u.budget} compact /> : <span className="text-muted-foreground">not set</span>}</TableCell>
