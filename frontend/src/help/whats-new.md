@@ -2,7 +2,7 @@
 
 Changes you can see, newest first.
 
-## 2026-12-18 · Safer operation
+## 2026-12-17 · Safer operation
 
 - Daily backups of all history and accounts, kept on the server and copied off it.
 - A login name that gets locked out again soon after stays locked longer each time, and
