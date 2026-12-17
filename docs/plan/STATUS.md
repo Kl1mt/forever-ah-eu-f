@@ -28,7 +28,8 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P11 Alerts, Discord, daily plan (session 1: backend, tasks 1 to 5 and the task 6
   endpoints; session 2: pages, tasks 6 and 7; PR 32). VPS check passed 2026-12-17: test
   message and the stopped-worker `collector_stale` alert reached Discord
-- [ ] P12 Onboarding and help (new 2026-12-17)
+- [ ] P12 Onboarding and help (new 2026-12-17). Session 1: tasks 1 to 5 (branch
+  `claude/jolly-shannon-vsxyvj`); session 2: tasks 6 to 10, see the Resume note
 - [ ] P13 Hardening, backups, security review (moved in front of the backtest 2026-12-17)
 - [ ] P14 Redesign (new 2026-12-17)
 - [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17)
@@ -90,10 +91,15 @@ Finished phases kept their numbers, P09B included.
     "write the plan".
   - Onboarding is a phase of its own, not a "B" phase, and the phases are numbered in
     order again.
-  - **Not yet answered**, asked again by the phase files: the five P12 decisions
-    (checklist instead of a spotlight tour; help in the repository, not an editable wiki;
-    Markdown help with one new dependency; forced password change; problem reports to the
-    admin panel), the sites whose look the user likes, and the design direction (P14).
+  - **P12 decisions, answered 2026-12-17** (all as recommended): a setup wizard plus a
+    "getting started" checklist, no spotlight tour; help in the repository, not an
+    editable wiki; help as Markdown files under `frontend/src/help/` rendered with
+    **`react-markdown`** (the one new frontend dependency, approved; no `remark-gfm`);
+    forced password change, existing accounts with an admin-set password flagged too;
+    problem reports to the database and the admin panel, Discord gets one line without
+    the text.
+  - **Not yet answered**, asked again by the phase files: the sites whose look the user
+    likes, and the design direction (P14).
   - The review runs after the redesign and before the backtest (reasons in
     `docs/plan/phases/P15-review.md`); its first two sessions should be done before about
     2027-01-14 (see the hand-off note).
@@ -370,6 +376,62 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-17, P12 first session (tasks 1 to 5).** Branch `claude/jolly-shannon-vsxyvj`.
+  - **Resume (for "Continue phase P12"):** done: **1** forced password change (migration
+    0015, API gate, CLI, password page), **2** the `onboarding` setting and step rules
+    (`fah.api.onboarding`, `GET /api/onboarding`), **3** the wizard (`/welcome`) and the
+    Dashboard "Getting started" card, **4** readiness (`GET /api/readiness`, Dashboard
+    "Price history" card, one-line notes on Flips, Crafting, Item), **5** phase numbers
+    removed, with a test. Left: **6** help section: `/help` route and nav entry for
+    everyone, article list, search over titles and glossary terms, the existing
+    `HelpRecommendations` page moved in with `/help/how-recommendations-work` still
+    working; install `react-markdown` (approved) and render `frontend/src/help/*.md`,
+    values from code through placeholders (as `TIER_HELP` does; note `TIER_HELP` in
+    `lib/analytics.ts` types its numbers in by hand: make it read
+    `stats.TierThresholds`, e.g. through `/api/readiness` `rules`, or keep it and say
+    so). **7** articles (getting started; how recommendations work; Dashboard and the
+    daily plan; Market and Item; Flips; Crafting; Inventory and logging trades; Alerts
+    and Discord; glossary; questions and answers; what's new), one worked plan example
+    from the dev dataset. **Links already point at** `/help` (card, wizard),
+    `/help/glossary#tier` (wizard) and `/help/faq#history` (readiness card and notes):
+    keep those slugs and anchors or change the links. A help link to reopen the
+    dismissed card: set `onboarding.dismissed` false (`useOnboardingWrite` in
+    `components/onboarding/GettingStarted.tsx`) or render `<GettingStarted force />`.
+    **8** "?" links on every page header and glossary links on the tier, confidence and
+    "est." markers; test that every nav entry has an article. **9** what's new (dot on
+    the Help entry until `onboarding.seen_news` is the newest date; add the CLAUDE.md
+    line) and the problem report: the **`feedback` table already exists** (migration
+    0015: `user_id`, `created_at`, `page` at most 200, `body` 1 to 4000, `resolved`);
+    build `POST /api/feedback` (rate limited per user), the admin list, the one-line
+    Discord message. **10** page checks and screenshots in `docs/plan/screens/P12/`:
+    `frontend/e2e/onboarding.cjs` exists (8 checks, all pass: password page, 403s,
+    wizard, settings written, card ticks, hide) and needs a fresh flagged user
+    (`printf 'dave password 12\n' | uv run fah users add dave --stdin` after
+    `tests.seed_users`; to rerun, reset dave and delete his `user_setting` and
+    `wallet_log` rows). Add help search and a problem report reaching the admin panel.
+  - **The older page checks (`frontend/e2e/*.cjs`) will now land on `/welcome`** after
+    login, because no seeded user has finished the wizard. Before running them, mark
+    the seeded users done (for example in the seed scripts:
+    `users.write_settings(db, uid, {"onboarding": {"wizard_done": True, "dismissed":
+    True, "confirmed": [], "seen_news": None}})`), or let each script press "Skip setup".
+    Not done in this session.
+  - **Accounts flagged by migration 0015: every non-admin account.**
+    `password_changed_at` is written by the same update for an admin reset and a user's
+    own change, so it cannot tell them apart. Admin accounts are not flagged. Every user
+    also sees the wizard once (existing users included; "Skip setup" ends it).
+  - **Readiness milestones** (days, from the constants): now 0; sales rates and tiers 2
+    (`TierThresholds.min_covered_hours` 48 h, and `VOL_MIN_POINTS` 48); fair value 3
+    (`FV_MIN_DAYS`); full window 7 (`FV_DAYS`); daily cycle 10, weekly cycle 21
+    (`seasonality.MIN_DAILY_DAYS`, `MIN_WEEKLY_DAYS`). Days are counted for the house
+    (first to newest processed snapshot); each item needs its own covered days. "Full
+    confidence" (the backtest) has no constant yet: P16 should add a milestone when it
+    defines its minimum history.
+  - `fah users add|reset` take `--keep` (no forced change: for the owner's own account);
+    `fah users list` shows "new pw due".
+  - Tests: 521 backend (3 skipped without the dev dataset), 62 frontend; ruff, mypy,
+    eslint, tsc clean. Not deployed: deploy after session 2 (the help links are 404
+    until then).
 
 - **2026-12-17, plan extended and renumbered (a planning session, no feature code).** New
   phase files P12 (onboarding and help), P14 (redesign), P15 (review), P17 (closing
@@ -1361,6 +1423,12 @@ what the next session must know, open problems.
   the live API yet; that is P01.
 
 ## Deviations from the plan
+
+- P12 (first session): migration 0015 also creates the `feedback` table of task 9; the
+  password change refuses the given password as the new one (422); `fah users --keep`;
+  `options.profiles` in `GET /api/settings`; the readiness response carries `rules`; the
+  readiness card has no "full confidence" line until P16 has a constant (specs 02 and 09
+  updated).
 
 - 2026-12-17: four phases added (P12 onboarding and help, P14 redesign, P15 review, P17
   closing pass), hardening moved in front of the backtest, the backtest renumbered P12 to

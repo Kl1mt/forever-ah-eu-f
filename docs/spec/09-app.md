@@ -37,6 +37,15 @@ house and profile and selected and sized per user (spec 07 section 6b); `craft_c
 craft opportunities are read for the user's crafting owner (spec 08 section 4), on the
 crafting table, the recipe page and the item's recipe lists. The client address is Caddy's `X-Real-IP` (spec 10 section 3).
 
+**Forced password change (P12).** An account whose password an admin chose (created in
+the admin panel or with `fah users add`, or reset there or with `fah users reset`; not an
+admin setting their own, and not with `--keep`) has `must_change_password`. While it is
+set, every endpoint except `GET /api/session`, `POST /api/password` and
+`POST /api/logout` answers 403 `{"error": "password_change_required"}`, admin routes
+included; the session and login responses carry `must_change_password`, and the web app
+shows only the password step. The user's own change clears it, and must differ from the
+given password (422).
+
 **CSRF and rate limits (P09B task 8).** Every `POST`, `PUT`, `PATCH` and `DELETE` under
 `/api`, the login included, must carry the header `X-Requested-With: fah` (the web app
 sends it on every call); without it the answer is 403 `request refused: missing
@@ -87,7 +96,7 @@ Endpoints (each phase adds its own; names are fixed here):
 |---|---|---|
 | P05 | `GET /api/health` | collector status, latest snapshot per stream, database ok |
 | P05 | `GET /api/houses` | houses with latest snapshot time |
-| P05 | `GET/PUT /api/settings` | all settings, defaults and options; PUT takes a partial object, validates every key and writes all or nothing (422 on a bad value) |
+| P05 | `GET/PUT /api/settings` | all settings, defaults and options; PUT takes a partial object, validates every key and writes all or nothing (422 on a bad value). P12: `options.profiles` gives each risk profile's `min_roi`, `tiers`, `max_position_pct`, `min_profit` as generation runs it (defaults plus the installation's overrides) |
 | P05 | `POST /api/logout`, `GET /api/session` | clear the cookie; `{"authenticated": true, "user": {user_id, username, is_admin}}` for the frontend's session check (P09B adds `user`) |
 | P09B | `POST /api/password` | body `{"current", "new"}`: 403 on a wrong current password, 422 under 12 characters; ends the user's other sessions and sets a new cookie |
 | P09B | `GET/POST /api/admin/users`, `PATCH /api/admin/users/{id}`, `GET /api/admin/users/{id}` | admin only. List (user fields, `budget`, `risk_profile`, `home_house`, number of `characters`; never the hash); create `{"username", "password", "is_admin"?}` (201, 409 when taken); change any of `disabled`, `is_admin`, `password` (422 for the admin's own disable or demotion and for the last enabled admin); one user's `settings`, `professions`, `options` and today's `plan`, read-only |
@@ -118,6 +127,8 @@ Endpoints (each phase adds its own; names are fixed here):
 | P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this", `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / qty`, rounded half up), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P16 reads the same pairs) |
 | P10 | `?user=` on the GET endpoints above | admins only: another user's ledger, read-only (P09B decision 2) |
 | P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
+| P12 | `GET /api/onboarding` | the user's `onboarding` setting as `state`, `steps` (`id`, `kind` setup or action, `done` computed from the data: see section 2), `open`, `show_wizard`, `show_card` |
+| P12 | `GET /api/readiness?house=` | days of history on the house (default the home house) between its first and newest processed snapshot, `milestones` (`id`, `days`, `reached`) with the day counts of the analytics constants, `next`, and `rules` (the per-item sufficiency constants: `covered_min`, `fv_min_days`, `fv_days`, `vol_min_points`, `rate_min_hours`, `min_daily_days`, `min_weekly_days`) |
 | P16 | `GET /api/backtests`, `GET /api/model-quality` | backtest results, calibration |
 | P05 | `GET /api/diagnostics?name=&house=&latest=` (admin only from P09B) | diagnostics (spec 04 section 5); by default the newest row per name and house; sort `run_at`, `name`, `house_id` |
 
@@ -153,7 +164,10 @@ Settings keys (P05; later phases add theirs): `home_house` (one of `FAH_HOUSES`,
 after trimming, unique ignoring case; `house_id` one of `FAH_HOUSES`; `professions` at most
 20 `{id, skill}` with skill 1 to 300 or null, merged per id; default empty) and
 `allow_subcraft` (boolean, default true) and `cooldowns_ready` (boolean, default false; spec 08
-section 2). Saving `characters`, `allow_subcraft` or `cooldowns_ready` recalculates the
+section 2). P12 adds `onboarding`: `{wizard_done, dismissed, confirmed, seen_news}`, two
+booleans, a list of the steps the user ticked by hand (only `house`, `risk_profile`,
+`notifications`, `plan`: the others follow the data) and the date YYYY-MM-DD of the newest
+"what's new" entry opened, or null; default all false, empty and null. Saving `characters`, `allow_subcraft` or `cooldowns_ready` recalculates the
 home house's recipes at once (`recalculated` in the response); otherwise the job waits for
 the next snapshot. The user's professions are the union over the
 characters, the highest skill each (a skill beats none); `GET /api/settings` returns them
@@ -279,6 +293,31 @@ of the units held on the house as a dashed line on the price chart. The dashboar
 Sell list with "Sold". Admins open a user's inventory read-only at
 `/admin/users/:id/inventory`. Rows of `/api/opportunities` and `/api/plan` carry `taken`
 when other users bought from the same book (spec 07 section 6b).
+As built in P12 (first session): an account with `must_change_password` sees only a
+password page (given password, new, repeat; sign out). Then, until `onboarding.wizard_done`,
+every page leads to the setup wizard `/welcome` (outside the page frame; the app waits for
+`GET /api/onboarding` before rendering a page): 1 home house and time zone (the browser's
+zone preselected until the step is done), 2 budget (empty = 0 = not set) and risk profile
+(conservative preselected until the profile step is done; each profile described from
+`options.profiles`, with the per-item cap `floor(max_position_pct x budget)`), 3 characters
+(the Settings editor), 4 optional wallet gold, one daily plan time and the Discord switch,
+5 what next. Each step saves with one `PUT /api/settings` that also confirms its step;
+every step but the last can be skipped, and "Skip setup" ends the wizard. Settings and the
+card link to `/welcome` again. The steps and their rules (`fah.api.onboarding`): `house`
+(home house or time zone saved, or confirmed), `budget` (above 0), `risk_profile` (saved
+or confirmed), `characters` (a character with a profession), `wallet` (a wallet entry),
+`notifications` (an alert rule, saved `briefing_times` or `discord`, or confirmed); first
+actions `plan` (confirmed by following the card's link), `trade` (a trade logged), `alert`
+(an alert rule). The Dashboard's "Getting started" card lists them, ticked from the data,
+until dismissed or all done; beside it "Price history" lists the readiness milestones (from
+the start: prices, books, vendor flips, crafting at today's listing; then sales rates and
+tiers, fair value with dip and route flips and crafting at fair value, the full fair-value
+window, daily and weekly cycles) with the days still to go. Flips (no rows), Crafting (no
+fair value yet) and the Item page's Opportunities card (none) add one readiness line; the
+Item page names the per-item rules from `rules`. The navigation's unbuilt Model entry
+says what it will show instead of a phase number; a unit test fails on a phase number in
+any string of the frontend source or the help Markdown.
+
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
 
