@@ -1,7 +1,8 @@
 import type { ColumnDef, PaginationState } from '@tanstack/react-table'
-import { AlertTriangle, Download, Pencil, Trash2, Upload } from 'lucide-react'
+import { AlertTriangle, Bell, Download, Pencil, Trash2, Upload } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { AlertRuleDialog, type AlertRuleInit } from '@/components/AlertRuleDialog'
 import { Chart, CHART_COLORS } from '@/components/Chart'
 import { Estimated, NotEnoughHistory } from '@/components/Confidence'
 import { DataTable } from '@/components/DataTable'
@@ -122,7 +123,18 @@ function AdviceOptions({ p }: { p: PositionRow }) {
   )
 }
 
+/** "Alert me" on a position (P11): take profit, stop loss or a falling trend. */
+export function positionAlert(p: PositionRow): AlertRuleInit {
+  return {
+    kind: 'position',
+    item: { sku_id: p.sku_id, name: p.name ?? null, quality: p.quality, icon: p.icon, suffix_name: p.suffix_name },
+    params: { house_id: p.house_id, sku_id: p.sku_id },
+    context: `You hold ${formatInt(p.qty)} at an average cost of ${formatGold(p.avg_cost)} on ${HOUSE_NAMES[p.house_id] ?? p.house_id}.`,
+  }
+}
+
 export function PositionsTable({ rows, onSold }: { rows: PositionRow[]; onSold?: (p: PositionRow) => void }) {
+  const [alert, setAlert] = useState<AlertRuleInit | null>(null)
   const columns = useMemo<ColumnDef<PositionRow, unknown>[]>(
     () => [
       {
@@ -166,9 +178,14 @@ export function PositionsTable({ rows, onSold }: { rows: PositionRow[]; onSold?:
               header: '',
               enableSorting: false,
               cell: ({ row: { original: p } }) => (
-                <Button size="sm" variant="outline" onClick={() => onSold(p)}>
-                  Sold
-                </Button>
+                <div className="flex justify-end gap-1">
+                  <Button size="sm" variant="outline" onClick={() => onSold(p)}>
+                    Sold
+                  </Button>
+                  <Button size="icon" variant="ghost" aria-label="Alert me on this position" title="Alert me: take profit, stop loss" onClick={() => setAlert(positionAlert(p))}>
+                    <Bell className="size-4" />
+                  </Button>
+                </div>
               ),
             } as ColumnDef<PositionRow, unknown>,
           ]
@@ -177,14 +194,17 @@ export function PositionsTable({ rows, onSold }: { rows: PositionRow[]; onSold?:
     [onSold],
   )
   return (
-    <DataTable
-      columns={columns}
-      data={rows}
-      initialHidden={{ age: true, min: true }}
-      getRowId={(p) => `${p.house_id}-${p.sku_id}`}
-      renderExpanded={(p) => <AdviceOptions p={p} />}
-      empty="No open positions. Log a buy, or enter what you hold as an adjustment at its real cost."
-    />
+    <>
+      <DataTable
+        columns={columns}
+        data={rows}
+        initialHidden={{ age: true, min: true }}
+        getRowId={(p) => `${p.house_id}-${p.sku_id}`}
+        renderExpanded={(p) => <AdviceOptions p={p} />}
+        empty="No open positions. Log a buy, or enter what you hold as an adjustment at its real cost."
+      />
+      {alert && <AlertRuleDialog init={alert} onClose={() => setAlert(null)} />}
+    </>
   )
 }
 

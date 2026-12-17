@@ -110,6 +110,17 @@ export interface UserSettings {
   allow_subcraft: boolean
   /** Sub-craft through cooldown recipes too, up to the crafts the cooldown allows. */
   cooldowns_ready: boolean
+  /** P11, all in the user's time zone: user rules wait during quiet hours. */
+  quiet_hours: { start: string; end: string } | null
+  /** HH:MM, at most four: the daily plan message. */
+  briefing_times: string[]
+  /** One message of new opportunities after each home-house snapshot. */
+  digest: boolean
+  /** Copper (conservative profit). */
+  digest_min_profit: number
+  digest_min_confidence: number
+  /** My alerts also go to the shared Discord channel. */
+  discord: boolean
 }
 
 export interface SettingsResponse {
@@ -959,4 +970,88 @@ export interface AdviceScoresResponse {
   user_id: number
   items: AdviceScore[]
   totals: { pred_profit: number; realized: number }
+}
+
+// ------------------------------------------------------------------ P11 alerts
+
+export type AlertKind = 'price_below' | 'price_above' | 'z_below' | 'opportunity' | 'position'
+export type BuiltinKind = 'collector_stale' | 'disk' | 'schema_drift' | 'job_failed'
+export type PriceField = 'min' | 'market'
+
+/** Rule parameters as stored (spec 09 section 4 "As built"); which keys apply depends on the kind. */
+export interface AlertParams {
+  house_id?: number
+  sku_id?: number
+  /** Copper. */
+  price?: number
+  field?: PriceField
+  z?: number
+  /** Copper. */
+  min_profit?: number
+  min_confidence?: number
+  strategy?: Strategy
+  gain_pct?: number
+  loss_pct?: number
+  falling?: boolean
+  note?: string
+}
+
+export interface AlertRule {
+  rule_id: number
+  kind: AlertKind
+  params: AlertParams
+  enabled: boolean
+  created_at: string
+  updated_at: string
+  item_id: number | null
+  name: string | null
+  suffix_name: string | null
+  icon: string | null
+  quality: number | null
+  /** Subjects whose condition held at the last evaluation. */
+  active: number
+  last_fired: string | null
+}
+
+export interface AlertsResponse {
+  rules: AlertRule[]
+  /** The shared Discord webhook is configured. */
+  discord: boolean
+  options: { kinds: AlertKind[]; fields: PriceField[]; strategies: Strategy[]; houses: number[] }
+  defaults: { min_profit: number; min_confidence: number }
+  /** Admins only. */
+  builtin?: { kind: BuiltinKind; enabled: boolean }[]
+}
+
+export type EventKind = AlertKind | BuiltinKind | 'briefing' | 'digest' | 'test'
+
+export interface AlertEvent {
+  event_id: number
+  rule_id: number | null
+  kind: EventKind
+  subject: string
+  fired_at: string
+  payload: Record<string, unknown> & { sku_id?: number; house_id?: number; name?: string }
+  /** Discord: true sent, false waiting or failed (retried up to five times), null in-app only. */
+  delivered: boolean | null
+  sent_at: string | null
+  /** A built-in alert (admins only). */
+  builtin: boolean
+  /** The message as plain text. */
+  text: string
+}
+
+export interface ActiveBuiltin {
+  kind: BuiltinKind
+  subject: string
+  since: string
+}
+
+export interface AlertEventsResponse {
+  events: AlertEvent[]
+  next_before: number | null
+  /** Built-in alerts holding now (admins; empty for others). */
+  active: ActiveBuiltin[]
+  /** The collector is stale (everyone, for the banner). */
+  stale: boolean
 }

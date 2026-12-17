@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { EChartsOption } from 'echarts'
-import { Eye, EyeOff } from 'lucide-react'
+import { Bell, Eye, EyeOff } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -13,6 +13,7 @@ import { ItemRecipes } from '@/components/ItemRecipes'
 import { ItemSearch } from '@/components/ItemSearch'
 import { OpportunityPlan, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { PageHeader } from '@/components/Layout'
+import { AlertRuleDialog, type AlertRuleInit } from '@/components/AlertRuleDialog'
 import { TradeDialog, type TradeFormInit } from '@/components/TradeForm'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { Badge } from '@/components/ui/badge'
@@ -179,6 +180,7 @@ function Header({
               </NativeSelect>
               <SnapshotAge ts={d.snapshot_ts} />
               <WatchButton sku={it.sku_id} house={house} watched={d.watched} />
+              <AlertMeButton d={d} house={house} />
             </div>
           </div>
           {l == null ? (
@@ -274,6 +276,33 @@ function WatchButton({ sku, house, watched }: { sku: number; house: number; watc
 }
 
 // ---------------------------------------------------------------- variants
+
+/** "Alert me" (P11): a price or z rule for this item on this house, starting from today's
+ * lowest price. */
+function AlertMeButton({ d, house }: { d: SkuDetail; house: number }) {
+  const [init, setInit] = useState<AlertRuleInit | null>(null)
+  const it = d.sku
+  const item = { sku_id: it.sku_id, name: it.name, quality: it.quality, icon: it.icon, suffix_name: it.suffix_name }
+  const min = d.latest?.min_price ?? d.last_seen?.min_price ?? null
+  const mkt = d.latest?.mkt_price ?? d.last_seen?.mkt_price ?? null
+  const at = (price: number | null) => (price != null ? { price } : {})
+  const open = () =>
+    setInit({
+      kind: 'price_below',
+      item,
+      params: { house_id: house, sku_id: it.sku_id, ...at(min) },
+      presets: { price_below: at(min), price_above: at(mkt), z_below: { z: -2 } },
+      context: `Now on ${d.house.name}: lowest ${min != null ? formatGold(min) : '–'}, market ${mkt != null ? formatGold(mkt) : '–'}.`,
+    })
+  return (
+    <>
+      <Button size="sm" variant="outline" onClick={open}>
+        <Bell /> Alert me
+      </Button>
+      {init && <AlertRuleDialog init={init} onClose={() => setInit(null)} />}
+    </>
+  )
+}
 
 function Variants({ d }: { d: SkuDetail }) {
   const navigate = useNavigate()
