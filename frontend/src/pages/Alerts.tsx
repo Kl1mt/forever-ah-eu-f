@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, type AlertEvent, type AlertRule, type AlertsResponse } from '@/lib/api'
+import { api, streamName, type AlertEvent, type Kind, type AlertRule, type AlertsResponse } from '@/lib/api'
 import { BUILTIN_LABEL, describeRule, EVENT_LABEL, eventLink } from '@/lib/alerts'
 import { formatTime } from '@/lib/format'
 import { useAlertEvents, useAlerts, useAlertWrite, useSession, useSettings } from '@/lib/queries'
@@ -71,7 +71,7 @@ function RulesTable({ rules, onEdit }: { rules: AlertRule[]; onEdit: (init: Aler
         header: 'Fires when',
         accessorFn: (r) => describeRule(r),
         cell: ({ row: { original: r } }) => (
-          <div className="flex flex-col">
+          <div className="flex min-w-56 flex-col whitespace-normal">
             <span>{describeRule(r)}</span>
             {r.params.note && <span className="text-xs text-muted-foreground">{r.params.note}</span>}
           </div>
@@ -176,6 +176,12 @@ function ChannelCard({ d }: { d: AlertsResponse }) {
   )
 }
 
+/** `111:commodities` as "Alliance commodities"; other subjects (job names) as they are. */
+function subjectLabel(subject: string): string {
+  const m = /^(\d+):(auctions|commodities)$/.exec(subject)
+  return m ? streamName(Number(m[1]), m[2] as Kind) : subject
+}
+
 function BuiltinCard({ d }: { d: AlertsResponse }) {
   const events = useAlertEvents(1)
   const active = events.data?.active ?? []
@@ -195,7 +201,7 @@ function BuiltinCard({ d }: { d: AlertsResponse }) {
                 <span>{BUILTIN_LABEL[b.kind] ?? b.kind}</span>
                 {now.map((a) => (
                   <span key={a.subject} className="text-xs text-muted-foreground">
-                    {a.subject ? `${a.subject} ` : ''}since {formatTime(a.since)}
+                    {a.subject ? `${subjectLabel(a.subject)} ` : ''}since {formatTime(a.since)}
                   </span>
                 ))}
               </li>
