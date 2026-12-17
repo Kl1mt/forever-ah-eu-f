@@ -238,9 +238,18 @@ trade_advice(trade_id BIGINT PK FK trade ON DELETE CASCADE, user_id INT, opp_id 
              days_to_sell REAL, created_at timestamptz)
              -- P10: the opportunity as the user saw it when logging "I bought this";
              -- the realized side comes from the ledger (advice scoring, P12)
-alert_rule(rule_id SERIAL PK, kind TEXT, params JSONB, enabled BOOL, created_at timestamptz)
-alert_event(event_id BIGSERIAL PK, rule_id INT, fired_at timestamptz, payload JSONB,
-            delivered BOOL)
+alert_rule(rule_id SERIAL PK, user_id INT NULL FK app_user ON DELETE CASCADE, kind TEXT,
+           params JSONB, enabled BOOL, created_at timestamptz, updated_at timestamptz)
+           -- P11: user_id NULL = built in (four seeded rows, unique per kind)
+alert_state(rule_id INT FK alert_rule ON DELETE CASCADE, subject TEXT, since timestamptz,
+            PRIMARY KEY (rule_id, subject))  -- P11: subjects whose condition holds
+alert_event(event_id BIGSERIAL PK, user_id INT NULL FK app_user, rule_id INT NULL
+            FK alert_rule ON DELETE SET NULL, kind TEXT, subject TEXT,
+            fired_at timestamptz, payload JSONB,
+            delivered BOOL,        -- NULL in-app only, false waiting for Discord, true sent
+            attempts SMALLINT, sent_at timestamptz)
+            -- P11: kind also 'briefing', 'digest', 'test'; unique (user_id, kind, subject)
+            -- for briefing and digest
 job_run(job_run_id BIGSERIAL PK, job TEXT, started_at timestamptz, finished_at timestamptz,
         status TEXT CHECK (status IN ('running','ok','failed','skipped')), detail JSONB,
         error TEXT)                        -- created in P01 (0001_base)
@@ -258,7 +267,8 @@ strategy settings of a user are `setting` overlaid by that user's `user_setting`
 P10 and P11 tables (`trade`, `alert_rule`, `alert_event`) carry `user_id` too.
 Migration 0013 (P10) creates `trade`, `wallet_log`, `trade_advice` and the sequence
 `trade_batch_seq`, and adds `sku_day.close_min` (NULL on older days until
-`fah rollup --from` recomputes them).
+`fah rollup --from` recomputes them). Migration 0014 (P11) creates `alert_rule` (with the
+built-in rows), `alert_state` and `alert_event`.
 
 Migration 0012 (P09B, second session) adds `opportunity.profile` (today's flip rows get the
 admin's profile, vendor rows NULL) and `opportunity.user_id`, `craft_calc.user_id` (today's

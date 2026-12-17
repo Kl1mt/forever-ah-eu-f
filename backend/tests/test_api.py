@@ -129,6 +129,12 @@ def test_settings_validation() -> None:
         "characters": [],
         "allow_subcraft": True,
         "cooldowns_ready": False,
+        "quiet_hours": None,
+        "briefing_times": ["18:00"],
+        "digest": False,
+        "digest_min_profit": 10_000,
+        "digest_min_confidence": 0.6,
+        "discord": True,
     }
     chars = usersettings.validate_update(
         {

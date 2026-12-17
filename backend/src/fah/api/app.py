@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator
@@ -14,8 +15,10 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
 
+from fah.alerts import timer
 from fah.api import (
     admin,
+    alerts,
     analytics,
     auth,
     crafting,
@@ -72,9 +75,17 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
         if own_pool:
             the_pool.open()
         _bootstrap(settings, the_pool)
+        stop = asyncio.Event()
+        task = None
+        if settings.alert_timer:
+            task = asyncio.create_task(timer.run(the_pool, settings, stop), name="alert-timer")
+        app.state.alert_timer = task
         try:
             yield
         finally:
+            stop.set()
+            if task is not None:
+                await task
             if own_pool:
                 the_pool.close()
 
@@ -124,6 +135,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     assert crafting.RECIPE_CLASS  # and the P09 ones
     assert admin.INSIGHT  # and the P09B ones
     assert ledger.STRATEGIES  # and the P10 ones
+    assert alerts.MAX_EVENTS  # and the P11 ones
     app.include_router(routes.public)
     app.include_router(routes.private)
     app.include_router(routes.admin)

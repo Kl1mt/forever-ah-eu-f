@@ -28,6 +28,8 @@ import {
   type PnlResponse,
   type PositionsResponse,
   type TradesResponse,
+  type AlertEventsResponse,
+  type AlertsResponse,
 } from '@/lib/api'
 
 export const useHealth = () =>
@@ -208,4 +210,24 @@ export function useLedgerWrite<T, V>(fn: (v: V) => Promise<T>) {
       for (const key of ['ledger', 'plan', 'opportunities', 'crafting']) void qc.invalidateQueries({ queryKey: [key] })
     },
   })
+}
+
+// ------------------------------------------------------------------ P11 alerts
+
+export const useAlerts = () => useQuery({ queryKey: ['alerts', 'rules'], queryFn: () => api<AlertsResponse>('/alerts') })
+
+/** Newest events first; `before` pages back by event id. Built-in alerts are evaluated
+ * every five minutes, so the list and the banner refetch on that clock. */
+export const useAlertEvents = (limit: number, before: number | null = null) =>
+  useQuery({
+    queryKey: ['alerts', 'events', limit, before],
+    queryFn: () => api<AlertEventsResponse>(`/alerts/events?limit=${limit}${before != null ? `&before=${before}` : ''}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: MARKET_REFRESH,
+  })
+
+/** A rule write changes the rule list and possibly the events. */
+export function useAlertWrite<T, V>(fn: (v: V) => Promise<T>) {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: fn, onSuccess: () => void qc.invalidateQueries({ queryKey: ['alerts'] }) })
 }

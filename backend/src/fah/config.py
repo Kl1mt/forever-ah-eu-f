@@ -115,6 +115,9 @@ class Settings:
     admin_username: str = "admin"
     cookie_secure: bool = True
     serve_icons: bool = False
+    discord_webhook_url: Secret = field(default_factory=lambda: Secret(""))  # P11, optional
+    app_url: str = ""  # P11: the app's address for links in Discord messages
+    alert_timer: bool = True  # P11: the api's five-minute built-in alert timer
 
     def require_blizzard(self) -> None:
         if not self.blizzard_client_id or not self.blizzard_client_secret:
@@ -163,4 +166,23 @@ def load_settings(environ: dict[str, str] | None = None, env_file: Path | None =
         admin_username=env.get("ADMIN_USERNAME", "admin").strip() or "admin",
         cookie_secure=_bool(env, "COOKIE_SECURE", True),
         serve_icons=_bool(env, "SERVE_ICONS", False),
+        discord_webhook_url=Secret(_webhook(env.get("DISCORD_WEBHOOK_URL", ""))),
+        app_url=env.get("APP_URL", "").strip().rstrip("/"),
+        alert_timer=_bool(env, "ALERT_TIMER", True),
     )
+
+
+WEBHOOK_PREFIXES = (
+    "https://discord.com/api/webhooks/",
+    "https://discordapp.com/api/webhooks/",
+    "https://ptb.discord.com/api/webhooks/",
+    "https://canary.discord.com/api/webhooks/",
+)
+
+
+def _webhook(value: str) -> str:
+    """The Discord webhook URL, checked by its prefix only (the value is never shown)."""
+    value = value.strip()
+    if value and not value.startswith(WEBHOOK_PREFIXES):
+        raise ConfigError("DISCORD_WEBHOOK_URL must start with https://discord.com/api/webhooks/")
+    return value

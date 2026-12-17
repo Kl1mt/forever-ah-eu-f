@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { Layout } from '@/components/Layout'
 import { setUnauthorizedHandler } from '@/lib/api'
 import { useSession } from '@/lib/queries'
+import { AlertsPage } from '@/pages/Alerts'
 import { AdminPage, AdminUserInventoryPage, AdminUserPage } from '@/pages/Admin'
 import { CraftingPage } from '@/pages/Crafting'
 import { DashboardPage } from '@/pages/Dashboard'
@@ -64,6 +65,7 @@ export function App() {
             <Route path="help/how-recommendations-work" element={<HelpRecommendationsPage />} />
             <Route path="item/:skuId" element={<ItemPage />} />
             <Route path="inventory" element={<InventoryPage />} />
+            <Route path="alerts" element={<AlertsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route element={<RequireAdmin />}>
               <Route path="system" element={<SystemPage />} />

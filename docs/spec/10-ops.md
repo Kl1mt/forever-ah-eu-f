@@ -115,6 +115,18 @@ Off-site copies are the user's choice; P13 documents `rclone` and `scp` variants
   in `diagnostic`.
 - If the Discord webhook is not configured, alerts appear only in the app; the System
   page shows a banner for any active built-in alert.
+- As built (P11): `fah.alerts.timer` runs as an asyncio task started by the api's
+  lifespan (`ALERT_TIMER`, default on), first 30 s after start, then every 300 s; each
+  run evaluates the built-in rules, sends due briefings and delivers waiting events.
+  `collector_stale` is per stream (`house:kind`) on the newest processed snapshot, so a
+  stopped worker fires within five minutes of the 100-minute mark (also during the
+  weekly maintenance gap, which is longer than 100 minutes). `job_failed`: the last two
+  finished runs of a job failed. `disk`: over 80% of the data volume (the api mounts
+  `data/` read-only). `schema_drift`: a `schema_drift` diagnostic newer than the stream's
+  newest processed snapshot. Tests: `test_stale_alert_from_the_api_timer_without_a_worker`,
+  `test_the_api_starts_its_own_alert_timer`.
+- The webhook URL is a `Secret` (masked in `repr`); `fah.alerts.channels` installs a log
+  filter that redacts webhook paths in httpx's request log lines.
 
 ## 6. Development data
 

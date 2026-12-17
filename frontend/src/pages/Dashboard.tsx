@@ -1,4 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table'
+import { AlertTriangle } from 'lucide-react'
 import { DailyPlan } from '@/components/DailyPlan'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
@@ -13,7 +14,9 @@ import { streamName, type StreamHealth } from '@/lib/api'
 import { ageMinutes, formatBytes, formatDuration, formatInt, formatPct, formatTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
 import { daysBefore } from '@/lib/ledger'
-import { useHealth, usePnl, usePositions, useSession, useSystem } from '@/lib/queries'
+import { BUILTIN_LABEL } from '@/lib/alerts'
+import { useAlertEvents, useHealth, usePnl, usePositions, useSession, useSystem } from '@/lib/queries'
+import { EventList } from '@/pages/Alerts'
 
 function NextExpected({ ts }: { ts?: string }) {
   const now = useNow()
@@ -50,15 +53,45 @@ function Stat({ label, value, sub }: { label: string; value: React.ReactNode; su
   )
 }
 
-function Later({ title, phase, text }: { title: string; phase: string; text: string }) {
+/** The five newest alerts (P11). */
+function RecentAlerts() {
+  const events = useAlertEvents(5)
   return (
-    <Card className="border-dashed">
-      <CardHeader>
-        <CardTitle className="text-muted-foreground">{title}</CardTitle>
-        <CardDescription>Arrives in {phase}.</CardDescription>
+    <Card data-testid="dashboard-alerts">
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
+        <CardTitle>Recent alerts</CardTitle>
+        <Button size="sm" variant="ghost" asChild>
+          <Link to="/alerts">Alerts</Link>
+        </Button>
       </CardHeader>
-      <CardContent className="text-sm text-muted-foreground">{text}</CardContent>
+      <CardContent>
+        {events.data ? <EventList events={events.data.events} empty="No alerts yet. Set some up on the Alerts page." /> : <Skeleton className="h-32" />}
+      </CardContent>
     </Card>
+  )
+}
+
+/** While a built-in alert holds (admins) or the collector is stale (everyone). */
+function AlertBanner() {
+  const d = useAlertEvents(5).data
+  if (!d || (!d.stale && d.active.length === 0)) return null
+  const kinds = [...new Set(d.active.map((a) => a.kind))]
+  return (
+    <div role="alert" data-testid="alert-banner" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
+      <AlertTriangle className="size-4 text-destructive" />
+      {kinds.length > 0 ? (
+        <span>
+          Active: {kinds.map((k) => BUILTIN_LABEL[k] ?? k).join('; ')}.
+        </span>
+      ) : (
+        <span>No new market data for over 100 minutes: prices and recommendations may be stale.</span>
+      )}
+      {kinds.length > 0 && (
+        <Link to="/alerts" className="ml-auto underline">
+          details
+        </Link>
+      )}
+    </div>
   )
 }
 
@@ -103,6 +136,8 @@ export function DashboardPage() {
       <PageHeader title="Dashboard">
         <SnapshotAge ts={h?.snapshot_ts} label="market data" />
       </PageHeader>
+
+      <AlertBanner />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card>
@@ -211,7 +246,7 @@ export function DashboardPage() {
 
       <div className="grid gap-4 md:grid-cols-2">
         <ProfitCard />
-        <Later title="Recent alerts" phase="P11" text="Price and opportunity alerts as they fire." />
+        <RecentAlerts />
       </div>
     </div>
   )

@@ -37,7 +37,7 @@ export const NAV: NavItem[] = [
   { to: '/flips', label: 'Flips', icon: ArrowLeftRight },
   { to: '/crafting', label: 'Crafting', icon: Hammer },
   { to: '/inventory', label: 'Inventory', icon: Boxes },
-  { to: '/alerts', label: 'Alerts', icon: Bell, phase: 'P11' },
+  { to: '/alerts', label: 'Alerts', icon: Bell },
   { to: '/model', label: 'Model', icon: FlaskConical, phase: 'P12' },
   { to: '/system', label: 'System', icon: Activity, admin: true },
   { to: '/admin', label: 'Users', icon: Users, admin: true },

@@ -19,6 +19,7 @@ from types import FrameType
 import httpx
 import psycopg
 
+from fah.alerts import engine as alerts
 from fah.analytics import latest, rollup, stats_job
 from fah.blizzard import BlizzardClient
 from fah.collector import maintenance
@@ -183,6 +184,11 @@ class Worker:
                                     craft_job.run_crafting(conn, home)
                             except Exception:  # recorded in job_run; the cycle goes on
                                 log.exception("crafting calculation failed")
+                        if not self.stop.is_set():
+                            try:
+                                alerts.after_snapshot(conn, s, datetime.now(UTC))
+                            except Exception:  # recorded in job_run; the cycle goes on
+                                log.exception("alert evaluation failed")
                         if not self.stop.is_set() and maintenance.daily_due(
                             conn, datetime.now(UTC)
                         ):
