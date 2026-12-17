@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import orjson
 import polars as pl
 import psycopg
 from psycopg.types.json import Jsonb
@@ -463,6 +464,10 @@ def process_frame(
     return result
 
 
+class UnreadableBodyError(RuntimeError):
+    """A 200 response whose body is not JSON; the snapshot is fetched again."""
+
+
 def ingest(
     conn: psycopg.Connection,
     root: Path,
@@ -481,12 +486,24 @@ def ingest(
         result.status = "already_done"
         return result
     t0 = time.perf_counter()
+    doc: Any = None
+    try:
+        doc = orjson.loads(body)
+    except orjson.JSONDecodeError as exc:
+        if write_raw:
+            # A cut-off or garbled transfer (P13 drill): nothing is archived, so
+            # If-Modified-Since stays put and the next poll fetches the snapshot again.
+            raise UnreadableBodyError(f"body is not valid JSON ({len(body)} bytes): {exc}") from exc
     if write_raw:
         archive.write_raw_json(root, house, kind, ts, body)
     t1 = time.perf_counter()
     prev = last_processed(conn, house, kind, before=ts)
     try:
-        frame, stats = normalize(body, kind, prev_n_rows=prev[1] if prev else None)
+        if doc is None:
+            # An archived body that cannot be read: recorded as drift, so recovery
+            # skips it instead of failing on every poll.
+            raise SchemaDriftError("archived body is not valid JSON")
+        frame, stats = normalize(doc, kind, prev_n_rows=prev[1] if prev else None)
     except SchemaDriftError as exc:
         result.status, result.error = "drift", str(exc)
         record_diagnostic(

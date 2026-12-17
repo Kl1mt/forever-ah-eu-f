@@ -48,6 +48,24 @@ def job(conn: psycopg.Connection, name: str) -> Iterator[JobRun]:
     )
 
 
+ABANDONED_AFTER_HOURS = 2
+
+
+def close_abandoned(conn: psycopg.Connection, hours: int = ABANDONED_AFTER_HOURS) -> int:
+    """Mark runs that never recorded their end (the process was killed or lost its
+    database connection) as failed, once they are `hours` old. No job runs that long
+    (the Monday statistics recompute takes about 12 minutes)."""
+    cur = conn.execute(
+        "UPDATE job_run SET status = 'failed', finished_at = now(),"
+        " error = 'abandoned: no end recorded (process stopped or lost the database)'"
+        " WHERE status = 'running' AND started_at < now() - make_interval(hours => %s)",
+        (hours,),
+    )
+    if cur.rowcount:
+        log.warning("marked %d abandoned job runs as failed", cur.rowcount)
+    return cur.rowcount
+
+
 def record_diagnostic(
     conn: psycopg.Connection,
     name: str,

@@ -16,7 +16,7 @@ from fah.analytics import diagnostics
 from fah.analytics.rollup import apply_hourly_retention
 from fah.collector import archive
 from fah.config import Settings
-from fah.db.jobs import job, record_diagnostic
+from fah.db.jobs import close_abandoned, job, record_diagnostic
 from fah.metadata.coverage import diagnostic_d3
 from fah.strategy import generate
 
@@ -101,6 +101,7 @@ def run_daily(
     with job(conn, "maintenance") as jr:
         detail: dict[str, Any] = {}
         detail["partitions"] = ensure_partitions(conn, now)
+        detail["abandoned_jobs"] = close_abandoned(conn)
         detail["prune_json"] = archive.prune(root, "json", archive.RAW_JSON_RETENTION_DAYS, now)
         detail["prune_norm"] = archive.prune(root, "norm", settings.raw_retention_days, now)
         detail["hourly_retention"] = apply_hourly_retention(

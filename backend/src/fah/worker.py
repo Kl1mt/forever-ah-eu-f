@@ -26,7 +26,7 @@ from fah.collector import maintenance
 from fah.collector.poller import SLOW_INTERVAL, newest_snapshots, next_poll_at, poll_all
 from fah.config import Settings
 from fah.db import backup, connect
-from fah.db.jobs import job
+from fah.db.jobs import close_abandoned, job
 from fah.db.migrate import migrate
 from fah.metadata import job as metadata
 from fah.metadata.wowhead import WowheadClient
@@ -136,6 +136,7 @@ class Worker:
         signal.signal(signal.SIGINT, self._on_signal)
         with connect(s) as conn:
             applied = migrate(conn)
+            close_abandoned(conn)
         if applied:
             log.info("applied migrations %s", applied)
         root = s.data_dir / "raw"

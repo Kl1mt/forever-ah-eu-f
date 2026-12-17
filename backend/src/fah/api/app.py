@@ -51,6 +51,8 @@ def make_pool(settings: Settings, *, open_now: bool = False) -> ConnectionPool:
         max_size=4,
         kwargs={"autocommit": True},
         configure=_configure,
+        # A connection broken by a database restart is replaced before use (P13 drill).
+        check=ConnectionPool.check_connection,
         open=open_now,
         name="fah-api",
     )
