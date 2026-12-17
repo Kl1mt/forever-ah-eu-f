@@ -1,6 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { AlertTriangle } from 'lucide-react'
 import { DailyPlan } from '@/components/DailyPlan'
+import { GettingStarted } from '@/components/onboarding/GettingStarted'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { Button } from '@/components/ui/button'
@@ -138,6 +139,8 @@ export function DashboardPage() {
       </PageHeader>
 
       <AlertBanner />
+
+      <GettingStarted />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card>

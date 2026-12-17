@@ -22,7 +22,7 @@ from fah.collector.poller import STALE_AFTER, collector_stale, streams
 from fah.db import users
 from fah.metadata.coverage import coverage
 from fah.pipeline.run import PIPELINE_VERSION
-from fah.strategy import craft_job
+from fah.strategy import craft_job, generate
 
 SNAPSHOT_INTERVAL = timedelta(hours=1)
 COVERAGE_TTL_S = 600.0
@@ -305,6 +305,17 @@ def settings_body(conn: psycopg.Connection, uid: int, houses: tuple[int, ...]) -
     """A user's settings with defaults, options and the union of professions."""
     settings = users.read_settings(conn, uid, houses)
     profs = conn.execute("SELECT profession_id, name FROM profession ORDER BY name").fetchall()
+    # P12: what each profile trades, as generation runs it (defaults plus the
+    # installation's overrides), so the wizard and Settings never restate the numbers.
+    profiles = {
+        name: {
+            "min_roi": s.min_roi,
+            "tiers": list(s.tiers),
+            "max_position_pct": s.max_position_pct,
+            "min_profit": s.min_profit,
+        }
+        for name, s in generate.profile_settings(conn, settings["home_house"]).items()
+    }
     return {
         "settings": settings,
         "professions": usersettings.professions_of(settings["characters"]),
@@ -313,6 +324,7 @@ def settings_body(conn: psycopg.Connection, uid: int, houses: tuple[int, ...]) -
             "home_house": list(houses),
             "risk_profile": list(usersettings.RISK_PROFILES),
             "professions": [{"id": r[0], "name": r[1]} for r in profs],
+            "profiles": profiles,
         },
     }
 

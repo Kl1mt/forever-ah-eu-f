@@ -3,8 +3,9 @@ import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Layout } from '@/components/Layout'
 import { PasswordRequiredPage } from '@/components/onboarding/PasswordRequired'
+import { WizardPage } from '@/components/onboarding/Wizard'
 import { setPasswordRequiredHandler, setUnauthorizedHandler } from '@/lib/api'
-import { useSession } from '@/lib/queries'
+import { useOnboarding, useSession } from '@/lib/queries'
 import { AlertsPage } from '@/pages/Alerts'
 import { AdminPage, AdminUserInventoryPage, AdminUserPage } from '@/pages/Admin'
 import { CraftingPage } from '@/pages/Crafting'
@@ -47,6 +48,14 @@ function RequireSession() {
   if (session.isPending) return <div className="p-8 text-sm text-muted-foreground">Loading…</div>
   if (session.isError) return <Navigate to="/login" replace />
   if (session.data.user.must_change_password) return <PasswordRequiredPage username={session.data.user.username} />
+  return <WizardGate />
+}
+
+/** P12: until the setup wizard is finished or skipped, every page leads to it. */
+function WizardGate() {
+  const onboarding = useOnboarding()
+  const location = useLocation()
+  if (onboarding.data?.show_wizard && location.pathname !== '/welcome') return <Navigate to="/welcome" replace />
   return <Outlet />
 }
 
@@ -63,6 +72,7 @@ export function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route element={<RequireSession />}>
+          <Route path="welcome" element={<WizardPage />} />
           <Route element={<Layout />}>
             <Route index element={<DashboardPage />} />
             <Route path="market" element={<MarketPage />} />

@@ -160,7 +160,25 @@ export interface SettingsResponse {
   /** The union of the characters' professions, highest skill each. */
   professions: ProfessionSkill[]
   defaults: UserSettings
-  options: { home_house: number[]; risk_profile: RiskProfile[]; professions: { id: number; name: string }[] }
+  options: {
+    home_house: number[]
+    risk_profile: RiskProfile[]
+    professions: { id: number; name: string }[]
+    /** P12: what each profile trades, as the opportunity engine runs it. */
+    profiles: Record<RiskProfile, ProfileParams>
+  }
+}
+
+/** A risk profile's limits (spec 07 section 1), defaults plus installation overrides. */
+export interface ProfileParams {
+  /** Smallest return on the money spent, as a share (0.25 = 25%). */
+  min_roi: number
+  /** Statistics tiers the profile trades. */
+  tiers: Tier[]
+  /** Largest share of the budget one item may take. */
+  max_position_pct: number
+  /** Smallest expected profit of one deal, copper. */
+  min_profit: number
 }
 
 /** The logged-in user (P09B). */

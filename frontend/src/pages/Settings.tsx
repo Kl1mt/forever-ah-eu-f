@@ -341,7 +341,11 @@ export function SettingsPage() {
   const settings = useSettings()
   return (
     <div>
-      <PageHeader title="Settings" />
+      <PageHeader title="Settings">
+        <Link to="/welcome" className="text-sm text-muted-foreground underline">
+          Open the setup wizard
+        </Link>
+      </PageHeader>
       {settings.data ? <SettingsForm data={settings.data} /> : <Skeleton className="h-96 max-w-2xl" />}
       <PasswordCard />
     </div>

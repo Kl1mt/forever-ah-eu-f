@@ -41,7 +41,8 @@ export const useSystem = (enabled = true) =>
   useQuery({ queryKey: ['system'], queryFn: () => api<SystemInfo>('/system'), refetchInterval: 120_000, enabled })
 
 export const useOnboarding = () =>
-  useQuery({ queryKey: ['onboarding'], queryFn: () => api<OnboardingResponse>('/onboarding') })
+  // staleTime 0: the card re-reads on every visit, so a trade or alert logged elsewhere ticks it
+  useQuery({ queryKey: ['onboarding'], queryFn: () => api<OnboardingResponse>('/onboarding'), staleTime: 0 })
 
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => api<SettingsResponse>('/settings') })
 
