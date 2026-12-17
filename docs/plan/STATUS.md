@@ -33,8 +33,8 @@ Updated by every session. Newest notes at the top of each section.
   `claude/ecstatic-franklin-gowsro`, holds both sessions). Not deployed yet, see hand-off
 - [x] P13 Hardening, backups, security review (moved in front of the backtest 2026-12-17).
   Session 1: tasks 1 to 3, the lockout; session 2: tasks 4 to 8 (branch
-  `claude/magical-hopper-xe547k`, holds both). Code done; the VPS restore and the
-  server-side checklist items wait for the deploy, see hand-off
+  `claude/magical-hopper-xe547k`, holds both; PR 39). Deployed 2026-12-17, VPS restore
+  test passed; the server-side checklist items wait for the user, see hand-off
   Session 1 (branch `claude/sharp-turing-38f4ok`): tasks 1, 2, 3 and the lockout part
   of 6 done; see the Resume note in the hand-off
 - [ ] P14 Redesign (new 2026-12-17)
@@ -518,9 +518,22 @@ what the next session must know, open problems.
     `daily/`); help values `route_times_keep`, `lockout_steps`; the admin help article
     and what's new updated. Tests: 560 backend, 73 frontend; ruff, mypy, eslint, tsc
     clean. No page check run (one new card on the System page).
-  - **Waiting for the user after the deploy** (commands in the PR): the restore test on
-    the VPS (acceptance), the `.env` retention values and the build-cache cap, the
-    security evidence commands, the Performance card a day later.
+  - **Deployed 2026-12-17 about 23:30 UTC. VPS restore test passed** (user, `bash
+    deploy/restore.sh test` on backup `fah-20261217T234053Z`): every count matches
+    (`snapshot` 342, `sku_hour` 4,227,666, `sku_day` 326,953, `item` 9,949, `sku` 55,272,
+    `app_user` 3, `schema_migrations` 16, ...), 3 hourly and 4 daily files loaded, 51 s,
+    no migration pending. The deploy's first build failed with `CACHED ERROR` on Caddy's
+    `COPY --from=caddy` (a cached layer gone after the Docker restart with the new cap);
+    `$DC build --no-cache caddy` was the suggested fix. **If it recurs on later updates,
+    raise the cap to 2 or 3 GB** (the Go builder stage is close to 1 GB).
+    Measured backup sizes: dump **16.8 MB** (without `sku_hour` and `sku_day`); day files
+    about **12.5 bytes a row** (half the dev estimate), so about 20 MB of hourly files a
+    day (1.6 GB at 78 days, not 3.4) and the projection is about 2 GB better than in
+    "Data collection". `sku_day`: 101,140 rows for 12-15 (partial), 112,964 for 12-16,
+    112,849 for 12-17, so about 113,000 a day.
+  - **Still waiting for the user** (commands in PR 39): the security evidence commands,
+    the SSH and Tailscale key-expiry confirmation, `grep RETENTION deploy/.env` (70 and
+    14) and `cat /etc/docker/daemon.json`, and the Performance card a day later.
   - **P17 list from P13:** `sku_day` thinning or a bigger disk; the retention proof on
     the VPS (after about 2027-03-12); worker memory after the Monday recompute; orjson
     upgrade; a page check of the System page's Performance card (P14 restyles it).
