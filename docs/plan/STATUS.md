@@ -486,6 +486,32 @@ what the next session must know, open problems.
     monthly partitions can stay, ranges must not overlap). Asked the user for the VPS
     `sizes` diagnostics, `df`, `docker system df`, `du` of `data/`, `docker stats` and
     the worker's `memory.peak`; their answer goes here.
+  - **VPS numbers (user, 2026-12-17 evening),** from the daily `sizes` diagnostic (bytes,
+    taken at maintenance, about 04:00 UTC):
+
+    | Day | `sku_hour` | `sku_day` | database | norm archive | raw JSON | disk |
+    |---|---|---|---|---|---|---|
+    | 12-15 | 10.2 MB | - | 47.7 MB | 3.0 MB | 5.8 MB | 9.6% |
+    | 12-16 | 244.4 MB | 65.2 MB | 452.8 MB | 48.0 MB | 95.4 MB | 12.8% |
+    | 12-17 | 519.6 MB | 109.5 MB | 940.6 MB | 125.8 MB | 254.5 MB | 16.0% |
+
+    Growth over the last day: `sku_hour` 275 MB (11.5 MB an hour, near the 12.3
+    assumed), `sku_day` **44 MB** (the projection assumed about 10 MB a day: check
+    whether that is bloat from the hourly rollup rewriting the current day, which
+    vacuum reuses, or real growth), the database 488 MB of which about **169 MB is
+    outside `sku_hour` and `sku_day`** (tables rewritten every hour, e.g. `book_level`,
+    `sku_latest`, `sku_stats`, `opportunity`, `craft_calc`: expected to level off once
+    vacuum reuses the space; confirm with per-table sizes and `n_dead_tup`), norm
+    archive 78 MB a day (spec 70), raw JSON 159 MB a day (kept 3 days, about 0.5 GB).
+    `df -h /`: 62 GB, 11 GB used (18%). `docker system df`: images 1.3 GB, volumes
+    1.48 GB, **build cache 3.77 GB (3.1 GB reclaimable)**: the cap is not on the VPS
+    yet. `data/`: raw 524 MB, state 57 MB, icons 9.3 MB, export 6.1 MB.
+    `docker stats`: caddy 32 MiB, api 123 MiB, worker 311 MiB, db 912 MiB of 1.5 GiB.
+    **Worker `memory.peak` 1,016 MB of the 1,200 MB limit** (since its last start, with
+    no Monday recompute yet): over P07's 900 MB mark, so `mem_limit` is raised to
+    `1500m` on this branch (sum of limits 3.5 GB on 4 GB plus 2 GB swap). Session 2:
+    find what peaks (hourly statistics grow with history) and watch the Monday
+    2026-12-21 run.
   - Tests: 557 backend; ruff, mypy clean. Frontend unchanged.
 
 - **2026-12-17, P12 second session (tasks 6 to 10).** Branch

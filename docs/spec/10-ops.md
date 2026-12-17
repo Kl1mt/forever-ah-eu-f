@@ -9,7 +9,7 @@ PR description ends with those commands.
 | Service | Image | Role | Memory limit |
 |---|---|---|---|
 | `db` | `postgres:17` | database, volume `pgdata` | 1.5 GB |
-| `worker` | backend image | poller, pipeline, hourly and daily jobs | 1.2 GB |
+| `worker` | backend image | poller, pipeline, hourly and daily jobs | 1.5 GB (1.2 GB until P13) |
 | `api` | backend image | FastAPI on port 8000 (internal) | 400 MB |
 | `caddy` | `caddy:2` + rate-limit module (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve`, or by Caddy itself in public mode (section 3) | 100 MB |
 

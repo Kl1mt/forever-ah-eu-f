@@ -69,7 +69,9 @@ services:
       timeout: 10s
       retries: 3
       start_period: 5m
-    mem_limit: 1200m
+    # Raised from 1200m in P13: memory.peak 1,016 MB after 2.6 days of history
+    # (2026-12-17), over the 900 MB mark P07 set; the Monday recompute peaks higher.
+    mem_limit: 1500m
     logging: *logging
 
   api:
