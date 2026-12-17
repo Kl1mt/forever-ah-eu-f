@@ -183,7 +183,8 @@ def _locked(wait: int) -> ApiError:
 @public.post("/login")
 async def login(request: Request) -> Response:
     """Body `{"username", "password"}`. Five failures lock the address and the username
-    for 15 minutes (429 with Retry-After)."""
+    (429 with Retry-After): 15 minutes, longer on repeated lockouts (`auth.LOCKOUT_STEPS`);
+    a locked account is reported to the admins."""
     st = _state(request)
     addr = auth.client_addr(request)
     body = await _json_body(request, '{"username": "...", "password": "..."}')
@@ -206,7 +207,10 @@ async def login(request: Request) -> Response:
         user = users.find_user(conn, username.strip())
         ok = auth.verify_password(user.password_hash if user else "", password)
         if not ok or user is None:
-            locked = max(st.lockout.fail(addr), st.lockout.fail(name_key))
+            name_locked = st.lockout.fail(name_key)
+            locked = max(st.lockout.fail(addr), name_locked)
+            if name_locked and user is not None:
+                _lockout_alert(request, conn, user.username, name_locked, name_key)
             if locked:
                 raise _locked(locked)
             raise ApiError(401, "wrong username or password")
@@ -218,6 +222,32 @@ async def login(request: Request) -> Response:
     resp = JSON({"ok": True, "user": _session_user(user)})
     _set_session(request, resp, user)
     return resp
+
+
+def _lockout_alert(
+    request: Request, conn: psycopg.Connection, username: str, seconds: int, key: str
+) -> None:
+    """Tell the admins (in the app and the shared Discord channel) that an account was
+    locked. No address: the channel is shared by every user."""
+    from fah.alerts import engine
+
+    st = _state(request)
+    webhook = getattr(st, "alert_channel", None) is not None or bool(
+        st.settings.discord_webhook_url
+    )
+    span = f"{seconds // 3600} h" if seconds >= 3600 else f"{seconds // 60} min"
+    n = st.lockout.strikes(key)
+    engine.add_event(
+        conn,
+        None,
+        "login_lockout",
+        {
+            "text": f"**Login lockout**: the account {username} is locked for {span} after"
+            f" repeated wrong passwords (lockout {n} in a row)."
+        },
+        subject=username,
+        discord=webhook,
+    )
 
 
 def _session_user(user: users.User) -> dict[str, Any]:

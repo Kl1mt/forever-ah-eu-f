@@ -119,6 +119,33 @@ def test_lockout_window_and_success_reset() -> None:
     assert lock.fail("b") == 0
 
 
+def test_lockout_escalates_on_repeated_lockouts() -> None:
+    """P13: 15 min, 1 h, 6 h, then 24 h for each lockout within 24 h of the end of the
+    previous one."""
+    clock = [0.0]
+    lock = auth.Lockout(now=lambda: clock[0])
+
+    def five() -> int:
+        return max(lock.fail("user:bob") for _ in range(5))
+
+    assert five() == 900  # t 0: first lockout
+    clock[0] = 900.0
+    assert five() == 3600  # t 15 min: second
+    clock[0] = 4500.0
+    assert five() == 21600  # t 1 h 15: third
+    clock[0] = 26100.0
+    assert five() == 86400  # t 7 h 15: fourth
+    clock[0] = 112500.0
+    assert five() == 86400  # t 31 h 15, as the fourth ends: still 24 h
+    assert lock.strikes("user:bob") == 5
+    clock[0] = 112500.0 + 86400 + 86400  # 24 h after the fifth ended: starts over
+    assert five() == 900
+    lock.succeed("user:bob")  # a success forgets everything
+    assert lock.strikes("user:bob") == 0
+    # about 20 guesses in the first day: 4 lockouts of 5 failures
+    assert sum(auth.LOCKOUT_STEPS[:3]) < 24 * 3600
+
+
 def test_settings_validation() -> None:
     houses = (111, 114, 117)
     assert usersettings.merged({}, houses) == {
@@ -387,6 +414,10 @@ def test_login_lockout_per_address_and_username(api: TestClient, db: psycopg.Con
     other = {"X-Real-IP": "100.64.0.9"}
     assert _login(c, "admin", PASSWORD, headers=other).status_code == 429
     assert _login(c, "bob", "bob password 12", headers=other).status_code == 200
+    # P13: the admins hear of a locked account, without the address
+    ev = db.execute("SELECT user_id, kind, subject, payload->>'text' FROM alert_event").fetchall()
+    assert len(ev) == 1 and ev[0][:3] == (None, "login_lockout", "admin")
+    assert "locked for 15 min" in ev[0][3] and "testclient" not in ev[0][3]
 
 
 @pytest.mark.db

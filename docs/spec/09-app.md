@@ -17,6 +17,15 @@ and carries its issue time (itsdangerous); nothing is stored server side. Logout
 cookie. The lockout is kept in memory by the single API process (failures older than
 15 minutes do not count; a success clears the record); a locked address or username gets
 429 with `Retry-After`.
+As built in P13 (the user's choice, 2026-12-17): repeated lockouts escalate. The n-th
+lockout of a key in a row lasts 15 minutes, 1 hour, 6 hours, then 24 hours for every
+further one (`auth.LOCKOUT_STEPS`); a lockout that starts 24 hours or more after the
+previous one ended counts as the first again (`STRIKE_MEMORY`). That leaves about 20
+guesses a day per username. When an existing account's username is locked, a built-in
+event `login_lockout` (user NULL: admins in the app, and the shared Discord channel)
+says which account and for how long, never the address. A restart of the api clears
+every lockout (the admin's way to unlock a user early). Two-factor login: not now
+(decided 2026-12-17, STATUS "User answers").
 As built in P09B: the cookie value is `<user_id>:<fingerprint>:<random>`, the
 fingerprint being the first 16 hex digits of SHA-256 of the user's password hash, so a
 new password ends every session of that user. Every request loads the user: a missing
