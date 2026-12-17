@@ -8,9 +8,10 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from fah.analytics import rollup
 from fah.config import Secret, Settings
 from fah.db import backup
-from fah.db.backup import HourlyPlan, hourly_plan, rotate
+from fah.db.backup import HourlyPlan, day_plan, hourly_plan, rotate
 from fah.db.migrate import migrate
 from tests.synth_house import SkuSpec, seed
 
@@ -75,14 +76,29 @@ def test_hourly_plan_writes_missing_and_recent_days_once() -> None:
     )
 
 
-def test_hourly_plan_deletes_only_past_retention_plus_a_month() -> None:
+def test_hourly_plan_deletes_past_retention_plus_a_week_and_the_oldest_partition() -> None:
     today = date(2026, 12, 17)
-    # retention 60 days: files before 2026-09-17 (60 + 31 days back) go.
-    files = ["sku_hour-2026-09-16.csv.zst", "sku_hour-2026-09-17.csv.zst"]
+    # retention 60 days: files before 2026-10-10 (60 + 8 days back) go ...
+    files = ["sku_hour-2026-10-09.csv.zst", "sku_hour-2026-10-10.csv.zst"]
     plan = hourly_plan([], files, today, retention_days=60)
-    assert plan.delete == ["sku_hour-2026-09-16.csv.zst"]
+    assert plan.delete == ["sku_hour-2026-10-09.csv.zst"]
     # An empty database (no data days) writes nothing and deletes nothing else.
     assert plan.write_full == [] and plan.write_part is None
+    # ... unless a partition still holds them (a monthly one from before week pieces)
+    plan = hourly_plan([], files, today, 60, oldest_partition=date(2026, 10, 1))
+    assert plan.delete == []
+
+
+def test_daily_files_are_never_deleted() -> None:
+    today = date(2027, 12, 17)
+    files = ["sku_day-2026-12-15.csv.zst", "sku_day-2027-12-16.part.csv.zst"]
+    files += ["sku_hour-2026-12-15.csv.zst"]  # another table's file is left alone
+    plan = day_plan("sku_day", [date(2026, 12, 15), date(2027, 12, 16)], files, today, None)
+    assert plan == HourlyPlan(
+        write_full=[date(2027, 12, 16)],
+        write_part=None,
+        delete=["sku_day-2027-12-16.part.csv.zst"],
+    )
 
 
 def test_hourly_plan_rewrite_from() -> None:
@@ -135,6 +151,18 @@ def test_backup_and_restore_round_trip(db: psycopg.Connection, db_url: str, tmp_
     n_hour = db.execute("SELECT count(*) FROM sku_hour").fetchone()[0]  # type: ignore[index]
     assert sum(detail["hourly_written"].values()) == n_hour
     assert detail["counts"]["sku_hour"] == n_hour
+    # sku_day: realm days 14 to 17 December; 04:00 UTC is 05:00 on the 17th in Paris
+    rollup.rollup_range(db, date(2026, 12, 14), date(2026, 12, 17))
+    detail = backup.run_backup(db, settings, now + timedelta(minutes=5))
+    daily = sorted(p.name for p in (tmp_path / "backups" / "daily").iterdir())
+    assert daily == [
+        "sku_day-2026-12-14.csv.zst",
+        "sku_day-2026-12-15.csv.zst",
+        "sku_day-2026-12-16.csv.zst",
+        "sku_day-2026-12-17.part.csv.zst",
+    ]
+    n_day = db.execute("SELECT count(*) FROM sku_day").fetchone()[0]  # type: ignore[index]
+    assert n_day > 0 and sum(detail["daily_written"].values()) == n_day
     status = db.execute("SELECT status FROM job_run WHERE job = 'backup'").fetchone()
     assert status == ("ok",)
 
@@ -142,11 +170,13 @@ def test_backup_and_restore_round_trip(db: psycopg.Connection, db_url: str, tmp_
     try:
         result = backup.restore(settings, dump, SCRATCH, replace=True)
         assert result["ok"], result["counts"]
-        assert result["hourly_rows"] == n_hour
+        assert result["hourly_rows"] == n_hour and result["daily_rows"] == n_day
         scratch_url = psycopg.conninfo.make_conninfo(db_url, dbname=SCRATCH)
         q = "SELECT md5(string_agg(t::text, '|' ORDER BY house_id, sku_id, ts)) FROM sku_hour t"
+        qd = "SELECT md5(string_agg(t::text, '|' ORDER BY house_id, sku_id, day)) FROM sku_day t"
         with psycopg.connect(scratch_url) as other:
             assert other.execute(q).fetchone() == db.execute(q).fetchone()
+            assert other.execute(qd).fetchone() == db.execute(qd).fetchone()
             # book_level keeps its table but not its rows
             assert other.execute("SELECT count(*) FROM book_level").fetchone() == (0,)
             assert other.execute(

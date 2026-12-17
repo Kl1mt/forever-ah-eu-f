@@ -7,7 +7,7 @@
 #   bash deploy/restore.sh live DUMP     # replaces the live database `fah` (asks first)
 #
 # DUMP is a file name in data/backups/db/ (fah-YYYYMMDDTHHMMSSZ.dump) or `latest`
-# (default for `test`). The hourly files in data/backups/hourly/ are loaded too.
+# (default for `test`). The day files in data/backups/hourly/ and daily/ are loaded too.
 # Nothing is copied off the VPS or deleted except the database being replaced.
 set -euo pipefail
 

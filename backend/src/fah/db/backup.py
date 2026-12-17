@@ -3,18 +3,23 @@
 The daily `backup` job writes into `data/backups/`:
 
 - `db/fah-<UTC stamp>.dump`: `pg_dump` custom format (zstd) of everything except the
-  rows of `book_level` (replaced hourly) and `sku_hour` (below). Rotated: the 7 newest
-  plus the newest of each of the 4 ISO weeks before them (`rotate`).
+  rows of `book_level` (replaced hourly), `sku_hour` and `sku_day` (below). Rotated: the
+  7 newest plus the newest of each of the 4 ISO weeks before them (`rotate`).
 - `db/fah-<UTC stamp>.json`: row counts of the key tables, taken in the same database
   snapshot as the dump and the hourly files, so a restore can be checked exactly.
 - `hourly/sku_hour-<UTC day>.csv.zst`: one file per UTC day of `sku_hour` (CSV with a
   header, zstd). A finished day is written once and re-written while it is among the
   last `REEXPORT_DAYS` days; the current day is `...<day>.part.csv.zst`, replaced each
-  run. A file is deleted only when its day is older than the hourly retention plus a
-  month (the partition is certainly dropped by then), never because the table is empty.
+  run. A file is deleted only when its day is older than the hourly retention plus
+  `HOURLY_FILES_EXTRA_DAYS` and older than every `sku_hour` partition still in the
+  database, never because the table is empty.
+- `daily/sku_day-<realm day>.csv.zst`: one file per realm day of `sku_day`, written and
+  re-written by the same rules (the current realm day is the `.part` file), never
+  deleted (`sku_day` is kept forever). Out of the dump so that the dump stays small:
+  `sku_day` grows by about 100,000 rows a day.
 
 Restore (`restore`): create the target database, `pg_restore` the dump, load every
-hourly file, compare the row counts with the dump's side file.
+hourly and daily file, compare the row counts with the dump's side file.
 """
 
 from __future__ import annotations
@@ -47,8 +52,12 @@ REEXPORT_DAYS = 3
 RETRY_AFTER = timedelta(hours=1)
 ZSTD_LEVEL = 6
 # Data left out of the dump: book_level is the latest book only (rebuilt by the next
-# snapshot), sku_hour rows go to the per-day files. Their table definitions stay in.
-EXCLUDE_DATA = ("book_level", "sku_hour*")
+# snapshot), sku_hour and sku_day rows go to the per-day files. Definitions stay in.
+EXCLUDE_DATA = ("book_level", "sku_hour*", "sku_day")
+# Hourly files are kept this long past the retention: the longest sku_hour partition
+# (a week piece, spec 02 section 7) plus a day.
+HOURLY_FILES_EXTRA_DAYS = 8
+REALM_TZ = "Europe/Paris"
 KEY_TABLES = (
     "snapshot",
     "sku_hour",
@@ -71,7 +80,9 @@ KEY_TABLES = (
     "schema_migrations",
 )
 _DUMP_RE = re.compile(r"^fah-(\d{8}T\d{6}Z)\.dump$")
-_HOURLY_RE = re.compile(r"^sku_hour-(\d{4}-\d{2}-\d{2})(\.part)?\.csv\.zst$")
+_FILE_RE = re.compile(r"^(sku_hour|sku_day)-(\d{4}-\d{2}-\d{2})(\.part)?\.csv\.zst$")
+# (table, folder): the tables written as one file per day
+DAY_TABLES = (("sku_hour", "hourly"), ("sku_day", "daily"))
 
 
 class BackupError(RuntimeError):
@@ -109,6 +120,52 @@ class HourlyPlan:
     delete: list[str]  # file names
 
 
+def hourly_drop_before(today: date, retention_days: int, oldest_partition: date | None) -> date:
+    """Hourly files of days before this are deleted: past the retention plus
+    `HOURLY_FILES_EXTRA_DAYS`, and before the oldest partition still in the database
+    (a monthly partition made before week pieces holds up to a month more)."""
+    cut = today - timedelta(days=retention_days + HOURLY_FILES_EXTRA_DAYS)
+    return cut if oldest_partition is None else min(cut, oldest_partition)
+
+
+def day_plan(
+    table: str,
+    data_days: list[date],
+    files: list[str],
+    today: date,
+    drop_before: date | None,
+    *,
+    rewrite_from: date | None = None,
+) -> HourlyPlan:
+    """Which day files of `table` to write and delete. `data_days`: days that may hold
+    rows; `files`: names in the folder; `today`: the current (partial) day;
+    `drop_before`: files of earlier days are deleted (None: never)."""
+    full: set[date] = set()
+    part: set[date] = set()
+    ours: list[tuple[str, date, bool]] = []
+    for f in sorted(files):
+        m = _FILE_RE.match(f)
+        if m and m.group(1) == table:
+            d = date.fromisoformat(m.group(2))
+            ours.append((f, d, bool(m.group(3))))
+            (part if m.group(3) else full).add(d)
+    lowest = drop_before or date.min
+    fresh_from = today - timedelta(days=REEXPORT_DAYS)
+    if rewrite_from is not None:
+        fresh_from = min(fresh_from, rewrite_from)
+    write_full = sorted(
+        d for d in set(data_days) if lowest <= d < today and (d not in full or d >= fresh_from)
+    )
+    write_part = today if today in data_days else None
+    delete = []
+    for f, d, is_part in ours:
+        if d < lowest:
+            delete.append(f)
+        elif is_part and (d != today or d in write_full):
+            delete.append(f)  # a finished day's partial file
+    return HourlyPlan(write_full, write_part, delete)
+
+
 def hourly_plan(
     data_days: list[date],
     files: list[str],
@@ -116,34 +173,17 @@ def hourly_plan(
     retention_days: int,
     *,
     rewrite_from: date | None = None,
+    oldest_partition: date | None = None,
 ) -> HourlyPlan:
-    """Which day files to write and delete. `data_days`: UTC days that may hold
-    `sku_hour` rows; `files`: names in the hourly folder; `today`: the UTC day."""
-    full: set[date] = set()
-    part: set[date] = set()
-    for f in files:
-        m = _HOURLY_RE.match(f)
-        if m:
-            (part if m.group(2) else full).add(date.fromisoformat(m.group(1)))
-    drop_before = today - timedelta(days=retention_days + 31)
-    fresh_from = today - timedelta(days=REEXPORT_DAYS)
-    if rewrite_from is not None:
-        fresh_from = min(fresh_from, rewrite_from)
-    write_full = sorted(
-        d for d in set(data_days) if drop_before <= d < today and (d not in full or d >= fresh_from)
+    """`day_plan` of `sku_hour` (UTC days)."""
+    return day_plan(
+        "sku_hour",
+        data_days,
+        files,
+        today,
+        hourly_drop_before(today, retention_days, oldest_partition),
+        rewrite_from=rewrite_from,
     )
-    write_part = today if today in data_days else None
-    delete = []
-    for f in sorted(files):
-        m = _HOURLY_RE.match(f)
-        if not m:
-            continue
-        d = date.fromisoformat(m.group(1))
-        if d < drop_before:
-            delete.append(f)
-        elif m.group(2) and (d != today or d in write_full):
-            delete.append(f)  # a finished day's partial file
-    return HourlyPlan(write_full, write_part, delete)
 
 
 def stamp_name(at: datetime) -> str:
@@ -222,25 +262,42 @@ def row_counts(conn: psycopg.Connection) -> dict[str, int]:
     return out
 
 
-def _data_days(conn: psycopg.Connection) -> list[date]:
-    """UTC days of processed snapshots inside the existing sku_hour partitions."""
+def _hourly_days(conn: psycopg.Connection) -> tuple[list[date], date | None]:
+    """UTC days of processed snapshots inside the existing sku_hour partitions, and the
+    first UTC day of the oldest partition."""
     from fah.analytics.rollup import partition_bounds
 
     bounds = partition_bounds(conn)
     if not bounds:
-        return []
+        return [], None
     lo = min(b[1] for b in bounds)
     rows = conn.execute(
         "SELECT DISTINCT (ts AT TIME ZONE 'UTC')::date FROM snapshot WHERE ts >= %s", (lo,)
     ).fetchall()
+    return sorted(r[0] for r in rows), lo.astimezone(UTC).date()
+
+
+def _realm_days(conn: psycopg.Connection) -> list[date]:
+    """Realm days of all snapshots: the days `sku_day` can hold."""
+    rows = conn.execute(
+        "SELECT DISTINCT (ts AT TIME ZONE %s)::date FROM snapshot", (REALM_TZ,)
+    ).fetchall()
     return sorted(r[0] for r in rows)
 
 
-def _export_day(conn: psycopg.Connection, day: date, path: Path) -> int:
-    lo = datetime.combine(day, time(0), UTC)
-    query = sql.SQL(
-        "COPY (SELECT * FROM sku_hour WHERE ts >= {} AND ts < {}) TO STDOUT (FORMAT csv, HEADER)"
-    ).format(sql.Literal(lo), sql.Literal(lo + timedelta(days=1)))
+def _export_day(conn: psycopg.Connection, table: str, day: date, path: Path) -> int:
+    if table == "sku_hour":
+        lo = datetime.combine(day, time(0), UTC)
+        query = sql.SQL(
+            "COPY (SELECT * FROM sku_hour WHERE ts >= {} AND ts < {})"
+            " TO STDOUT (FORMAT csv, HEADER)"
+        ).format(sql.Literal(lo), sql.Literal(lo + timedelta(days=1)))
+    else:  # sku_day, through its (house_id, day) index
+        query = sql.SQL(
+            "COPY (SELECT * FROM sku_day WHERE house_id IN"
+            " (SELECT DISTINCT house_id FROM snapshot) AND day = {})"
+            " TO STDOUT (FORMAT csv, HEADER)"
+        ).format(sql.Literal(day))
     tmp = path.with_name(path.name + ".tmp")
     n = 0
     with open(tmp, "wb") as fh:
@@ -256,6 +313,18 @@ def _export_day(conn: psycopg.Connection, day: date, path: Path) -> int:
     return max(n - 1, 0)
 
 
+def _write_days(
+    conn: psycopg.Connection, table: str, folder: Path, plan: HourlyPlan
+) -> dict[str, int]:
+    written: dict[str, int] = {}
+    for d in plan.write_full:
+        written[d.isoformat()] = _export_day(conn, table, d, folder / f"{table}-{d}.csv.zst")
+    if plan.write_part is not None:
+        d = plan.write_part
+        written[f"{d} (part)"] = _export_day(conn, table, d, folder / f"{table}-{d}.part.csv.zst")
+    return written
+
+
 def run_backup(
     conn: psycopg.Connection,
     settings: Settings,
@@ -266,16 +335,16 @@ def run_backup(
     """The daily `backup` job (logged to `job_run`)."""
     now = now or datetime.now(UTC)
     root = backup_root(settings)
-    db_dir, hourly_dir = root / "db", root / "hourly"
-    db_dir.mkdir(parents=True, exist_ok=True)
-    hourly_dir.mkdir(parents=True, exist_ok=True)
+    db_dir, hourly_dir, daily_dir = root / "db", root / "hourly", root / "daily"
+    for folder in (db_dir, hourly_dir, daily_dir):
+        folder.mkdir(parents=True, exist_ok=True)
     pg_dump = _tool("pg_dump")
     url = settings.database_url.get()
     with job(conn, "backup") as jr:
         name = stamp_name(now)
         dump = db_dir / f"{name}.dump"
         tmp = db_dir / f"{name}.dump.tmp"
-        # One snapshot for the dump, the counts and the hourly files.
+        # One snapshot for the dump, the counts and the day files.
         with psycopg.connect(url, autocommit=True) as snap:
             snap.execute("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             snap_id = str(snap.execute("SELECT pg_export_snapshot()").fetchone()[0])  # type: ignore[index]
@@ -288,28 +357,35 @@ def run_backup(
                 raise
             tmp.replace(dump)
             counts = row_counts(snap)
+            hour_days, oldest = _hourly_days(snap)
             plan = hourly_plan(
-                _data_days(snap),
+                hour_days,
                 [p.name for p in hourly_dir.iterdir()],
                 now.astimezone(UTC).date(),
                 settings.hourly_retention_days,
                 rewrite_from=rewrite_from,
+                oldest_partition=oldest,
             )
-            written: dict[str, int] = {}
-            for d in plan.write_full:
-                written[d.isoformat()] = _export_day(
-                    snap, d, hourly_dir / f"sku_hour-{d.isoformat()}.csv.zst"
-                )
-            if plan.write_part is not None:
-                d = plan.write_part
-                written[f"{d.isoformat()} (part)"] = _export_day(
-                    snap, d, hourly_dir / f"sku_hour-{d.isoformat()}.part.csv.zst"
-                )
+            realm_today = snap.execute(
+                "SELECT (%s::timestamptz AT TIME ZONE %s)::date", (now, REALM_TZ)
+            ).fetchone()[0]  # type: ignore[index]
+            day_plan_ = day_plan(
+                "sku_day",
+                _realm_days(snap),
+                [p.name for p in daily_dir.iterdir()],
+                realm_today,
+                None,
+                rewrite_from=rewrite_from,
+            )
+            written = _write_days(snap, "sku_hour", hourly_dir, plan)
+            written_daily = _write_days(snap, "sku_day", daily_dir, day_plan_)
             snap.execute("COMMIT")
         side = {"created_at": now.isoformat(), "counts": counts, "excluded_data": EXCLUDE_DATA}
         (db_dir / f"{name}.json").write_bytes(orjson.dumps(side, option=orjson.OPT_INDENT_2))
         for f in plan.delete:
             (hourly_dir / f).unlink(missing_ok=True)
+        for f in day_plan_.delete:
+            (daily_dir / f).unlink(missing_ok=True)
         stamps = [s for p in db_dir.iterdir() if (s := parse_stamp(p.name))]
         keep = rotate(stamps)
         removed = []
@@ -323,6 +399,7 @@ def run_backup(
             "counts": counts,
             "hourly_written": written,
             "hourly_deleted": plan.delete,
+            "daily_written": written_daily,
             "dumps_removed": removed,
             "dumps_kept": len(keep),
             "backups_bytes": sum(p.stat().st_size for p in root.rglob("*") if p.is_file()),
@@ -342,30 +419,32 @@ def latest_dump(settings: Settings) -> Path:
     return dumps[-1]
 
 
-def hourly_files(folder: Path) -> list[Path]:
-    """One file per day: the full file where there is one, else the partial one."""
+def day_files(folder: Path, table: str = "sku_hour") -> list[Path]:
+    """One file per day of `table`: the full file where there is one, else the partial
+    one."""
     best: dict[str, Path] = {}
-    for p in sorted(folder.glob("sku_hour-*.csv.zst")):
-        m = _HOURLY_RE.match(p.name)
-        if m and (m.group(1) not in best or not m.group(2)):
-            best[m.group(1)] = p
+    for p in sorted(folder.glob(f"{table}-*.csv.zst")):
+        m = _FILE_RE.match(p.name)
+        if m and m.group(1) == table and (m.group(2) not in best or not m.group(3)):
+            best[m.group(2)] = p
     return [best[d] for d in sorted(best)]
 
 
-def _load_day(conn: psycopg.Connection, path: Path) -> int:
+def _load_day(conn: psycopg.Connection, table: str, path: Path) -> int:
     with open(path, "rb") as fh:
         reader = io.BufferedReader(zstandard.ZstdDecompressor().stream_reader(fh))
         header = reader.readline().decode().strip()
         if not header:
             return 0
-        day = date.fromisoformat(_HOURLY_RE.match(path.name).group(1))  # type: ignore[union-attr]
-        conn.execute(
-            "SELECT ensure_sku_hour_partition(%s)", (datetime.combine(day, time(12), UTC),)
-        )
+        day = date.fromisoformat(_FILE_RE.match(path.name).group(2))  # type: ignore[union-attr]
+        if table == "sku_hour":
+            conn.execute(
+                "SELECT ensure_sku_hour_partition(%s)", (datetime.combine(day, time(12), UTC),)
+            )
         cols = sql.SQL(", ").join(sql.Identifier(c) for c in header.split(","))
         n = 0
         with conn.cursor().copy(
-            sql.SQL("COPY sku_hour ({}) FROM STDIN (FORMAT csv)").format(cols)
+            sql.SQL("COPY {} ({}) FROM STDIN (FORMAT csv)").format(sql.Identifier(table), cols)
         ) as copy:
             while chunk := reader.read(1 << 20):
                 copy.write(chunk)
@@ -378,7 +457,7 @@ def restore(
     dump: Path,
     into: str,
     *,
-    hourly_dir: Path | None = None,
+    backups_dir: Path | None = None,
     replace: bool = False,
     apply_migrations: bool = False,
 ) -> dict[str, Any]:
@@ -410,11 +489,13 @@ def restore(
         ],
         pg_env(target_url),
     )
-    loaded: dict[str, int] = {}
-    folder = hourly_dir if hourly_dir is not None else backup_root(settings) / "hourly"
+    loaded: dict[str, dict[str, int]] = {"sku_hour": {}, "sku_day": {}}
+    base = backups_dir if backups_dir is not None else backup_root(settings)
     with psycopg.connect(target_url, autocommit=True) as conn:
-        for path in hourly_files(folder) if folder.is_dir() else []:
-            loaded[path.name] = _load_day(conn, path)
+        for table, sub in DAY_TABLES:
+            folder = base / sub
+            for path in day_files(folder, table) if folder.is_dir() else []:
+                loaded[table][path.name] = _load_day(conn, table, path)
         conn.execute("ANALYZE")
         counts = row_counts(conn)
         # The upgrade test (P13 task 7): this code's migrations on a copy of production.
@@ -431,8 +512,10 @@ def restore(
         "dump": str(dump),
         "into": into,
         "seconds": round((datetime.now(UTC) - started).total_seconds(), 1),
-        "hourly_files": len(loaded),
-        "hourly_rows": sum(loaded.values()),
+        "hourly_files": len(loaded["sku_hour"]),
+        "hourly_rows": sum(loaded["sku_hour"].values()),
+        "daily_files": len(loaded["sku_day"]),
+        "daily_rows": sum(loaded["sku_day"].values()),
         "counts": check,
         "migrated": migrated,
         "ok": bool(expected) and all(v["expected"] == v["restored"] for v in check.values()),

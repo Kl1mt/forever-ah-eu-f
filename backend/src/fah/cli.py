@@ -120,13 +120,13 @@ def _cmd_restore(args: argparse.Namespace) -> int:
     settings = load_settings()
     try:
         dump = latest_dump(settings) if args.dump == "latest" else Path(args.dump)
-        hourly = Path(args.hourly_dir) if args.hourly_dir else None
+        backups = Path(args.backups_dir) if args.backups_dir else None
         print(f"restoring {dump} into database {args.into} ...", flush=True)
         result = restore(
             settings,
             dump,
             args.into,
-            hourly_dir=hourly,
+            backups_dir=backups,
             replace=args.replace,
             apply_migrations=args.migrate,
         )
@@ -143,6 +143,7 @@ def _cmd_restore(args: argparse.Namespace) -> int:
         print(f"{table:<20} {exp:>12} {got:>12}{mark}")
     print(
         f"{result['hourly_files']} hourly files, {result['hourly_rows']:,} sku_hour rows,"
+        f" {result['daily_files']} daily files, {result['daily_rows']:,} sku_day rows,"
         f" {result['seconds']} s"
     )
     print("restore OK: every count matches" if result["ok"] else "restore check FAILED")
@@ -672,14 +673,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=_cmd_maintenance)
 
     p = sub.add_parser("backup", help="write a backup now (dump and hourly files, spec 10 s4)")
-    p.add_argument("--rewrite-from", help="also rewrite the hourly files from this UTC day")
+    p.add_argument("--rewrite-from", help="also rewrite the day files from this day")
     p.set_defaults(func=_cmd_backup)
 
     p = sub.add_parser("restore", help="restore a backup into a database and check counts")
     p.add_argument("dump", nargs="?", default="latest", help="dump file, or latest")
     p.add_argument("--into", required=True, help="target database (created)")
     p.add_argument("--replace", action="store_true", help="drop the target first if it exists")
-    p.add_argument("--hourly-dir", help="hourly files (default data/backups/hourly)")
+    p.add_argument("--backups-dir", help="folder with hourly/ and daily/ (default data/backups)")
     p.add_argument("--migrate", action="store_true", help="then apply pending migrations")
     p.add_argument("--drop-after", action="store_true", help="drop the target after the check")
     p.set_defaults(func=_cmd_restore)

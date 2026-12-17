@@ -131,23 +131,28 @@ As built in P13 (`fah.db.backup`; job `backup` in the worker right after the dai
 maintenance; retried an hour after a failure, never every cycle):
 
 - `data/backups/db/fah-<UTC stamp>.dump`: `pg_dump --format=custom --compress=zstd:3`
-  of everything except the rows of `book_level` and of `sku_hour` (their definitions
-  and every partition stay in). Kept: the 7 newest (one per UTC day), then the newest
+  of everything except the rows of `book_level`, `sku_hour` and `sku_day` (their
+  definitions and every partition stay in). Kept: the 7 newest (one per UTC day), then the newest
   of each of the 4 ISO weeks before them. Count-based, so a pause in backups never
   deletes the old ones.
 - `data/backups/db/fah-<UTC stamp>.json`: row counts of the key tables, taken in the
-  same exported snapshot (`pg_export_snapshot`) as the dump and the hourly files.
+  same exported snapshot (`pg_export_snapshot`) as the dump and the day files.
 - `data/backups/hourly/sku_hour-<UTC day>.csv.zst`: `sku_hour` per UTC day (CSV with a
   header, zstd 6), so an off-site pull copies about one new file a day. A finished day
   is written once and again while it is among the last 3 days (`fah backup
   --rewrite-from DAY` after a replay of older days); the current day is
   `<day>.part.csv.zst`, replaced each run. A file is deleted only when its day is older
-  than `HOURLY_RETENTION_DAYS` plus 31 days, never because the table is empty.
+  than `HOURLY_RETENTION_DAYS` plus 8 days (a week piece and a day) and older than the
+  oldest `sku_hour` partition still in the database, never because the table is empty.
+- `data/backups/daily/sku_day-<realm day>.csv.zst`: `sku_day` per realm day, written by
+  the same rules, never deleted. Out of the dump because `sku_day` grows by about
+  100,000 rows a day and is kept forever: in the dump each of the eleven copies would
+  carry all of it; as day files each day is written once (P13 session 2).
 - The book is not backed up (the next snapshot rebuilds it), nor `data/state` (lost
   state costs one transition its flows), `data/icons` and the residual cache (refetched
   and recomputed). The raw archive is optional off-site (about 70 MB a day).
 - `fah restore DUMP|latest --into NAME [--replace] [--migrate] [--drop-after]` creates
-  the database, `pg_restore`s the dump, loads every hourly file and compares the counts
+  the database, `pg_restore`s the dump, loads every hourly and daily file and compares the counts
   with the side file (`restore OK` or `restore check FAILED`); `--migrate` then applies
   this code's pending migrations to the copy (the upgrade test).
   `deploy/restore.sh test` does that into `fah_restore` and drops it;
