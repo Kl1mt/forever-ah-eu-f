@@ -502,7 +502,7 @@ what the next session must know, open problems.
     | Login limit | escalating lockout (`auth.LOCKOUT_STEPS`) + Caddy 10 a minute per address + body limits |
     | Forced password change holds through the API | `require_session` refuses every path but the password ones (`test_onboarding.py`); P12 page check |
     | No port open but 80 and 443 (public mode), nothing else on a public address | compose: only Caddy publishes. **VPS:** `ufw status`, `ss -tlnp` |
-    | SSH by key only, Tailscale key expiry off | **user confirms** |
+    | SSH by key only, Tailscale key expiry off | **found password login on** (2026-12-17): being switched off, see below; key expiry: user confirms |
     | Dependencies pinned, audits clean or explained | `uv.lock`, `package-lock.json`; images pinned (task 7); orjson explained above |
     | Outbound hosts | code: Blizzard, Wowhead, Discord, GitHub (dev data); **VPS:** not measured (no egress filter) |
 
@@ -531,9 +531,19 @@ what the next session must know, open problems.
     day (1.6 GB at 78 days, not 3.4) and the projection is about 2 GB better than in
     "Data collection". `sku_day`: 101,140 rows for 12-15 (partial), 112,964 for 12-16,
     112,849 for 12-17, so about 113,000 a day.
-  - **Still waiting for the user** (commands in PR 39): the security evidence commands,
-    the SSH and Tailscale key-expiry confirmation, `grep RETENTION deploy/.env` (70 and
-    14) and `cat /etc/docker/daemon.json`, and the Performance card a day later.
+  - **VPS security evidence (user, 2026-12-17 evening):** `ufw` default deny, allowed in
+    only on `tailscale0` and 80,443/tcp (v4 and v6); `ss -tlnp` on public addresses:
+    docker-proxy 80 and 443 (Caddy), `sshd` 22 on `0.0.0.0` and `[::]` (dropped by `ufw`
+    except on `tailscale0`), tailscaled on its own addresses only; `deploy/.env` `600
+    root`; 0 secret-looking lines in 24 h of logs and in `docker history` of
+    `fah-backend` and `fah-caddy`; `.env` has 70 and 14; `daemon.json` has the 1 GB cap;
+    `PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1)`. **Open: SSH had
+    `PasswordAuthentication yes` and `PermitRootLogin yes`** (nothing ever turned them
+    off; `bootstrap.sh` does not touch `sshd_config`). Reachable only over Tailscale, but
+    the checklist says keys only: the user was given the switch to `no` and
+    `prohibit-password` after a key-only login test (operations.md section 9).
+  - **Still waiting for the user:** the SSH change confirmed, Tailscale key expiry off for
+    the server, and the Performance card a day after the deploy.
   - **P17 list from P13:** `sku_day` thinning or a bigger disk; the retention proof on
     the VPS (after about 2027-03-12); worker memory after the Monday recompute; orjson
     upgrade; a page check of the System page's Performance card (P14 restyles it).

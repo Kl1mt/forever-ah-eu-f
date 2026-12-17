@@ -232,3 +232,15 @@ grep -E '^(PasswordAuthentication|PermitRootLogin|KbdInteractiveAuthentication)'
 $DC logs --since 24h 2>&1 | grep -iE 'secret|password|webhook|authorization' | head
 docker history --no-trunc fah-backend | grep -iE 'secret|password' ; docker history --no-trunc fah-caddy | grep -iE 'secret|password'
 ```
+
+SSH must accept keys only (`PasswordAuthentication no`, `PermitRootLogin
+prohibit-password`). To switch it, first check from your computer that a key logs in
+without a password (`ssh -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no
+root@fah true`), then, keeping that session open:
+
+```bash
+sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/; s/^PermitRootLogin yes/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config && sshd -t && systemctl reload ssh
+```
+
+and test a key login from a second terminal before closing the first. The VPS
+provider's web console is the way back in if it fails.
