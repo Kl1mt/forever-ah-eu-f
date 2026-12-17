@@ -1,0 +1,41 @@
+# Inventory and logging trades
+
+Your goods, your profit, and when to sell.
+
+## Logging a trade {#log}
+
+The tool cannot see your trades: log them, or the positions and profit are wrong. "Log
+trade" (on this page and the Item page) takes the item, the type, the house, the quantity
+and the price (each or in total). The cut is computed when left empty; the time is now when
+left empty. Types:
+
+- **Buy**, **Sale**, **Vendor sale**;
+- **Craft** (the product of a craft), **Lost deposit** (a listing that expired);
+- **Move** (units carried to another house, at their cost), **Adjustment** (a correction).
+
+"I bought this" and "I crafted this" on a plan, and "Sold" on a sell advice, fill the form
+for you. Trades can also be imported from a CSV file (checked first, then saved) and
+exported.
+
+## Positions and profit
+
+A position is what you hold of one item on one house: the quantity, the average cost and
+the cost basis. Sales take the oldest units first. Realized profit is what a sale brought
+after the [cut](/help/glossary#cut), minus what those units cost, minus lost deposits.
+Net worth is the gold you entered plus what your goods would bring if sold now; enter your
+gold once, then buys and sales move it.
+
+## Sell advice {#advice}
+
+For each position the tool compares four options and advises the one worth most:
+
+- **Sell now**: just under today's lowest listing.
+- **List at fair value**: the [fair value](/help/glossary#fair-value) adjusted for the
+  trend, when that is above the "sell now" price.
+- **Wait for the peak**: a cautious forecast price (the low quarter of the forecast band)
+  at a later time.
+- **Vendor it**: no cut, no waiting.
+
+When the price is falling by more than {{advisor_falling_slope}} a day, it advises selling
+now unless another option is worth more than {{advisor_falling_margin}} times as much. The
+cards below compare past advice with what your sales brought.

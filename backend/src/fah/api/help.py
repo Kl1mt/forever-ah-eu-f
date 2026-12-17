@@ -14,11 +14,13 @@ import orjson
 from fastapi import Query, Request
 from fastapi.responses import Response
 
-from fah.alerts import engine
+from fah.alerts import channels, engine, rules
 from fah.analytics import seasonality, stats
 from fah.api.common import JSON, ApiError
 from fah.api.routes import Conn, admin, private, user_id
-from fah.strategy import allocator, crafting, fees, planner
+from fah.api.usersettings import MAX_BRIEFINGS
+from fah.pipeline.lifecycle import DEFAULT_PARAMS
+from fah.strategy import advisor, allocator, crafting, fees, planner
 from fah.strategy.generate import SALES_WINDOW_DAYS
 from fah.strategy.settings import PROFILES, StrategySettings
 
@@ -99,6 +101,19 @@ def code_values() -> dict[str, str]:
         # crafting (spec 08)
         "craft_ah_risk": pct(crafting.AH_RISK),
         "craft_max_depth": num(crafting.MAX_DEPTH),
+        # sales inference (spec 04 section 1)
+        "price_guard": num(DEFAULT_PARAMS.price_guard_bp / 10000),
+        # sell advice (spec 09 section 3)
+        "advisor_falling_slope": pct(-advisor.FALLING_SLOPE),
+        "advisor_falling_margin": num(advisor.FALLING_MARGIN),
+        # alerts (spec 09 section 4)
+        "stale_minutes": num(rules.STALE_MINUTES),
+        "disk_pct": f"{rules.DISK_PCT:g}%",
+        "job_fails": num(rules.JOB_FAILS),
+        "digest_items": num(channels.DIGEST_ITEMS),
+        "max_briefings": num(MAX_BRIEFINGS),
+        "opp_alert_profit": gold_words(rules.DEFAULT_OPP_PROFIT),
+        "opp_alert_confidence": num(rules.DEFAULT_OPP_CONFIDENCE),
         # problem reports
         "feedback_per_hour": num(FEEDBACK_PER_HOUR),
     }

@@ -1,0 +1,34 @@
+# Crafting
+
+Which recipes make money, and how many to craft.
+
+## The recipe table
+
+Each recipe with its profession, the cost of one craft, what the product sells for, the
+profit per craft, the number of crafts worth making, the total profit and the product's
+estimated sales per day. Filter by profession, sales per day and name; "I can craft" keeps
+the recipes your characters know (from [Settings](/settings)), and "Profitable only" hides
+the rest.
+
+**Prices from**: *fair value* prices the product at its [fair value](/help/glossary#fair-value)
+(needs {{fv_min_days}} days of history); *today's lowest* prices it just under today's
+lowest listing, which works from the first day but follows every swing.
+
+## Where reagents come from
+
+Each reagent is bought from the cheapest single source: the auction house, a vendor, or
+crafting it yourself. Crafting it yourself is only considered when "Craft reagents myself
+when that is cheaper" is on and you have the profession, up to {{craft_max_depth}} levels
+deep. The conservative cost adds {{craft_ah_risk}} to the part bought on the auction house,
+because cheap units may be gone. "My cooldowns are up" also lets you craft reagents whose
+recipe has a cooldown (Mooncloth, transmutes), as many as the cooldown allows; while it is
+off, those reagents are bought. Recipes with a cooldown are marked, with the profit per
+cooldown.
+
+## A recipe's page
+
+The product (list price, fair value, tier, sales, the listings ahead of you, listing length,
+chance to sell), the profit per craft and for the best quantity, the reagent table (per
+craft, needed, source, unit cost, limit, make or buy), the cost curve as the cheap
+reagents run out, and a shopping list to copy. "I crafted this" logs the craft in your
+[inventory](/help/inventory).

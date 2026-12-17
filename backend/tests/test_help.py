@@ -20,6 +20,7 @@ from tests.test_onboarding import BOB_PW, _client, app_db  # noqa: F401 (fixture
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "src"
 HELP_DIR = FRONTEND / "help"
 PLACEHOLDER = re.compile(r"\{\{\s*([a-z0-9_]+)\s*\}\}")
+APP = "app_"  # the web app's own values (`APP_VALUES` in frontend/src/lib/help.ts)
 HOUSE_KEYS = re.compile(r"^(cut|deposit_mult|house)_\d+$")
 
 
@@ -69,7 +70,7 @@ def test_every_placeholder_is_served() -> None:
     missing = []
     for f in _articles():
         for key in PLACEHOLDER.findall(f.read_text("utf8")):
-            if key not in served and not HOUSE_KEYS.match(key):
+            if key not in served and not HOUSE_KEYS.match(key) and not key.startswith(APP):
                 missing.append(f"{f.name}: {key}")
     assert missing == []
 
@@ -100,7 +101,7 @@ def test_help_values_endpoint(app_db: tuple[Any, psycopg.Connection]) -> None:  
     assert v["house_114"] == "Horde"
     for f in _articles():
         for key in PLACEHOLDER.findall(f.read_text("utf8")):
-            assert key in v, f"{f.name}: {key}"
+            assert key in v or key.startswith(APP), f"{f.name}: {key}"
 
 
 @pytest.mark.db

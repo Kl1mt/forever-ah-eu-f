@@ -107,7 +107,10 @@ export const REGIME_HELP: Record<Regime, string> = {
   rising: 'Rising: the 7-day trend is above +2% a day',
 }
 
-/** z text with a word: cheap under -1.5, expensive over 1.5. */
+/** |z| from which the app calls a price cheap or expensive. */
+export const Z_WORD = 1.5
+
+/** z text with a word: cheap at -Z_WORD or below, expensive at +Z_WORD or above. */
 export function zWord(z: number): string {
-  return z <= -1.5 ? 'cheap' : z >= 1.5 ? 'expensive' : 'normal'
+  return z <= -Z_WORD ? 'cheap' : z >= Z_WORD ? 'expensive' : 'normal'
 }

@@ -2,10 +2,12 @@
 // whose numbers are `{{key}}` placeholders, filled from GET /api/help/values (the code's
 // constants) or from APP_VALUES below (the web app's own constants).
 import { FRESH_MINUTES } from '@/components/SnapshotAge'
+import { Z_WORD } from '@/lib/analytics'
 
 /** Values the web app itself owns; their keys start with `app_`. */
 export const APP_VALUES: Record<string, string> = {
   app_fresh_minutes: String(FRESH_MINUTES),
+  app_z_word: String(Z_WORD),
 }
 
 export interface Heading {

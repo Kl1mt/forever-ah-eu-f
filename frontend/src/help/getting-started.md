@@ -1,0 +1,66 @@
+# Getting started
+
+Set the tool up in a few minutes and know where to look first.
+
+## What the tool does
+
+It reads the auction houses of the realm from Blizzard's data once an hour, keeps the
+price history, estimates what sells, and suggests what to buy, craft and sell, and when.
+It only reads and advises: you do every trade yourself in the game.
+
+Every suggestion is a limit order: *buy up to N at or below X, list at Y for D hours*. The
+[Dashboard](/help/dashboard#reading-a-plan) article walks through one with real numbers;
+[how recommendations work](/help/how-recommendations-work) says how the numbers are made.
+
+## The setup steps {#steps}
+
+The setup wizard asks for these once; you can [open it again](/welcome) at any time, and
+change every value later in [Settings](/settings).
+
+1. **Home auction house and time zone.** The house you trade on: {{house_111}},
+   {{house_114}} or {{house_117}}. Lists and the daily plan use it. Times are shown in your
+   time zone.
+2. **Budget and risk profile.** The budget is the gold you are willing to tie up in
+   trades; the daily plan never spends more, and one item never takes more than your
+   profile's share of it. Leave it empty while you do not want a limit. The profile sets
+   which items are traded and the minimum return:
+   - *conservative*: tier {{tiers_conservative}}, at least {{roi_conservative}} return, at
+     most {{position_conservative}} of the budget in one item;
+   - *balanced*: tiers {{tiers_balanced}}, {{roi_balanced}}, {{position_balanced}};
+   - *aggressive*: tiers {{tiers_aggressive}}, {{roi_aggressive}},
+     {{position_aggressive}}.
+
+   Start with conservative and small amounts: the advice has not yet been tested on past
+   prices. The [tier](/help/glossary#tier) says how often an item sells.
+3. **Characters and professions.** Each character with its house and professions. The
+   Crafting page and the daily plan use the best skill you have in each profession, and
+   cross-house trades need a character on both houses.
+4. **Gold and messages** (optional). The gold you have now, the time the daily plan
+   message arrives, and whether your alerts go to the shared Discord channel.
+
+## Your first day {#first-day}
+
+The Dashboard lists the steps still open, and three first actions:
+
+- **Read today's plan** on the [Dashboard](/help/dashboard): what to buy, craft and sell
+  today within your budget.
+- **Log your first trade** when you buy or sell something the tool suggested, so your
+  positions, profit and sell advice are right. See [Inventory](/help/inventory).
+- **Set your first alert**, for example when an item drops below a price. See
+  [Alerts](/help/alerts).
+
+## When the history is short {#history}
+
+The tool needs history before it trusts a number. In the first days you see prices, order
+books, vendor flips and crafting at today's prices; estimated sales and liquidity tiers
+follow after about {{tier_min_hours}} hours, fair value after {{fv_min_days}} days, daily
+price patterns after {{min_daily_days}} days and weekly ones after {{min_weekly_days}}
+days. The Dashboard's "Price history" card shows where the tool stands. Until then a
+number built on too little shows as "not enough history", and some lists stay empty.
+
+## Settings {#settings}
+
+[Settings](/settings) holds everything the wizard asked, plus sub-crafting (whether a
+recipe may use reagents you craft yourself), your password, and the alert settings
+(quiet hours, daily plan times, the digest, Discord). Each user has their own settings;
+nobody else sees them.
