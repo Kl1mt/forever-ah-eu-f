@@ -113,12 +113,16 @@ sku_latest(house_id SMALLINT, sku_id INT, kind TEXT, ts timestamptz, snapshot_id
   until the next snapshot.
 - `item` starts in P02 with `item_id, name, is_commodity, status, first_seen,
   fetched_at`; P03 adds the metadata columns. `status = 'pending'` is the metadata queue.
-- Partitions are named `sku_hour_YYYYMM` with UTC month bounds and are created by the SQL
-  function `ensure_sku_hour_partition(ts)`, which the pipeline also calls before insert.
+- Partitions are week pieces `sku_hour_YYYYMMDD` (P13, migration 0016): from the UTC
+  Monday of a week to the next Monday, both clipped to the UTC month, so a month starts a
+  new piece and a piece is one to seven days long. A month that already had a monthly
+  partition `sku_hour_YYYYMM` (made before 0016: December 2026 on the VPS) keeps it. The SQL
+  function `ensure_sku_hour_partition(ts)` creates the one holding `ts` and the pipeline
+  calls it before insert; `ensure_sku_hour_partitions(lo, hi)` covers a range (imports).
 - If an item ever appears in both streams of a house at the same `ts`, the second
   stream's `sku_hour` and `book_level` rows for it are skipped (`ON CONFLICT DO NOTHING`)
   and counted in the pipeline job's `conflicts`.
-- Monthly partitions of `sku_hour` are created a month ahead by the daily maintenance job.
+- The daily maintenance job creates the partitions of the coming eight days.
 - Lifecycle state (one row per live auction) is **not** in PostgreSQL. It is a Parquet
   file per stream under `data/state/` (spec 04). Reason: 800,000 rows change every hour.
 

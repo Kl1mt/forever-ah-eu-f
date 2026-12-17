@@ -58,11 +58,12 @@ def daily_due(conn: psycopg.Connection, now: datetime) -> bool:
 
 
 def ensure_partitions(conn: psycopg.Connection, now: datetime) -> list[str]:
-    nxt = (now.astimezone(UTC).replace(day=1) + timedelta(days=32)).replace(day=1)
-    return [
-        str(conn.execute("SELECT ensure_sku_hour_partition(%s)", (t,)).fetchone()[0])  # type: ignore[index]
-        for t in (now, nxt)
-    ]
+    """The `sku_hour` partitions of the coming eight days (week pieces, spec 02
+    section 7); the pipeline also creates its own when one is missing."""
+    rows = conn.execute(
+        "SELECT ensure_sku_hour_partitions(%s, %s)", (now, now + timedelta(days=8))
+    ).fetchall()
+    return [str(r[0]) for r in rows]
 
 
 def table_sizes(conn: psycopg.Connection) -> dict[str, int]:

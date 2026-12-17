@@ -74,18 +74,42 @@ def test_market_schema_and_partitions(db: psycopg.Connection) -> None:
             "WHERE i.inhparent = 'sku_hour'::regclass"
         )
     }
-    assert len(parts) == 2
-    name = db.execute("SELECT ensure_sku_hour_partition('2027-03-31 23:30+00')").fetchone()
-    assert name == ("sku_hour_202703",)
-    # idempotent, and bounds are UTC months
-    db.execute("SELECT ensure_sku_hour_partition('2027-03-01 00:00+00')")
+    # 0002 made the current and the next month; 0016 dropped the empty future one
+    assert len(parts) == 1
+    # week pieces (UTC Monday to Monday, clipped to the month), idempotent
+    name = db.execute("SELECT ensure_sku_hour_partition('2031-03-31 23:30+00')").fetchone()
+    assert name == ("sku_hour_20310331",)  # Monday 31 March, one day long
+    assert db.execute("SELECT ensure_sku_hour_partition('2031-03-31 00:00+00')").fetchone() == (
+        "sku_hour_20310331",
+    )
+    names = [
+        r[0]
+        for r in db.execute(
+            "SELECT ensure_sku_hour_partitions('2031-02-26 12:00+00', '2031-03-12 00:00+00')"
+        )
+    ]
+    # Wed 26 Feb: piece 24 Feb to 1 Mar; 1 Mar (Saturday) to Monday 3 Mar; then weeks
+    assert names == [
+        "sku_hour_20310224",
+        "sku_hour_20310301",
+        "sku_hour_20310303",
+        "sku_hour_20310310",
+    ]
     db.execute(
         "INSERT INTO sku_hour (house_id, sku_id, ts, snapshot_id, qty, n_auctions, n_bid_only,"
-        " qty_5pct, qty_10pct, qty_25pct) VALUES (111, 1, '2027-03-31 23:59:59+00', 1,"
-        " 0, 0, 0, 0, 0, 0)"
+        " qty_5pct, qty_10pct, qty_25pct) VALUES (111, 1, '2031-03-31 23:59:59+00', 1,"
+        " 0, 0, 0, 0, 0, 0), (111, 1, '2031-03-02 23:59:59+00', 1, 0, 0, 0, 0, 0, 0)"
     )
-    row = db.execute("SELECT tableoid::regclass::text FROM sku_hour").fetchone()
-    assert row == ("sku_hour_202703",)
+    rows = db.execute("SELECT tableoid::regclass::text FROM sku_hour ORDER BY ts").fetchall()
+    assert rows == [("sku_hour_20310301",), ("sku_hour_20310331",)]
+    # a month that already has a monthly partition (made before 0016) keeps it
+    db.execute(
+        "CREATE TABLE sku_hour_203205 PARTITION OF sku_hour"
+        " FOR VALUES FROM ('2032-05-01 00:00+00') TO ('2032-06-01 00:00+00')"
+    )
+    assert db.execute("SELECT ensure_sku_hour_partition('2032-05-17 10:00+00')").fetchone() == (
+        "sku_hour_203205",
+    )
     persistence = db.execute(
         "SELECT relpersistence FROM pg_class WHERE relname = 'book_level'"
     ).fetchone()

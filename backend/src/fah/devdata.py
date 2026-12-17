@@ -205,8 +205,10 @@ def import_dev(
             if frame.height == 0:
                 continue
             if name == "sku_hour":
-                for month in frame.select(pl.col("ts").dt.truncate("1mo").unique())["ts"]:
-                    conn.execute("SELECT ensure_sku_hour_partition(%s)", (month,))
+                conn.execute(
+                    "SELECT ensure_sku_hour_partitions(%s, %s)",
+                    (frame["ts"].min(), frame["ts"].max()),
+                )
             cols = sql.SQL(", ").join(sql.Identifier(c) for c in frame.columns)
             conflict = sql.SQL(" ON CONFLICT DO NOTHING") if name == "vendor_item" else sql.SQL("")
             with conn.cursor() as cur:

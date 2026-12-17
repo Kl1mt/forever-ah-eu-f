@@ -278,7 +278,7 @@ def test_month_boundary_without_a_partition(url: str, root: Path) -> None:
     jan = datetime(2027, 1, 31, 23, 3, 28, tzinfo=UTC)
     feb = jan + timedelta(hours=1)
     with psycopg.connect(url, autocommit=True) as c:
-        for name in ("sku_hour_202701", "sku_hour_202702"):
+        for name in ("sku_hour_202701", "sku_hour_202702", "sku_hour_20270125"):
             c.execute(f"DROP TABLE IF EXISTS {name}")
     client = Blizzard(jan)
     assert _cycle(url, client, root) == ["processed", "processed"]
@@ -289,7 +289,8 @@ def test_month_boundary_without_a_partition(url: str, root: Path) -> None:
             "SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid"
             " WHERE i.inhparent = 'sku_hour'::regclass ORDER BY 1"
         ).fetchall()
-        assert ("sku_hour_202701",) in parts and ("sku_hour_202702",) in parts
+        # week pieces: Monday 25 January to the month's end, then 1 to 8 February
+        assert ("sku_hour_20270125",) in parts and ("sku_hour_20270201",) in parts
         flows = c.execute("SELECT bool_and(flows_done) FROM snapshot WHERE ts = %s", (feb,))
         assert flows.fetchone() == (True,)
     _consistent(url, 4)

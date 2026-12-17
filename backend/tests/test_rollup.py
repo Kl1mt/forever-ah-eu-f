@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -86,12 +87,12 @@ def test_retention_drops_only_rolled_up_partitions(db: psycopg.Connection) -> No
     now = datetime(2026, 12, 15, 13, tzinfo=UTC)
 
     res = rollup.apply_hourly_retention(db, 60, now)
-    assert res["dropped"] == [] and res["refused"] == {"sku_hour_202608": ["111/2026-08-10"]}
+    assert res["dropped"] == [] and res["refused"] == {"sku_hour_20260810": ["111/2026-08-10"]}
 
     rollup.rollup_range(db, date(2026, 8, 10), date(2026, 8, 10))
     res = rollup.apply_hourly_retention(db, 60, now)
-    assert res["dropped"] == ["sku_hour_202608"]
-    assert db.execute("SELECT to_regclass('sku_hour_202608')").fetchone() == (None,)
+    assert res["dropped"] == ["sku_hour_20260810"]
+    assert db.execute("SELECT to_regclass('sku_hour_20260810')").fetchone() == (None,)
     # the stored day survives a later rollup over it (its hours are gone)
     rollup.rollup_range(db, date(2026, 8, 1), date(2026, 8, 31))
     assert db.execute("SELECT count(*) FROM sku_day WHERE day = '2026-08-10'").fetchone() == (1,)
@@ -99,3 +100,51 @@ def test_retention_drops_only_rolled_up_partitions(db: psycopg.Connection) -> No
     db.execute("UPDATE sku_hour SET mkt_price = 300")
     rollup.rollup_range(db, date(2026, 12, 15), date(2026, 12, 15))
     assert db.execute("SELECT close_mkt FROM sku_day WHERE day = '2026-12-15'").fetchone() == (300,)
+
+
+def test_retention_job_on_week_pieces(db: psycopg.Connection, tmp_path: Path) -> None:
+    """P13 task 4: the daily maintenance on a scratch database drops the week pieces
+    wholly older than the retention (and no more), and prunes the normalized archive."""
+    from dataclasses import replace
+
+    import polars as pl
+
+    from fah.collector import archive, maintenance
+    from fah.config import Settings
+
+    migrate(db)
+    start = datetime(2031, 1, 5, 12, 3, tzinfo=UTC)  # a Sunday; 1 January is a Wednesday
+    hours = [start + timedelta(hours=12 * k) for k in range(2 * 55)]  # to 1 March
+    for ts in hours:
+        _hour(db, ts, 100, 1, 1)
+    rollup.rollup_range(db, date(2031, 1, 5), date(2031, 3, 1))
+    root = archive.archive_root(tmp_path)
+    frame = pl.DataFrame({"x": [1]})
+    for ts in (hours[0], hours[-1]):
+        archive.atomic_write(
+            archive.snapshot_path(root, "norm", 111, "auctions", ts),
+            lambda p: frame.write_parquet(p),
+        )
+    now = datetime(2031, 3, 2, 4, 30, tzinfo=UTC)
+    settings = replace(
+        Settings(), data_dir=tmp_path, hourly_retention_days=30, raw_retention_days=10
+    )
+    detail = maintenance.run_daily(db, settings, now)
+
+    cutoff = now - timedelta(days=30)  # 30 January 04:30
+    dropped = detail["hourly_retention"]["dropped"]
+    # pieces from Monday to Monday (the first from the 1st); the one holding the cutoff
+    # (27 January on) stays. sku_hour_202612 is the migration's empty current month.
+    assert [d for d in dropped if d.startswith("sku_hour_2031")] == [
+        "sku_hour_20310101",
+        "sku_hour_20310106",
+        "sku_hour_20310113",
+        "sku_hour_20310120",
+    ]
+    oldest = db.execute("SELECT min(ts) FROM sku_hour").fetchone()[0]  # type: ignore[index]
+    assert oldest >= datetime(2031, 1, 27, tzinfo=UTC)  # the piece holding the cutoff stays
+    assert cutoff - oldest < timedelta(days=7)  # at most a week past the retention
+    days = db.execute("SELECT count(DISTINCT day) FROM sku_day").fetchone()[0]  # type: ignore[index]
+    assert days == 56  # the daily rows of dropped hours stay
+    assert detail["prune_norm"]["files"] == 1
+    assert [s.ts for s in archive.list_snapshots(root, "norm", 111, "auctions")] == [hours[-1]]

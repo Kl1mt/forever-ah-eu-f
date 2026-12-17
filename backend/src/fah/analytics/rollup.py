@@ -144,7 +144,6 @@ def partition_bounds(conn: psycopg.Connection) -> list[tuple[str, datetime, date
     rows = conn.execute(
         "SELECT c.relname, pg_get_expr(c.relpartbound, c.oid) FROM pg_inherits i"
         " JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = 'sku_hour'::regclass"
-        " ORDER BY c.relname"
     ).fetchall()
     out = []
     for name, bound in rows:
@@ -153,7 +152,7 @@ def partition_bounds(conn: psycopg.Connection) -> list[tuple[str, datetime, date
         lo = datetime.fromisoformat(parts[1]).astimezone(UTC)
         hi = datetime.fromisoformat(parts[3]).astimezone(UTC)
         out.append((str(name), lo, hi))
-    return out
+    return sorted(out, key=lambda b: b[1])
 
 
 def missing_rollup_days(conn: psycopg.Connection, partition: str) -> list[tuple[int, date]]:

@@ -38,8 +38,7 @@ def seed(
     """Hourly snapshots ending at `end` (all with flows), `sku_hour` rows for `skus`."""
     rng = np.random.default_rng(seed)
     times = [end - timedelta(hours=n_hours - 1 - i) for i in range(n_hours)]
-    for t in {t.replace(day=1, hour=12, minute=0) for t in times}:
-        conn.execute("SELECT ensure_sku_hour_partition(%s)", (t,))
+    conn.execute("SELECT ensure_sku_hour_partitions(%s, %s)", (times[0], times[-1]))
     buf = io.StringIO()
     for t in times:
         buf.write(
