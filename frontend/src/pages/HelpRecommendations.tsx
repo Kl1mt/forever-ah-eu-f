@@ -94,7 +94,7 @@ export function HelpRecommendationsPage() {
           <li>sales certainty: how many of the counted sales were seen for certain rather than inferred;</li>
           <li>price stability: lower for items whose price jumps around;</li>
           <li>an unknown deposit: 0.9;</li>
-          <li>from P16, the measured hit rate of the strategy on past data.</li>
+          <li>later, once enough history exists, the measured hit rate of the strategy on past data.</li>
         </ul>
         <p>
           The <b>score</b> that sorts the lists is the conservative profit per gold invested per day, times confidence. Your risk
@@ -121,8 +121,8 @@ export function HelpRecommendationsPage() {
             statistical: dips that recover, price cycles, crafting spreads and sizing, not sniping.
           </li>
           <li>
-            Sales are estimates made from listings that disappear between snapshots. Expected profit is a model output; the backtest
-            (P16) and your own trade ledger (P10) measure how right it is.
+            Sales are estimates made from listings that disappear between snapshots. Expected profit is a model output; a test on past
+            prices (once enough history exists) and your own trade ledger measure how right it is.
           </li>
           <li>
             It assumes your trades are small against the market, which is why a plan never buys more than a fifth of two days of

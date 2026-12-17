@@ -205,7 +205,7 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
       <Card>
         <CardHeader>
           <CardTitle>Trading</CardTitle>
-          <CardDescription>Used by the recommendations from P08 on.</CardDescription>
+          <CardDescription>Used by the daily plan, Flips and Crafting.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2">

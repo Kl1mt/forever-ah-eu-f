@@ -26,7 +26,8 @@ interface NavItem {
   label: string
   icon: typeof Activity
   /** Phase that builds the page; shown disabled until then. */
-  phase?: string
+  /** Not built yet: shown greyed out with this note (no phase numbers: P12). */
+  soon?: string
   /** Shown to admins only (P09B). */
   admin?: boolean
 }
@@ -38,7 +39,7 @@ export const NAV: NavItem[] = [
   { to: '/crafting', label: 'Crafting', icon: Hammer },
   { to: '/inventory', label: 'Inventory', icon: Boxes },
   { to: '/alerts', label: 'Alerts', icon: Bell },
-  { to: '/model', label: 'Model', icon: FlaskConical, phase: 'P16' },
+  { to: '/model', label: 'Model', icon: FlaskConical, soon: 'Coming once there is enough history: how often the advice was right on past prices' },
   { to: '/system', label: 'System', icon: Activity, admin: true },
   { to: '/admin', label: 'Users', icon: Users, admin: true },
   { to: '/settings', label: 'Settings', icon: Settings },
@@ -48,12 +49,12 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const isAdmin = useSession().data?.user.is_admin ?? false
   return (
     <nav className="flex flex-col gap-0.5" aria-label="Main">
-      {NAV.filter((n) => isAdmin || !n.admin).map(({ to, label, icon: Icon, phase }) =>
-        phase ? (
+      {NAV.filter((n) => isAdmin || !n.admin).map(({ to, label, icon: Icon, soon }) =>
+        soon ? (
           <span
             key={to}
             aria-disabled="true"
-            title={`Coming in ${phase}`}
+            title={soon}
             className="flex cursor-not-allowed items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground/50"
           >
             <Icon className="size-4" />
