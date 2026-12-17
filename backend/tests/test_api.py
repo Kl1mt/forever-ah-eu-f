@@ -612,6 +612,10 @@ def test_jobs_and_system(api: TestClient, db: psycopg.Connection) -> None:
         {"pipeline_version": 2, "snapshots": 12, "with_flows": 6}
     ]
     assert body["disk"]["total"] > 0
+    # P13: response times per route template since the api started
+    routes = {(e["method"], e["route"]): e for e in body["endpoints"]}
+    assert routes[("GET", "/api/jobs")]["count"] == 2
+    assert isinstance(body["job_durations_7d"], list)
 
 
 @pytest.mark.db

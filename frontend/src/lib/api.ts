@@ -288,6 +288,8 @@ export interface SystemInfo {
   }[]
   coverage: Coverage
   retention: { hourly_days: number; raw_days: number }
+  endpoints: { method: string; route: string; count: number; p50_ms: number; p95_ms: number; max_ms: number }[]
+  job_durations_7d: { job: string; runs: number; p50_s: number; p95_s: number; max_s: number }[]
 }
 
 export const HOUSE_NAMES: Record<number, string> = { 111: 'Alliance', 114: 'Horde', 117: 'Blackwater' }

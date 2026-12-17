@@ -515,6 +515,13 @@ def system(request: Request, conn: Conn) -> Response:
             " AND started_at > now() - interval '24 hours' GROUP BY job"
         ).fetchall()
     )
+    job_times = conn.execute(
+        "SELECT job, count(*), percentile_disc(0.5) WITHIN GROUP (ORDER BY d),"
+        " percentile_disc(0.95) WITHIN GROUP (ORDER BY d), max(d) FROM"
+        " (SELECT job, extract(epoch FROM finished_at - started_at) AS d FROM job_run"
+        "  WHERE status = 'ok' AND started_at > now() - interval '7 days') j"
+        " GROUP BY job ORDER BY 4 DESC"
+    ).fetchall()
     versions = conn.execute(
         "SELECT pipeline_version, count(*), count(*) FILTER (WHERE flows_done)"
         " FROM snapshot GROUP BY 1 ORDER BY 1"
@@ -545,6 +552,18 @@ def system(request: Request, conn: Conn) -> Response:
                     "failed_24h": fails.get(j, 0),
                 }
                 for j, s, f, st, e, d in last_jobs
+            ],
+            # P13 task 5: response times since the api started, and job durations
+            "endpoints": _state(request).route_times.slowest(10),
+            "job_durations_7d": [
+                {
+                    "job": j,
+                    "runs": n,
+                    "p50_s": round(float(p50), 2),
+                    "p95_s": round(float(p95), 2),
+                    "max_s": round(float(mx), 2),
+                }
+                for j, n, p50, p95, mx in job_times
             ],
             "coverage": _cached_coverage(request, conn),
             "retention": {

@@ -31,6 +31,7 @@ from fah.api import (
     tooltip,
 )
 from fah.api.common import EXCEPTION_HANDLERS, JSON, error_response
+from fah.api.timing import RouteTimes
 from fah.config import Settings
 from fah.db import users
 
@@ -121,6 +122,9 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
         response: Response = await call_next(request)
         ms = (time.perf_counter() - t0) * 1000
         response.headers["Server-Timing"] = f"app;dur={ms:.1f}"
+        route = getattr(request.scope.get("route"), "path", None)
+        if route is not None and request.url.path.startswith("/api/"):
+            request.app.state.route_times.record(request.method, route, ms)
         if request.url.path.startswith("/api/") and ms > SLOW_MS:
             path, status = request.url.path, response.status_code
             log.info("slow %s %s %d %.0f ms", request.method, path, status, ms)
@@ -129,6 +133,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     app.state.settings = settings
     app.state.pool = the_pool
     app.state.sessions = auth.SessionCodec(settings.session_secret.get())
+    app.state.route_times = RouteTimes()
     app.state.lockout = auth.Lockout()
     app.state.rate = auth.RateLimit(auth.RATE_PER_MINUTE)
     app.state.write_rate = auth.RateLimit(auth.WRITE_RATE_PER_MINUTE)

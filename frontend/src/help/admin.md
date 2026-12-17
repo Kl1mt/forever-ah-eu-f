@@ -25,5 +25,12 @@ shared Discord channel only hears that a report arrived, never its text.
 [System](/system) shows the health of the data pipeline: the latest snapshot per stream,
 disk use and database size, the runs of the background jobs with their failures, the
 diagnostics that check the sales inference, item-name coverage and the pipeline version.
+Its Performance card lists the slowest API routes since the api last started (middle and
+95th-percentile response time of each route's last 500 calls) and how long each
+background job took over the last week; check it when a page feels slow.
+
+Backups run every day after the maintenance job, into `data/backups/` on the server. A
+login name that is locked out a second time within a day stays locked longer each time
+(15 minutes, then 1 hour, 6 hours and 24 hours), and admins get an alert.
 Built-in alerts (a stale collector, a full disk, a failed job, a changed data format)
 reach admins only, in the app and in Discord.
