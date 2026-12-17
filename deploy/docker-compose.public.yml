@@ -1,0 +1,19 @@
+# Public-domain mode (spec 10 section 3): Caddy answers on the internet at PUBLIC_DOMAIN
+# and gets its own Let's Encrypt certificate. Use it together with the main file:
+#
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.public.yml up -d --build
+#
+# Leaving this file out of an `up` keeps Caddy on 127.0.0.1 only: the app goes offline
+# for the public address but is never exposed without HTTPS.
+services:
+  caddy:
+    environment:
+      # Refuses to start without a domain, so the app is never served on the bare IP.
+      SITE_ADDRESS: ${PUBLIC_DOMAIN:?set PUBLIC_DOMAIN in deploy/.env}
+      # No proxy in front: ignore X-Forwarded-For (the login lockout keys on the address).
+      CLIENT_IP_MODE: public
+    ports:
+      # Published on all addresses on purpose; Docker bypasses ufw for these.
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3

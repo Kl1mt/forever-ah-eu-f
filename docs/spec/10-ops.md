@@ -11,7 +11,7 @@ PR description ends with those commands.
 | `db` | `postgres:17` | database, volume `pgdata` | 1.5 GB |
 | `worker` | backend image | poller, pipeline, hourly and daily jobs | 1.2 GB |
 | `api` | backend image | FastAPI on port 8000 (internal) | 400 MB |
-| `caddy` | `caddy:2` + rate-limit module (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve` (section 3) | 100 MB |
+| `caddy` | `caddy:2` + rate-limit module (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve`, or by Caddy itself in public mode (section 3) | 100 MB |
 
 - One backend image (multi-stage Dockerfile, Python 3.13 slim, `uv sync --frozen`). The
   frontend is built in a Node stage and copied into the Caddy image.
@@ -20,12 +20,14 @@ PR description ends with those commands.
 - Nothing is reachable from the internet: the VPS joins the user's Tailscale network and
   `ufw` admits incoming traffic only on `tailscale0` (decided 2026-12-15, see section 3).
   Docker-published ports bypass `ufw`, so any published port binds to `127.0.0.1` or the
-  Tailscale address, never `0.0.0.0`. PostgreSQL is not published.
+  Tailscale address, never `0.0.0.0`. PostgreSQL is not published. The one exception is
+  the public-domain mode (section 3): `docker-compose.public.yml` publishes Caddy's 80
+  and 443 on all addresses, nothing else.
 - Volumes: `pgdata`, and a bind mount `./data` for raw archive, state, icons, backups.
 - Config through `deploy/.env` (from `env.example`): `BLIZZARD_CLIENT_ID`,
   `BLIZZARD_CLIENT_SECRET`, `POSTGRES_PASSWORD`, `APP_PASSWORD_HASH` (the admin's first
   password only, P09B), `ADMIN_USERNAME`, `SESSION_SECRET`,
-  `SITE_ADDRESS`, `CADDY_PORT`, `DISCORD_WEBHOOK_URL` (optional), retention values.
+  `SITE_ADDRESS`, `CADDY_PORT`, `PUBLIC_DOMAIN` (public mode only), `DISCORD_WEBHOOK_URL` (optional), retention values.
 - The worker is one process with one loop: poll every 3 minutes, and every 20 s
   around the expected hourly snapshot (spec 01 section 2); run the pipeline for
   each new snapshot one at a time; run hourly jobs after the pipeline; run daily jobs at
@@ -80,21 +82,42 @@ section 1); rate limits per user (600 requests a minute, 60 of them writes) on t
 the login lockout per address and per username and Caddy's login limit; passwords of 12
 characters or more; no sign-up.
 
-**Moving to a public domain (a later phase, not done).** In this order:
+**Moving to a public domain: plain DNS (decided 2026-12-17, prepared, not yet moved).**
+The user chose a public name with an A record to the VPS and Caddy's own Let's Encrypt
+certificate, over a Cloudflare Tunnel (no open ports, but Cloudflare sees the traffic).
+The VPS's address being known is not the risk (the internet is scanned constantly and
+certificates are logged publicly); what is reachable is Caddy and the app's login, while
+SSH, the API, PostgreSQL and the worker stay unreachable from the internet.
+
+How it is built:
+
+- `deploy/docker-compose.public.yml`, used together with the main file, publishes Caddy
+  on `80`, `443` and `443/udp` (HTTP/3) on all addresses and sets `SITE_ADDRESS` from
+  `PUBLIC_DOMAIN`; compose refuses to start without it, so the app is never served over
+  plain HTTP on the bare address. An `up` without the file leaves Caddy on `127.0.0.1`.
+- The Caddyfile picks where the client address comes from by `CLIENT_IP_MODE`:
+  `tailscale` (main file) trusts `X-Forwarded-For` from private ranges as above;
+  `public` (public file) trusts no proxy, so the address is the connection's own and a
+  forged `X-Forwarded-For` is ignored. Caddy passes `Host` unchanged (the CSRF origin
+  check needs it) and the client address as `X-Real-IP` (the lockout keys on it).
+- DNS gets an A record only, no AAAA: over IPv6 Docker's userland proxy would replace
+  every client address with the bridge gateway's, so all IPv6 users would share one
+  lockout key.
+- Caddy's container health check uses a plain-HTTP site on `8081` (never published),
+  because in public mode port 80 only redirects to HTTPS.
+
+The move, in this order (commands in `deploy/README.md`):
 
 1. Backups first (P13): a tested restore of the database and `.env` off the VPS.
-2. DNS: an A (and AAAA) record of the chosen name to the VPS; low TTL during the move.
-3. Caddy: `SITE_ADDRESS=<name>`, publish 80 and 443 on the public interface so Caddy
-   gets a Let's Encrypt certificate and redirects HTTP to HTTPS; keep the security
-   headers, add `Strict-Transport-Security` once HTTPS works. Caddy must keep passing the
-   client's `Host` to the API unchanged (its default), or the CSRF origin check refuses
-   every write. `X-Real-IP` must come from Caddy's own view of the client (no trusted
-   proxies in front), since the lockout keys on it.
-4. Firewall: `ufw allow 80,443/tcp` only; SSH stays on Tailscale; the API, PostgreSQL
-   and the worker stay unpublished.
-5. Reconsider two-factor login (decision 3 of P09B) and a stricter login limit; rotate
-   `SESSION_SECRET` (ends every session) and have every user change their password.
-6. Re-run the security checklist (section 8) against the public address.
+2. DNS: the A record of the chosen name to the VPS's IPv4 address; low TTL.
+3. `deploy/.env`: `PUBLIC_DOMAIN`, `APP_URL=https://<name>`, a new `SESSION_SECRET`
+   (ends every session).
+4. `tailscale serve --https=443 off`; `ufw allow 80,443/tcp`. SSH stays on Tailscale.
+5. `up -d --build` with both compose files; check the certificate, the HTTP redirect,
+   and that Caddy sees real client addresses.
+6. Every user changes their password; reconsider two-factor login (decision 3 of P09B)
+   and a stricter login limit; re-run the security checklist (section 8) against the
+   public address.
 
 ## 4. Backups
 
@@ -170,7 +193,9 @@ values in its environment. Never ask the user to paste a secret into the chat.
 - Session cookie flags as in spec 09; login rate limit; argon2 hash; CSRF header and
   origin check on writes; rate limits per user (P09B).
 - No port open to the internet (`ufw status`: only `tailscale0` allowed); no Docker port
-  published on `0.0.0.0`; SSH by key only (the user confirms); Tailscale key expiry is
+  published on `0.0.0.0`. In public mode (section 3): only `80/tcp` and `443` (tcp, udp)
+  are open, both Caddy's, and `ss -tlnp` shows nothing else listening on a public
+  address; SSH by key only (the user confirms); Tailscale key expiry is
   off for the server.
 - Dependencies pinned by lock files; `uv` and `npm` audits clean or explained.
 - Outbound requests go only to Tailscale's coordination and relay servers, `oauth.battle.net`, `eu.api.blizzard.com`,

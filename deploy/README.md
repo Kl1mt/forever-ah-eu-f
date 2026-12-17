@@ -8,6 +8,7 @@ Target: Debian 13 VPS, 2 cores, 4 GB RAM (spec 10).
 | `docker-compose.yml` | `db` (PostgreSQL 17), `worker`, `api` (FastAPI), `caddy` (frontend, `/api` proxy, `/icons`) |
 | `Dockerfile.backend` | One image for the worker and the API |
 | `Dockerfile.caddy` | Builds the frontend and Caddy with the login rate-limit module |
+| `docker-compose.public.yml` | Public-domain mode: publishes 80 and 443, Caddy's own certificate for `PUBLIC_DOMAIN` (see below) |
 | `Caddyfile` | Security headers, rate limit on `/api/login`, static files |
 | `env.example` | Every configuration variable; `bootstrap.sh` turns it into `deploy/.env` |
 
@@ -33,6 +34,33 @@ reboots (`tailscale serve status` shows it). No firewall port is opened. Set the
 first password with `fah set-password` (see below): `APP_PASSWORD_HASH` in `deploy/.env`
 is read only while the admin account has no password (P09B); the account is named by
 `ADMIN_USERNAME` (default `admin`). After that, passwords live in the database.
+
+**Public domain (plain DNS, decided 2026-12-17).** To reach the app at a public name
+instead of the tailnet name (spec 10 section 3). SSH stays on Tailscale.
+
+1. Back up first: database and `deploy/.env` copied off the VPS, restore tested (P13).
+2. DNS at your registrar: an **A record only** (no AAAA) for the name, e.g.
+   `fah.example.eu`, to the VPS's public IPv4 address; TTL 300 during the move. Without
+   AAAA every client reaches Caddy over IPv4, where Docker keeps the real client address
+   the login lockout needs. Check: `dig +short fah.example.eu` shows the VPS address.
+3. In `deploy/.env`: `PUBLIC_DOMAIN=fah.example.eu`, `APP_URL=https://fah.example.eu`,
+   and a new `SESSION_SECRET` (`openssl rand -hex 32`; this logs everyone out).
+4. Free port 443 from `tailscale serve` and open the web ports:
+   `tailscale serve --https=443 off`, then `ufw allow 80,443/tcp` (Docker bypasses ufw
+   for published ports anyway; the rule documents the intent).
+5. Start Caddy with both compose files (every later `up` needs both too):
+   `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.public.yml up -d --build`
+6. Check: `https://fah.example.eu` loads with a valid certificate, `http://` redirects
+   to it, and `docker compose -f deploy/docker-compose.yml logs caddy` shows the
+   certificate obtained. With the page open in a browser,
+   `docker compose -f deploy/docker-compose.yml exec caddy netstat -tn | grep ':443'`
+   must show your own public address as the remote end, not a `172.x` Docker address
+   (the login lockout keys on it).
+7. Every user changes their password; re-run the security checklist (spec 10 section 8).
+
+An `up` without the public file puts Caddy back on `127.0.0.1` only (safe, but the public
+address stops answering). To return to Tailscale: `up` without it and re-run
+`tailscale serve --bg --https=443 http://127.0.0.1:8080`.
 
 Everyday commands (from `/opt/fah`):
 

@@ -81,6 +81,11 @@ Updated by every session. Newest notes at the top of each section.
   - C3 passed (house 111 is the user's Alliance AH; FACTS.md section 3).
   - C4 equal unit price: the most recently posted listing sells first.
   - C5 weekly reset Wednesday 05:00 CET. The user runs TSM; addons work (P14).
+- **Public domain (2026-12-17):** the app will move from the tailnet name to a public
+  domain with **plain DNS** (an A record to the VPS, Caddy's own Let's Encrypt
+  certificate), chosen over a Cloudflare Tunnel. SSH stays on Tailscale. The repository
+  is prepared (spec 10 section 3, `deploy/README.md`); the move itself waits for the P13
+  backups and the user's domain.
 - Access: Tailscale only, no port open to the internet (2026-12-15). The app's hostname
   will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
   Discord webhook: not created.
@@ -333,6 +338,18 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-17, public domain prepared (outside the phase plan, at the user's request).**
+  New `deploy/docker-compose.public.yml` (Caddy on 80, 443, 443/udp; `SITE_ADDRESS` from
+  the new `PUBLIC_DOMAIN`, required); the Caddyfile chooses the client-address source by
+  `CLIENT_IP_MODE` (`tailscale` trusts `X-Forwarded-For` from private ranges, `public`
+  trusts nothing) and has a plain-HTTP health site on 8081, which the compose health check
+  now uses in both modes. Both Caddyfile modes validated with a locally built Caddy
+  2.11.9 plus the rate-limit module; `docker compose config` checked for both file sets.
+  Not deployed: with only the main file the running setup is unchanged (deploying it
+  just rebuilds Caddy). The move: `deploy/README.md` "Public domain", after P13's tested
+  backup. DNS must be A only (IPv6 through Docker's userland proxy would hide client
+  addresses from the lockout). Every later `up` needs both compose files.
 
 - **2026-12-17, P11 deployed.** PR 32 merged; webhook and `APP_URL` in `deploy/.env`;
   "send test message" said `sent` and the message arrived in Discord as
@@ -1279,6 +1296,8 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- 2026-12-17: public-domain mode prepared before P13 (spec 10 sections 1, 3, 8); plain
+  DNS rather than Tailscale-only; Caddy health check moved to a port-8081 health site.
 - P11: `alert_rule.user_id` NULL for built-in rules (seeded rows), new table
   `alert_state`, `alert_event` gains `user_id`, `kind`, `subject`, `attempts`, `sent_at`
   (spec 02); briefing times and quiet hours in the user's time zone (spec 09); new env
