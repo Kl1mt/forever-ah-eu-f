@@ -26,8 +26,8 @@ Updated by every session. Newest notes at the top of each section.
   session 2: tasks 5 to 9, the P09B purchase subtraction, page checks, PR 30). VPS check
   passed 2026-12-16
 - [x] P11 Alerts, Discord, daily plan (session 1: backend, tasks 1 to 5 and the task 6
-  endpoints; session 2: pages, tasks 6 and 7). Code done; deploy and the two VPS checks
-  (test message, two hours without the worker) pending, see hand-off
+  endpoints; session 2: pages, tasks 6 and 7; PR 32). Deployed; test message reached
+  Discord 2026-12-17. The two hours without the worker check is pending, see hand-off
 - [ ] P12 Backtest and calibration
 - [ ] P13 Hardening, backups, security review
 - [ ] P14 Optional: in-game companion addon
@@ -333,6 +333,11 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-17, P11 deployed.** PR 32 merged; webhook and `APP_URL` in `deploy/.env`;
+  "send test message" said `sent` and the message arrived in Discord as
+  `[admin] Test message from Forever AH Trader, sent by admin.` Left: stop the worker for
+  about two hours and confirm a `collector_stale` message on Discord.
 
 - **2026-12-17, P11 second session (frontend).** Branch `claude/brave-cray-dv2qju`, built on
   the first session's branch `claude/wonderful-gates-m8vtgy`, so it holds both sessions.
