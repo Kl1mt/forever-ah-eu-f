@@ -107,8 +107,8 @@ class Settings:
     houses: tuple[int, ...] = (111, 114, 117)
     database_url: Secret = field(default_factory=lambda: Secret(""))
     data_dir: Path = Path("data")
-    hourly_retention_days: int = 120
-    raw_retention_days: int = 60
+    hourly_retention_days: int = 70
+    raw_retention_days: int = 14
     log_level: str = "INFO"
     app_password_hash: Secret = field(default_factory=lambda: Secret(""))
     session_secret: Secret = field(default_factory=lambda: Secret(""))
@@ -158,8 +158,8 @@ def load_settings(environ: dict[str, str] | None = None, env_file: Path | None =
         houses=_int_list(env, "FAH_HOUSES", (111, 114, 117)),
         database_url=Secret(env.get("DATABASE_URL", "").strip()),
         data_dir=Path(env.get("DATA_DIR", "data")),
-        hourly_retention_days=_int(env, "HOURLY_RETENTION_DAYS", 120, minimum=1),
-        raw_retention_days=_int(env, "RAW_RETENTION_DAYS", 60, minimum=1),
+        hourly_retention_days=_int(env, "HOURLY_RETENTION_DAYS", 70, minimum=1),
+        raw_retention_days=_int(env, "RAW_RETENTION_DAYS", 14, minimum=1),
         log_level=log_level,
         app_password_hash=Secret(env.get("APP_PASSWORD_HASH", "").strip()),
         session_secret=Secret(env.get("SESSION_SECRET", "").strip()),

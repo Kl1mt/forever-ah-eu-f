@@ -43,7 +43,7 @@ fi
 # P05. An existing daemon.json is left alone (add the "builder" block to it by hand).
 if [[ ! -f /etc/docker/daemon.json ]]; then
     install -m 0755 -d /etc/docker
-    echo '{"builder": {"gc": {"enabled": true, "defaultKeepStorage": "3GB"}}}' \
+    echo '{"builder": {"gc": {"enabled": true, "defaultKeepStorage": "1GB"}}}' \
         > /etc/docker/daemon.json
     systemctl restart docker 2>/dev/null || true
 elif ! grep -q '"builder"' /etc/docker/daemon.json; then

@@ -53,6 +53,28 @@ Finished phases kept their numbers, P09B included.
 - **Collector live since 2026-12-15 about 13:26 UTC** on the VPS (first snapshot in the
   database: 13:03 UTC). History begins here.
 - VPS disk: 62 GB (`/dev/vda4`), 6.0 GB used after install (OS, Docker images).
+- **Retention since P13 (user, 2026-12-17, option A): `HOURLY_RETENTION_DAYS=70`,
+  `RAW_RETENTION_DAYS=14`, Docker build cache capped at 1 GB**, and `sku_hour` in week
+  pieces (migration 0016), so the database holds at most 77 days of hourly rows. 70
+  because the weekly forecast recompute reads 68 days (`stats_job.FULL_SLOTS`).
+  Projection from the VPS sizes of 2026-12-17 (sku_hour 13 MB an hour, 310 MB a day;
+  sku_day about 33 MB a day, about 1 GB a month, kept forever; normalized archive 78 MB a
+  day; raw JSON 159 MB a day for 3 days; hourly backup files about 43 MB a day kept 78
+  days; sku_day backup files about 2.5 MB a day; eleven dumps without sku_hour and
+  sku_day about 0.5 GB; system and images 5.5 GB; build cache 1 GB; WAL and temporary
+  2 GB; other tables 0.3 GB), on the 62 GB disk:
+
+  | | 3 months | 6 months | 12 months |
+  |---|---|---|---|
+  | A (chosen): 70 / 14 / 1 GB, week pieces | 41.6 GB, 67% | 44.9 GB, 72% | 51.5 GB, 83% |
+  | before P13: 60 / 30 / 3 GB, monthly partitions | 49.7 GB, 80% | 53.0 GB, 85% | 59.6 GB, 96% |
+
+  The hourly part levels off after about 77 days (24 GB in the database, 3.4 GB of
+  backup files); after that only `sku_day` grows (1.1 GB a month with its files), so
+  the disk alert (80%) fires after about 10 months. **Open for P17:** thin `sku_day`
+  rows older than a year (e.g. skus with no sale that month) or enlarge the disk; decide
+  with the measured growth then. The earlier projection below assumed 10 MB a day for
+  `sku_day` and monthly partitions.
 - Retention chosen: `HOURLY_RETENTION_DAYS=60`, `RAW_RETENTION_DAYS=30` (set in the VPS
   `deploy/.env`; the repository defaults stay 120 and 60). Projection at steady state:
   6 GB system + 17.6 GB `sku_hour` (12.3 MB/h, i.e. the measured 9.8 MB/h plus 25% for
