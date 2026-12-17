@@ -127,6 +127,37 @@ Daily job: `pg_dump` in custom format of everything except `book_level` and the 
 dump. A restore script and a tested restore (into a scratch database) are part of P13.
 Off-site copies are the user's choice; P13 documents `rclone` and `scp` variants.
 
+As built in P13 (`fah.db.backup`; job `backup` in the worker right after the daily
+maintenance; retried an hour after a failure, never every cycle):
+
+- `data/backups/db/fah-<UTC stamp>.dump`: `pg_dump --format=custom --compress=zstd:3`
+  of everything except the rows of `book_level` and of `sku_hour` (their definitions
+  and every partition stay in). Kept: the 7 newest (one per UTC day), then the newest
+  of each of the 4 ISO weeks before them. Count-based, so a pause in backups never
+  deletes the old ones.
+- `data/backups/db/fah-<UTC stamp>.json`: row counts of the key tables, taken in the
+  same exported snapshot (`pg_export_snapshot`) as the dump and the hourly files.
+- `data/backups/hourly/sku_hour-<UTC day>.csv.zst`: `sku_hour` per UTC day (CSV with a
+  header, zstd 6), so an off-site pull copies about one new file a day. A finished day
+  is written once and again while it is among the last 3 days (`fah backup
+  --rewrite-from DAY` after a replay of older days); the current day is
+  `<day>.part.csv.zst`, replaced each run. A file is deleted only when its day is older
+  than `HOURLY_RETENTION_DAYS` plus 31 days, never because the table is empty.
+- The book is not backed up (the next snapshot rebuilds it), nor `data/state` (lost
+  state costs one transition its flows), `data/icons` and the residual cache (refetched
+  and recomputed). The raw archive is optional off-site (about 70 MB a day).
+- `fah restore DUMP|latest --into NAME [--replace] [--migrate] [--drop-after]` creates
+  the database, `pg_restore`s the dump, loads every hourly file and compares the counts
+  with the side file (`restore OK` or `restore check FAILED`); `--migrate` then applies
+  this code's pending migrations to the copy (the upgrade test).
+  `deploy/restore.sh test` does that into `fah_restore` and drops it;
+  `deploy/restore.sh live DUMP` stops `worker` and `api`, replaces `fah`, starts them.
+  After a live restore the worker processes the snapshots still in the raw archive.
+- The backend image carries `postgresql-client-17` (Debian 13), the server's major.
+- Off-site (the user's choice, 2026-12-17): the user's own computer pulls
+  `data/backups/` over Tailscale; nothing on the VPS holds credentials for another
+  system (`docs/operations.md`).
+
 ## 5. Monitoring
 
 - `GET /api/health` reports per stream: latest snapshot time, age, last error.
