@@ -32,7 +32,7 @@ def main() -> None:
     now = datetime.now(UTC)
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as db:
         uid = int(db.execute("SELECT min(user_id) FROM app_user WHERE is_admin").fetchone()[0])  # type: ignore[index]
-        mins = dict(
+        mins: dict[int, int] = dict(
             db.execute(
                 "SELECT sku_id, min_price FROM sku_latest WHERE house_id = %s"
                 " AND min_price IS NOT NULL ORDER BY sku_id",

@@ -25,8 +25,9 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P10 Ledger, inventory, sell advisor (session 1: tasks 1 to 4, the backend, PR 29;
   session 2: tasks 5 to 9, the P09B purchase subtraction, page checks, PR 30). VPS check
   passed 2026-12-16
-- [ ] P11 Alerts, Discord, daily plan (session 1: backend, tasks 1 to 5 and the task 6
-  endpoints; session 2 left: pages, see the Resume note)
+- [x] P11 Alerts, Discord, daily plan (session 1: backend, tasks 1 to 5 and the task 6
+  endpoints; session 2: pages, tasks 6 and 7). Code done; deploy and the two VPS checks
+  (test message, two hours without the worker) pending, see hand-off
 - [ ] P12 Backtest and calibration
 - [ ] P13 Hardening, backups, security review
 - [ ] P14 Optional: in-game companion addon
@@ -291,6 +292,19 @@ PAGES="crafting=/crafting,recipe=/crafting/990010,recipe-subcraft=/crafting/9900
   node frontend/e2e/screens.cjs docs/plan/screens/P09
 ```
 
+P11 page checks and screenshots (the P10 ledger seed plus six alert rules for `admin`,
+one of them off, one evaluation of the user and built-in rules, a test event; the
+synthetic house has only Alliance streams, so collector stale is active for the other
+four and the banner shows). The script adds and deletes rules and saves settings, so
+re-seed before running it again:
+
+```bash
+cd backend && DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah DATA_DIR=../data \
+  uv run python -m tests.seed_alerts       # replaces database `fah`; then from the repo root:
+scripts/dev-stack.sh &                     # (npm run build first after frontend changes)
+SHOTS=docs/plan/screens/P11 node frontend/e2e/alerts.cjs
+```
+
 Users (P09B). Accounts: `uv run fah users list|add|reset|disable|enable <name>` (`--stdin`
 for the password, `add --admin`). Page checks and screenshots (the P09 seed plus `bob`,
 50 g conservative, and `carol`, disabled; the admin logs in as `admin`):
@@ -320,8 +334,33 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-17, P11 second session (frontend).** Branch `claude/brave-cray-dv2qju`, built on
+  the first session's branch `claude/wonderful-gates-m8vtgy`, so it holds both sessions.
+  The first session's Resume note is done.
+  - Built: Alerts page (`/alerts`, nav entry live), the rule dialog
+    (`components/AlertRuleDialog.tsx`, pure helpers in `lib/alerts.ts` with 11 unit
+    tests), "Alert me" on the Item page and a bell on every position row, the Settings
+    Alerts card, Dashboard "Recent alerts" and the banner. Spec 09 section 4 "Pages".
+  - Page checks: `frontend/e2e/alerts.cjs` (10 checks, all pass) on `tests.seed_alerts`;
+    screenshots in `docs/plan/screens/P11/`. Tests: 504 backend, 51 frontend; ruff, mypy,
+    eslint, tsc clean.
+  - **Default thresholds** for opportunity alerts and the digest: conservative profit
+    1 g and confidence 0.6 (unchanged from session 1). **Noise on the dev dataset:** one
+    default opportunity rule for the admin with a 2,000 g budget fired **0** events. The
+    dataset is 11 hours (2026-12-15 13:03 to 2026-12-16 00:03), every sku tier D, so only
+    4 opportunities exist: two crafts at confidence 0.5 and two vendor flips at 0.37 g
+    and 0.41 g conservative profit, all under the defaults. A per-day number needs real
+    history; on the VPS after a week:
+    `SELECT fired_at::date, kind, count(*) FROM alert_event GROUP BY 1, 2 ORDER BY 1, 2`.
+    If opportunity alerts turn out noisy, raise the rule's `min_profit`, not the code
+    default.
+  - `scripts/seed-dev.sh` on an existing database `fah` keeps users, the ledger and the
+    alert tables (`import-dev --force` empties only the market tables, by design). Clear
+    them, or start from `scripts/dev-db.sh reset`, before measuring on the dev dataset.
+  - **Deploy:** as in the first session's note below.
+
 - **2026-12-16, P11 first session (backend).**
-  - **Resume:** done: tasks **1** (rule engine, `fah.alerts.rules`, `engine`), **2**
+  - **Resume (done by the second session):** done: tasks **1** (rule engine, `fah.alerts.rules`, `engine`), **2**
     (channels: `fah.alerts.channels`, Discord with retry and batching, fake channel),
     **3** (built-ins on the api timer `fah.alerts.timer`; stale test simulates 100
     minutes), **4** (briefing, `engine.run_briefings`, from the api timer), **5** (digest,

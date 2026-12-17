@@ -142,7 +142,7 @@ sales-derived number, "not enough history" placeholder.
 | Model | P12 | backtest results per strategy and tier, forecast calibration, sales-inference check against own trades |
 | System | P04, grows | diagnostics, job runs, disk use, pipeline version; admins only from P09B |
 | Users | P09B | admin only: accounts (create, reset password, enable or disable, make admin) and a read-only view of one user's settings, characters and plan |
-| Settings | P05, grows | home house, budget, risk profile, characters with their professions, sub-crafting, time zone, Discord webhook; from P09B the user's own, plus a password change |
+| Settings | P05, grows | home house, budget, risk profile, characters with their professions, sub-crafting, time zone; from P09B the user's own, plus a password change; from P11 alert settings (quiet hours, daily plan times, digest, whether my alerts go to the shared Discord channel; no per-user webhook) |
 
 Settings keys (P05; later phases add theirs): `home_house` (one of `FAH_HOUSES`, default
 111), `budget` (integer copper 0 to 10^15, default 0), `risk_profile` (`conservative`,
@@ -396,3 +396,17 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
   (`events` with plain `text`, `next_before`, `active` built-ins for admins, `stale`),
   `POST /api/alerts/test` (an in-app `test` event; `discord`: `sent`, `failed` or `off`).
   At most 200 rules per user.
+- Pages (P11 frontend): **Alerts** (`/alerts`): the user's rules (item, "fires when" in
+  words, state `armed`/`holding (n)`/`off`, last fired; turn on or off, edit, delete;
+  editing keeps the kind), a channels card with "send test message" and its outcome,
+  admins a built-in card (each built-in rule `clear` or `active` with its streams and
+  since when), and the history (50 per page, Newer/Older by `before`, Discord state per
+  event, a link to the item). One dialog creates and edits every kind; amounts are typed
+  in gold (`parseGold`), z as a number. **"Alert me"** on the Item page header opens it
+  with the item, house and today's lowest price (switching to price above starts from the
+  market price, to z from -2); the bell on a position row (Inventory, Item page, the
+  Dashboard sell list) opens a position rule for that house and sku (take profit and stop
+  loss in percent, "trend turns falling"). **Settings** has an Alerts card for the six
+  keys (quiet hours on/off with two times, up to four daily plan times, digest with
+  profit in gold and confidence, the Discord switch). **Dashboard**: "Recent alerts"
+  (five newest) and a banner while `active` is non-empty (admins) or `stale` (everyone).
