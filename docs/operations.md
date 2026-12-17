@@ -1,0 +1,234 @@
+# Operations
+
+How to run Forever AH Trader on the VPS: install, update, back up, restore, fix common
+failures, rotate secrets, upgrade. The design is in `docs/spec/10-ops.md`; first install
+and the public-domain switch are in `deploy/README.md`.
+
+Every command runs as root from `/opt/fah`. The site runs in public-domain mode, so
+every `docker compose` call names both files. Set this once per shell:
+
+```bash
+cd /opt/fah && DC="docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.public.yml"
+```
+
+(In Tailscale-only mode, leave out the second `-f`.)
+
+## 1. What runs where
+
+| Piece | Where | Backed up |
+|---|---|---|
+| `db` PostgreSQL 17 | volume `pgdata` | daily dump and day files (section 3) |
+| `worker` (poller, pipeline, hourly and daily jobs) | `data/raw`, `data/state` | no: raw is re-fetchable for 3 days, state costs one transition its flows |
+| `api` (FastAPI, alert timer) | none of its own | |
+| `caddy` (web app, TLS in public mode, `/icons`) | `data/icons` (read-only) | no: refetched |
+| configuration and secrets | `deploy/.env` (mode 600) | **by hand**, kept apart from the backups (section 3) |
+| backups | `data/backups/` | pulled off the VPS by your computer (section 3) |
+
+Daily jobs run at 05:00 Paris time: maintenance (partitions, retention, archive pruning,
+vacuum, sizes), then the backup. Retention (`deploy/.env`, chosen 2026-12-17):
+`HOURLY_RETENTION_DAYS=70`, `RAW_RETENTION_DAYS=14`. The projection is in
+`docs/plan/STATUS.md` ("Data collection").
+
+## 2. Update
+
+```bash
+git pull
+$DC build
+bash deploy/restore.sh test      # the new code's migrations on a copy of today's backup
+$DC up -d
+$DC exec worker fah status
+```
+
+`restore.sh test` restores the latest backup into a scratch database `fah_restore`,
+checks every row count against the backup, applies the new code's pending migrations to
+the copy, prints them, and drops the copy. Run it before `up` when an update brings a
+migration (`backend/src/fah/db/migrations/`); `restore OK` and no error from the
+migrations means the live database will take them. Migrations run by themselves when
+the `api` and `worker` start.
+
+The PR of each phase lists its own deploy commands; they take precedence.
+
+## 3. Backups
+
+The worker writes one backup a day after the maintenance job (`job_run` job `backup`,
+retried an hour after a failure; two failures in a row raise the `job_failed` alert):
+
+- `data/backups/db/fah-<UTC time>.dump`: everything except the rows of `book_level`,
+  `sku_hour` and `sku_day`. Kept: the 7 newest days, then one for each of 4 weeks.
+- `data/backups/db/fah-<UTC time>.json`: row counts for the restore check.
+- `data/backups/hourly/sku_hour-<UTC day>.csv.zst`: one file per day (about 43 MB),
+  kept for the retention plus 8 days.
+- `data/backups/daily/sku_day-<realm day>.csv.zst`: one file per day, kept forever.
+
+A backup by hand, or after replaying older days:
+
+```bash
+$DC exec worker fah backup
+$DC exec worker fah backup --rewrite-from 2026-12-16
+ls -lh data/backups/db | tail
+```
+
+### Off-site copy (your computer pulls)
+
+Nothing on the VPS holds credentials for another system: your own computer, on your
+Tailscale network, copies `data/backups/` over SSH. Changed or new files only; a day file
+is written once, so a daily pull moves about 50 MB plus one dump.
+
+Once, on the VPS: a pull-only account that can read the backups and nothing else.
+`rrsync` comes with Debian's `rsync` package.
+
+```bash
+apt-get install -y rsync
+useradd --create-home --shell /bin/sh fahpull
+install -d -m 700 -o fahpull -g fahpull /home/fahpull/.ssh
+echo 'command="/usr/bin/rrsync -ro /opt/fah/data/backups/",restrict ssh-ed25519 AAAA...your key... you@pc' \
+  > /home/fahpull/.ssh/authorized_keys
+chown fahpull:fahpull /home/fahpull/.ssh/authorized_keys && chmod 600 /home/fahpull/.ssh/authorized_keys
+```
+
+Use a new key made for this on your computer (`ssh-keygen -t ed25519 -f ~/.ssh/fah_pull`).
+`fah` below is the VPS's Tailscale name.
+
+**Linux or macOS**, daily with cron (`crontab -e`), at a time your computer is on:
+
+```bash
+30 12 * * * rsync -a -e "ssh -i ~/.ssh/fah_pull" fahpull@fah:/ ~/fah-backups/ >> ~/fah-backups.log 2>&1
+```
+
+**Windows**: install WSL (`wsl --install`, Debian), then in Debian `sudo apt install
+rsync openssh-client`, put the key in `~/.ssh/`, and run the same `rsync` line from Task
+Scheduler: action `wsl.exe`, arguments `-d Debian -- rsync -a -e "ssh -i
+/home/<you>/.ssh/fah_pull" fahpull@fah:/ /mnt/c/fah-backups/`.
+
+No `--delete`: a wiped or damaged VPS cannot empty your copy. Old dumps pile up locally;
+delete them by hand now and then, but keep every `hourly/` and `daily/` file.
+
+**`deploy/.env`**: copy it once, and again after every change, to somewhere apart from
+the backups (a password manager is ideal). It holds the Blizzard secret, the database
+password and the session secret; without it a restore needs new ones.
+
+```bash
+cat deploy/.env      # copy the text into your password manager
+```
+
+## 4. Restore
+
+**Test (monthly, and after any change to backups):**
+
+```bash
+bash deploy/restore.sh test                  # latest dump; or name one from data/backups/db/
+```
+
+It prints each table's count in the backup and in the copy, `restore OK` when all
+match, the migrations it applied, and drops the copy.
+
+**Disaster, same VPS** (database lost or corrupt):
+
+```bash
+ls data/backups/db/*.dump | tail -3
+bash deploy/restore.sh live fah-20261218T040012Z.dump   # asks first; stops worker and api
+$DC exec worker fah status
+```
+
+The worker then processes the snapshots still in the raw archive since the dump (up to
+3 days of raw JSON, 14 days of normalized files). Hours between the dump and the last
+archived snapshot come back; earlier gaps do not.
+
+**Disaster, new VPS:** run `deploy/bootstrap.sh` (`deploy/README.md`), stop at the
+configuration step and put your saved `deploy/.env` in place, then copy your off-site
+`fah-backups/` into `/opt/fah/data/backups/` (`rsync -a ~/fah-backups/ root@new:/opt/fah/data/backups/`),
+`chown -R fah:fah /opt/fah/data`, start, and run `bash deploy/restore.sh live <newest dump>`.
+
+## 5. Common failures
+
+| Symptom | Check | Fix |
+|---|---|---|
+| `collector_stale` alert (no new snapshot for 100 minutes) | `$DC exec worker fah status`; `$DC logs --tail 100 worker` | Blizzard's weekly maintenance (Wednesday about 01:00 to 04:00 UTC) skips snapshots: wait. Worker exited: `$DC up -d worker`. Blizzard 401: section 6. |
+| `disk` alert (over 80%) | System page, Storage; `df -h /`; `docker system df` | `docker builder prune -f` (build cache); `docker image prune -f`; see STATUS "Data collection" for the retention and the `sku_day` decision. |
+| `job_failed` (a job failed twice in a row) | System page, Jobs, its error; `$DC logs worker` | Fix the cause; the job reruns on its own schedule. |
+| `schema_drift` (Blizzard changed a field) | System page, Diagnostics; the raw body stays in `data/raw/json` | Collection of that stream stops until the format returns or the code is changed. Open a session with the diagnostic. |
+| Worker restarts repeatedly | `$DC ps`; `docker inspect --format '{{.State.OOMKilled}}' $( $DC ps -q worker )` | Out of memory: note the `memory.peak` (`$DC exec worker cat /sys/fs/cgroup/memory.peak`) in a session; `mem_limit` is in `docker-compose.yml`. |
+| Database will not start | `$DC logs --tail 100 db` | Disk full: free space first. Corruption: section 4. |
+| Everyone locked out of login (429) | the api log: `$DC logs api \| grep -i lock` | Lockouts are in memory: `$DC restart api` clears them all. |
+| Forgot the admin password | | `$DC exec worker fah users reset <admin name>` |
+| Certificate error in public mode | `$DC logs caddy \| grep -i acme` | DNS A record still points at the VPS; ports 80 and 443 open (`ufw status`). |
+| A page is slow | System page, Performance (slowest routes since the api started, job durations) | Report it with the route and its p95. |
+
+## 6. Rotating secrets
+
+All in `deploy/.env`, then restart the services that read them. Save the new file
+apart (section 3).
+
+- **Blizzard client secret** (at develop.battle.net, your client, "Generate new
+  secret"): set `BLIZZARD_CLIENT_SECRET`, then `$DC up -d worker`. Check
+  `$DC exec worker fah status` after the next poll (3 minutes).
+- **Session secret** (logs everyone out): `SESSION_SECRET=$(openssl rand -hex 32)` in
+  `.env`, then `$DC up -d api`.
+- **Database password**: `$DC exec db psql -U fah -d fah -c "ALTER USER fah PASSWORD 'new one'"`,
+  set `POSTGRES_PASSWORD` to the same, then `$DC up -d worker api`. (The `db` service
+  reads `POSTGRES_PASSWORD` only when it creates an empty volume.)
+- **Discord webhook**: delete the webhook in Discord (channel settings, Integrations),
+  create a new one, set `DISCORD_WEBHOOK_URL`, `$DC up -d api worker`, then "Send a test
+  message" on the Alerts page.
+- **App passwords**: each user under Settings; an admin on the Users page or
+  `$DC exec worker fah users reset <name>` (ends that user's sessions). A reset account
+  must choose a new password at its next login.
+
+## 7. Upgrades
+
+Image versions are pinned (`deploy/docker-compose.yml`, `deploy/Dockerfile.*`):
+PostgreSQL `17.12-trixie`, Python `3.13.18-slim-trixie`, `uv` 0.11.32, Node `22.22`,
+Caddy `2.11.9`. Python and JavaScript packages are pinned by `backend/uv.lock` and
+`frontend/package-lock.json`. Debian security updates on the host install themselves
+(unattended upgrades).
+
+**A minor PostgreSQL release** (17.12 to 17.13): no dump needed. Keep the `-trixie`
+suffix: another Debian has another glibc, whose different text sort order would
+corrupt the text indexes.
+
+```bash
+sed -i 's/postgres:17.12-trixie/postgres:17.13-trixie/' deploy/docker-compose.yml
+$DC pull db && $DC up -d db && $DC exec db psql -U fah -d fah -c 'SELECT version()'
+```
+
+(That edit belongs in the repository too, so make it in a session and `git pull`.)
+
+**A major PostgreSQL release** (17 to 18), in a session: the data directory format
+changes, so the database moves by dump and restore. The backend image's
+`postgresql-client-17` (`Dockerfile.backend`) must move to the new major with the server
+(a client older than the server cannot dump it). Steps: a fresh backup, `$DC stop worker
+api`, a new volume for the new image, start `db`, `bash deploy/restore.sh live <that
+dump>` with the new client, check counts, `$DC up -d`. Keep the old volume until the
+new one has run for a week.
+
+**Python, Node, Caddy, `uv` or package updates**: in a session, change the pin, run the
+tests and the page checks, deploy as in section 2.
+
+## 8. Docker build cache
+
+Every `build` adds to BuildKit's cache. `deploy/bootstrap.sh` caps it at 1 GB on a new
+server. On a server installed before P13, `/etc/docker/daemon.json` exists without the
+cap; add it by hand (merge the `"builder"` key into the file's JSON if it already holds
+other settings):
+
+```bash
+cat /etc/docker/daemon.json 2>/dev/null
+echo '{"builder": {"gc": {"enabled": true, "defaultKeepStorage": "1GB"}}}' > /etc/docker/daemon.json
+systemctl restart docker && docker builder prune -f && docker system df
+```
+
+Restarting Docker restarts every service; the worker catches up by itself.
+
+## 9. Security checks
+
+The checklist is spec 10 section 8; P13 ticked it with evidence in STATUS.md. To repeat
+it after a change to the server:
+
+```bash
+ufw status verbose
+ss -tlnp | grep -v '127.0.0.1\|::1'
+stat -c '%a %U' deploy/.env                     # 600 root
+grep -E '^(PasswordAuthentication|PermitRootLogin|KbdInteractiveAuthentication)' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf
+$DC logs --since 24h 2>&1 | grep -iE 'secret|password|webhook|authorization' | head
+docker history --no-trunc fah-backend | grep -iE 'secret|password' ; docker history --no-trunc fah-caddy | grep -iE 'secret|password'
+```
