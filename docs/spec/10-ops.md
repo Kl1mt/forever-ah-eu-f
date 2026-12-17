@@ -82,7 +82,7 @@ section 1); rate limits per user (600 requests a minute, 60 of them writes) on t
 the login lockout per address and per username and Caddy's login limit; passwords of 12
 characters or more; no sign-up.
 
-**Moving to a public domain: plain DNS (decided 2026-12-17, prepared, not yet moved).**
+**Moving to a public domain: plain DNS (decided 2026-12-17, live since 2026-12-17).**
 The user chose a public name with an A record to the VPS and Caddy's own Let's Encrypt
 certificate, over a Cloudflare Tunnel (no open ports, but Cloudflare sees the traffic).
 The VPS's address being known is not the risk (the internet is scanned constantly and
