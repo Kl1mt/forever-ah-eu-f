@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-import orjson
 import psycopg
 from fastapi import Query, Request
 from fastapi.responses import Response
@@ -19,7 +18,7 @@ from psycopg.types.json import Jsonb
 from fah.alerts import channels as ch
 from fah.alerts import engine
 from fah.alerts import rules as r
-from fah.api.common import JSON, ApiError
+from fah.api.common import JSON, ApiError, parse_json
 from fah.api.market import _st, _uid
 from fah.api.routes import Conn, private
 
@@ -33,8 +32,8 @@ def _admin(request: Request) -> bool:
 
 async def _body(request: Request) -> dict[str, Any]:
     try:
-        body = orjson.loads(await request.body())
-    except orjson.JSONDecodeError as exc:
+        body = parse_json(await request.body())
+    except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     if not isinstance(body, dict):
         raise ApiError(400, "body must be a JSON object")

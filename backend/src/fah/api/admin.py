@@ -9,13 +9,12 @@ from __future__ import annotations
 
 from typing import Any
 
-import orjson
 import psycopg
 from fastapi import Request
 from fastapi.responses import Response
 
 from fah.api import auth
-from fah.api.common import JSON, ApiError
+from fah.api.common import JSON, ApiError, parse_json
 from fah.api.opportunities import plan_with_others
 from fah.api.routes import Conn, admin, settings_body, user_id
 from fah.db import users
@@ -25,8 +24,8 @@ INSIGHT = ("settings", "plan")
 
 def _body(raw: bytes) -> dict[str, Any]:
     try:
-        body = orjson.loads(raw)
-    except orjson.JSONDecodeError as exc:
+        body = parse_json(raw)
+    except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     if not isinstance(body, dict):
         raise ApiError(400, "body must be a JSON object")

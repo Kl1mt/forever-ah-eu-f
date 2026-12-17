@@ -13,13 +13,12 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
 
-import orjson
 import psycopg
 from fastapi import Depends, Query, Request
 from fastapi.responses import Response
 from psycopg.rows import dict_row
 
-from fah.api.common import JSON, ApiError, Page, page_params, paged, utc_now
+from fah.api.common import JSON, ApiError, Page, page_params, paged, parse_json, utc_now
 from fah.api.market import _st, _uid
 from fah.api.routes import Conn, private
 from fah.ledger import core, csvio, store
@@ -48,8 +47,8 @@ def target_user(request: Request, user: int | None) -> int:
 
 def _body(raw: bytes) -> dict[str, Any]:
     try:
-        body = orjson.loads(raw)
-    except orjson.JSONDecodeError as exc:
+        body = parse_json(raw)
+    except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     if not isinstance(body, dict):
         raise ApiError(400, "body must be a JSON object")

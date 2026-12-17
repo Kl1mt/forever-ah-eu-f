@@ -10,7 +10,6 @@ import math
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
-import orjson
 import psycopg
 from fastapi import Query, Request
 from fastapi.responses import Response
@@ -20,7 +19,7 @@ from fah.analytics import seasonality as seas
 from fah.analytics import stats as astats
 from fah.analytics.latest import RATE_WINDOW_DAYS
 from fah.api import usersettings
-from fah.api.common import JSON, MAX_LIMIT, ApiError, paged
+from fah.api.common import JSON, MAX_LIMIT, ApiError, paged, parse_json
 from fah.api.routes import Conn, PageQ, private
 from fah.strategy import fees
 from fah.strategy.fees import proceeds
@@ -678,8 +677,8 @@ def watchlist(
 async def watch_add(request: Request, conn: Conn) -> Response:
     """Body `{"sku_id": n, "house_id": h (default home house), "note": "..."}`."""
     try:
-        body = orjson.loads(await request.body())
-    except orjson.JSONDecodeError as exc:
+        body = parse_json(await request.body())
+    except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     if not isinstance(body, dict):
         raise ApiError(400, "body must be a JSON object")

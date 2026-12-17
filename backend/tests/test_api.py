@@ -266,9 +266,20 @@ def test_json_times_are_utc_z_and_money_int() -> None:
         __import__("zoneinfo").ZoneInfo("Europe/Paris")
     )
     out = to_json({"ts": paris, "naive": datetime(2026, 1, 1), "price": 1_234_567})  # noqa: DTZ001
-    assert (
-        out == b'{"ts":"2026-12-15T15:03:00+01:00","naive":"2026-01-01T00:00:00Z","price":1234567}'
+    # same values as before P13; indented since P13 (orjson advisories, see to_json)
+    assert out.replace(b"\n", b"").replace(b" ", b"") == (
+        b'{"ts":"2026-12-15T15:03:00+01:00","naive":"2026-01-01T00:00:00Z","price":1234567}'
     )
+    assert out.startswith(b"{\n  ")
+
+
+def test_request_bodies_are_parsed_without_orjson() -> None:
+    from fah.api.common import parse_json
+
+    assert parse_json(b'{"a": [1, "x"], "b": null}') == {"a": [1, "x"], "b": None}
+    for bad in (b'{"a": NaN}', b'{"a": Infinity}', b"{", b"\xff"):
+        with pytest.raises(ValueError):
+            parse_json(bad)
 
 
 def test_require_api_settings(tmp_path: Path) -> None:

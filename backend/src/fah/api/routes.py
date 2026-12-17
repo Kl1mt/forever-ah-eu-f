@@ -9,13 +9,12 @@ import time
 from datetime import timedelta
 from typing import Annotated, Any
 
-import orjson
 import psycopg
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from fah.api import auth, usersettings
-from fah.api.common import JSON, ApiError, Page, page_params, paged, utc_now
+from fah.api.common import JSON, ApiError, Page, page_params, paged, parse_json, utc_now
 from fah.collector import archive
 from fah.collector.maintenance import disk_use
 from fah.collector.poller import STALE_AFTER, collector_stale, streams
@@ -171,8 +170,8 @@ def _set_session(request: Request, resp: Response, user: users.User) -> None:
 
 async def _json_body(request: Request, hint: str) -> Any:
     try:
-        return orjson.loads(await request.body())
-    except orjson.JSONDecodeError as exc:
+        return parse_json(await request.body())
+    except ValueError as exc:
         raise ApiError(400, f"body must be JSON: {hint}") from exc
 
 
@@ -369,8 +368,8 @@ async def put_settings(request: Request, conn: Conn) -> Response:
     houses_ = _state(request).settings.houses
     uid = user_id(request)
     try:
-        body = orjson.loads(await request.body())
-    except orjson.JSONDecodeError as exc:
+        body = parse_json(await request.body())
+    except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     try:
         values = usersettings.validate_update(body, houses_)

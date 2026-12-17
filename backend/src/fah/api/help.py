@@ -10,14 +10,13 @@ from __future__ import annotations
 
 from typing import Any
 
-import orjson
 from fastapi import Query, Request
 from fastapi.responses import Response
 
 from fah.alerts import channels, engine, rules
 from fah.analytics import seasonality, stats
 from fah.api import auth, timing
-from fah.api.common import JSON, ApiError
+from fah.api.common import JSON, ApiError, parse_json
 from fah.api.routes import Conn, admin, private, user_id
 from fah.api.usersettings import MAX_BRIEFINGS
 from fah.pipeline.lifecycle import DEFAULT_PARAMS
@@ -165,8 +164,8 @@ def get_help_values(request: Request, conn: Conn) -> Response:
 
 def _body(raw: bytes) -> dict[str, Any]:
     try:
-        body = orjson.loads(raw)
-    except orjson.JSONDecodeError as exc:
+        body = parse_json(raw)
+    except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     if not isinstance(body, dict):
         raise ApiError(400, "body must be a JSON object")
