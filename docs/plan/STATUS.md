@@ -28,8 +28,9 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P11 Alerts, Discord, daily plan (session 1: backend, tasks 1 to 5 and the task 6
   endpoints; session 2: pages, tasks 6 and 7; PR 32). VPS check passed 2026-12-17: test
   message and the stopped-worker `collector_stale` alert reached Discord
-- [ ] P12 Onboarding and help (new 2026-12-17). Session 1: tasks 1 to 5 (branch
-  `claude/jolly-shannon-vsxyvj`); session 2: tasks 6 to 10, see the Resume note
+- [x] P12 Onboarding and help (new 2026-12-17). Session 1: tasks 1 to 5 (PR 37, branch
+  `claude/jolly-shannon-vsxyvj`); session 2: tasks 6 to 10 (branch
+  `claude/ecstatic-franklin-gowsro`, holds both sessions). Not deployed yet, see hand-off
 - [ ] P13 Hardening, backups, security review (moved in front of the backtest 2026-12-17)
 - [ ] P14 Redesign (new 2026-12-17)
 - [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17)
@@ -359,6 +360,23 @@ scripts/dev-stack.sh &                     # (npm run build first after frontend
 SHOTS=docs/plan/screens/P09B node frontend/e2e/users.cjs
 ```
 
+Onboarding and help (P12). The seeds of the earlier page checks (`seed_screens`, and so
+every seed built on it, `seed_users`, `scripts/seed-dev.sh`) mark their accounts through
+the setup wizard (`tests.seed_onboarded`, also runnable alone). The P12 check needs a
+fresh account an admin created; it changes that account, so re-seed (or reset `erin` and
+delete its `user_setting` and `wallet_log` rows) before running it again. Run
+`users.cjs` before it on the same seed only if the names differ (`users.cjs` creates
+`dave`):
+
+```bash
+cd backend && DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah DATA_DIR=../data \
+  uv run python -m tests.seed_users        # replaces database `fah`
+printf 'erin password 12\n' | DATABASE_URL=postgresql://postgres@127.0.0.1:54329/fah \
+  uv run fah users add erin --stdin        # then from the repo root:
+scripts/dev-stack.sh &                     # (npm run build first after frontend changes)
+SHOTS=docs/plan/screens/P12 node frontend/e2e/onboarding.cjs   # 14 checks
+```
+
 Since P09B every state-changing API call needs the header `X-Requested-With: fah` (the
 web app sends it; add `-H 'X-Requested-With: fah'` to curl, `headers=CSRF` to test
 clients). `frontend/e2e/flips.cjs` needs the plain P08 seed (`tests.seed_flips`), not the
@@ -377,8 +395,47 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-17, P12 second session (tasks 6 to 10).** Branch
+  `claude/ecstatic-franklin-gowsro`, built on the first session's branch (PR 37), so it
+  holds both sessions; PR 37 can be closed in favour of this one. The first session's
+  Resume note is done. Decisions: as confirmed in the first session (User answers).
+  - **Help** (`/help`, nav entry for everyone, dot until "what's new" is opened): articles
+    `getting-started`, `how-recommendations-work` (the old page, same URL), `dashboard`
+    (with the worked plan), `market` (Item page at `#item-page`), `flips`, `crafting`,
+    `inventory`, `alerts`, `glossary`, `faq`, `whats-new`, `admin`. **To add an
+    article** (P16 adds the Model page's): write `frontend/src/help/<slug>.md`, list it in
+    `frontend/src/help/index.ts` (`ARTICLES`, and `PAGE_HELP` for its page), give every
+    number as `{{key}}` served by `fah.api.help.code_values` (or `APP_VALUES` in
+    `lib/help.ts` for web-app constants). Tests fail on an unserved key, a broken help
+    link or a navigation page without an article.
+  - **Problem reports**: `POST /api/feedback` (5 per user an hour), `/help/report` (also a
+    "Report a problem" link in the menu with the current page), admin list
+    `/admin/feedback` (button on Users). Discord gets "Problem report: a new report arrived
+    (N open)" with a link when `APP_URL` is set, through the alert queue (built-in event,
+    so delivered by the api timer within five minutes).
+  - **Worked example**: the dev dataset covers only 11 hours (2026-12-15 13:03 to
+    2026-12-16 00:03 UTC), so it has no fair value and its only plans are vendor flips; the
+    Dashboard article uses its Runecloth vendor flip on Alliance (39 at or below 3s 99c,
+    vendor 4s, cost 86s 97c, expected 69s 3c, conservative 41s 41c) and explains "list at Y
+    for D hours" in words. Replace it with a dip plan once a longer dev dataset is exported
+    (P16 or P17).
+  - Small code changes for the help values: `planner.HISTORY_FULL_DAYS` and
+    `planner.UNKNOWN_DEPOSIT` (were literals 14 and 0.9), `analytics.Z_WORD` (1.5) in the
+    web app. Behaviour unchanged.
+  - Still typed by hand in the UI (not from the API): the Dashboard banner's "over 100
+    minutes" (`rules.STALE_MINUTES`). The help text takes it from the code; the banner
+    does not. Left for P14, which restyles that banner.
+  - Tests: 530 backend, 73 frontend; ruff, mypy, eslint, tsc clean. Page checks:
+    `onboarding.cjs` 14 of 14 (password, wizard, card, help search, every article with its
+    values filled, what's new, a report reaching the admin); `users.cjs` still passes on
+    the P09B seed. Screenshots in `docs/plan/screens/P12/`.
+  - **Deploy** (both compose files, see "How to run"): migration 0015 runs on start-up and
+    **flags every non-admin account**: tell the users their next login asks for a new
+    password, then shows the setup wizard once ("Skip setup" ends it).
+  - **Next session: "Execute phase P13"** (hardening), after this PR is merged.
+
 - **2026-12-17, P12 first session (tasks 1 to 5).** Branch `claude/jolly-shannon-vsxyvj`.
-  - **Resume (for "Continue phase P12"):** done: **1** forced password change (migration
+  - **Resume (done by the second session):** done: **1** forced password change (migration
     0015, API gate, CLI, password page), **2** the `onboarding` setting and step rules
     (`fah.api.onboarding`, `GET /api/onboarding`), **3** the wizard (`/welcome`) and the
     Dashboard "Getting started" card, **4** readiness (`GET /api/readiness`, Dashboard
@@ -1424,6 +1481,11 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P12 (second session): `GET /api/help/values` (not in the phase design) carries every
+  number of the help text, so the Markdown never types one; the feedback Discord line
+  goes through the alert queue as a built-in `feedback` event; the report is also linked
+  from the menu of every page; the dev dataset's worked example is a vendor flip (see
+  hand-off). Seeds mark their accounts through the wizard (`tests.seed_onboarded`).
 - P12 (first session): migration 0015 also creates the `feedback` table of task 9; the
   password change refuses the given password as the new one (422); `fah users --keep`;
   `options.profiles` in `GET /api/settings`; the readiness response carries `rules`; the
