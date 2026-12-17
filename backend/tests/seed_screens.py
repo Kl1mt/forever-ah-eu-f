@@ -18,6 +18,7 @@ import psycopg
 from fah.analytics import rollup, stats_job
 from fah.analytics.latest import refresh_all
 from fah.db.migrate import migrate
+from tests import seed_onboarded
 from tests.synth_house import SkuSpec, seed
 
 # Raid nights (Wednesday, Sunday) dearer in the evening; Tuesday evenings cheap.
@@ -70,6 +71,7 @@ def main() -> None:
         rollup.rollup_range(db, (end - timedelta(days=42)).date(), end.date(), pad_days=1)
         detail = stats_job.run_house(db, 111, state, seasonal=True, full="all")
         refresh_all(db)
+        seed_onboarded.finish(db)
     print(f"seeded house 111 up to {end.isoformat()}: {detail.get('seasonality')}")
 
 

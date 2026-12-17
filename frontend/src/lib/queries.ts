@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  type FeedbackResponse,
   type OnboardingResponse,
   type ReadinessResponse,
   api,
@@ -249,3 +250,10 @@ export function useAlertWrite<T, V>(fn: (v: V) => Promise<T>) {
 /** P12: the values the help articles name (the code's constants); they change with a deploy. */
 export const useHelpValues = () =>
   useQuery({ queryKey: ['help-values'], queryFn: () => api<{ values: Record<string, string> }>('/help/values'), staleTime: Infinity })
+
+/** P12: problem reports for the admin panel (`resolved`: null = all). */
+export const useAdminFeedback = (resolved: boolean | null = null) =>
+  useQuery({
+    queryKey: ['admin-feedback', resolved],
+    queryFn: () => api<FeedbackResponse>(`/admin/feedback${resolved == null ? '' : `?resolved=${resolved}`}`),
+  })

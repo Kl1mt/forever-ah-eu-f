@@ -3,7 +3,7 @@ import { Activity, Eye, RotateCcw, TrendingDown, Waves } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ChangePct } from '@/components/Change'
-import { Estimated, NotEnoughHistory } from '@/components/Confidence'
+import { Estimated, GlossaryLink, NotEnoughHistory } from '@/components/Confidence'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
@@ -138,8 +138,10 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
       r.tier == null ? (
         <span className="text-muted-foreground">–</span>
       ) : (
-        <span className="inline-flex items-center gap-1" title={TIER_HELP[r.tier]}>
-          <Badge variant={r.tier === 'A' || r.tier === 'B' ? 'ok' : 'outline'}>{r.tier}</Badge>
+        <span className="inline-flex items-center gap-1">
+          <GlossaryLink term="tier" title={TIER_HELP[r.tier]}>
+            <Badge variant={r.tier === 'A' || r.tier === 'B' ? 'ok' : 'outline'}>{r.tier}</Badge>
+          </GlossaryLink>
           {r.tradable && (
             <span className="text-xs text-muted-foreground" title={`tradable ${r.seas_kind} cycle, swing ${formatPct(r.seas_amp)} (log), consistency ${formatPct(r.seas_consistency, 0)}`}>
               ∿

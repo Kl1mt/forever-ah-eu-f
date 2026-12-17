@@ -3,7 +3,7 @@
 import type { EChartsOption } from 'echarts'
 import { useMemo } from 'react'
 import { Chart } from '@/components/Chart'
-import { NotEnoughHistory } from '@/components/Confidence'
+import { GlossaryLink, NotEnoughHistory } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -54,9 +54,11 @@ export function AnalyticsStats({ a }: { a: SkuAnalytics | null }) {
   return (
     <div className="flex flex-col gap-3" data-testid="analytics">
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <Badge variant={a.tier === 'A' || a.tier === 'B' ? 'ok' : 'outline'} title={TIER_HELP[a.tier]} data-testid="chip-tier">
-          tier {a.tier}
-        </Badge>
+        <GlossaryLink term="tier" title={TIER_HELP[a.tier]}>
+          <Badge variant={a.tier === 'A' || a.tier === 'B' ? 'ok' : 'outline'} data-testid="chip-tier">
+            tier {a.tier}
+          </Badge>
+        </GlossaryLink>
         {a.z != null ? (
           <Badge
             variant={a.z <= -1.5 ? 'ok' : a.z >= 1.5 ? 'warn' : 'outline'}

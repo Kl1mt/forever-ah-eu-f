@@ -7,7 +7,7 @@ import { WizardPage } from '@/components/onboarding/Wizard'
 import { setPasswordRequiredHandler, setUnauthorizedHandler } from '@/lib/api'
 import { useOnboarding, useSession } from '@/lib/queries'
 import { AlertsPage } from '@/pages/Alerts'
-import { AdminPage, AdminUserInventoryPage, AdminUserPage } from '@/pages/Admin'
+import { AdminFeedbackPage, AdminPage, AdminUserInventoryPage, AdminUserPage } from '@/pages/Admin'
 import { CraftingPage } from '@/pages/Crafting'
 import { DashboardPage } from '@/pages/Dashboard'
 import { DevComponentsPage } from '@/pages/DevComponents'
@@ -92,6 +92,7 @@ export function App() {
             <Route element={<RequireAdmin />}>
               <Route path="system" element={<SystemPage />} />
               <Route path="admin" element={<AdminPage />} />
+              <Route path="admin/feedback" element={<AdminFeedbackPage />} />
               <Route path="admin/users/:userId" element={<AdminUserPage />} />
               <Route path="admin/users/:userId/inventory" element={<AdminUserInventoryPage />} />
             </Route>
