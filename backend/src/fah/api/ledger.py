@@ -787,7 +787,7 @@ def pnl(
 def advice_scores_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
     """Acted-on opportunities (trades logged with `opp_id`): the prediction kept at "I
     bought this" (`trade_advice`, the first per opportunity) against the realized profit
-    and days of the units sold so far (P10 task 7; P12 reads the same pairs)."""
+    and days of the units sold so far (P10 task 7; P16 reads the same pairs)."""
     trades = store.load_trades(conn, uid)
     led = core.replay(trades)
     with conn.cursor(row_factory=dict_row) as cur:

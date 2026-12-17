@@ -1,4 +1,4 @@
-# P14 — Optional: in-game companion addon
+# P18 — Optional: in-game companion addon
 
 **Goal.** Remove the manual work of logging trades, and give the tool ground truth that
 the API cannot: your own purchases, sales, postings and what is in your bags.
@@ -7,7 +7,7 @@ Build this only if the user wants it and addons are available in WoW: Forever
 (FACTS.md check C5). An addon only reads what the game exposes to addons and writes a
 saved-variables file; it never acts for the player.
 
-**Prerequisites.** P10 merged.
+**Prerequisites.** P10 merged (renumbered from P14 on 2026-12-17; still optional and last).
 
 **Read.** `docs/spec/09-app.md` (section 3), `docs/spec/05-fees-profit.md`,
 `docs/plan/FACTS.md` (section 5).

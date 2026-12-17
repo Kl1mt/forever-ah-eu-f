@@ -528,7 +528,7 @@ class Prediction:
 
 @dataclass(frozen=True, slots=True)
 class AdviceScore:
-    """Predicted against realized for one acted-on opportunity (P10 task 7, stored for P12)."""
+    """Predicted against realized for one acted-on opportunity (P10 task 7, stored for P16)."""
 
     opp_id: int
     strategy: str

@@ -76,7 +76,7 @@ For a planned listing of `n` units of a sku at unit price `s` for duration `D` m
   If `rate` is NULL or 0: `q = NULL` (unknown), and the strategy must not emit.
 - `q(D) = 1 - exp(-(D / 1440) / (tau_days * COMPETITION))`, clipped to `[0.02, 0.98]`.
 
-`COMPETITION` (default 1.5) covers later undercutting; P12 calibrates it. `days_to_sell =
+`COMPETITION` (default 1.5) covers later undercutting; P16 calibrates it. `days_to_sell =
 tau_days * COMPETITION`.
 
 Example: `ahead` 40, `n` 20, `rate` 100 per day: `tau_days` = 0.5, `days_to_sell` = 0.75,
