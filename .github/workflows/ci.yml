@@ -34,6 +34,12 @@ jobs:
           enable-cache: true
       - run: uv python install 3.13
       - run: uv sync --locked
+      - name: PostgreSQL 17 client for the backup tests (the runner's pg_dump is older)
+        run: |
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run mypy

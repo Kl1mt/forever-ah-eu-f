@@ -37,13 +37,19 @@ _SIZED_TABLES = (
 )
 
 
-def daily_due(conn: psycopg.Connection, now: datetime) -> bool:
-    """True once today's 05:00 realm time has passed and no maintenance run started
-    after it."""
+def daily_slot(now: datetime) -> datetime:
+    """The most recent 05:00 realm time at or before `now`."""
     local = now.astimezone(REALM_TZ)
     slot = datetime.combine(local.date(), DAILY_AT, REALM_TZ)
     if local < slot:
-        slot -= timedelta(days=1)
+        slot = datetime.combine(local.date() - timedelta(days=1), DAILY_AT, REALM_TZ)
+    return slot
+
+
+def daily_due(conn: psycopg.Connection, now: datetime) -> bool:
+    """True once today's 05:00 realm time has passed and no maintenance run started
+    after it."""
+    slot = daily_slot(now)
     row = conn.execute(
         "SELECT 1 FROM job_run WHERE job = 'maintenance' AND status = 'ok' AND started_at >= %s",
         (slot,),

@@ -96,6 +96,64 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_backup(args: argparse.Namespace) -> int:
+    import orjson
+
+    from fah.db import connect
+    from fah.db.backup import BackupError, run_backup
+
+    settings = load_settings()
+    rewrite = date.fromisoformat(args.rewrite_from) if args.rewrite_from else None
+    try:
+        with connect(settings) as conn:
+            detail = run_backup(conn, settings, rewrite_from=rewrite)
+    except BackupError as exc:
+        print(f"backup failed: {exc}", file=sys.stderr)
+        return 1
+    print(orjson.dumps(detail, option=orjson.OPT_INDENT_2, default=str).decode())
+    return 0
+
+
+def _cmd_restore(args: argparse.Namespace) -> int:
+    from fah.db.backup import BackupError, drop_database, latest_dump, restore
+
+    settings = load_settings()
+    try:
+        dump = latest_dump(settings) if args.dump == "latest" else Path(args.dump)
+        hourly = Path(args.hourly_dir) if args.hourly_dir else None
+        print(f"restoring {dump} into database {args.into} ...", flush=True)
+        result = restore(
+            settings,
+            dump,
+            args.into,
+            hourly_dir=hourly,
+            replace=args.replace,
+            apply_migrations=args.migrate,
+        )
+        if args.drop_after:
+            drop_database(settings, args.into)
+    except BackupError as exc:
+        print(f"restore failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"{'table':<20} {'in backup':>12} {'restored':>12}")
+    for table, c in result["counts"].items():
+        exp = "-" if c["expected"] is None else f"{c['expected']:,}"
+        got = "-" if c["restored"] is None else f"{c['restored']:,}"
+        mark = "" if c["expected"] == c["restored"] else "  MISMATCH"
+        print(f"{table:<20} {exp:>12} {got:>12}{mark}")
+    print(
+        f"{result['hourly_files']} hourly files, {result['hourly_rows']:,} sku_hour rows,"
+        f" {result['seconds']} s"
+    )
+    print("restore OK: every count matches" if result["ok"] else "restore check FAILED")
+    if args.migrate:
+        applied = result["migrated"]
+        print(f"migrations applied to the copy: {applied or 'none pending'}")
+    if args.drop_after:
+        print(f"database {args.into} dropped again")
+    return 0 if result["ok"] else 1
+
+
 def _cmd_maintenance(args: argparse.Namespace) -> int:
     import orjson
 
@@ -612,6 +670,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("maintenance", help="run the daily maintenance job now")
     p.set_defaults(func=_cmd_maintenance)
+
+    p = sub.add_parser("backup", help="write a backup now (dump and hourly files, spec 10 s4)")
+    p.add_argument("--rewrite-from", help="also rewrite the hourly files from this UTC day")
+    p.set_defaults(func=_cmd_backup)
+
+    p = sub.add_parser("restore", help="restore a backup into a database and check counts")
+    p.add_argument("dump", nargs="?", default="latest", help="dump file, or latest")
+    p.add_argument("--into", required=True, help="target database (created)")
+    p.add_argument("--replace", action="store_true", help="drop the target first if it exists")
+    p.add_argument("--hourly-dir", help="hourly files (default data/backups/hourly)")
+    p.add_argument("--migrate", action="store_true", help="then apply pending migrations")
+    p.add_argument("--drop-after", action="store_true", help="drop the target after the check")
+    p.set_defaults(func=_cmd_restore)
 
     p = sub.add_parser("replay", help="recompute lifecycle flows from the normalized archive")
     p.add_argument("--house", type=int)
