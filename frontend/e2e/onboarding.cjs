@@ -2,18 +2,24 @@
 // wizard to the Dashboard; the "getting started" card follows the real settings.
 // Needs a user created by an admin (flagged), e.g. after backend/tests/seed_users.py:
 //
-//   printf 'dave password 12\n' | uv run fah users add dave --stdin
+//   printf 'erin password 12\n' | uv run fah users add erin --stdin
 //   SHOTS=docs/plan/screens/P12 node frontend/e2e/onboarding.cjs   # exits 1 on a failure
 //
-// Env: BASE_URL, NEW_USER (dave), NEW_PASSWORD (given), OWN_PASSWORD (chosen).
+// Then the help section (search, every article with its values filled, what's new, the "?"
+// links) and a problem report that reaches the admin's list.
+//
+// Env: BASE_URL, NEW_USER (erin), NEW_PASSWORD (given), OWN_PASSWORD (chosen),
+// ADMIN_USER (admin), ADMIN_PASSWORD (dev-password-123).
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { chromium } = require('playwright')
 
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:4173'
-const user = process.env.NEW_USER ?? 'dave'
-const given = process.env.NEW_PASSWORD ?? 'dave password 12'
-const own = process.env.OWN_PASSWORD ?? 'dave own password 1'
+const user = process.env.NEW_USER ?? 'erin'
+const given = process.env.NEW_PASSWORD ?? 'erin password 12'
+const own = process.env.OWN_PASSWORD ?? 'erin own password 1'
+const adminUser = process.env.ADMIN_USER ?? 'admin'
+const adminPassword = process.env.ADMIN_PASSWORD ?? 'dev-password-123'
 const shots = process.env.SHOTS
 const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
 
@@ -126,6 +132,97 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     await page.reload()
     await page.getByTestId('daily-plan').waitFor()
     assert.equal(await page.getByTestId('getting-started').count(), 0)
+  })
+
+  await check('help: in the navigation with a dot for what is new; "?" on the page header', async () => {
+    const nav = page.getByRole('navigation', { name: 'Main' })
+    await nav.getByTestId('nav-news-dot').waitFor()
+    await page.getByTestId('page-help').click()
+    await page.waitForURL(/\/help\/dashboard$/)
+    await page.getByRole('heading', { name: 'Dashboard and the daily plan' }).waitFor()
+  })
+
+  await check('help: search finds glossary terms and questions', async () => {
+    await page.goto(`${base}/help`)
+    await page.getByTestId('help-articles').waitFor()
+    await shot(page, 'help')
+    await page.getByTestId('help-search').fill('tier')
+    const results = page.getByTestId('help-results')
+    await results.getByRole('link', { name: /^Tier/ }).first().click()
+    await page.waitForURL(/\/help\/glossary#tier$/)
+    await page.locator('#tier.help-target').waitFor()
+    await page.goto(`${base}/help?q=empty`)
+    await page.getByTestId('help-results').getByRole('link', { name: /Why is my list empty/ }).waitFor()
+    await shot(page, 'help-search')
+  })
+
+  await check('help: every article renders with its values from the code', async () => {
+    await page.goto(`${base}/help`)
+    await page.getByTestId('help-articles').waitFor()
+    const links = await page.getByTestId('help-articles').getByRole('link').evaluateAll((as) => as.map((a) => a.getAttribute('href')))
+    assert.ok(links.length >= 12, `articles: ${links.length}`)
+    for (const href of links) {
+      await page.goto(`${base}${href}`)
+      const prose = page.locator('.help-prose')
+      await prose.waitFor()
+      await page.waitForFunction(() => !document.querySelector('.help-prose')?.textContent?.includes('…'))
+      const text = await prose.innerText()
+      assert.doesNotMatch(text, /\[[a-z0-9_]+\?\]/, `${href}: a value is missing`)
+      assert.doesNotMatch(text, /\{\{/, `${href}: a placeholder is left`)
+    }
+    await page.goto(`${base}/help/glossary#cut`)
+    await page.waitForFunction(() => /\d/.test(document.querySelector('.help-prose')?.textContent ?? '') && !document.querySelector('.help-prose')?.textContent?.includes('…'))
+    assert.match(await page.locator('.help-prose').innerText(), /keeps: 5% on Alliance and Horde, 15% on Blackwater/)
+    await shot(page, 'help-glossary')
+  })
+
+  await check('help: the old address still works; what is new clears the dot', async () => {
+    await page.goto(`${base}/help/how-recommendations-work`)
+    await page.getByRole('heading', { name: 'How recommendations work', level: 1 }).waitFor()
+    await page.goto(`${base}/help/whats-new`)
+    await page.getByRole('heading', { name: "What's new", level: 1 }).waitFor()
+    const nav = page.getByRole('navigation', { name: 'Main' })
+    await nav.getByTestId('nav-news-dot').waitFor({ state: 'detached' })
+    await page.reload()
+    await page.getByRole('heading', { name: "What's new", level: 1 }).waitFor()
+    assert.equal(await nav.getByTestId('nav-news-dot').count(), 0)
+  })
+
+  await check('help: the hidden getting-started list is back on its article', async () => {
+    await page.goto(`${base}/help/getting-started`)
+    await page.getByTestId('getting-started').waitFor()
+  })
+
+  await check('a problem report reaches the admin panel', async () => {
+    await page.goto(`${base}/market`)
+    await page.getByRole('heading', { name: 'Market' }).waitFor()
+    await page.getByTestId('report-link').first().click()
+    await page.waitForURL(/\/help\/report\?from=%2Fmarket$/)
+    assert.equal(await page.getByLabel('Page').inputValue(), '/market')
+    const text = `The Market table looks odd (check ${Date.now()})`
+    await page.getByTestId('report-body').fill(text)
+    await shot(page, 'report')
+    await page.getByRole('button', { name: 'Send report' }).click()
+    await page.getByTestId('report-sent').waitFor()
+
+    const admin = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const ap = await admin.newPage()
+    ap.on('pageerror', (e) => errors.push(e.message))
+    await ap.route('**/icons/**', (r) => r.fulfill({ path: placeholder, contentType: 'image/svg+xml' }))
+    await ap.goto(`${base}/login`)
+    await ap.getByLabel('Username').fill(adminUser)
+    await ap.getByLabel('Password').fill(adminPassword)
+    await ap.getByRole('button', { name: 'Sign in' }).click()
+    await ap.waitForURL((u) => !u.pathname.startsWith('/login'))
+    await ap.goto(`${base}/admin`)
+    await ap.getByTestId('feedback-link').click()
+    const item = ap.getByTestId('feedback-item').filter({ hasText: text })
+    await item.waitFor()
+    assert.match(await item.innerText(), new RegExp(`${user}[\\s\\S]*/market`))
+    await shot(ap, 'admin-feedback')
+    await item.getByRole('button', { name: 'Mark resolved' }).click()
+    await item.waitFor({ state: 'detached' })
+    await admin.close()
   })
 
   await browser.close()

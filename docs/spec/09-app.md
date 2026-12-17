@@ -129,6 +129,9 @@ Endpoints (each phase adds its own; names are fixed here):
 | P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
 | P12 | `GET /api/onboarding` | the user's `onboarding` setting as `state`, `steps` (`id`, `kind` setup or action, `done` computed from the data: see section 2), `open`, `show_wizard`, `show_card` |
 | P12 | `GET /api/readiness?house=` | days of history on the house (default the home house) between its first and newest processed snapshot, `milestones` (`id`, `days`, `reached`) with the day counts of the analytics constants, `next`, and `rules` (the per-item sufficiency constants: `covered_min`, `fv_min_days`, `fv_days`, `vol_min_points`, `rate_min_hours`, `min_daily_days`, `min_weekly_days`) |
+| P12 | `GET /api/help/values` | every value a help article names, as display text keyed by name (`{"values": {...}}`): read from the analytics, strategy, alert and lifecycle constants (`fah.api.help.code_values`) and the `house` table (`cut_<house>`, `deposit_mult_<house>`, `house_<house>`) |
+| P12 | `POST /api/feedback` | a problem report `{"body", "page"?}` (body 1 to 4000 characters after trimming, page cut to 200); 201 with `feedback_id`; at most `FEEDBACK_PER_HOUR` (5) per user an hour, then 429 with `Retry-After`. Adds a built-in `feedback` alert event (admins only; Discord gets one line with the number of open reports and a link, never the text) |
+| P12 | `GET /api/admin/feedback?resolved=`, `PATCH /api/admin/feedback/{id}` | admin only: reports newest first (at most 200) with `username`, and `open`; `{"resolved": bool}` |
 | P16 | `GET /api/backtests`, `GET /api/model-quality` | backtest results, calibration |
 | P05 | `GET /api/diagnostics?name=&house=&latest=` (admin only from P09B) | diagnostics (spec 04 section 5); by default the newest row per name and house; sort `run_at`, `name`, `house_id` |
 
@@ -150,7 +153,7 @@ sales-derived number, "not enough history" placeholder.
 | Crafting | P09 | recipe table and recipe detail (spec 08 section 5) |
 | Inventory | P10 | positions with sell advice, trade ledger, profit and loss by day, item and strategy, net worth chart |
 | Alerts | P11 | rules, history, channel test button |
-| Help | P12 (planned) | articles per page, glossary, questions and answers, what's new, problem report; the existing "how recommendations work" page moves here; written into this spec by P12 |
+| Help | P12 | articles per page, glossary, questions and answers, what's new, problem report, search; the "how recommendations work" page is one of the articles |
 | Model | P16 | backtest results per strategy and tier, forecast calibration, sales-inference check against own trades |
 | System | P04, grows | diagnostics, job runs, disk use, pipeline version; admins only from P09B |
 | Users | P09B | admin only: accounts (create, reset password, enable or disable, make admin) and a read-only view of one user's settings, characters and plan |
@@ -317,6 +320,21 @@ fair value yet) and the Item page's Opportunities card (none) add one readiness 
 Item page names the per-item rules from `rules`. The navigation's unbuilt Model entry
 says what it will show instead of a phase number; a unit test fails on a phase number in
 any string of the frontend source or the help Markdown.
+As built in P12 (second session): Help (`/help`, in the navigation of every user) lists
+the articles (`frontend/src/help/*.md`, registered in `frontend/src/help/index.ts`) with a
+search over titles, summaries and every `##`/`###` heading (glossary terms, questions);
+`/help/:slug` renders one with `react-markdown` (no raw HTML), `## Heading {#id}` sets an
+anchor. Numbers are `{{key}}` placeholders filled from `GET /api/help/values` or, for the
+web app's own constants, `APP_VALUES` (`app_` keys); tests fail on a key nobody serves, a
+link to a missing article or section, a page of the navigation without an article, and
+`TIER_HELP`/`REGIME_HELP` text that differs from `stats.TierThresholds` and
+`stats.REGIME_BAND`. Every `PageHeader` shows "?" linking the page's article (by path,
+`PAGE_HELP`); the tier badges, the confidence meter and the "est." popover link the
+glossary. What's new (`whats-new.md`, `## YYYY-MM-DD · title` entries) puts a dot on the
+Help entry until opened, which stores the newest date in `onboarding.seen_news`. "Report a
+problem" (menu and help pages) opens `/help/report?from=<page>`; admins read the reports
+at `/admin/feedback` (a button on Users with the open count) and mark them resolved. The
+"getting started" article shows the card even when dismissed.
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
@@ -378,6 +396,10 @@ Rule kinds:
 | `collector_stale` | no new snapshot for 100 minutes (built in, always on) |
 | `disk` | disk use over 80% (built in) |
 | `schema_drift` | the normalizer rejected a snapshot (built in) |
+
+Besides the rules, `POST /api/feedback` (P12) adds an event of kind `feedback` with
+`user_id` NULL (admins only, like the built-ins), delivered to Discord as one line without
+the report's text.
 
 User rules are evaluated by the worker after each processed snapshot. Built-in rules are
 evaluated by the `api` service on its own five-minute timer, so a stopped or crashed
