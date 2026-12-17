@@ -115,10 +115,10 @@ Endpoints (each phase adds its own; names are fixed here):
 | P10 | `GET /api/positions` | open positions with value (liquidation, fair), sell advice (spec 07 section 5), totals, wallet and net worth |
 | P10 | `GET /api/pnl?from=&to=&group=day\|item\|strategy\|house` | realized profit rows and `total` (realm days; default the last 30) |
 | P10 | `GET /api/networth?from=&to=`, `GET/PUT /api/wallet` | net worth per realm day; the wallet gold entered (`{"copper"}`) and its estimate now |
-| P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this", `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / qty`, rounded half up), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P12 reads the same pairs) |
+| P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this", `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / qty`, rounded half up), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P16 reads the same pairs) |
 | P10 | `?user=` on the GET endpoints above | admins only: another user's ledger, read-only (P09B decision 2) |
 | P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
-| P12 | `GET /api/backtests`, `GET /api/model-quality` | backtest results, calibration |
+| P16 | `GET /api/backtests`, `GET /api/model-quality` | backtest results, calibration |
 | P05 | `GET /api/diagnostics?name=&house=&latest=` (admin only from P09B) | diagnostics (spec 04 section 5); by default the newest row per name and house; sort `run_at`, `name`, `house_id` |
 
 ## 2. Web app (`frontend/`)
@@ -139,7 +139,8 @@ sales-derived number, "not enough history" placeholder.
 | Crafting | P09 | recipe table and recipe detail (spec 08 section 5) |
 | Inventory | P10 | positions with sell advice, trade ledger, profit and loss by day, item and strategy, net worth chart |
 | Alerts | P11 | rules, history, channel test button |
-| Model | P12 | backtest results per strategy and tier, forecast calibration, sales-inference check against own trades |
+| Help | P12 (planned) | articles per page, glossary, questions and answers, what's new, problem report; the existing "how recommendations work" page moves here; written into this spec by P12 |
+| Model | P16 | backtest results per strategy and tier, forecast calibration, sales-inference check against own trades |
 | System | P04, grows | diagnostics, job runs, disk use, pipeline version; admins only from P09B |
 | Users | P09B | admin only: accounts (create, reset password, enable or disable, make admin) and a read-only view of one user's settings, characters and plan |
 | Settings | P05, grows | home house, budget, risk profile, characters with their professions, sub-crafting, time zone; from P09B the user's own, plus a password change; from P11 alert settings (quiet hours, daily plan times, digest, whether my alerts go to the shared Discord channel; no per-user webhook) |

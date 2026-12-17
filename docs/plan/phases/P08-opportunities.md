@@ -72,12 +72,12 @@ budget and risk profile at the start if STATUS.md does not have them.
 
 ## Out of scope
 
-Crafting (P09), positions and sell advice (P10), alerts (P11), backtest (P12).
+Crafting (P09), positions and sell advice (P10), alerts (P11), backtest (P16).
 
 ## Deploy
 
 Standard update commands, then the tooltip backfill (task 13) if it was built. Tell the user to start with the conservative profile and
-small amounts until P12 has measured the advice.
+small amounts until P16 has measured the advice.
 
 ## Hand-off
 

@@ -11,7 +11,7 @@ bug in the function.
 ## 1. Data
 
 - Books: the normalized raw archive (spec 01), so the window is at most
-  `RAW_RETENTION_DAYS`. P12 may raise the retention if disk allows.
+  `RAW_RETENTION_DAYS`. P16 may raise the retention if disk allows.
 - Statistics: recomputed as of each decision time from `sku_hour` and `sku_day`
   (cache per day; statistics change slowly). Flows come from `sku_hour`.
 - Universe: skus that were tier A or B at any time in the window, to bound the run time.
@@ -34,7 +34,7 @@ copper and no positions. At each snapshot `t`:
 3. **Buy fills.** The user acts late. For each chosen buy, the fill is evaluated against
    the book of the **next** snapshot: units still priced at or below `max_buy_price`
    there, up to the planned quantity, at those prices. (This is the honest version of
-   `STALE_FILL`; the backtest measures what share survives and P12 sets `STALE_FILL` from
+   `STALE_FILL`; the backtest measures what share survives and P16 sets `STALE_FILL` from
    it.) Nothing fills if the next snapshot is more than 120 minutes later.
 4. **Posting.** Bought units are posted at the planned sell price at the planned time
    (next snapshot for flips, the sell window for cycle trades), paying the deposit.

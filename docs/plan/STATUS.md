@@ -28,9 +28,21 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P11 Alerts, Discord, daily plan (session 1: backend, tasks 1 to 5 and the task 6
   endpoints; session 2: pages, tasks 6 and 7; PR 32). VPS check passed 2026-12-17: test
   message and the stopped-worker `collector_stale` alert reached Discord
-- [ ] P12 Backtest and calibration
-- [ ] P13 Hardening, backups, security review
-- [ ] P14 Optional: in-game companion addon
+- [ ] P12 Onboarding and help (new 2026-12-17)
+- [ ] P13 Hardening, backups, security review (moved in front of the backtest 2026-12-17)
+- [ ] P14 Redesign (new 2026-12-17)
+- [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17)
+- [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
+- [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
+  backtest or older data, a review of the backtest, the open real-data checks)
+- [ ] P18 Optional: in-game companion addon (was P14)
+
+**Phase numbers changed on 2026-12-17.** Old P12 (backtest) is P16 and old P14 (addon) is
+P18; P13 is still hardening. Every reference in the code, specs, phase files and the
+notes below was renumbered, so "P16" in a note written before that date meant "P12"
+when it was written. One place could not change: the comment in migration
+`0013_ledger.sql` says "P12" and means the backtest (applied migrations are checksummed).
+Finished phases kept their numbers, P09B included.
 
 ## Data collection
 
@@ -67,6 +79,24 @@ Updated by every session. Newest notes at the top of each section.
 
 ## User answers
 
+- **Plan extended (2026-12-17), user experience.** The user asked for a first-login
+  walkthrough, setup guidance and "a wiki", then for a redesign ("less like AI did it and
+  more like a fancy modern website, with nice market graphs, animations, polished"), and
+  for a complete code and logic review "by Fable and not Opus". Answers and decisions:
+  - Order: onboarding and help (P12), hardening (P13), redesign (P14), review (P15),
+    backtest (P16), closing pass (P17), addon (P18). The user wanted the redesign right
+    after onboarding because the backtest waits for data; hardening went between them on
+    the session's recommendation (public site, one manual backup) and the user said
+    "write the plan".
+  - Onboarding is a phase of its own, not a "B" phase, and the phases are numbered in
+    order again.
+  - **Not yet answered**, asked again by the phase files: the five P12 decisions
+    (checklist instead of a spotlight tour; help in the repository, not an editable wiki;
+    Markdown help with one new dependency; forced password change; problem reports to the
+    admin panel), the sites whose look the user likes, and the design direction (P14).
+  - The review runs after the redesign and before the backtest (reasons in
+    `docs/plan/phases/P15-review.md`); its first two sessions should be done before about
+    2027-01-14 (see the hand-off note).
 - Region EU, ruleset Normal, home house Alliance (111). Horde character possible later.
 - Hosting: own Debian 13 VPS, 2 cores, 4 GB RAM.
 - Metadata fallback: Wowhead tooltips; addon only if that fails.
@@ -80,7 +110,7 @@ Updated by every session. Newest notes at the top of each section.
     5%, 20%, 60% as `fees.DEPOSIT_RATE_PCT` assumed. C2 fully passed.
   - C3 passed (house 111 is the user's Alliance AH; FACTS.md section 3).
   - C4 equal unit price: the most recently posted listing sells first.
-  - C5 weekly reset Wednesday 05:00 CET. The user runs TSM; addons work (P14).
+  - C5 weekly reset Wednesday 05:00 CET. The user runs TSM; addons work (P18).
 - **Public domain (2026-12-17):** the app will move from the tailnet name to a public
   domain with **plain DNS** (an A record to the VPS, Caddy's own Let's Encrypt
   certificate), chosen over a Cloudflare Tunnel. SSH stays on Tailscale. **Moved
@@ -341,6 +371,30 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-17, plan extended and renumbered (a planning session, no feature code).** New
+  phase files P12 (onboarding and help), P14 (redesign), P15 (review), P17 (closing
+  pass); P13 edited (prerequisite P12, tasks split with P17, two-factor and login-limit
+  decision, Docker build-cache cap); the backtest file renamed to P16 (prerequisite P15,
+  a task to fit the Model page into the design and the help) and the addon to P18. The
+  master plan's table, timing and recommendations follow. The only code changes are the
+  renumbered phase references: two comments in `fah.ledger.core` and `fah.api.ledger`,
+  the navigation's "Coming in P16" and two lines of the help page.
+  - **Next session: "Execute phase P12".** It starts by asking the five decisions.
+  - **Dates that matter.** The normalized archive that `fah replay` reads is kept 30 days
+    on the VPS (`RAW_RETENTION_DAYS`), and the collector started on 2026-12-15: a pipeline
+    defect found after about **2027-01-14** can no longer be repaired for the first
+    hours. P15's sessions 1 and 2 (backend) do not depend on the redesign and may run
+    before P14 is finished; or raise the retention. The same setting caps the backtest
+    window (spec 11 section 1). 21 days of data exist from 2027-01-05 (P16); the
+    retention proof of P17 needs about 2027-02-13.
+  - **Findings about the app from this session** (the reasons behind P12 and P14): a new
+    account lands on the Dashboard with budget 0, the balanced profile and no characters,
+    and nothing asks for a password change; the one help page is not in the navigation;
+    most lists are empty until history exists and only some pages say why; user-facing
+    text shows phase numbers; the Market table cuts off its price column at 390; the Item
+    page is about 2,600 px tall; the price chart's "listed" bars hide the price line.
+  - P13 used to carry `docs/user-guide.md`: the in-app help of P12 replaces it.
+
 - **2026-12-17, public domain live.** The user ran the move from `deploy/README.md`: a
   manual `pg_dump` and `.env` copy taken off the VPS first (P13's automated, tested backups
   are still to come); new `SESSION_SECRET`; `tailscale serve` off; `ufw allow 80,443/tcp`;
@@ -450,7 +504,7 @@ what the next session must know, open problems.
     full deal key, since a dip buyer and a vendor flipper empty the same book; craft
     purchases are not tracked per reagent; the counter cache of other plans does not
     notice a new purchase (at most 15 minutes stale).
-  - **Task 7:** `core.score_advice` (pure) and `GET /api/advice-scores`; the pairs P12
+  - **Task 7:** `core.score_advice` (pure) and `GET /api/advice-scores`; the pairs P16
     needs are `trade_advice` (prediction) plus the ledger replay (realized), nothing new
     is stored. The prediction is scaled per unit to the units sold.
   - **Tasks 5, 6, 8, 9:** Inventory page, trade form dialog (`components/TradeForm.tsx`,
@@ -1308,6 +1362,9 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- 2026-12-17: four phases added (P12 onboarding and help, P14 redesign, P15 review, P17
+  closing pass), hardening moved in front of the backtest, the backtest renumbered P12 to
+  P16 and the addon P14 to P18, all at the user's request (master plan section 4).
 - 2026-12-17: public-domain mode prepared before P13 (spec 10 sections 1, 3, 8); plain
   DNS rather than Tailscale-only; Caddy health check moved to a port-8081 health site.
 - P11: `alert_rule.user_id` NULL for built-in rules (seeded rows), new table

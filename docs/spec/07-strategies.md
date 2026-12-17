@@ -104,7 +104,7 @@ computed from the inputs, not from the rounded figures shown.
 | sales certainty | `0.5 + 0.5 * sold_certain_qty / sold_qty` over 7 days (0.5 when no sales) |
 | stability | 1.0 if `vol <= 0.10`, 0.8 if `vol <= 0.20`, else 0.6 |
 | deposit unknown | 0.9 if `vendor_sell` is NULL, else 1 |
-| track record | hit-rate factor for (strategy, tier) from the backtest (spec 11); 1.0 until P12 |
+| track record | hit-rate factor for (strategy, tier) from the backtest (spec 11); 1.0 until P16 |
 
 `score = cons_profit / (buy_cost * max(days_to_sell, 0.25)) * confidence` — conservative
 profit per copper invested per day, weighted by confidence. Lists sort by score.

@@ -19,7 +19,7 @@ exists, a vendor sell price; the list of vendor-sold reagents exists and is chec
    gold, silver and copper in its sell price, an item with no sell price, a recipe item).
    One request per second, generic user agent, cache forever, refresh after 30 days.
    If the endpoint fails for more than half of 50 sampled ids, stop and tell the user
-   (the fallback is the addon, phase P14).
+   (the fallback is the addon, phase P18).
 4. **Icons**: download once into `data/icons/`, from Blizzard media when the item is
    known there, else by Wowhead icon name; a placeholder for misses.
 5. **Suffix names**: try to find a tooltip URL form that applies a bonus id (test with a

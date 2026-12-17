@@ -122,7 +122,7 @@ sku_latest(house_id SMALLINT, sku_id INT, kind TEXT, ts timestamptz, snapshot_id
 - Lifecycle state (one row per live auction) is **not** in PostgreSQL. It is a Parquet
   file per stream under `data/state/` (spec 04). Reason: 800,000 rows change every hour.
 
-## 3. Analytics (P07, P08, P12)
+## 3. Analytics (P07, P08, P16)
 
 ```sql
 sku_stats(house_id SMALLINT, sku_id INT, computed_at timestamptz, as_of timestamptz,
@@ -237,7 +237,7 @@ trade_advice(trade_id BIGINT PK FK trade ON DELETE CASCADE, user_id INT, opp_id 
              buy_cost BIGINT, sell_price BIGINT, exp_profit BIGINT, cons_profit BIGINT,
              days_to_sell REAL, created_at timestamptz)
              -- P10: the opportunity as the user saw it when logging "I bought this";
-             -- the realized side comes from the ledger (advice scoring, P12)
+             -- the realized side comes from the ledger (advice scoring, P16)
 alert_rule(rule_id SERIAL PK, user_id INT NULL FK app_user ON DELETE CASCADE, kind TEXT,
            params JSONB, enabled BOOL, created_at timestamptz, updated_at timestamptz)
            -- P11: user_id NULL = built in (four seeded rows, unique per kind)

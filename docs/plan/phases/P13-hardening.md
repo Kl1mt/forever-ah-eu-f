@@ -3,6 +3,11 @@
 **Goal.** The system can run unattended for months: it recovers from failures, its data
 is backed up and restorable, its disk use is bounded, and its security has been checked.
 
+Moved in front of the backtest on 2026-12-17 (it used to follow it): the site is on a
+public domain, the only backup is one manual dump, and Blizzard's API serves only the
+current snapshot, so lost history cannot be collected again. The parts that need the
+backtest or older data moved to the closing pass (P17).
+
 **Prerequisites.** P12 merged.
 
 **Read.** `docs/spec/10-ops.md`, `docs/spec/02-data-model.md` (section 7),
@@ -21,20 +26,25 @@ is backed up and restorable, its disk use is bounded, and its security has been 
 3. **Schema drift drill**: feed a snapshot with a renamed field; confirm it is rejected,
    kept for inspection, alerted, and that collection resumes when the format returns.
 4. **Capacity**: from the measured table sizes, project disk use for 3, 6 and 12 months
-   and adjust retention; confirm the retention job really frees space (partition drop,
-   archive pruning). Check memory limits against a week of `docker stats` (user reports).
+   and adjust retention; test the retention job on a scratch database (partition drop,
+   archive pruning). The proof on the VPS needs data older than the retention and is in
+   P17. Check memory limits against a week of `docker stats` (user reports). Cap Docker's
+   build cache in `bootstrap.sh` (STATUS hand-off: `builder.gc.defaultKeepStorage`).
 5. **Performance pass**: the slowest five API endpoints and the slowest three jobs
    measured on the VPS; fix anything over its target; confirm autovacuum keeps up on
-   `sku_hour` and `opportunity`.
+   `sku_hour` and `opportunity`. P17 repeats it for the backtest.
 6. **Security review** against spec 10 section 8; run `/security-review` on the
    repository; dependency audits; confirm no secret in images (`docker history`) or logs.
+   With the site public, decide with the user: two-factor login, and a stricter login
+   limit (both left open in STATUS on 2026-12-17). Check that the forced password change
+   of P12 holds through the API.
 7. **Upgrades**: a documented procedure and a test for applying migrations on a copy of
    production data; pin image versions; a note on PostgreSQL major upgrades.
 8. **Documentation**: `docs/operations.md` (install, update, backup, restore, common
-   failures and what to do, how to rotate the Blizzard secret and the app password) and
-   `docs/user-guide.md` (a walkthrough of each page and how to read a recommendation).
-9. **Clean-up**: remove dead code and placeholder slots, make sure every spec matches the
-   code, close or record every open item in STATUS.md.
+   failures and what to do, how to rotate the Blizzard secret and the app password). The
+   user guide is the in-app help of P12.
+
+The final clean-up (dead code, placeholders, every spec against the code) is P17's.
 
 ## Acceptance criteria
 
@@ -42,7 +52,8 @@ is backed up and restorable, its disk use is bounded, and its security has been 
 - Every failure drill is recorded as passed.
 - Disk projection and the retention values are in STATUS.md.
 - The security checklist is ticked item by item with evidence.
-- Both documents exist and match the system.
+- `docs/operations.md` exists and matches the system.
+- The two-factor and login-limit decisions are recorded in STATUS.md.
 
 ## Out of scope
 
@@ -54,5 +65,5 @@ Standard update commands, then the restore test.
 
 ## Hand-off
 
-Known limitations, the maintenance tasks a human should do and how often (for example
-rerun the backtest monthly, review `vendor_items.yaml` after content patches).
+What was measured, what waits for P17 (the retention proof on the VPS, the backtest's
+performance), and the backup and restore commands in STATUS "How to run".

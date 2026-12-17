@@ -1,9 +1,12 @@
-# P12 — Backtest and calibration
+# P16 — Backtest and calibration
 
 **Goal.** Measure how the tool's advice would have performed on the recorded history,
 tune the few parameters that the data can support, and show the result honestly.
 
-**Prerequisites.** P11 merged. At least 21 days of collected data for a reported result
+Renumbered from P12 on 2026-12-17; it now follows the review (P15), so the backtest
+measures reviewed logic.
+
+**Prerequisites.** P15 merged. At least 21 days of collected data for a reported result
 (spec 11 section 4); with less, build everything and mark results "preliminary". Refresh
 the dev dataset with a longer raw window first: the user runs
 `fah export-dev --days 30 --raw-days 14 --top 400` and publishes it (raise the size limit
@@ -41,6 +44,9 @@ to 200 MB for this export and say so in spec 10).
 10. **Write the findings** in STATUS.md in plain words for the user: which strategies
     earn, which do not, what profile to use, what the main sources of error are.
 
+11. **Fit the rest of the app**: the Model page uses the design system of P14 (spec 09
+    section 2); add its help article and a "what's new" entry (P12).
+
 ## Acceptance criteria
 
 - Simulator tests pass, including the as-of leak test and the hand-computed run.
@@ -49,7 +55,7 @@ to 200 MB for this export and say so in spec 10).
 - Results on the Model page carry sample sizes and the preliminary label when required.
 - Every parameter change is recorded with before and after numbers on both the tuning
   and the test part.
-- Screenshots in `docs/plan/screens/P12/`.
+- Screenshots in `docs/plan/screens/P16/`.
 
 ## Out of scope
 

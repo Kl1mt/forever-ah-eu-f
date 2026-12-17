@@ -44,7 +44,7 @@ cost basis in the sku) and into the allocator's re-plan.
    "crafted k" on a recipe, "log trade" on an item page.
 7. **Advice scoring**: for opportunities the user acted on (`opp_id` set) and later sold,
    show predicted against realized profit and days on the Inventory page; store the
-   pairs for P12.
+   pairs for P16.
 8. **Item page**: my position and trades for the item; average cost line on the chart.
 9. **Dashboard**: realized profit today, 7 days, 30 days; net worth; the sell list.
 
@@ -60,7 +60,7 @@ cost basis in the sku) and into the allocator's re-plan.
 
 ## Out of scope
 
-Automatic import from the game (P14).
+Automatic import from the game (P18).
 
 ## Deploy
 
