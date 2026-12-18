@@ -292,7 +292,7 @@ def test_a_buy_logged_against_another_deal_does_not_touch_it(pair: Two) -> None:
     assert other is not None
 
     def bobs_dip() -> dict[str, Any]:
-        rows = _get(b, "/api/opportunities?strategy=dip")["rows"]
+        rows: list[dict[str, Any]] = _get(b, "/api/opportunities?strategy=dip")["rows"]
         return {r["sku_id"]: r for r in rows}[1]
 
     # the API refuses a buy that is not the deal's item on the deal's buy house
