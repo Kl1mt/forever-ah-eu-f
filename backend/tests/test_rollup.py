@@ -186,3 +186,25 @@ def test_hourly_rollup_covers_days_recovered_from_the_archive(db: psycopg.Connec
     db.execute("DELETE FROM sku_day WHERE day = %s", (date(2026, 12, 14),))
     rollup.run_rollup(db, now=utc(17, 11))
     assert date(2026, 12, 14) not in {r[2] for r in _days(db)}
+
+
+def test_first_hourly_rollup_does_not_reach_back(db: psycopg.Connection) -> None:
+    migrate(db)
+    _processed(db, utc(10, 5))
+    _hour(db, utc(10, 5), 100, 10, 1)
+    rollup.run_rollup(db, now=utc(17, 10))  # no earlier run: yesterday and today only
+    assert _days(db) == []
+
+
+def test_retention_never_drops_a_piece_behind_a_refused_one(db: psycopg.Connection) -> None:
+    """P15: dropping a newer piece while an older one is kept left a hole that
+    `_protected_days` does not guard; a later rollup deleted that week's `sku_day`."""
+    migrate(db)
+    older = datetime(2026, 8, 10, 12, 3, tzinfo=UTC)  # piece sku_hour_20260810
+    newer = datetime(2026, 8, 18, 12, 3, tzinfo=UTC)  # piece sku_hour_20260817
+    for ts in (older, newer):
+        _hour(db, ts, 100, 1, 1)
+    rollup.rollup_range(db, date(2026, 8, 18), date(2026, 8, 18))  # only the newer one
+    res = rollup.apply_hourly_retention(db, 60, datetime(2026, 12, 15, 13, tzinfo=UTC))
+    assert res["dropped"] == [] and list(res["refused"]) == ["sku_hour_20260810"]
+    assert db.execute("SELECT to_regclass('sku_hour_20260817')").fetchone() != (None,)

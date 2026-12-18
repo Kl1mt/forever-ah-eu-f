@@ -123,10 +123,11 @@ def rollup_recent(conn: psycopg.Connection, now: datetime | None = None) -> int:
     `sku_day` rows would stay partial or missing (P15)."""
     today = realm_day(now or datetime.now(UTC))
     first = today - timedelta(days=1)
+    # No look-back before the first successful run: imports and replays roll up
+    # their own days.
     row = conn.execute(
-        "SELECT min(ts) FROM snapshot WHERE processed_at >= coalesce("
-        "(SELECT max(started_at) FROM job_run WHERE job = 'rollup' AND status = 'ok'),"
-        " '-infinity')"
+        "SELECT min(ts) FROM snapshot WHERE processed_at >="
+        " (SELECT max(started_at) FROM job_run WHERE job = 'rollup' AND status = 'ok')"
     ).fetchone()
     if row is not None and row[0] is not None:
         first = min(first, realm_day(row[0]))
@@ -196,7 +197,10 @@ def apply_hourly_retention(
         if missing:
             refused[name] = [f"{h}/{d.isoformat()}" for h, d in missing[:10]]
             log.warning("not dropping %s: %d house-days lack sku_day", name, len(missing))
-            continue
+            # Stop here: pieces are dropped oldest first only. `_protected_days` guards
+            # the days before the oldest remaining piece, so a hole behind a kept piece
+            # would let a later rollup delete that week's `sku_day` rows (P15).
+            break
         conn.execute(sql.SQL("DROP TABLE {}").format(sql.Identifier(name)))
         dropped.append(name)
         log.info("dropped hourly partition %s (older than %d days)", name, retention_days)
