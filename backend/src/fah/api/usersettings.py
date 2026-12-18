@@ -33,6 +33,9 @@ DEFAULTS: dict[str, Any] = {
     "discord": True,  # my alerts also go to the shared Discord channel
     # P12: the setup wizard and the "getting started" card (fah.api.onboarding)
     "onboarding": {"wizard_done": False, "dismissed": False, "confirmed": [], "seen_news": None},
+    # P14 saved views of the Market and Flips pages: per page a list of
+    # {"name", "query": the page's URL query (filters and sort), "hidden": [column ids]}
+    "views": {"market": [], "flips": []},
 }
 ALERT_KEYS = (
     "quiet_hours",
@@ -49,6 +52,10 @@ MAX_BRIEFINGS = 4
 MAX_SKILL = 300
 MAX_CHARACTERS = 50
 MAX_NAME = 40
+VIEW_PAGES = ("market", "flips")
+MAX_VIEWS = 12  # per page
+MAX_VIEW_QUERY = 400
+MAX_VIEW_COLUMNS = 40
 
 
 class SettingError(ValueError):
@@ -79,6 +86,8 @@ def validate_value(key: str, value: Any, houses: tuple[int, ...]) -> Any:
         return _alert_value(key, value)
     if key == "onboarding":
         return _onboarding(value)
+    if key == "views":
+        return _views(value)
     if key in ("allow_subcraft", "cooldowns_ready"):
         if not isinstance(value, bool):
             raise SettingError(f"{key} must be true or false")
@@ -118,6 +127,46 @@ def _characters(value: Any, houses: tuple[int, ...]) -> list[dict[str, Any]]:
         out.append(
             {"name": name, "house_id": house, "professions": _professions(c.get("professions", []))}
         )
+    return out
+
+
+def _views(value: Any) -> dict[str, list[dict[str, Any]]]:
+    """`{market: [...], flips: [...]}`; each view is `{name, query, hidden}`: a name of 1
+    to 40 characters (unique per page, case ignored), the page's URL query string and the
+    ids of the hidden columns. The query is stored as text and only ever read back by the
+    page that wrote it."""
+    msg = (
+        f"views must be an object with {' and '.join(VIEW_PAGES)}, each a list of up to"
+        f" {MAX_VIEWS} {{name, query, hidden}} with a unique name of 1 to {MAX_NAME} characters"
+    )
+    if not isinstance(value, dict) or set(value) - set(VIEW_PAGES):
+        raise SettingError(msg)
+    out: dict[str, list[dict[str, Any]]] = {}
+    for page in VIEW_PAGES:
+        views = value.get(page, [])
+        if not isinstance(views, list) or len(views) > MAX_VIEWS:
+            raise SettingError(msg)
+        names: set[str] = set()
+        out[page] = []
+        for v in views:
+            if not isinstance(v, dict) or set(v) != {"name", "query", "hidden"}:
+                raise SettingError(msg)
+            name, query, hidden = v["name"], v["query"], v["hidden"]
+            if not isinstance(name, str) or not 1 <= len(name.strip()) <= MAX_NAME:
+                raise SettingError(msg)
+            name = name.strip()
+            if name.casefold() in names:
+                raise SettingError(msg)
+            names.add(name.casefold())
+            if not isinstance(query, str) or len(query) > MAX_VIEW_QUERY:
+                raise SettingError(f"a view's query is text of up to {MAX_VIEW_QUERY} characters")
+            if (
+                not isinstance(hidden, list)
+                or len(hidden) > MAX_VIEW_COLUMNS
+                or any(not isinstance(c, str) or not 1 <= len(c) <= MAX_NAME for c in hidden)
+            ):
+                raise SettingError("a view's hidden columns are a list of column ids")
+            out[page].append({"name": name, "query": query, "hidden": sorted(set(hidden))})
     return out
 
 

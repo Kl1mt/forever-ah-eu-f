@@ -1,11 +1,12 @@
 import { useId } from 'react'
-import { sparkShape, type Pt } from '@/lib/spark'
+import { sparkShape, tooThin, type Pt } from '@/lib/spark'
 import { cn } from '@/lib/utils'
 
 /** The small price line of a row (spec 09 section 2a): `neg` when the price ends below
  * its start and the chart's line colour otherwise, a soft area and an end dot. It draws in
  * once. `span` is the x range the box stands for (the buckets of the week). Nothing but a
- * dash when there are fewer than two points. */
+ * dash when there are fewer than two points, or when the points cover less than a seventh
+ * of the span (under a day of a week): a sliver at the edge would read as a trend. */
 export function Sparkline({
   points,
   span,
@@ -22,10 +23,16 @@ export function Sparkline({
   className?: string
 }) {
   const id = useId()
-  const s = points ? sparkShape(points, width, height, 3, span) : null
+  const thin = !!points && !!span && tooThin(points, span)
+  const s = points && !thin ? sparkShape(points, width, height, 3, span) : null
   if (!s)
     return (
-      <span className={cn('inline-block text-center text-faint', className)} style={{ width }} title="no price history in the last 7 days" data-testid="spark-empty">
+      <span
+        className={cn('inline-block text-center text-faint', className)}
+        style={{ width }}
+        title={thin ? 'not enough history for a 7-day line' : 'no price history in the last 7 days'}
+        data-testid="spark-empty"
+      >
         –
       </span>
     )

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { monotonePath, sparkShape } from '@/lib/spark'
+import { monotonePath, sparkShape, tooThin } from '@/lib/spark'
 
 /** Every y of a path's commands (end points and control points). */
 function ys(d: string): number[] {
@@ -52,5 +52,13 @@ describe('sparkShape', () => {
     const s = sparkShape([[40, 1], [41, 2]], 96, 30, 3, [0, 41])! // prettier-ignore
     expect(s.end[0]).toBe(93)
     expect(s.line.startsWith('M90.8')).toBe(true)
+  })
+
+  it('calls under a day of a 7-day span too thin for a line', () => {
+    const week = [0, 41] as const
+    expect(tooThin([[40, 100], [41, 90]], week)).toBe(true)
+    expect(tooThin([[36, 100], [41, 90]], week)).toBe(true) // 5 steps of 4 h
+    expect(tooThin([[35, 100], [41, 90]], week)).toBe(false) // 6 steps: a day
+    expect(tooThin([[41, 90]], week)).toBe(false) // one point: no line at all, not "thin"
   })
 })

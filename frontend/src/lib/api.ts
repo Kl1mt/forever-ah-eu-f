@@ -132,6 +132,16 @@ export interface UserSettings {
   discord: boolean
   /** P12: the setup wizard and the "getting started" card. */
   onboarding: OnboardingState
+  /** Saved views of the Market and Flips pages. */
+  views: Record<ViewPage, SavedView[]>
+}
+
+export type ViewPage = 'market' | 'flips'
+/** A page's URL query (filters and sort) and the ids of its hidden columns. */
+export interface SavedView {
+  name: string
+  query: string
+  hidden: string[]
 }
 
 /** Steps a user can tick by hand; the others follow the data (P12). */

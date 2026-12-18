@@ -146,6 +146,42 @@ def test_lockout_escalates_on_repeated_lockouts() -> None:
     assert sum(auth.LOCKOUT_STEPS[:3]) < 24 * 3600
 
 
+def test_saved_views_validation() -> None:
+    houses = (111, 114, 117)
+    view = {"name": " Cheap herbs ", "query": "class=7&max_z=-1.5&sort=z", "hidden": ["qty", "fv"]}
+    got = usersettings.validate_value("views", {"market": [view]}, houses)
+    assert got == {
+        "market": [
+            {"name": "Cheap herbs", "query": "class=7&max_z=-1.5&sort=z", "hidden": ["fv", "qty"]}
+        ],
+        "flips": [],
+    }
+    ok = {"name": "a", "query": "", "hidden": []}
+    wrong: Any
+    for wrong in (
+        [],
+        {"crafting": []},
+        {"market": "x"},
+        {"market": [{"name": "a", "query": ""}]},
+        {"market": [{**ok, "extra": 1}]},
+        {"market": [{**ok, "name": " "}]},
+        {"market": [{**ok, "name": "x" * 41}]},
+        {"market": [ok, {**ok, "name": "A"}]},
+        {"market": [{**ok, "query": "q" * 401}]},
+        {"market": [{**ok, "query": 5}]},
+        {"market": [{**ok, "hidden": "qty"}]},
+        {"market": [{**ok, "hidden": [1]}]},
+        {"flips": [{**ok, "name": str(i)} for i in range(13)]},
+    ):
+        with pytest.raises(usersettings.SettingError):
+            usersettings.validate_value("views", wrong, houses)
+    # the same name on the two pages is fine
+    assert usersettings.validate_value("views", {"market": [ok], "flips": [ok]}, houses) == {
+        "market": [ok],
+        "flips": [ok],
+    }
+
+
 def test_settings_validation() -> None:
     houses = (111, 114, 117)
     assert usersettings.merged({}, houses) == {
@@ -168,6 +204,7 @@ def test_settings_validation() -> None:
             "confirmed": [],
             "seen_news": None,
         },
+        "views": {"market": [], "flips": []},
     }
     chars = usersettings.validate_update(
         {

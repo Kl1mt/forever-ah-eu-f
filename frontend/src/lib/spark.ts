@@ -80,3 +80,9 @@ export function sparkShape(series: readonly Pt[], w: number, h: number, pad = 3,
     down: series[series.length - 1][1] < series[0][1],
   }
 }
+
+/** True when a series covers less than a seventh of the span (under a day of a week): too
+ * little to draw as a week's line. */
+export function tooThin(series: readonly Pt[], span: readonly [number, number]): boolean {
+  return series.length >= 2 && (series[series.length - 1][0] - series[0][0]) * 7 < span[1] - span[0]
+}
