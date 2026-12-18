@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ChangePct } from '@/components/Change'
 import { Estimated, GlossaryLink, NotEnoughHistory } from '@/components/Confidence'
+import { FilterSheet } from '@/components/FilterSheet'
+import { InfoPopover } from '@/components/ui/popover'
+import { PHONE } from '@/lib/phone'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
@@ -27,7 +30,6 @@ const PAGE_SIZE = 50
 const LIQUID_MIN_SOLD = 20
 const DEFAULT_SORT = 'value'
 /** Phones start with fewer columns (the column chooser brings the others back). */
-const NARROW = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
 
 /** The filter keys kept in the URL (the API's query names, plus sort, order, page). */
 const FILTER_KEYS = ['house', 'class', 'subclass', 'quality', 'q', 'kind', 'min_sold', 'watch', 'max_z', 'tier', 'cycle'] as const
@@ -184,9 +186,7 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
 ]
 
 /** The columns hidden until the user shows them (the column chooser, or a saved view). */
-const DEFAULT_HIDDEN = NARROW
-  ? ['item_level', 'min_price', 'qty', 'chg_7d', 'days_supply', 'fv', 'z', 'tier', 'seas_amp']
-  : ['item_level', 'seas_amp']
+const DEFAULT_HIDDEN = PHONE ? ['item_level', 'min_price', 'qty', 'chg_7d', 'days_supply', 'fv', 'z', 'tier', 'seas_amp'] : ['item_level', 'seas_amp']
 
 export function MarketPage() {
   const [params, setParams] = useSearchParams()
@@ -253,7 +253,13 @@ export function MarketPage() {
   const sparkValue = useMemo(() => ({ ...sparks, house }), [sparks, house])
   /** A preset: its filters on the shown house. */
   const preset = (filters: Record<string, string>) =>
-    setParams({ ...filters, ...(params.get('house') ? { house: params.get('house')! } : {}) }, { replace: true })
+    setParams(
+      {
+        ...filters,
+        ...(params.get('house') ? { house: params.get('house')! } : {}),
+      },
+      { replace: true },
+    )
   const sorting: SortingState = sort === DEFAULT_SORT ? [] : [{ id: sort, desc: order === 'desc' }]
   const pagination: PaginationState = { pageIndex, pageSize: PAGE_SIZE }
   const classId = params.get('class')
@@ -278,13 +284,27 @@ export function MarketPage() {
       <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Presets">
         <Preset
           on={params.get('kind') === 'commodity' && !!params.get('min_sold')}
-          onClick={() => preset({ kind: 'commodity', min_sold: String(LIQUID_MIN_SOLD), sort: 'sold_per_day', order: 'desc' })}
+          onClick={() =>
+            preset({
+              kind: 'commodity',
+              min_sold: String(LIQUID_MIN_SOLD),
+              sort: 'sold_per_day',
+              order: 'desc',
+            })
+          }
         >
           <Waves /> Liquid commodities
         </Preset>
         <Preset
           on={params.get('max_z') === String(CHEAP_Z) && params.get('tier') === 'AB'}
-          onClick={() => preset({ max_z: String(CHEAP_Z), tier: 'AB', sort: 'z', order: 'asc' })}
+          onClick={() =>
+            preset({
+              max_z: String(CHEAP_Z),
+              tier: 'AB',
+              sort: 'z',
+              order: 'asc',
+            })
+          }
         >
           <TrendingDown /> Cheap against fair value
         </Preset>
@@ -314,7 +334,10 @@ export function MarketPage() {
         )}
       </div>
 
-      <Card className="mb-4 grid grid-cols-2 gap-x-3 gap-y-2.5 p-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8">
+      <FilterSheet
+        active={FILTER_KEYS.filter((k) => k !== 'house' && params.get(k)).length}
+        className="mb-4 grid grid-cols-3 gap-x-3 gap-y-2.5 rounded-xl bg-surface p-4 lg:grid-cols-4 xl:grid-cols-8"
+      >
         <Field label="House" id="f-house">
           <Select id="f-house" value={house ?? ''} onChange={(e) => update({ house: e.target.value })}>
             {houseOptions.map((h) => (
@@ -324,7 +347,7 @@ export function MarketPage() {
             ))}
           </Select>
         </Field>
-        <Field label="Name" id="f-q" className="col-span-2 sm:col-span-1">
+        <Field label="Name" id="f-q" className="max-md:col-span-2">
           <Input id="f-q" value={qText} onChange={(e) => setQText(e.target.value)} placeholder="name, suffix or id" />
         </Field>
         <Field label="Type" id="f-kind">
@@ -388,7 +411,7 @@ export function MarketPage() {
             placeholder="0"
           />
         </Field>
-      </Card>
+      </FilterSheet>
 
       {market.isError ? (
         <p className="text-sm text-neg">Could not load the market: {market.error.message}</p>
@@ -402,30 +425,43 @@ export function MarketPage() {
               empty={market.isPending ? 'Loading…' : params.get('watch') ? 'Your watchlist on this house is empty.' : 'No item matches these filters.'}
               hidden={hidden}
               onHiddenChange={setHidden}
+              toolbar={
+                <InfoPopover label="About these numbers" to="/help/market" className="max-md:order-last">
+                  <p>
+                    Default order: value listed (market price × quantity). Sold per day is inferred over the last 7 days and needs 48 observed hours.
+                    Prices are from the newest snapshot; changes compare the market price with the one nearest to 24 hours and 7 days earlier. Fair
+                    value is the median daily price of the last 7 days (needs 3 covered days); z is the distance of the market price from it in units
+                    of hourly volatility (below {CHEAP_Z} is cheap). Tier A to D ranks liquidity; ∿ marks a tradable price cycle. The 7-day line is
+                    the market price in 4-hour steps, each line on its own scale.
+                  </p>
+                </InfoPopover>
+              }
               server={{
                 rowCount: market.data?.total ?? 0,
                 pagination,
                 onPaginationChange: (u) => {
                   const next = typeof u === 'function' ? u(pagination) : u
-                  update({ page: next.pageIndex ? String(next.pageIndex + 1) : null }, true)
+                  update(
+                    {
+                      page: next.pageIndex ? String(next.pageIndex + 1) : null,
+                    },
+                    true,
+                  )
                 },
                 sorting,
                 onSortingChange: (u) => {
                   const next = typeof u === 'function' ? u(sorting) : u
                   const s = next[0]
-                  update({ sort: s ? s.id : null, order: s ? (s.desc ? 'desc' : 'asc') : null })
+                  update({
+                    sort: s ? s.id : null,
+                    order: s ? (s.desc ? 'desc' : 'asc') : null,
+                  })
                 },
               }}
             />
           </Card>
         </SparkContext.Provider>
       )}
-      <p className="mt-3 text-xs text-muted">
-        Default order: value listed (market price × quantity). Sold per day is inferred over the last 7 days and needs 48 observed hours.
-        Prices are from the newest snapshot; changes compare the market price with the one nearest to 24 hours and 7 days earlier. Fair value is the median
-        daily price of the last 7 days (needs 3 covered days); z is the distance of the market price from it in units of hourly volatility (below {CHEAP_Z}{' '}
-        is cheap). Tier A to D ranks liquidity; ∿ marks a tradable price cycle. The 7-day line is the market price in 4-hour steps, each line on its own scale.
-      </p>
     </>
   )
 }

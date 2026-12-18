@@ -1,3 +1,4 @@
+import { Table } from '@/components/ui/table'
 import { tok } from '@/lib/theme'
 import type { EChartsOption } from 'echarts'
 import { AlertTriangle, Check, ClipboardList, Clock } from 'lucide-react'
@@ -7,7 +8,7 @@ import { Chart } from '@/components/Chart'
 import { ConfidenceMeter, Estimated, NotEnoughHistory } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
-import { PageHeader } from '@/components/Layout'
+import { PageHeader, SectionBar } from '@/components/Layout'
 import { CraftDialog } from '@/components/TradeForm'
 import { ShoppingTable } from '@/components/OpportunityPlan'
 import { SnapshotAge } from '@/components/SnapshotAge'
@@ -19,6 +20,14 @@ import { SOURCE_LABEL, STOP_LABEL, formatCooldown, formatYield, makeOrBuy, payba
 import { formatGold, formatInt, formatPct, formatRate } from '@/lib/format'
 import { durationLabel, flagLabel, formatDaysToSell, houseName, shoppingText } from '@/lib/opportunities'
 import { useRecipe } from '@/lib/queries'
+
+const SECTIONS = [
+  { id: 'rec-product', label: 'Product' },
+  { id: 'rec-profit', label: 'Profit' },
+  { id: 'rec-reagents', label: 'Reagents' },
+  { id: 'rec-curve', label: 'Cost curve' },
+  { id: 'rec-shopping', label: 'Shopping list' },
+]
 
 function Fact({ label, children, title }: { label: string; children: React.ReactNode; title?: string }) {
   return (
@@ -225,8 +234,9 @@ export function RecipePage() {
         </p>
       ) : (
         <>
+          <SectionBar sections={SECTIONS} />
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
+            <Card id="rec-product" className="scroll-mt-28">
               <CardHeader>
                 <CardTitle>Product</CardTitle>
               </CardHeader>
@@ -274,7 +284,7 @@ export function RecipePage() {
                 </dl>
               </CardContent>
             </Card>
-            <Card>
+            <Card id="rec-profit" className="scroll-mt-28">
               <CardHeader>
                 <CardTitle>Profit</CardTitle>
               </CardHeader>
@@ -350,12 +360,12 @@ export function RecipePage() {
             </ul>
           )}
 
-          <Card>
+          <Card id="rec-reagents" className="scroll-mt-28">
             <CardHeader>
               <CardTitle>Reagents {best > 0 ? `for ${formatInt(best)} crafts` : 'for one craft'}</CardTitle>
             </CardHeader>
             <CardContent className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-sm" data-testid="reagents">
+              <Table cards className="w-full text-sm md:min-w-[760px]" data-testid="reagents">
                 <thead className="text-xs text-muted">
                   <tr>
                     <th className="py-1 pr-3 text-left font-normal">Reagent</th>
@@ -375,14 +385,19 @@ export function RecipePage() {
                     </Fragment>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             </CardContent>
           </Card>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
+            <Card id="rec-curve" className="scroll-mt-28">
               <CardHeader>
-                <CardTitle>Cost curve</CardTitle>
+                <CardTitle
+                  infoTo="/help/crafting"
+                  info="Each extra craft buys dearer reagents and lists more units against the same buyers; the best quantity is the last craft that still adds profit."
+                >
+                  Cost curve
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 {det.curve.filter((x) => x[1] != null).length >= 2 ? (
@@ -390,22 +405,20 @@ export function RecipePage() {
                 ) : (
                   <p className="text-sm text-muted">Fewer than two crafts can be priced, so there is no curve to draw.</p>
                 )}
-                <p className="mt-1 text-xs text-muted">
-                  Each extra craft buys dearer reagents and lists more units against the same buyers; the best quantity is the last craft that still adds
-                  profit.
-                </p>
               </CardContent>
             </Card>
-            <Card>
+            <Card id="rec-shopping" className="scroll-mt-28">
               <CardHeader className="flex-row items-center justify-between gap-2">
-                <CardTitle>Shopping list</CardTitle>
+                <CardTitle
+                  infoTo="/help/crafting"
+                  info="Limit = the highest price paid for that reagent in today’s books. Buy at or below it; the book may have moved since the snapshot."
+                >
+                  Shopping list
+                </CardTitle>
                 <CopyButton text={shoppingText(shopping)} />
               </CardHeader>
               <CardContent className="text-sm">
                 {shopping.length ? <ShoppingTable lines={shopping} heading={false} /> : <p className="text-muted">Nothing to buy.</p>}
-                <p className="mt-2 text-xs text-muted">
-                  Limit = the highest price paid for that reagent in today’s books. Buy at or below it; the book may have moved since the snapshot.
-                </p>
               </CardContent>
             </Card>
           </div>

@@ -8,7 +8,8 @@ import { GoldAmount } from '@/components/GoldAmount'
 import { PageHeader } from '@/components/Layout'
 import { PasswordForm } from '@/components/PasswordForm'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { InfoPopover } from '@/components/ui/popover'
 import { Checkbox, Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -58,14 +59,21 @@ function AlertSettings({
   return (
     <Card data-testid="alert-settings">
       <CardHeader>
-        <CardTitle>Alerts</CardTitle>
-        <CardDescription>
-          Times are in your time zone ({form.time_zone}). Your rules are on the{' '}
-          <Link to="/alerts" className="underline">
-            Alerts page
-          </Link>
-          .
-        </CardDescription>
+        <CardTitle
+          infoTo="/help/alerts"
+          info={
+            <p>
+              Where and when your alerts, the daily plan and the digest reach you. Your rules are on the{' '}
+              <Link to="/alerts" className="underline">
+                Alerts page
+              </Link>
+              .
+            </p>
+          }
+        >
+          Alerts
+        </CardTitle>
+        <p className="text-label text-muted">Times are in your time zone ({form.time_zone}).</p>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         <label className="flex items-center gap-2 text-sm">
@@ -73,12 +81,17 @@ function AlertSettings({
           Send my alerts, daily plan and digest to the shared Discord channel
         </label>
         <div className="flex flex-col gap-2">
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <Checkbox checked={quiet != null}
-              onChange={(e) => setForm({ ...form, quiet_hours: e.target.checked ? { start: '23:00', end: '08:00' } : null })}
-            />
-            Quiet hours
-          </label>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <Checkbox checked={quiet != null}
+                onChange={(e) => setForm({ ...form, quiet_hours: e.target.checked ? { start: '23:00', end: '08:00' } : null })}
+              />
+              Quiet hours
+            </label>
+            <InfoPopover label="About quiet hours" to="/help/alerts">
+              Your alerts wait during quiet hours; one whose condition still holds when they end fires then. System alerts are never held.
+            </InfoPopover>
+          </div>
           {quiet && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Input type="time" aria-label="Quiet from" className="w-32" value={quiet.start} onChange={(e) => setForm({ ...form, quiet_hours: { ...quiet, start: e.target.value } })} />
@@ -86,12 +99,14 @@ function AlertSettings({
               <Input type="time" aria-label="Quiet until" className="w-32" value={quiet.end} onChange={(e) => setForm({ ...form, quiet_hours: { ...quiet, end: e.target.value } })} />
             </div>
           )}
-          <span className="text-xs text-muted">
-            Your alerts wait during quiet hours; one whose condition still holds when they end fires then. System alerts are never held.
-          </span>
         </div>
         <div className="flex flex-col gap-2">
-          <Label>Daily plan message</Label>
+          <div className="flex items-center gap-2">
+            <Label>Daily plan message</Label>
+            <InfoPopover label="About the daily plan message" to="/help/alerts">
+              Top buys, crafts and sells with limit prices, and yesterday’s realized profit.
+            </InfoPopover>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {form.briefing_times.map((t, i) => (
               <div key={i} className="flex items-center gap-1">
@@ -113,16 +128,18 @@ function AlertSettings({
               </Button>
             )}
           </div>
-          <span className="text-xs text-muted">
-            Top buys, crafts and sells with limit prices, and yesterday’s realized profit. {form.briefing_times.length === 0 ? 'No time: no daily plan message.' : ''}
-          </span>
+          {form.briefing_times.length === 0 && <span className="text-xs text-muted">No time: no daily plan message.</span>}
         </div>
         <div className="flex flex-col gap-2">
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <Checkbox checked={form.digest} onChange={(e) => setForm({ ...form, digest: e.target.checked })} />
-            New-snapshot digest
-          </label>
-          <span className="text-xs text-muted">After each snapshot of your home house, one message with up to ten opportunities not listed before.</span>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <Checkbox checked={form.digest} onChange={(e) => setForm({ ...form, digest: e.target.checked })} />
+              New-snapshot digest
+            </label>
+            <InfoPopover label="About the new-snapshot digest" to="/help/alerts">
+              After each snapshot of your home house, one message with up to ten opportunities not listed before.
+            </InfoPopover>
+          </div>
           {form.digest && (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
@@ -203,8 +220,9 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
     >
       <Card>
         <CardHeader>
-          <CardTitle>Trading</CardTitle>
-          <CardDescription>Used by the daily plan, Flips and Crafting.</CardDescription>
+          <CardTitle infoTo="/help/getting-started" info="Used by the daily plan, Flips and Crafting.">
+            Trading
+          </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2">
@@ -239,8 +257,7 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Display</CardTitle>
-          <CardDescription>Day boundaries for statistics always use realm time (Europe/Paris).</CardDescription>
+          <CardTitle info="Day boundaries for statistics always use realm time (Europe/Paris).">Display</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="flex max-w-sm flex-col gap-2">
@@ -257,11 +274,26 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Characters and professions</CardTitle>
-          <CardDescription>
-            Crafting recommendations use every profession your characters have (the highest skill when two share one). Skill is optional and
-            not used yet: Blizzard’s recipe data does not say which skill a recipe needs.
-          </CardDescription>
+          <CardTitle
+            infoTo="/help/crafting"
+            info={
+              <>
+                <p>
+                  Crafting recommendations use every profession your characters have (the highest skill when two share one). Skill is optional and
+                  not used yet: Blizzard’s recipe data does not say which skill a recipe needs.
+                </p>
+                <p>
+                  Whether reagents are crafted rather than bought, and whether your cooldowns are up, is set on the{' '}
+                  <Link to="/crafting" className="underline">
+                    Crafting page
+                  </Link>
+                  .
+                </p>
+              </>
+            }
+          >
+            Characters and professions
+          </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <CharactersEditor
@@ -286,13 +318,6 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
               ? data.professions.map((p) => `${profName.get(p.id) ?? p.id}${p.skill != null ? ` ${p.skill}` : ''}`).join(', ')
               : 'none (every profession counts until you add one)'}
             {dirty ? ' (before your unsaved changes)' : ''}
-          </p>
-          <p className="text-xs text-muted">
-            Whether reagents are crafted rather than bought, and whether your cooldowns are up, is set on the{' '}
-            <Link to="/crafting" className="underline">
-              Crafting page
-            </Link>
-            .
           </p>
         </CardContent>
       </Card>
@@ -324,7 +349,7 @@ function PasswordCard() {
     <Card className="mt-4 max-w-2xl">
       <CardHeader>
         <CardTitle>Password</CardTitle>
-        <CardDescription>Changing it signs you out everywhere else.</CardDescription>
+        <p className="text-label text-muted">Changing it signs you out everywhere else.</p>
       </CardHeader>
       <CardContent>
         <PasswordForm

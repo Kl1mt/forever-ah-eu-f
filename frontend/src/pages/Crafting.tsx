@@ -3,6 +3,10 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { Clock } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { Estimated } from '@/components/Confidence'
+import { FilterSheet } from '@/components/FilterSheet'
+import { Card } from '@/components/ui/card'
+import { InfoPopover } from '@/components/ui/popover'
+import { PHONE } from '@/lib/phone'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
@@ -18,8 +22,6 @@ import { formatCooldown, skillText } from '@/lib/crafting'
 import { formatRate } from '@/lib/format'
 import { flagLabel, houseName } from '@/lib/opportunities'
 import { useCrafting } from '@/lib/queries'
-
-const NARROW = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
 
 /** Flags worth a badge in the table; the rest show on the recipe page. */
 const TABLE_FLAGS = new Set(['no_market', 'incomplete', 'cooldown', 'cap_below_one_craft'])
@@ -96,7 +98,12 @@ function columns(house: string): ColumnDef<CraftingRow, unknown>[] {
       sortUndefined: 'last',
       cell: ({ row }) => <GoldAmount copper={row.original.profit_one} signed />,
     },
-    { id: 'best_qty', accessorKey: 'best_qty', header: 'Crafts', meta: { numeric: true, label: 'Best quantity' } },
+    {
+      id: 'best_qty',
+      accessorKey: 'best_qty',
+      header: 'Crafts',
+      meta: { numeric: true, label: 'Best quantity' },
+    },
     {
       id: 'profit_total',
       accessorKey: 'profit_total',
@@ -125,7 +132,10 @@ function columns(house: string): ColumnDef<CraftingRow, unknown>[] {
       id: 'today_price',
       accessorKey: 'today_price',
       header: 'Lowest listed −1c',
-      meta: { numeric: true, label: 'Today: list at (lowest listing minus 1c)' },
+      meta: {
+        numeric: true,
+        label: 'Today: list at (lowest listing minus 1c)',
+      },
       sortUndefined: 'last',
       cell: ({ row }) => <GoldAmount copper={row.original.today_price} />,
     },
@@ -165,14 +175,30 @@ function columns(house: string): ColumnDef<CraftingRow, unknown>[] {
   ]
 }
 
-const NARROW_HIDDEN = { profession: true, cost_one: true, sell_price: true, sold_per_day: true, flags: true, today_revenue: true }
+const NARROW_HIDDEN = {
+  profession: true,
+  cost_one: true,
+  sell_price: true,
+  sold_per_day: true,
+  flags: true,
+  today_revenue: true,
+}
 /** The history-based columns and today's columns are shown one set at a time. */
-const FAIR_ONLY = { sell_price: true, profit_one: true, best_qty: true, profit_total: true }
-const TODAY_ONLY = { today_price: true, today_revenue: true, today_profit: true }
+const FAIR_ONLY = {
+  sell_price: true,
+  profit_one: true,
+  best_qty: true,
+  profit_total: true,
+}
+const TODAY_ONLY = {
+  today_price: true,
+  today_revenue: true,
+  today_profit: true,
+}
 
 function hiddenFor(today: boolean): Record<string, boolean> {
   const base = today ? FAIR_ONLY : TODAY_ONLY
-  return NARROW ? { ...NARROW_HIDDEN, ...base, ...(today ? { today_price: false } : {}) } : base
+  return PHONE ? { ...NARROW_HIDDEN, ...base, ...(today ? { today_price: false } : {}) } : base
 }
 
 export function CraftingPage() {
@@ -210,11 +236,6 @@ export function CraftingPage() {
   return (
     <div>
       <PageHeader title="Crafting">{d && <SnapshotAge ts={d.snapshot} label={houseName(d.house)} />}</PageHeader>
-      <p className="mb-3 text-sm text-muted">
-        Every recipe priced from the current books and vendor prices of {d ? <b className="text-text">{houseName(d.house)}</b> : 'your home house'}:
-        what one craft costs, what the product sells for after the cut, deposit and expected unsold listings, and how many crafts still add profit
-        without flooding the market. Recalculated after each snapshot.
-      </p>
       {noHistory && !today && (
         <div className="mb-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn" data-testid="no-history">
           <p>
@@ -231,7 +252,7 @@ export function CraftingPage() {
         </p>
       )}
       <SourcingSwitches />
-      <div className="mb-3 flex flex-wrap items-end gap-3">
+      <FilterSheet active={[today, profession, minSold, q, mine, profitable].filter(Boolean).length} className="mb-3 flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
           <Label htmlFor="craft-basis">Prices from</Label>
           <Select id="craft-basis" value={today ? 'today' : ''} onChange={(e) => update({ basis: e.target.value })}>
@@ -261,7 +282,7 @@ export function CraftingPage() {
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="craft-q">Search</Label>
-          <Input id="craft-q" value={q} onChange={(e) => update({ q: e.target.value })} placeholder="Recipe or product…" className="h-9 w-52" />
+          <Input id="craft-q" value={q} onChange={(e) => update({ q: e.target.value })} placeholder="Recipe or product…" className="h-9 md:w-52" />
         </div>
         <label className="flex h-9 items-center gap-2 text-sm">
           <Checkbox checked={mine} onChange={(e) => update({ mine: e.target.checked ? 'true' : '' })} />
@@ -271,7 +292,7 @@ export function CraftingPage() {
           <Checkbox checked={profitable} onChange={(e) => update({ profitable: e.target.checked ? 'true' : '' })} />
           Profitable only
         </label>
-      </div>
+      </FilterSheet>
       {mine && noMine && (
         <p className="mb-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
           No professions set yet: add your characters and their professions in{' '}
@@ -284,29 +305,41 @@ export function CraftingPage() {
       {data.isError ? (
         <p className="text-sm text-neg">Could not load recipes: {String(data.error.message)}</p>
       ) : (
-        <DataTable
-          key={today ? 'today' : 'fair'}
-          columns={columns(house)}
-          data={d?.rows ?? []}
-          pageSize={50}
-          showFilter={false}
-          getRowId={(r) => String(r.recipe_id)}
-          initialHidden={hiddenFor(today)}
-          empty={
-            data.isPending
-              ? 'Loading…'
-              : d?.computed_at == null
-                ? 'No recipe has been calculated yet: the crafting job runs after the next snapshot of the home house (recipes load with `fah recipes load`).'
-                : 'No recipe matches these filters.'
-          }
-        />
+        <Card className="p-3 md:p-4">
+          <DataTable
+            key={today ? 'today' : 'fair'}
+            toolbar={
+              <InfoPopover label="About these numbers" to="/help/crafting" className="max-md:order-last">
+                <p>
+                  Every recipe priced from the current books and vendor prices of{' '}
+                  {d ? <b className="text-text">{houseName(d.house)}</b> : 'your home house'}: what one craft costs, what the product sells for after
+                  the cut, deposit and expected unsold listings, and how many crafts still add profit without flooding the market. Recalculated after
+                  each snapshot.
+                </p>
+                <p>
+                  {today
+                    ? 'Sorted by profit per craft at today’s lowest listing. '
+                    : 'Sorted by total profit. Profit per craft is the long-run average of one craft; total profit is for the number of crafts shown, with every reagent bought at today’s prices. '}
+                  Prices are limits: buy only at or below them.
+                </p>
+              </InfoPopover>
+            }
+            columns={columns(house)}
+            data={d?.rows ?? []}
+            pageSize={50}
+            showFilter={false}
+            getRowId={(r) => String(r.recipe_id)}
+            initialHidden={hiddenFor(today)}
+            empty={
+              data.isPending
+                ? 'Loading…'
+                : d?.computed_at == null
+                  ? 'No recipe has been calculated yet: the crafting job runs after the next snapshot of the home house (recipes load with `fah recipes load`).'
+                  : 'No recipe matches these filters.'
+            }
+          />
+        </Card>
       )}
-      <p className="mt-2 text-xs text-muted">
-        {today
-          ? 'Sorted by profit per craft at today’s lowest listing. '
-          : 'Sorted by total profit. Profit per craft is the long-run average of one craft; total profit is for the number of crafts shown, with every reagent bought at today’s prices. '}
-        Prices are limits: buy only at or below them.
-      </p>
     </div>
   )
 }

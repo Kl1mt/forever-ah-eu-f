@@ -7,7 +7,7 @@ import { HelpMarkdown } from '@/components/HelpMarkdown'
 import { PageHeader } from '@/components/Layout'
 import { GettingStarted, useOnboardingWrite } from '@/components/onboarding/GettingStarted'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { fieldClass, Input, Label } from '@/components/ui/input'
 import { ARTICLES, article, NEWS_SLUG, newestNews } from '@/help'
 import { api, ApiError } from '@/lib/api'
@@ -150,12 +150,11 @@ export function HelpReportPage() {
       <PageHeader title="Report a problem" help={null} />
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <MessageSquareWarning className="size-4" /> What went wrong?
+          <CardTitle info="The admin reads it in the admin panel. The shared Discord channel only hears that a report arrived, never its text.">
+            <span className="flex items-center gap-2">
+              <MessageSquareWarning className="size-4" /> What went wrong?
+            </span>
           </CardTitle>
-          <CardDescription>
-            The admin reads it in the admin panel. The shared Discord channel only hears that a report arrived, never its text.
-          </CardDescription>
         </CardHeader>
         <CardContent>
           {sent ? (

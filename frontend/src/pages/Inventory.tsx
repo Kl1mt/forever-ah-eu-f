@@ -1,3 +1,4 @@
+import { Table } from '@/components/ui/table'
 import type { ColumnDef, PaginationState } from '@tanstack/react-table'
 import { AlertTriangle, Bell, Download, Pencil, Trash2, Upload } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
@@ -8,11 +9,11 @@ import { Estimated, NotEnoughHistory } from '@/components/Confidence'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
-import { PageHeader } from '@/components/Layout'
+import { PageHeader, SectionBar } from '@/components/Layout'
 import { Modal, TradeDialog, type TradeFormInit } from '@/components/TradeForm'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import {
@@ -84,7 +85,7 @@ export function AdviceOptions({ p }: { p: PositionRow }) {
   if (!a || a.options.length === 0) return <p className="p-3 text-sm text-muted">No way to price this position yet.</p>
   return (
     <div className="p-3 text-sm">
-      <table className="w-full max-w-2xl">
+      <Table cards className="w-full max-w-2xl">
         <thead className="text-xs text-muted">
           <tr>
             <th className="text-left font-normal">Option</th>
@@ -114,7 +115,7 @@ export function AdviceOptions({ p }: { p: PositionRow }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
       {a.loss != null && (
         <p className="mt-2 flex items-center gap-1.5 text-warn">
           <AlertTriangle className="size-4" /> Below cost: selling at the advised price loses <GoldAmount copper={a.loss} />.
@@ -161,6 +162,7 @@ export function PositionsTable({ rows, onSold }: { rows: PositionRow[]; onSold?:
       {
         id: 'advice',
         header: 'Advice',
+        meta: { wide: true },
         accessorFn: (p) => p.advice?.profit ?? -Infinity,
         cell: ({ row: { original: p } }) => <AdviceCell p={p} />,
       },
@@ -285,7 +287,7 @@ function PnlTable({ group, from, user }: { group: 'item' | 'strategy'; from: str
   const q = usePnl(group, from, user)
   const rows = q.data?.rows ?? []
   return (
-    <table className="w-full text-sm" data-testid={`pnl-${group}`}>
+    <Table cards className="w-full text-sm" data-testid={`pnl-${group}`}>
       <thead className="text-xs text-muted">
         <tr>
           <th className="text-left font-normal">{group === 'item' ? 'Item' : 'Strategy'}</th>
@@ -327,7 +329,7 @@ function PnlTable({ group, from, user }: { group: 'item' | 'strategy'; from: str
           </tr>
         </tfoot>
       )}
-    </table>
+    </Table>
   )
 }
 
@@ -341,14 +343,15 @@ function ProfitCard({ user }: { user?: number }) {
   const byDay = usePnl('day', from, user)
   const rows = byDay.data?.rows ?? []
   return (
-    <Card data-testid="profit">
+    <Card id="inv-profit" data-testid="profit" className="scroll-mt-28">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-        <div>
-          <CardTitle>Realized profit</CardTitle>
-          <CardDescription>
-            Sales minus the first-in, first-out cost of the units sold, less lost deposits. Total{' '}
-            <GoldAmount copper={byDay.data?.total} signed /> since {byDay.data?.from ?? from}.
-          </CardDescription>
+        <div className="flex flex-col gap-1">
+          <CardTitle infoTo="/help/inventory" info="Sales minus the first-in, first-out cost of the units sold, less lost deposits.">
+            Realized profit
+          </CardTitle>
+          <p className="text-label text-muted">
+            Total <GoldAmount copper={byDay.data?.total} signed /> since {byDay.data?.from ?? from}.
+          </p>
         </div>
         <Select className="w-32" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Range">
           {RANGES.map((d) => (
@@ -424,19 +427,20 @@ function ScoresCard({ user }: { user?: number }) {
     [],
   )
   return (
-    <Card data-testid="advice-scores">
+    <Card id="inv-advice" data-testid="advice-scores" className="scroll-mt-28">
       <CardHeader>
-        <CardTitle>Advice against outcome</CardTitle>
-        <CardDescription>
-          Opportunities you logged with “I bought this”: the profit the plan predicted for the units sold so far, against what they made.
-          {rows.some((r) => r.sold > 0) && (
-            <>
-              {' '}
-              Together: predicted <GoldAmount copper={q.data?.totals.pred_profit} signed />, realized{' '}
-              <GoldAmount copper={q.data?.totals.realized} signed />.
-            </>
-          )}
-        </CardDescription>
+        <CardTitle
+          infoTo="/help/inventory"
+          info="Opportunities you logged with “I bought this”: the profit the plan predicted for the units sold so far, against what they made."
+        >
+          Advice against outcome
+        </CardTitle>
+        {rows.some((r) => r.sold > 0) && (
+          <p className="text-label text-muted">
+            Together: predicted <GoldAmount copper={q.data?.totals.pred_profit} signed />, realized{' '}
+            <GoldAmount copper={q.data?.totals.realized} signed />.
+          </p>
+        )}
       </CardHeader>
       <CardContent>
         <DataTable columns={columns} data={rows} showFilter={false} pageSize={10} empty="No trade logged from an opportunity yet." />
@@ -481,6 +485,7 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
             {
               id: 'item',
               header: 'Item',
+              meta: { lead: true },
               cell: ({ row: { original: t } }) => (
                 <ItemLink skuId={t.sku_id} name={t.name ?? `sku ${t.sku_id}`} quality={t.quality} icon={t.icon} suffix={t.suffix_name} />
               ),
@@ -510,7 +515,7 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
           t.realized != null ? <GoldAmount copper={t.realized} signed /> : t.craft_cost != null ? <GoldAmount copper={t.craft_cost} /> : null,
       },
       { id: 'strategy', header: 'Strategy', accessorFn: (t) => (t.strategy ? STRATEGY_LABEL[t.strategy] : '') },
-      { id: 'note', header: 'Note', accessorKey: 'note' },
+      { id: 'note', header: 'Note', accessorKey: 'note', meta: { wide: true } },
       ...(onEdit
         ? [
             {
@@ -661,6 +666,15 @@ function CsvImport({ onClose }: { onClose: () => void }) {
   )
 }
 
+const SECTIONS = [
+  { id: 'inv-totals', label: 'Totals' },
+  { id: 'inv-positions', label: 'Positions' },
+  { id: 'inv-networth', label: 'Net worth' },
+  { id: 'inv-profit', label: 'Profit' },
+  { id: 'inv-advice', label: 'Advice' },
+  { id: 'inv-ledger', label: 'Ledger' },
+]
+
 /** Inventory (spec 09): positions with sell advice, the ledger, profit, net worth. With
  * `user` it is the admin's read-only view of another user (P09B decision 2). */
 export function InventoryPage({ user, owner }: { user?: number; owner?: string } = {}) {
@@ -690,7 +704,8 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
           </div>
         )}
       </PageHeader>
-      <Card>
+      <SectionBar sections={SECTIONS} />
+      <Card id="inv-totals" className="scroll-mt-28">
         <CardContent className="flex flex-wrap items-end gap-x-10 gap-y-3 pt-6" data-testid="inventory-totals">
           <Total label="Net worth" hint="Wallet gold plus the positions at today's lowest price, after the cut">
             <GoldAmount copper={d?.net_worth} />
@@ -717,22 +732,29 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
           </Total>
         </CardContent>
       </Card>
-      <Card data-testid="positions">
+      <Card id="inv-positions" data-testid="positions" className="scroll-mt-28">
         <CardHeader>
-          <CardTitle>Positions</CardTitle>
-          <CardDescription>
-            What you hold per house, first in, first out, with the advisor's best way to sell it (spec 07 section 5). Sale chances and days
-            are estimated <Estimated />. A row opens every option.
-          </CardDescription>
+          <CardTitle
+            infoTo="/help/inventory"
+            info={
+              <p>
+                What you hold per house, first in, first out, with the advisor's best way to sell it (spec 07 section 5). Sale chances and days
+                are estimated <Estimated />. A row opens every option.
+              </p>
+            }
+          >
+            Positions
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <PositionsTable rows={d?.items ?? []} onSold={readOnly ? undefined : (p) => setForm(soldInit(p))} />
         </CardContent>
       </Card>
-      <Card>
+      <Card id="inv-networth" className="scroll-mt-28">
         <CardHeader>
-          <CardTitle>Net worth</CardTitle>
-          <CardDescription>Wallet plus positions at each day's last lowest price; positions without a price count at cost.</CardDescription>
+          <CardTitle infoTo="/help/inventory" info="Wallet plus positions at each day's last lowest price; positions without a price count at cost.">
+            Net worth
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <NetWorthChart user={user} />
@@ -740,10 +762,11 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
       </Card>
       <ProfitCard user={user} />
       <ScoresCard user={user} />
-      <Card data-testid="ledger">
+      <Card id="inv-ledger" data-testid="ledger" className="scroll-mt-28">
         <CardHeader>
-          <CardTitle>Ledger</CardTitle>
-          <CardDescription>Every trade, newest first. Editing or deleting one recomputes everything after it.</CardDescription>
+          <CardTitle infoTo="/help/inventory" info="Every trade, newest first. Editing or deleting one recomputes everything after it.">
+            Ledger
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <LedgerTable user={user} onEdit={readOnly ? undefined : setForm} />

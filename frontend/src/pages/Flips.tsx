@@ -1,8 +1,11 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { ChevronRight, HelpCircle } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ConfidenceMeter, Estimated } from '@/components/Confidence'
+import { FilterSheet } from '@/components/FilterSheet'
+import { InfoPopover } from '@/components/ui/popover'
+import { PHONE } from '@/lib/phone'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemIcon, ItemLink } from '@/components/ItemLink'
@@ -21,14 +24,13 @@ import { STRATEGY_HELP, STRATEGY_LABEL, STRATEGY_TABS, formatDaysToSell, itemLab
 import { useOpportunities, useSparks } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
-const NARROW = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
-
 const columns: ColumnDef<Opportunity, unknown>[] = [
   {
     id: 'expand',
     header: '',
     enableSorting: false,
     enableHiding: false,
+    meta: { desktopOnly: true },
     cell: () => <ChevronRight className="size-4 text-muted" aria-hidden />,
   },
   {
@@ -54,7 +56,12 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
     // the price where the plan sells
     cell: ({ row: { original: o } }) => <SparkCell house={o.sell_house} sku={o.sku_id} />,
   },
-  { id: 'qty', accessorKey: 'qty', header: 'Qty', meta: { numeric: true, label: 'Quantity' } },
+  {
+    id: 'qty',
+    accessorKey: 'qty',
+    header: 'Qty',
+    meta: { numeric: true, label: 'Quantity' },
+  },
   {
     id: 'max_buy_price',
     accessorKey: 'max_buy_price',
@@ -91,7 +98,13 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
     meta: { numeric: true, label: 'Conservative profit' },
     cell: ({ row }) => <GoldAmount copper={row.original.cons_profit} signed />,
   },
-  { id: 'roi', accessorKey: 'roi', header: 'Return', meta: { numeric: true }, cell: ({ row }) => formatPct(row.original.roi) },
+  {
+    id: 'roi',
+    accessorKey: 'roi',
+    header: 'Return',
+    meta: { numeric: true },
+    cell: ({ row }) => formatPct(row.original.roi),
+  },
   {
     id: 'days_to_sell',
     accessorKey: 'days_to_sell',
@@ -104,13 +117,24 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
       </span>
     ),
   },
-  { id: 'confidence', accessorKey: 'confidence', header: 'Confidence', cell: ({ row }) => <ConfidenceMeter value={row.original.confidence} /> },
-  { id: 'score', accessorKey: 'score', header: 'Score', meta: { numeric: true }, cell: ({ row }) => row.original.score.toFixed(3) },
+  {
+    id: 'confidence',
+    accessorKey: 'confidence',
+    header: 'Confidence',
+    cell: ({ row }) => <ConfidenceMeter value={row.original.confidence} />,
+  },
+  {
+    id: 'score',
+    accessorKey: 'score',
+    header: 'Score',
+    meta: { numeric: true },
+    cell: ({ row }) => row.original.score.toFixed(3),
+  },
 ]
 
 /** Hidden until the user shows them: return and score (both are in the row's full plan).
  * Phones start with item, quantity, buy price and conservative profit. */
-const DEFAULT_HIDDEN = NARROW ? ['spark', 'buy_cost', 'sell_price', 'exp_profit', 'roi', 'days_to_sell', 'score'] : ['roi', 'score']
+const DEFAULT_HIDDEN = PHONE ? ['spark', 'buy_cost', 'sell_price', 'exp_profit', 'roi', 'days_to_sell', 'score'] : ['roi', 'score']
 
 export function FlipsPage() {
   const [params, setParams] = useSearchParams()
@@ -153,7 +177,36 @@ export function FlipsPage() {
 
   return (
     <div>
-      <PageHeader title="Flips" eyebrow={s ? `${s.profile} profile · ${total} ${total === 1 ? 'opportunity' : 'opportunities'}` : undefined}>
+      <PageHeader
+        title="Flips"
+        eyebrow={
+          s ? (
+            <span className="inline-flex items-center gap-2">
+              {s.profile} profile · {total} {total === 1 ? 'opportunity' : 'opportunities'}
+              <InfoPopover label="The rules of your profile" to="/help/how-recommendations-work" linkText="How recommendations work">
+                <p data-testid="profile-rules">
+                  Profile <b className="text-text">{s.profile}</b>, tiers {s.tiers.join(', ')}, return at least {formatPct(s.min_roi, 0)}, profit at
+                  least {formatGold(s.min_profit)} ({formatGold(s.vendor_min_profit)} for vendor flips),{' '}
+                  {s.budget ? (
+                    <>
+                      budget {formatGold(s.budget)}, at most {formatPct(s.max_position_pct, 0)} in one item.
+                    </>
+                  ) : (
+                    <>no budget set, so no size cap from it.</>
+                  )}
+                </p>
+                <p>
+                  Sorted by score: conservative profit per copper per day, weighted by confidence. A row opens the full plan. The 7-day line is the
+                  market price where the plan sells. Every price is a limit: buy only what is listed at or below it.
+                </p>
+                <Link to="/settings" className="font-medium text-accent-ink hover:underline">
+                  Change the profile or budget in Settings
+                </Link>
+              </InfoPopover>
+            </span>
+          ) : undefined
+        }
+      >
         <SnapshotAges snapshots={data.data?.snapshots} />
         <SavedViews
           page="flips"
@@ -168,26 +221,6 @@ export function FlipsPage() {
       {stale && (
         <p className="mb-3 rounded-md bg-warn/13 px-3 py-2 text-sm text-warn">
           The newest snapshot of a house these plans use is 75 minutes old or more: prices may have moved since these plans were made.
-        </p>
-      )}
-      {s && (
-        <p className="mb-3 text-sm text-muted">
-          Profile <b className="text-text">{s.profile}</b>, tiers {s.tiers.join(', ')}, return at least {formatPct(s.min_roi, 0)}, profit at
-          least {formatGold(s.min_profit)} ({formatGold(s.vendor_min_profit)} for vendor flips),{' '}
-          {s.budget ? (
-            <>
-              budget {formatGold(s.budget)}, at most {formatPct(s.max_position_pct, 0)} in one item.
-            </>
-          ) : (
-            <>no budget set, so no size cap from it.</>
-          )}{' '}
-          <Link to="/settings" className="underline">
-            Settings
-          </Link>{' '}
-          ·{' '}
-          <Link to="/help/how-recommendations-work" className="inline-flex items-center gap-1 underline">
-            <HelpCircle className="size-3.5" /> How recommendations work
-          </Link>
         </p>
       )}
       <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Strategy">
@@ -207,7 +240,7 @@ export function FlipsPage() {
           </button>
         ))}
       </div>
-      <div className="mb-3 flex flex-wrap items-end gap-3">
+      <FilterSheet active={[house, minConf, q].filter(Boolean).length} className="mb-3 flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
           <Label htmlFor="flips-house">House</Label>
           <Select id="flips-house" value={house} onChange={(e) => update({ house: e.target.value })}>
@@ -229,9 +262,9 @@ export function FlipsPage() {
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="flips-q">Item</Label>
-          <Input id="flips-q" value={q} onChange={(e) => update({ q: e.target.value })} placeholder="Name…" className="h-9 w-48" />
+          <Input id="flips-q" value={q} onChange={(e) => update({ q: e.target.value })} placeholder="Name…" className="h-9 md:w-48" />
         </div>
-      </div>
+      </FilterSheet>
       {data.isError ? (
         <p className="text-sm text-neg">Could not load opportunities: {String(data.error.message)}</p>
       ) : (
@@ -254,10 +287,6 @@ export function FlipsPage() {
         </SparkContext.Provider>
       )}
       {!data.isPending && rows.length === 0 && <ReadinessNote house={house ? Number(house) : undefined} className="mt-2" />}
-      <p className="mt-2 text-xs text-muted">
-        Sorted by score: conservative profit per copper per day, weighted by confidence. Click a row for the full plan. The 7-day line is the market price where the plan sells. Every price is a limit:
-        buy only what is listed at or below it.
-      </p>
     </div>
   )
 }

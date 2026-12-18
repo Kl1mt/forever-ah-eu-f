@@ -352,7 +352,7 @@ export function ForecastCard({ sku, house, lastPrice }: { sku: number; house: nu
             )}
             <Chart option={option} height={260} />
             <div className="overflow-x-auto">
-              <Table>
+              <Table cards>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead>In</TableHead>
