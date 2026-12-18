@@ -328,6 +328,16 @@ def _write_days(
     return written
 
 
+def _sweep_tmp(folders: tuple[Path, ...]) -> None:
+    """Remove the `.tmp` files of a run that was killed. A day old: no run still
+    writes them. A dump's `.tmp` has its own stamp, so no later run replaces it."""
+    cutoff = (datetime.now(UTC) - timedelta(days=1)).timestamp()
+    for folder in folders:
+        for path in folder.glob("*.tmp"):
+            if path.stat().st_mtime < cutoff:
+                path.unlink(missing_ok=True)
+
+
 def run_backup(
     conn: psycopg.Connection,
     settings: Settings,
@@ -344,6 +354,7 @@ def run_backup(
     pg_dump = _tool("pg_dump")
     url = settings.database_url.get()
     with job(conn, "backup") as jr:
+        _sweep_tmp((db_dir, hourly_dir, daily_dir))
         name = stamp_name(now)
         dump = db_dir / f"{name}.dump"
         tmp = db_dir / f"{name}.dump.tmp"
@@ -536,7 +547,10 @@ def restore(
                 elif until is None or day > until:
                     newer.append(path.name)
                 else:
-                    loaded[table][path.name] = _load_day(conn, table, path)
+                    try:
+                        loaded[table][path.name] = _load_day(conn, table, path)
+                    except (zstandard.ZstdError, psycopg.Error, OSError, ValueError) as exc:
+                        raise BackupError(f"day file {path.name} cannot be loaded: {exc}") from exc
         if last is not None:
             cut = conn.execute("DELETE FROM sku_hour WHERE ts > %s", (last,)).rowcount
             if newer or cut:

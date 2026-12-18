@@ -361,3 +361,52 @@ def test_retention_does_not_wait_without_limit_for_the_lock_to_drop_a_piece(
     assert results[0]["refused"] == {"sku_hour_20260810": ["no lock within 300ms"]}
     # the piece is still there and goes with the next run
     assert rollup.apply_hourly_retention(db, 60, now)["dropped"] == ["sku_hour_20260810"]
+
+
+# ---------------------------------------------------------------- to check: day files
+
+
+@pytest.mark.db
+def test_a_day_file_that_cannot_be_read_ends_the_restore_with_its_name(
+    db: psycopg.Connection, db_url: str, tmp_path: Path
+) -> None:
+    """A damaged day file ended `fah restore` in a traceback of the zstd library."""
+    migrate(db)
+    seed(db, datetime(2031, 2, 16, 3, 3, tzinfo=UTC), 30, [SkuSpec(1, 60, 1000.0)])
+    settings = Settings(database_url=Secret(db_url), data_dir=tmp_path)
+    backup.run_backup(db, settings, datetime(2031, 2, 16, 4, 0, tzinfo=UTC))
+    bad = tmp_path / "backups" / "hourly" / "sku_hour-2031-02-15.csv.zst"
+    bad.write_bytes(b"not a zstd frame" * 10)
+    scratch = _scratch(db_url)
+    try:
+        with pytest.raises(backup.BackupError, match=r"sku_hour-2031-02-15\.csv\.zst"):
+            backup.restore(settings, backup.latest_dump(settings), scratch, replace=True)
+    finally:
+        backup.drop_database(settings, scratch)
+
+
+@pytest.mark.db
+def test_backup_removes_the_unfinished_files_of_a_run_that_was_killed(
+    db: psycopg.Connection, db_url: str, tmp_path: Path
+) -> None:
+    """A run killed on the way (out of memory, a reboot) leaves `fah-<stamp>.dump.tmp`,
+    and every run has its own stamp, so nothing ever removed it; the `.part` file of
+    a day that ended since is not written again either."""
+    migrate(db)
+    settings = Settings(database_url=Secret(db_url), data_dir=tmp_path)
+    db_dir, hourly = tmp_path / "backups" / "db", tmp_path / "backups" / "hourly"
+    for folder in (db_dir, hourly):
+        folder.mkdir(parents=True)
+    old = [
+        db_dir / "fah-20310214T040000Z.dump.tmp",
+        hourly / "sku_hour-2031-02-14.part.csv.zst.tmp",
+    ]
+    fresh = db_dir / "fah-20310216T035500Z.dump.tmp"  # another run, at work now
+    for path in (*old, fresh):
+        path.write_bytes(b"x")
+    two_days_ago = datetime.now(UTC).timestamp() - 2 * 86400
+    for path in old:
+        os.utime(path, (two_days_ago, two_days_ago))
+    backup.run_backup(db, settings, datetime(2031, 2, 16, 4, 0, tzinfo=UTC))
+    assert [path.exists() for path in old] == [False, False]
+    assert fresh.exists()

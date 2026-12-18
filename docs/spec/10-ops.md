@@ -144,6 +144,8 @@ maintenance; retried an hour after a failure, never every cycle):
   same exported snapshot (`pg_export_snapshot`) as the dump and the day files. The dump
   is written as `.dump.tmp` and gets its name last, after the day files and this file
   (P15): a run that fails on the way removes both, so `latest` always has its counts.
+  A run that was killed cannot do that: each run first removes the `.tmp` files older
+  than a day from the three backup folders.
 - `data/backups/hourly/sku_hour-<UTC day>.csv.zst`: `sku_hour` per UTC day (CSV with a
   header, zstd 6), so an off-site pull copies about one new file a day. A finished day
   is written once and again while it is among the last 3 days (`fah backup
@@ -173,7 +175,8 @@ maintenance; retried an hour after a failure, never every cycle):
   rows after that snapshot are deleted and, when anything was left out or deleted, the
   last two realm days of `sku_day` are rolled up again from the restored hours. For the
   newest dump nothing is left out and nothing is rolled up. A dump without snapshots
-  gets no day file.
+  gets no day file. A day file that cannot be read ends the restore with an error that
+  names it (the database then holds the dump and the files loaded before it).
   `deploy/restore.sh test` does that into `fah_restore` and drops it;
   `deploy/restore.sh live DUMP` stops `worker` and `api`, replaces `fah`, and starts them
   again whatever the result (P15); it exits non-zero and prints `restore FAILED` when
