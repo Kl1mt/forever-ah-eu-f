@@ -5,7 +5,8 @@ What the Dashboard shows, and how to read a plan.
 ## What is on the Dashboard
 
 - **Today's plan**, at the top: the date, your home house and how old its data is, then
-  the expected profit of the plan, the gold it ties up against your budget, the
+  the expected profit of the plan, the capital used against your budget (the cost of the
+  stock you hold plus the plan's buys), the
   [conservative profit](/help/glossary#conservative-profit) and how many actions are still
   to do. The age badge turns amber when the data is {{app_fresh_minutes}} minutes old or
   more.
@@ -26,6 +27,14 @@ The plan needs a budget (in [Settings](/settings)). It takes the best plans by
 [score](/help/glossary#score) until the budget is used: each item once, no item class over
 {{class_share}} of the budget. A plan that does not fit is cut to the quantity that fits
 and marked "resized".
+
+The budget is the gold you are willing to have tied up at one time, so **the stock you
+hold counts**: the plan spends the budget less what your open positions in
+[Inventory](/inventory) cost. With a budget of 2,000 g and 1,500 g in stock, the plan
+buys for at most 500 g; when the stock alone reaches the budget, there is nothing to
+buy until you sell or raise the budget. Selling frees the gold again. A row you have
+just bought and logged stays in the list until the next snapshot; it is not counted a
+second time.
 
 Each row is one action, said as a sentence: what to buy, at or below which price, and what
 to list it at. Beside it are the item's price over the last 7 days (a red line ends lower

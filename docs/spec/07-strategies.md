@@ -218,6 +218,27 @@ budget and the class's remaining room. Vendor flips count against the budget lik
 buy. A budget of 0 (the Settings default) means "not set": no per-sku cap applies and
 the plan asks for a budget.
 
+**The stock held counts (P15, decided by the user).** The budget is the gold tied up in
+trades, so the walk starts with `budget - held`, where `held` is the cost basis of all
+open positions of the user (every sku and house; `allocate(..., spent=held)`). The plan
+ignored it before: with 15 g of a 20 g budget in stock it still planned 7.3 g of buys.
+With `held >= budget` the plan has no buys and says so. One correction keeps the plan
+steady while the user works through it: a purchase logged with "I bought this" from a
+flip of the current snapshot (same match as "units other users bought", section 6b) is
+in `held`, and the row it came from stays in the plan until the next snapshot shows the
+smaller book. That row takes from the budget only its cost less what was paid from its
+book (`paid`, at most the cost held in that sku), so the purchase is not counted in
+both and the rows below it are not pushed out. The class rule is unchanged: it counts
+the plan's rows, not the stock. The totals carry `held`, `capital` (the cost of the
+plan's rows) and `used` (`held` plus what the rows take; never over the budget unless
+`held` alone is). Example (`test_the_stock_held_counts_against_the_budget`): budget
+200,000, rows of 10,000, 24,000 and 39,000; with 150,000 in stock the first two are
+taken and the third is cut to the 16,000 left. Example (`test_a_purchase_logged_from_a_
+row_is_not_counted_twice`): 127,000 in stock, the three rows use the budget to the
+copper; after the 24,000 row is bought and logged, `held` is 151,000, the other two rows
+stay whole and `used` is still 200,000. Reagents bought for a craft are stock like any
+other: the craft row then stands for a further craft.
+
 ## 6b. Several users (P09B)
 
 `setting` holds installation-wide strategy overrides; each user's `home_house`,

@@ -32,6 +32,8 @@ import { ADVICE_FLAG, AdviceOptions, positionAlert, soldInit } from '@/pages/Inv
 // is logged, and the tick is set once the trade was saved.
 
 const buyKey = (o: Opportunity) => `buy:${o.buy_house}:${o.sku_id}`
+/** A share of the budget as a bar width, 0 to 100. */
+const usedPct = (copper: number, budget: number) => (budget > 0 ? Math.max(0, Math.min(100, (100 * copper) / budget)) : 0)
 const craftKey = (o: Opportunity) => `craft:${o.buy_house}:${o.recipe_id ?? o.sku_id}`
 const sellKey = (p: PositionRow) => `sell:${p.house_id}:${p.sku_id}`
 
@@ -265,16 +267,33 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                 </Tick>
               </HeroStat>
               <div className="grid grid-cols-2 gap-x-6 gap-y-5 md:grid-cols-3">
-                <HeroStat label={`Capital used · ${formatPct(t.budget ? t.capital / t.budget : 0, 0)} of budget`} className="max-md:col-span-2">
+                <HeroStat
+                  label={`Capital used · ${formatPct(t.budget ? t.used / t.budget : 0, 0)} of budget`}
+                  className="max-md:col-span-2"
+                  info={
+                    <InfoPopover label="About the capital used" to="/help/dashboard#plan" linkText="The daily plan">
+                      <p>
+                        The gold tied up if you follow the plan: what your <b>stock</b> cost (the open positions in Inventory) plus the buys and crafts below. The plan
+                        keeps the sum within your budget.
+                      </p>
+                    </InfoPopover>
+                  }
+                >
                   <span className="text-[19px] leading-tight font-semibold tracking-[-0.02em] md:text-big">
-                    <GoldAmount copper={t.capital} />{' '}
+                    <GoldAmount copper={t.used} />{' '}
                     <span className="text-sm font-medium tracking-normal text-muted" data-testid="plan-budget">
                       of <GoldAmount copper={t.budget} compact />
                     </span>
                   </span>
-                  <span className="mt-1 block h-1 max-w-64 overflow-hidden rounded-full bg-surface-3" role="presentation">
-                    <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.min(100, t.budget ? (100 * t.capital) / t.budget : 0)}%` }} />
+                  <span className="mt-1 flex h-1 max-w-64 overflow-hidden rounded-full bg-surface-3" role="presentation">
+                    <span className="block h-full bg-accent opacity-45" style={{ width: `${usedPct(t.held, t.budget)}%` }} />
+                    <span className="block h-full bg-accent" style={{ width: `${usedPct(Math.min(t.used, t.budget) - Math.min(t.held, t.budget), t.budget)}%` }} />
                   </span>
+                  {t.held > 0 && (
+                    <span className="mt-1 block text-xs text-muted" data-testid="plan-held">
+                      <GoldAmount copper={t.held} compact /> of it is stock you hold
+                    </span>
+                  )}
                 </HeroStat>
                 <HeroStat
                   label="Conservative"
@@ -375,7 +394,13 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                     )
                   })}
                 </ul>
-                {buys.length === 0 && <Empty>Nothing to buy right now: no opportunity passes the rules, or none fits the budget.</Empty>}
+                {buys.length === 0 && (
+                  <Empty>
+                    {t && t.held >= t.budget
+                      ? 'Nothing to buy right now: your stock already ties up the whole budget. Sell from the list below, or raise the budget in Settings.'
+                      : 'Nothing to buy right now: no opportunity passes the rules, or none fits the budget.'}
+                  </Empty>
+                )}
                 {skipped.length > 0 && <Empty>Left out: {skipped.map(([why, n]) => `${formatInt(n)} ${why}`).join(', ')}.</Empty>}
               </div>
 

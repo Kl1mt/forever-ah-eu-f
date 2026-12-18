@@ -28,6 +28,13 @@ class Plan:
     budget: int
     buys: list[Pick] = field(default_factory=list)
     skipped: dict[str, int] = field(default_factory=dict)
+    spent: int = 0  # capital committed before the plan: the cost of the stock held
+    charged: int = 0  # what the plan's rows take from the budget on top of `spent`
+
+    @property
+    def used(self) -> int:
+        """Budget in use: the stock held and the plan's rows, nothing counted twice."""
+        return self.spent + self.charged
 
     @property
     def capital(self) -> int:
@@ -58,11 +65,15 @@ def allocate(
     class_of: Callable[[int], int | None],
     replan: Replan | None = None,
     spent: int = 0,
+    paid: Callable[[Opportunity], int] | None = None,
 ) -> Plan:
     """Walk the opportunities by score; take each that fits the remaining budget with its
     item class at no more than half the budget; re-plan one that does not fit with the
-    quantity that fits. A sku is bought once. `spent`: capital already committed."""
-    plan = Plan(budget=budget)
+    quantity that fits. A sku is bought once. `spent`: capital already committed (the
+    cost of the stock held). `paid`: the part of `spent` that bought from an
+    opportunity's own book; the row takes only the rest of its cost from the budget, so
+    a purchase just logged from a row is not counted in the stock and in the row."""
+    plan = Plan(budget=budget, spent=spent)
     cands = sorted(best_per_sku_house(opps), key=lambda o: (-o.score, o.sku_id, o.buy_house))
     remaining = budget - spent
     class_cap = int(budget * CLASS_SHARE)
@@ -77,7 +88,8 @@ def allocate(
             skip("sku already in the plan")
             continue
         cls = class_of(o.sku_id)
-        room = min(remaining, class_cap - by_class.get(cls, 0))
+        credit = max(0, paid(o)) if paid is not None else 0
+        room = min(remaining + credit, class_cap - by_class.get(cls, 0))
         pick: Pick | None = None
         if o.buy_cost <= room:
             pick = Pick(o, o)
@@ -90,6 +102,8 @@ def allocate(
             continue
         plan.buys.append(pick)
         taken.add(o.sku_id)
-        remaining -= pick.opp.buy_cost
+        charge = max(0, pick.opp.buy_cost - credit)
+        remaining -= charge
+        plan.charged += charge
         by_class[cls] = by_class.get(cls, 0) + pick.opp.buy_cost
     return plan

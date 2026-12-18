@@ -67,7 +67,9 @@ Tier (drives which strategies may use the sku):
 | C | `sold_per_day >= 1` |
 | D | anything else, or sales unknown |
 
-Thresholds are settings. A sku with `covered_hours < 48` is tier D.
+The thresholds are constants in the code (`stats.TierThresholds`); no setting changes
+them (P15, E-9: this line said "settings", none was built). A sku with
+`covered_hours < 48` is tier D.
 
 ## 4. Seasonality
 

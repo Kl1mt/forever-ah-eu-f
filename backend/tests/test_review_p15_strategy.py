@@ -21,8 +21,10 @@ from fah.config import Settings
 from fah.db import users
 from fah.db.jobs import job
 from fah.strategy import craft_job, generate, personal
+from fah.strategy.allocator import allocate
 from fah.strategy.settings import StrategySettings
 from tests import conftest
+from tests.test_allocator import opp
 from tests.test_api import BASE, CSRF, PASSWORD, _settings
 from tests.test_generate import BOOK, GOOD, NOW, SNAP, _seed
 from tests.test_planner import STATS, plan
@@ -323,3 +325,70 @@ def test_a_house_is_stale_from_75_minutes(two: Two) -> None:
     assert snaps[111]["stale"] is False and 74 <= snaps[111]["age_minutes"] < 75
     assert snaps[117]["stale"] is True and 76 <= snaps[117]["age_minutes"] < 77
     assert snaps[114] == {"house_id": 114, "ts": None, "age_minutes": None, "stale": True}
+
+
+# -- the budget and the stock held (decided by the user in the review) --------------------
+
+
+def _plan(c: TestClient) -> tuple[dict[str, int], dict[int, tuple[int, int]]]:
+    """The user's plan: its totals, and (quantity, cost) of each row by sku."""
+    d = _get(c, "/api/plan")
+    return d["totals"], {r["sku_id"]: (r["qty"], r["buy_cost"]) for r in d["buys"]}
+
+
+def _stock(c: TestClient, copper: int) -> None:
+    """Stock bought outside the tool: one unit of sku 3 for `copper`."""
+    trade = {"side": "buy", "qty": 1, "unit_price": copper, "house_id": 111, "sku_id": 3}
+    r = c.post("/api/trades", json={**trade, "ts": "2026-12-15T20:10:00Z"})
+    assert r.status_code == 201, r.text
+
+
+@pytest.mark.db
+def test_the_stock_held_counts_against_the_budget(two: Two) -> None:
+    """Spec 07 section 6 names the open positions as an input of the plan, and the help
+    says the plan never ties up more than the budget. The plan ignored them: with 15 g
+    of a 20 g budget in stock it still spent 7.3 g, 22.3 g in all."""
+    _, b, _ = two
+    assert b.put("/api/settings", json={"budget": 200_000}).status_code == 200
+    totals, rows = _plan(b)
+    assert rows == {5: (10, 10_000), 6: (20, 24_000), 1: (60, 39_000)}
+    assert (totals["held"], totals["capital"], totals["used"]) == (0, 73_000, 73_000)
+    _stock(b, 150_000)
+    totals, rows = _plan(b)
+    assert totals["held"] == 150_000 and totals["used"] <= 200_000
+    assert rows[5] == (10, 10_000) and rows[6] == (20, 24_000)  # the best two fit 50,000
+    assert 1 not in rows or rows[1][1] <= 16_000  # the third is cut to what is left
+    assert totals["used"] == 150_000 + totals["capital"]
+    _stock(b, 60_000)  # more in stock than the budget: nothing to buy
+    totals, rows = _plan(b)
+    assert rows == {} and (totals["held"], totals["used"]) == (210_000, 210_000)
+
+
+@pytest.mark.db
+def test_a_purchase_logged_from_a_row_is_not_counted_twice(two: Two) -> None:
+    """Until the next snapshot the book still shows the units the user bought, so the
+    row stays in the plan. Its cost is then in the stock too; counted in both, every
+    logged purchase would push the last rows out of the plan for the rest of the hour."""
+    _, b, db = two
+    assert b.put("/api/settings", json={"budget": 200_000}).status_code == 200
+    _stock(b, 127_000)  # leaves 73,000: the three rows fit to the copper
+    totals, rows = _plan(b)
+    assert rows == {5: (10, 10_000), 6: (20, 24_000), 1: (60, 39_000)}
+    assert totals["used"] == 200_000
+    _buy(b, db, "dip", 20)  # the dip on sku 6: 20 units at 1,200
+    totals, rows = _plan(b)
+    assert totals["held"] == 151_000
+    assert rows[5] == (10, 10_000) and rows[1] == (60, 39_000)  # the others stay whole
+    assert totals["used"] == 200_000  # stock 151,000, vendor 10,000 and dip 39,000
+
+
+def test_a_row_is_charged_for_what_was_not_paid_yet() -> None:
+    """The allocator's rule behind it: `paid` of a row is inside `spent`."""
+    opps = [opp(1, 300, 0.9), opp(2, 300, 0.8), opp(3, 300, 0.7)]
+    paid = {1: 300, 2: 100, 3: 0}
+    plan = allocate(opps, 1_000, lambda s: s, spent=400, paid=lambda o: paid[o.sku_id])
+    # 600 left: row 1 takes nothing more, row 2 takes 200, row 3 takes 300
+    assert [p.opp.sku_id for p in plan.buys] == [1, 2, 3]
+    assert (plan.spent, plan.charged, plan.used, plan.capital) == (400, 500, 900, 900)
+    plain = allocate(opps, 1_000, lambda s: s, spent=400)
+    assert [p.opp.sku_id for p in plain.buys] == [1, 2] and plain.used == 1_000

@@ -203,6 +203,25 @@ def taken_by_others(
     return {(int(h), int(s), ts): int(n) for h, s, ts, n in rows}
 
 
+def own_buys(
+    conn: psycopg.Connection, uid: int, snapshots: set[datetime]
+) -> dict[tuple[int, int, datetime], int]:
+    """What the user paid for units logged as bought from a flip of these snapshots, in
+    copper per (buy house, sku, snapshot): the same match as `taken_by_others`. The daily
+    plan does not charge that part of a row to the budget a second time (P15)."""
+    if not snapshots:
+        return {}
+    rows = conn.execute(
+        "SELECT o.buy_house, o.sku_id, o.snapshot_ts, sum(t.total) FROM trade t"
+        " JOIN trade_advice ad USING (trade_id) JOIN opportunity o ON o.opp_id = ad.opp_id"
+        " AND o.sku_id = t.sku_id AND o.buy_house = t.house_id"
+        " WHERE t.user_id = %s AND t.side = 'buy' AND o.strategy <> 'craft'"
+        " AND o.snapshot_ts = ANY(%s) GROUP BY 1, 2, 3",
+        (uid, sorted(snapshots)),
+    ).fetchall()
+    return {(int(h), int(s), ts): int(n) for h, s, ts, n in rows}
+
+
 def sell_list(conn: psycopg.Connection, uid: int) -> list[dict[str, Any]]:
     """The plan's sell list (spec 07 section 6 step 3): positions with advice."""
     from fah.api.ledger import positions_body  # late: the ledger API imports this module
@@ -361,7 +380,17 @@ def build_plan(
                 return None
         return adv.replanner.replan(o, room, settings)
 
-    result = allocate(adv.opps, settings.budget, classes.get, replan)
+    # the budget is the gold tied up in trades: the stock held counts (P15). A purchase
+    # logged from a row of the current book is in the stock and in the row until the
+    # next snapshot shows the smaller book; the row is charged for the rest only.
+    held = sum(adv.held.values())
+    own = own_buys(conn, user_id, {r["snapshot_ts"] for r in adv.rows})
+
+    def paid(o: Opportunity) -> int:
+        book = (o.buy_house, o.sku_id, row_of[id(o)]["snapshot_ts"])
+        return min(own.get(book, 0), adv.held.get(o.sku_id, 0))
+
+    result = allocate(adv.opps, settings.budget, classes.get, replan, spent=held, paid=paid)
     buys: list[dict[str, Any]] = []
     crafts: list[dict[str, Any]] = []
     for pick in result.buys:
@@ -376,6 +405,8 @@ def build_plan(
         "crafts": crafts,
         "totals": {
             "budget": settings.budget,
+            "held": held,
+            "used": result.used,
             "capital": result.capital,
             "exp_profit": result.exp_profit,
             "cons_profit": result.cons_profit,
@@ -413,8 +444,10 @@ def _stamp(conn: psycopg.Connection, uid: int) -> tuple[Any, ...]:
         "SELECT (SELECT count(*) FROM opportunity WHERE active),"
         " (SELECT max(opp_id) FROM opportunity WHERE active),"
         " (SELECT max(updated_at) FROM user_setting WHERE user_id = %s),"
-        " (SELECT count(*) FROM user_setting WHERE user_id = %s)",
-        (uid, uid),
+        " (SELECT count(*) FROM user_setting WHERE user_id = %s),"
+        # the stock held counts against the budget (P15): the user's trades change the plan
+        " (SELECT row(count(*), max(trade_id), sum(total))::text FROM trade WHERE user_id = %s)",
+        (uid, uid, uid),
     ).fetchone()
     return tuple(row) if row else ()
 

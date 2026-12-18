@@ -175,8 +175,12 @@ backtest_trade(run_id INT, strategy TEXT, sku_id INT, house_id SMALLINT, opened 
   day (1,677 gold) and rounded above. `sku_latest` holds its rates as `DOUBLE PRECISION`.
 - `seas_buy_how` and `seas_sell_how` are hours of week (0 to 167) when `seas_kind` is
   `weekly` and hours of day (0 to 23) when it is `daily` (spec 06 section 4).
-- As built (migration `0006_analytics`, P07): `sku_stats` has one row per sku listed in
-  the newest snapshot of its stream (`tier` NOT NULL, `flags` NOT NULL with
+- As built (migration `0006_analytics`, P07): `sku_stats` has one row per sku with a
+  `sku_hour` row in the newest snapshot of its stream. That is every sku listed there
+  and every sku that sold out or left in that hour (`qty = 0`, written for its flows):
+  such a sku has no row in `sku_latest` but keeps its statistics for an hour, with
+  `days_of_supply` 0 and the z-score of the last price seen (the sell advisor reads
+  them; P15, E-5: this line said "listed") (`tier` NOT NULL, `flags` NOT NULL with
   `insufficient` and `forecast_skill`); it is replaced per house by each hourly run.
 - `seasonal_summary(house_id, sku_id, computed_at, as_of, seas_kind, seas_amp,
   seas_buy_how, seas_sell_how, seas_consistency)`, PK `(house_id, sku_id)`: the windows
