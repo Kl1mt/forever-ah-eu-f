@@ -20,6 +20,7 @@ from fah.blizzard import BlizzardClient
 from fah.config import Secret
 from fah.metadata import icons, vendor
 from fah.metadata import job as metadata
+from fah.metadata.parse import parse_wowhead_tooltip, wowhead_sell_price
 from fah.metadata.tooltip import sanitize
 from fah.metadata.wowhead import MAX_PAUSE_S, PAUSE_S, WowheadClient, WowheadError
 from tests.test_metadata_job import (  # noqa: F401 - fixtures
@@ -548,3 +549,35 @@ def test_a_capped_search_is_reported(net: Net, caplog: pytest.LogCaptureFixture)
     with caplog.at_level("WARNING", logger="fah.metadata.vendor"):
         _search(net, {"1": {**capped, "resultCountCapped": False}})("Pattern")
     assert caplog.text == ""
+
+
+# ---------------------------------------------------------------- A-33
+
+_OWN_13C = '<div class="whtt-sellprice">Sell Price: <span class="moneycopper">13</span></div>'
+
+
+@pytest.mark.parametrize(
+    "inner",
+    [
+        # an unknown coin between two known ones: was 1g 0s 20c
+        'Sell Price: <span class="moneygold">1</span> <span class="moneyplatinum">5</span>'
+        ' <span class="moneycopper">20</span>',
+        # a number in another format: was 20c
+        'Sell Price: <span class="moneysilver">1.5</span> <span class="moneycopper">20</span>',
+        # the same coin twice: was 7s
+        'Sell Price: <span class="moneysilver">3</span> <span class="moneysilver">4</span>',
+        # no coin at all: raised, and the whole item became 'unknown'
+        "Sell Price: soon",
+        "",
+    ],
+)
+def test_a_sell_price_block_that_is_not_understood_gives_no_price(inner: str) -> None:
+    """A-33: a block understood in part gave the sum of that part without a word; a
+    block with no coin made the whole item 'unknown' although its name was there."""
+    doc = fixture("wowhead_2589.json")
+    assert _OWN_13C in doc["tooltip"]
+    doc["tooltip"] = doc["tooltip"].replace(_OWN_13C, f'<div class="whtt-sellprice">{inner}</div>')
+    row = parse_wowhead_tooltip(2589, doc)
+    assert row["vendor_sell"] is None  # unknown, never a part of the price
+    assert (row["name"], row["quality"], row["max_stack"]) == ("Linen Cloth", 1, 20)
+    assert wowhead_sell_price(_OWN_13C) == 13
