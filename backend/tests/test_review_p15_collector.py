@@ -20,6 +20,7 @@ from fah.collector.maintenance import daily_due as real_daily_due
 from fah.config import Secret, Settings
 from fah.db import backup
 from fah.db.migrate import migrate
+from fah.pipeline import run
 from fah.strategy import generate
 from tests.conftest import FIXTURES
 
@@ -143,6 +144,39 @@ def test_a3_cut_body_is_not_archived_while_recovery_fails(url: str, root: Path) 
     client.ts = t2
     assert _cycle(url, client, root) == ["error", "not_modified"]
     assert _archived(root) == [TS, t1, t2]
+
+
+# ---------------------------------------------------------------- A-4
+
+
+@pytest.mark.db
+def test_a4_snapshot_paused_by_a_replay_is_not_skipped(url: str, root: Path) -> None:
+    """A replay holds the stream, so a new snapshot waits in the archive. When the
+    replay ended while the next snapshot was being fetched, that one was processed
+    first and the waiting one, now older than the newest processed, was never read."""
+    client = Blizzard(TS)
+    assert _cycle(url, client, root) == ["processed", "processed"]
+    t1, t2 = TS + HOUR, TS + 2 * HOUR
+    with psycopg.connect(url, autocommit=True) as replay:
+        assert run.try_lock_stream(replay, 111, "auctions")  # a replay starts
+        client.ts = t1
+        assert _cycle(url, client, root) == ["paused", "processed"]
+
+        class EndsDuringGet(Blizzard):
+            def get(
+                self, path: str, namespace: str, *, if_modified_since: datetime | None = None
+            ) -> ApiResponse:
+                if path.endswith("/111"):
+                    run.unlock_stream(replay, 111, "auctions")  # the replay ends
+                return super().get(path, namespace, if_modified_since=if_modified_since)
+
+        assert _cycle(url, EndsDuringGet(t2), root) == ["paused", "processed"]
+    assert _archived(root) == [TS, t1, t2]  # the new body waits behind the older one
+    assert _auction_rows(url) == [(TS, None, False)]
+
+    client.ts = t2
+    assert _cycle(url, client, root) == ["not_modified", "not_modified"]
+    assert _auction_rows(url) == [(TS, None, False), (t1, TS, True), (t2, t1, True)]
 
 
 # ---------------------------------------------------------------- the worker loop
