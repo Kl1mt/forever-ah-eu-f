@@ -5,6 +5,9 @@ docs/plan/review-P15.md)."""
 
 from __future__ import annotations
 
+import ast
+import inspect
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,7 +23,10 @@ from fah.db.jobs import job
 from fah.db.migrate import migrate
 from fah.metadata import recipes as rl
 from fah.strategy import craft_job, generate
+from fah.strategy import crafting as cr
 from fah.strategy.generate import home_houses as real_home_houses
+from fah.strategy.planner import House, SellStats
+from fah.strategy.settings import StrategySettings
 from tests.craft_seed import RECIPE, seed_example
 from tests.test_api_crafting import _get, ctx  # noqa: F401 - fixture
 from tests.test_craft_job import setting
@@ -28,6 +34,7 @@ from tests.test_recipes_load import fake_api
 from tests.test_review_p15_collector import cycle, url  # noqa: F401 - fixtures
 
 NOW = datetime.now(UTC).replace(microsecond=0)
+REPO = Path(__file__).resolve().parents[2]
 Ctx = tuple[TestClient, psycopg.Connection]
 
 
@@ -207,3 +214,59 @@ def test_a_newer_result_is_not_overwritten_by_the_workers_run(
     save_during_the_calculation(monkeypatch, db, save)
     assert r1_source(db, 1) == "ah"  # the save's result, not the run's older "craft"
     assert r1_source(db, 0) == "ah"  # the shared run is written as before
+
+
+# ---------------------------------------------------------------- F-5
+
+
+def spec_stops() -> set[str]:
+    """The stop reasons spec 08 section 5 lists for `craft_calc.details.stop`."""
+    text = (REPO / "docs" / "spec" / "08-crafting.md").read_text()
+    listed = re.search(r"`stop` \(why the walk ended:(.*?)\)", text, re.S)
+    assert listed is not None
+    return set(re.findall(r"`(\w+)`", listed.group(1)))
+
+
+def code_stops() -> set[str]:
+    """Every text `evaluate` can give `stop` (an assignment or the `stop=` argument)."""
+    out: set[str] = set()
+    for node in ast.walk(ast.parse(inspect.getsource(cr.evaluate))):
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "stop" for t in node.targets
+        ):
+            value: ast.AST = node.value
+        elif isinstance(node, ast.keyword) and node.arg == "stop":
+            value = node.value
+        else:
+            continue
+        out |= {
+            c.value
+            for c in ast.walk(value)
+            if isinstance(c, ast.Constant) and isinstance(c.value, str)
+        }
+    return out
+
+
+def test_every_stop_reason_is_in_the_spec_and_has_a_label() -> None:
+    """F-5: the walk's safety bound ends with the stop reason `max_crafts`, which spec 08
+    section 5 and the recipe page's labels did not know: the page read "Stops at 1,000
+    crafts: ." with no reason."""
+    # 20,000 sold a day: the market-share cap is 8,000 units, the walk ends at its bound
+    stats = SellStats("A", 640, 615, 0.05, 0.0, 20_000.0, 14)
+    calc = cr.evaluate(
+        cr.RecipeDef(7, 164, "Thing", 10, 1.0, 1.0, ((2, 1),)),
+        cr.Market(books={}, vendor={2: 50}),
+        house=House(111, 500, 1),
+        product_book=[(600, 2)],
+        stats=stats,
+        vendor_sell=40,
+        settings=StrategySettings(),
+        s_fair=640,
+    )
+    assert (calc.best_qty, calc.stop) == (cr.MAX_CRAFTS, "max_crafts")
+    assert calc.stop in spec_stops()
+    assert code_stops() == spec_stops()
+    labels = (REPO / "frontend" / "src" / "lib" / "crafting.ts").read_text()
+    block = re.search(r"STOP_LABEL: Record<CraftStop, string> = \{(.*?)\n\}", labels, re.S)
+    assert block is not None
+    assert set(re.findall(r"^\s*(\w+):", block.group(1), re.M)) == spec_stops()

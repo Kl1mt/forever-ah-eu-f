@@ -689,7 +689,7 @@ export interface TooltipResponse {
 // ------------------------------------------------------------------ P09 crafting
 
 export type CraftFlag = 'no_market' | 'incomplete' | 'deposit_unknown' | 'cooldown' | 'zero_qty_reagent' | 'cap_below_one_craft'
-export type CraftStop = 'incomplete' | 'market_share' | 'unprofitable' | 'no_added_profit' | 'no_market' | 'cooldown'
+export type CraftStop = 'incomplete' | 'market_share' | 'unprofitable' | 'no_added_profit' | 'no_market' | 'cooldown' | 'max_crafts'
 
 /** A `craft_calc` row with its recipe, profession and product (`GET /api/crafting`). */
 export interface CraftingRow {

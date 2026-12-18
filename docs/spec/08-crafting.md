@@ -288,7 +288,9 @@ unit cost, limit price, `options` = cost per available source for the make-or-bu
 comparison, sub-craft tree), `shopping` (leaf purchases merged per item and source),
 `sale` (duration, `q`, days to sell, deposit), `curve` (`[k, cost, revenue, profit]` for
 k = 1 up to the first failing step, at most 100 points), `stop` (why the walk ended:
-`incomplete`, `market_share`, `unprofitable`, `no_added_profit`, `no_market`, `cooldown`), `flags`
+`incomplete`, `market_share`, `unprofitable`, `no_added_profit`, `no_market`, `cooldown`,
+`max_crafts`: the walk's safety bound of 1,000 crafts was reached with every craft still
+adding profit), `flags`
 (`no_market`, `incomplete`, `deposit_unknown`, `cooldown`, `zero_qty_reagent`,
 `cap_below_one_craft`), `today` (section 3a). With `best_qty` 0 the reagents and shopping list are those of one
 craft.
