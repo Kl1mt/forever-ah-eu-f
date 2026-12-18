@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heavy Leather · Forever AH (mockup: trading terminal)</title>
+<link rel="stylesheet" href="../shared/base.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+<nav class="nav" aria-label="Main">
+  <div class="brand"><b>F</b>FOREVER<span>AH</span></div>
+  <ul><li><a href="dashboard.html">Dashboard<kbd>1</kbd></a></li><li><a href="#" aria-current="page">Market<kbd>2</kbd></a></li><li><a href="#">Flips<kbd>3</kbd></a></li><li><a href="#">Crafting<kbd>4</kbd></a></li><li><a href="#">Inventory<kbd>5</kbd></a></li><li><a href="#">Alerts<kbd>6</kbd></a></li></ul>
+  <ul><li><a href="#">Help<i class="dot-new" title="What's new"></i></a></li><li><a href="#">Settings</a></li></ul>
+  <div class="sep">Admin</div>
+  <ul><li><a href="#">System</a></li><li><a href="#">Users</a></li></ul>
+  <div class="who">Signed in as <b>admin</b><br><a href="#" class="dim">Log out</a></div>
+</nav>
+<div>
+<header class="top">
+  <div class="crumb">Market <span>/ Heavy Leather</span></div>
+  <button class="search" aria-label="Search items and pages"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2L13 13"/></svg><span>Search items and pages</span><kbd class="kbd">Ctrl K</kbd></button>
+  <div class="sp"></div>
+  <span class="next"><span class="long">next snapshot in about </span>48 min</span>
+  <span class="age">Alliance 12 min old</span>
+</header>
+<main>
+<div class="ihead">
+  <span class="ico lg q-common">H</span>
+  <div><h1>Heavy Leather</h1><div class="meta"><span class="chip">commodity</span><span class="chip">Trade Goods · Leather</span><span class="chip">id 4234</span></div></div>
+  <span class="sp"></span>
+  <span class="sel">Alliance</span><button class="btn">☆ Watch</button><button class="btn">Alert</button>
+</div>
+<div class="quote">
+  <span class="px" data-gold="21716"></span>
+  <span class="chg neg">−12.0%<small>24 h</small></span><span class="chg neg">−14.7%<small>7 d</small></span>
+  <span class="chips"><span class="chip a">tier A</span><span class="chip g">z −6.95 · cheap</span><span class="chip">→ flat +0.1%/day</span><span class="neh" title="The 30-day cycle needs more history">30-day cycle: not enough history</span></span>
+</div>
+<div class="hero" id="chart">
+  <section class="panel chartp">
+    <div class="ph"><h2>Price</h2><a class="i" href="#" title="How to read this chart">i</a><span class="sp"></span><div class="tabs" role="group" aria-label="Range"><button aria-pressed="false">24 h</button><button aria-pressed="true">7 d</button><button aria-pressed="false">30 d</button><button aria-pressed="false">All</button></div></div>
+    <div class="legend"><span><i style="--k:var(--c-line)"></i>Market price</span><span><i class="bx" style="--k:rgb(46 189 133/.35)"></i>Fair value band</span><span><i class="d" style="--k:var(--buy)"></i>Buy limit</span><span><i class="d" style="--k:var(--sell)"></i>List price</span><span><i class="tr" style="--k:var(--buy)"></i>Your buys</span><span><i class="tr" style="--k:var(--sell);transform:rotate(180deg)"></i>Your sales</span><span><i class="bx" style="--k:var(--c-sold)"></i>Sold<sup class="est">est.</sup></span><span><i style="--k:var(--c-listed)"></i>Listed</span></div>
+    <div data-chart="price" style="margin:6px 8px 8px"></div>
+  </section>
+  <section class="panel">
+    <div class="ph"><h2>Quote</h2><span class="sp"></span><span class="age">12 min old</span></div>
+    <dl class="kv">
+      <dt>Market price</dt><dd data-gold="21716"></dd>
+      <dt>Lowest</dt><dd data-gold="21716"></dd>
+      <dt>Median</dt><dd data-gold="25549"></dd>
+      <dt>Fair value <span class="dim">7 d</span></dt><dd data-gold="25095"></dd>
+      <dt>Conservative value</dt><dd data-gold="24835"></dd>
+      <dt>Hourly volatility</dt><dd>2.1%</dd>
+      <dt>Sold per day<sup class="est">est.</sup></dt><dd>192</dd>
+      <dt>Listed</dt><dd>100 <span class="dim">5 auctions</span></dd>
+      <dt>Days of supply<sup class="est">est.</sup></dt><dd>13 h</dd>
+      <dt>Vendor sells for</dt><dd data-gold="1000"></dd>
+      <dt>Break-even</dt><dd data-gold="18287"></dd>
+      <dt>Your avg cost</dt><dd data-gold="18558"></dd>
+    </dl>
+  </section>
+</div>
+<nav class="secbar" aria-label="Sections"><a href="#chart" aria-current="true">Chart</a><a href="#plan">Plan</a><a href="#pattern">Pattern</a><a href="#forecast">Forecast</a><a href="#book">Order book</a><a href="#houses">Houses</a><a href="#stats">Statistics</a><a href="#position">My position</a></nav>
+<div class="g2 a">
+  <section class="panel plan" id="plan">
+    <div class="ph"><h2>Plan</h2><span class="chip b">Dip buy</span><a class="i" href="#" title="How plans are made">i</a><span class="sp"></span><span class="conf" title="Confidence 0.72"><i><b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b><b></b></i>0.72</span></div>
+    <div class="pb">
+      <p><span class="buyw">Buy</span> up to <b>76</b> at or below <span data-gold="22075"></span> each on Alliance, <span class="sellw">list</span> at <span data-gold="25095"></span> each for <b>24 h</b>.</p>
+      <div class="four"><div><div class="lbl">Expected</div><div class="v"><span data-gold="295673" data-sign></span></div><div class="dim m" style="font-size:11px">+21.0%</div></div><div><div class="lbl">Conservative</div><div class="v"><span data-gold="131306" data-sign></span></div></div><div><div class="lbl">Days to sell<sup class="est">est.</sup></div><div class="v">2.8 d</div></div><div><div class="lbl">Sale chance</div><div class="v">30.1%</div><div class="dim" style="font-size:11px">per listing</div></div></div>
+      <ul class="why"><li>Fair value <span data-gold="25095"></span>; z <b>−6.95</b>, cheap against the last 7 days</li><li><b>395</b> units listed at or below the limit (sized down to 76); cheapest 76 cost <span data-gold="1410445"></span></li><li><b>319</b> units listed below your price, ahead of you; about <b>192</b> sold per day<sup class="est">est.</sup></li><li>Deposit <span data-gold="45600"></span> per listing round; market flat</li></ul>
+      <div class="act"><button class="btn pri">I bought this</button><button class="btn">Copy shopping line</button></div>
+    </div>
+  </section>
+  <section class="panel" id="pattern">
+    <div class="ph"><h2>Weekly pattern</h2><a class="i" href="#" title="How to read the pattern">i</a><span class="sp"></span><span class="chip">not tradable</span></div>
+    <div class="pb"><div class="pat"><span>Buy from <b style="color:var(--buy)">Sat 03:00</b></span><span>Sell from <b style="color:var(--sell)">Sat 21:00</b></span><span>Swing <b>2.5%</b></span><span>Consistency <b>0%</b></span></div><div data-chart="heat"></div></div>
+  </section>
+</div>
+<div class="g2 b">
+  <section class="panel" id="forecast">
+    <div class="ph"><h2>Forecast</h2><a class="i" href="#" title="About the forecast">i</a></div>
+    <div class="note">No forecast skill yet: the band is the naive range, not a direction. Use the fair value.</div>
+    <div class="pb"><div data-chart="fan"></div></div>
+    <table class="t"><thead><tr><th>In</th><th class="num">10%</th><th class="num">Median</th><th class="num">90%</th><th class="num hs">Model</th></tr></thead><tbody id="fc"></tbody></table>
+  </section>
+  <section class="panel" id="book">
+    <div class="ph"><h2>Order book</h2><a class="i" href="#" title="About the order book">i</a><span class="sp"></span><span class="cnt">395 units · 4 levels</span></div>
+    <div class="pb"><div data-chart="depth"></div></div>
+    <table class="t"><thead><tr><th class="num">Unit price</th><th class="num">Qty</th><th class="num hs">Auctions</th><th class="num">Cum. qty</th><th class="num">Cum. cost</th></tr></thead><tbody id="bk"></tbody></table>
+  </section>
+</div>
+<div class="g2 c">
+  <section class="panel" id="houses">
+    <div class="ph"><h2>Houses</h2><a class="i" href="#" title="Net = after the house's cut">i</a></div>
+    <table class="t"><thead><tr><th>House</th><th class="num">Lowest</th><th class="num hs">Market</th><th class="num">Net lowest</th><th class="num hs">Qty</th><th class="num">Sold/day<sup class="est">est.</sup></th></tr></thead><tbody>
+      <tr><td>Alliance <span class="dim m">5%</span></td><td class="num" data-gold="21716"></td><td class="num hs" data-gold="21716"></td><td class="num" data-gold="20631"></td><td class="num hs">100</td><td class="num">192</td></tr>
+      <tr><td>Horde <span class="dim m">5%</span></td><td class="num dim" colspan="5">not listed</td></tr>
+      <tr><td>Blackwater <span class="dim m">15%</span></td><td class="num dim" colspan="5">not listed</td></tr>
+    </tbody></table>
+  </section>
+  <section class="panel" id="stats">
+    <div class="ph"><h2>Statistics</h2><a class="i" href="#" title="Inferred from snapshot to snapshot">i</a></div>
+    <table class="t"><thead><tr><th></th><th class="num">7 days</th><th class="num">30 days</th></tr></thead><tbody id="st"></tbody></table>
+  </section>
+</div>
+<section class="panel" id="position">
+  <div class="ph"><h2>My position</h2><span class="cnt">76 held · avg <span data-gold="18558"></span></span><span class="sp"></span><button class="btn pri">Log trade</button></div>
+  <div class="note" style="--warn:var(--sell)"><span><b style="color:var(--fg)">List at fair value</b> <span data-gold="25095"></span> · 24 h &nbsp;<span class="mut">expected</span> <span data-gold="268836" data-sign></span></span><span style="flex:1"></span><button class="btn">Sold</button></div>
+  <div class="rows trades" id="tr"><div class="r h"><span>Time</span><span>Type</span><span class="hs">House</span><span class="qe">Qty × each</span><span class="tot hs">Total</span><span class="hs">Strategy</span><span class="pc">Profit</span></div></div>
+</section>
+</main>
+</div>
+</div>
+<footer class="status"><span class="ok">collector <b>healthy</b></span><span>streams <b>6/6</b></span><span>Alliance <b>12 min</b></span><span>next ≈ <b>48 min</b></span><span>pipeline <b>v2</b></span><span class="r">realm <b>Thu 11:00</b> Europe/Paris</span></footer>
+<nav class="tabbar" aria-label="Main">
+  <a href="dashboard.html"><svg viewBox="0 0 18 18"><path d="M3 9.5l3 3 9-9"/><path d="M3 15h12"/></svg>Today</a>
+  <a href="#" aria-current="page"><svg viewBox="0 0 18 18"><path d="M2 13l4-5 3 3 6-8"/><path d="M2 16h14"/></svg>Market</a>
+  <a href="#"><svg viewBox="0 0 18 18"><path d="M3 6h11l-3-3M15 12H4l3 3"/></svg>Flips</a>
+  <a href="#"><svg viewBox="0 0 18 18"><path d="M3 6l6-3 6 3v7l-6 3-6-3zM3 6l6 3 6-3M9 9v7"/></svg>Inventory</a>
+  <a href="#"><svg viewBox="0 0 18 18"><path d="M3 5h12M3 9h12M3 13h12"/></svg>More</a>
+</nav>
+<script>if(navigator.webdriver)document.documentElement.classList.add("shot")</script>
+<script src="../shared/mock.js"></script>
+<script>
+const D=FAH.data,$=(id)=>document.getElementById(id),g=(c,s)=>'<span data-gold="'+c+'"'+(s?' data-sign':'')+'></span>';
+$('fc').innerHTML=D.forecast.map(f=>'<tr><td class="m">'+f[0]+'</td><td class="num">'+g(f[1])+'</td><td class="num">'+g(f[2])+'</td><td class="num">'+g(f[3])+'</td><td class="num hs dim">naive</td></tr>').join('');
+let cq=0,cc=0;$('bk').innerHTML=D.book.map(b=>{cq+=b[1];cc+=b[0]*b[1];return '<tr><td class="num">'+g(b[0])+'</td><td class="num">'+b[1]+'</td><td class="num hs">'+b[2]+'</td><td class="num">'+cq+'</td><td class="num">'+g(cc)+'</td></tr>'}).join('');
+const v=(x)=>typeof x==='number'?g(x):x;
+$('st').innerHTML=D.stats.map(s=>'<tr><td class="mut">'+s[0]+(s[3]?'<sup class="est">est.</sup>':'')+'</td><td class="num">'+v(s[1])+'</td><td class="num">'+v(s[2])+'</td></tr>').join('');
+const T=[['16 Dec 19:54','buy',76,18558,'Dip buy',null],['16 Dec 19:54','sale',51,25095,'',269370],['16 Dec 09:00','sale',25,25095,'',132045],['15 Dec 13:00','buy',76,18558,'Dip buy',null]];
+$('tr').insertAdjacentHTML('beforeend',T.map(t=>'<div class="r"><span class="tm">'+t[0]+'</span><span class="ty '+t[1]+'">'+t[1]+'</span><span class="hs">Alliance</span><span class="qe">'+t[2]+' × '+g(t[3])+'</span><span class="tot hs">'+g(t[2]*t[3])+'</span><span class="st hs mut">'+(t[4]||'–')+'</span><span class="pc">'+(t[5]?g(t[5],1):'<span class="dim">–</span>')+'</span></div>').join(''));
+FAH.mount();
+</script>
+</body>
+</html>

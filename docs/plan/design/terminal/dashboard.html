@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard · Forever AH (mockup: trading terminal)</title>
+<link rel="stylesheet" href="../shared/base.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+<nav class="nav" aria-label="Main">
+  <div class="brand"><b>F</b>FOREVER<span>AH</span></div>
+  <ul><li><a href="dashboard.html" aria-current="page">Dashboard<kbd>1</kbd></a></li><li><a href="#">Market<kbd>2</kbd></a></li><li><a href="#">Flips<kbd>3</kbd></a></li><li><a href="#">Crafting<kbd>4</kbd></a></li><li><a href="#">Inventory<kbd>5</kbd></a></li><li><a href="#">Alerts<kbd>6</kbd></a></li></ul>
+  <ul><li><a href="#">Help<i class="dot-new" title="What's new"></i></a></li><li><a href="#">Settings</a></li></ul>
+  <div class="sep">Admin</div>
+  <ul><li><a href="#">System</a></li><li><a href="#">Users</a></li></ul>
+  <div class="who">Signed in as <b>admin</b><br><a href="#" class="dim">Log out</a></div>
+</nav>
+<div>
+<header class="top">
+  <div class="crumb">Dashboard <span>/ Thu 17 Dec</span></div>
+  <button class="search" aria-label="Search items and pages"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2L13 13"/></svg><span>Search items and pages</span><kbd class="kbd">Ctrl K</kbd></button>
+  <div class="sp"></div>
+  <span class="next"><span class="long">next snapshot in about </span>48 min</span>
+  <span class="age">Alliance 12 min old</span>
+</header>
+<main>
+<div class="dash">
+<section class="panel" aria-labelledby="plan-h">
+  <div class="ph"><h2 id="plan-h">Today's plan</h2><a class="i" href="#" title="How the plan is built">i</a><span class="cnt hs">7 actions · 0 done</span><span class="sp"></span><button class="btn">Copy shopping list</button></div>
+  <div class="kpis">
+    <div class="kpi"><div class="lbl">Budget</div><div class="v" data-gold="20000000" data-compact></div><div class="s">balanced profile</div></div>
+    <div class="kpi"><div class="lbl">Capital used</div><div class="v" data-gold="1551845"></div><div class="bar" title="8% of budget"><b style="width:8%"></b></div><div class="s">8% of budget</div></div>
+    <div class="kpi"><div class="lbl">Expected profit</div><div class="v" data-gold="416527" data-sign></div><div class="s">if every plan sells</div></div>
+    <div class="kpi"><div class="lbl">Conservative <a class="i" href="#" title="What conservative means">i</a></div><div class="v" data-gold="231320" data-sign></div><div class="s">conservative case</div></div>
+  </div>
+  <div class="sub"><h3 class="buy">Buy</h3><span class="cnt">2</span><span class="tot">cost <span data-gold="1519445"></span></span></div>
+  <div class="rows" id="buys"><div class="r h"><span></span><span>Item</span><span>Limit order</span><span>7 d</span><span class="a">Cost</span><span class="b">Conservative</span><span class="c">Expected</span><span class="tail">Conf.</span></div></div>
+  <div class="sub"><h3 class="craft">Craft</h3><span class="cnt">1</span><span class="tot">reagents <span data-gold="32400"></span></span></div>
+  <div class="rows" id="crafts"><div class="r h"><span></span><span>Recipe</span><span>Craft and list</span><span>7 d</span><span class="a">Reagents</span><span class="b">Conservative</span><span class="c">Expected</span><span class="tail"></span></div></div>
+  <div class="sub"><h3 class="sellh">Sell</h3><span class="cnt">4</span><span class="tot">from your inventory</span></div>
+  <div class="rows" id="sells"><div class="r h"><span></span><span>Item</span><span>Advice</span><span>7 d</span><span class="a">Avg cost</span><span class="b">Unrealized</span><span class="c">Expected</span><span class="tail"></span></div></div>
+</section>
+<aside class="side">
+  <section class="panel">
+    <div class="ph"><h2>Profit</h2><span class="sp"></span><a href="#" class="dim" style="font-size:12px">Inventory →</a></div>
+    <div class="pl"><div><div class="lbl">Today</div><div class="v" data-gold="131617" data-sign data-short></div></div><div><div class="lbl">7 d</div><div class="v" data-gold="964634" data-sign data-short></div></div><div><div class="lbl">30 d</div><div class="v" data-gold="4052302" data-sign data-short></div></div></div>
+    <div class="nw"><div class="lbl">Net worth · 30 d</div><div class="v" data-gold="35300000" data-compact></div><div class="mut" style="font-size:12px">5 positions</div><div data-chart="networth"></div></div>
+  </section>
+  <section class="panel">
+    <div class="ph"><h2>Recent alerts</h2><span class="sp"></span><a href="#" class="dim" style="font-size:12px">All →</a></div>
+    <ul class="al" id="alerts"></ul>
+  </section>
+</aside>
+</div>
+<section class="panel" style="margin-top:12px">
+  <div class="health"><span class="lbl">System · admin only</span><span>collector <b class="pos">healthy</b></span><span>streams <b>6 of 6</b> under 75 min</span><span>disk <b>3.8%</b> used</span><span>failed jobs 24 h <b>0</b></span><a href="#" class="dim">System →</a></div>
+</section>
+</main>
+</div>
+</div>
+<footer class="status"><span class="ok">collector <b>healthy</b></span><span>streams <b>6/6</b></span><span>Alliance <b>12 min</b></span><span>next ≈ <b>48 min</b></span><span>pipeline <b>v2</b></span><span class="r">realm <b>Thu 11:00</b> Europe/Paris</span></footer>
+<nav class="tabbar" aria-label="Main">
+  <a href="dashboard.html" aria-current="page"><svg viewBox="0 0 18 18"><path d="M3 9.5l3 3 9-9"/><path d="M3 15h12"/></svg>Today</a>
+  <a href="#"><svg viewBox="0 0 18 18"><path d="M2 13l4-5 3 3 6-8"/><path d="M2 16h14"/></svg>Market</a>
+  <a href="#"><svg viewBox="0 0 18 18"><path d="M3 6h11l-3-3M15 12H4l3 3"/></svg>Flips</a>
+  <a href="#"><svg viewBox="0 0 18 18"><path d="M3 6l6-3 6 3v7l-6 3-6-3zM3 6l6 3 6-3M9 9v7"/></svg>Inventory</a>
+  <a href="#"><svg viewBox="0 0 18 18"><path d="M3 5h12M3 9h12M3 13h12"/></svg>More</a>
+</nav>
+<script>if(navigator.webdriver)document.documentElement.classList.add("shot")</script>
+<script src="../shared/mock.js"></script>
+<script>
+const D=FAH.data,$=(id)=>document.getElementById(id);
+const ico=(o)=>'<span class="ico q-'+o.quality+'">'+o.name[0]+'</span>';
+const conf=(v)=>'<span class="conf bars" title="Confidence '+v.toFixed(2)+'"><i>'+[1,2,3,4,5].map(n=>'<b'+(v>=n/5-.1?' class="on"':'')+'></b>').join('')+'</i>'+v.toFixed(2)+'</span>';
+const sp=(o)=>'<span class="spark '+(o.tail?'dn':'')+'" data-spark="'+[o.seed,o.base].concat(o.tail?[o.tail]:[]).join(',')+'"></span>';
+const g=(c,s)=>'<span data-gold="'+c+'"'+(s?' data-sign':'')+'></span>';
+const row=(o,order,a,al,b,tail)=>'<div class="r"><input type="checkbox" class="chk" aria-label="Done: '+o.name+'"><span class="item">'+ico(o)+'<a href="item.html" class="iname q-'+o.quality+'">'+o.name+'</a>'+(o.strategy?'<span class="chip">'+o.strategy+'</span>':'')+(o.flag?'<span class="chip bad">'+o.flag+'</span>':'')+'</span><span class="order">'+order+'</span>'+sp(o)+'<span class="a" data-l="'+al+'">'+g(a)+'</span><span class="b">'+b+'</span><span class="c">'+g(o.exp,1)+'</span><span class="tail">'+tail+'</span></div>';
+$('buys').insertAdjacentHTML('beforeend',D.buys.map(o=>row(o,'Buy up to <b>'+o.qty+'</b> at or below '+g(o.limit),o.cost,'cost',g(o.cons,1),conf(o.conf))).join(''));
+$('crafts').insertAdjacentHTML('beforeend',D.crafts.map(o=>row(o,'Craft <b>'+o.qty+'</b>, list at '+g(o.list)+' each',o.reagents,'reagents',g(o.cons,1),'')).join(''));
+$('sells').insertAdjacentHTML('beforeend',D.sells.map(o=>row(o,'<b>'+o.held+'</b> held · '+o.advice+' '+g(o.price)+' · '+o.dur,o.avg,'avg cost',g(o.unreal,1),'')).join(''));
+$('alerts').innerHTML=D.alerts.map(a=>'<li><time>'+a[0]+'</time><div><span class="k">'+a[1]+'</span><div>'+a[2]+'</div></div></li>').join('');
+document.addEventListener('change',e=>{if(e.target.classList.contains('chk'))e.target.closest('.r').classList.toggle('done',e.target.checked)});
+FAH.mount();
+</script>
+</body>
+</html>

@@ -108,6 +108,14 @@ Finished phases kept their numbers, P09B included.
 
 ## User answers
 
+- **P14 decisions (2026-12-18, session 1).** Reference sites: "do all", so each mockup is
+  steered to its own family (trading terminal: TradingView and broker terminals; modern
+  fintech: Linear, Stripe, Vercel; Warcraft-flavoured: Wowhead, TradeSkillMaster,
+  Raider.IO). Fonts: **yes**, self-hosted files under the SIL Open Font License in the
+  repository, served by our own server. **Dark only** stays. Stack additions: none asked
+  yet (session 2 asks before adding any). **Direction: modern fintech** (chosen
+  2026-12-18 from the three mockups, no mix asked for).
+
 - **P13 retention (2026-12-17, session 2), option A of three:** `HOURLY_RETENTION_DAYS=70`
   (the weekly forecast recompute reads 68 days), `RAW_RETENTION_DAYS=14`, Docker build
   cache 1 GB. Projection under "Data collection". `sku_day` thinning or a bigger disk is
@@ -448,6 +456,32 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-18, P14 session 1 (direction): tasks 1 and 2 done.** Branch
+  `claude/vigilant-hopper-hy3p0z`. The user chose **modern fintech**; spec 09 has the design
+  system as section 2a (tokens, type, spacing, components, shell, charts, motion,
+  breakpoints), taken from `docs/plan/design/fintech/style.css`.
+  - `docs/plan/design/`: three static mockups (`terminal/`, `fintech/`, `warcraft/`), each
+    with `dashboard.html`, `item.html` and `style.css`, screenshots at 1440 and 390 in
+    `shots/` (plus `compare-desktop.png` and `compare-phone.png`), `README.md`. Shared:
+    `shared/mock.js` (dev-dataset numbers, stand-in item names, SVG chart drawing),
+    `shared/base.css`, `shared/shoot.cjs` (screenshots; fails on sideways scroll at 390).
+    Nothing under `frontend/` changed; no test, check or build is affected.
+  - Fonts in `docs/plan/design/fonts/` (320 KB, all OFL 1.1, from `@fontsource`): Geist,
+    Geist Mono, IBM Plex Sans and Mono, Cinzel, Alegreya Sans, JetBrains Mono (unused).
+    **Session 2 moves only the chosen direction's files to `frontend/` and deletes the
+    rest.** Alegreya Sans's latin subset has old-style figures only: the Warcraft mockup
+    sets digits in Geist through a `unicode-range` face.
+  - The mockups' charts are SVG; the app keeps ECharts (every mark has an ECharts
+    equivalent, listed in the README). Item icons are placeholder tiles.
+  - **Next: "Continue phase P14" = session 2 (foundation, tasks 3 to 6).** It starts with
+    the measurement the phase file asks for (built JavaScript and CSS size, the Dashboard's
+    load on the dev dataset) and asks before adding any dependency (decision 4). Fonts to
+    move: `geist-latin-wght-normal.woff2` and `geist-mono-latin-wght-normal.woff2`; delete
+    the other font files then. `faint` text is under 4.5 to 1 on `surface-2` and
+    `surface-3` (spec 2a restricts it). The mockup's phone tab bar and its
+    `navigator.webdriver` branch are mockup-only. The user has not yet looked at the phone
+    screenshots one by one; the phone layout of spec 2a follows the fintech mockup.
 
 - **2026-12-17, P13 second session (tasks 4 to 8).** Branch `claude/magical-hopper-xe547k`,
   built on the first session's branch (`claude/sharp-turing-38f4ok`, no PR), so it holds
