@@ -67,7 +67,9 @@ Tier (drives which strategies may use the sku):
 | C | `sold_per_day >= 1` |
 | D | anything else, or sales unknown |
 
-Thresholds are settings. A sku with `covered_hours < 48` is tier D.
+The thresholds are constants in the code (`stats.TierThresholds`); no setting changes
+them (P15, E-9: this line said "settings", none was built). A sku with
+`covered_hours < 48` is tier D.
 
 ## 4. Seasonality
 
@@ -163,6 +165,12 @@ Modules: `fah.analytics.series` (hour grid, medians), `stats` (sections 1 to 3),
 `seasonality` (4), `forecast` (5), `quality` (skill and calibration), `stats_job` (the
 runs; `fah stats`, `fah model-quality`). Decisions the sections above left open:
 
+- **When a run is due.** A house's run is due when the newest processed snapshot of
+  either of its streams is one the last run did not read. The last run's snapshot ids
+  are in the `setting` row `stats_job:<house>` (key `snapshots`), written when the run
+  has stored `sku_stats`. The two streams of a house carry the same snapshot time and
+  can be processed a poll cycle apart: the second then gets a run of its own in the
+  same hour slot, which replaces the forecasts issued at that slot.
 - **Hour slots.** A snapshot belongs to the clock hour (UTC) it was published in; "the
   last 24 hours" are the 24 slots ending with the slot of `as_of`, a missed snapshot is
   an empty slot. If two snapshots fall in one hour, the later one wins.
@@ -186,6 +194,14 @@ runs; `fah stats`, `fah model-quality`). Decisions the sections above left open:
   the daily profile). Nothing after the issue slot is read. Hourly runs resolve pending
   forecasts and append the new ones; the full recompute runs at the first run from 05:00
   realm time for tiers A and B, and for every sku on Mondays.
+- **Once a day.** The daily seasonal run and the full recompute each store the `as_of`
+  of their last finished run in the `setting` row `stats_job:<house>` (keys `seasonal`
+  and `full`; the recompute once the residual cache is saved) and are due when that is
+  older than 05:00 realm time of the current day. So a seasonal run that finds no sku
+  with enough history (a house's first days) still counts as done, and a run that
+  fails during the recompute is followed by one that repeats the recompute alone.
+  `fah stats --seasonal` forces the seasonal run only; the recompute follows its own
+  mark (`--full ab|all` or `--all` forces it).
 - **Skill and calibration** (`quality`, weekly per house, `diagnostic` name
   `forecast_quality`): scored on forecasts whose target hour is in the last 7 days, with
   quantiles from residuals whose target precedes the window start minus the horizon.

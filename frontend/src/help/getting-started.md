@@ -32,8 +32,8 @@ change every value later in [Settings](/settings).
    {{house_114}} or {{house_117}}. Lists and the daily plan use it. Times are shown in your
    time zone.
 2. **Budget and risk profile.** The budget is the gold you are willing to tie up in
-   trades; the daily plan never spends more, and one item never takes more than your
-   profile's share of it. Leave it empty while you do not want a limit. The profile sets
+   trades: the stock you already hold counts, the daily plan spends only the rest, and
+   one item never takes more than your profile's share of it. Leave it empty while you do not want a limit. The profile sets
    which items are traded and the minimum return:
    - *conservative*: tier {{tiers_conservative}}, at least {{roi_conservative}} return, at
      most {{position_conservative}} of the budget in one item;

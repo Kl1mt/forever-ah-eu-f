@@ -329,17 +329,58 @@ def newest_snapshot(conn: psycopg.Connection, house_id: int) -> datetime | None:
     return row[0] if row else None
 
 
-def generation_due(conn: psycopg.Connection, house_id: int) -> bool:
-    """A newer processed snapshot than the last successful generation for the house."""
-    snap = newest_snapshot(conn, house_id)
-    if snap is None:
-        return False
-    row = conn.execute(
-        "SELECT max((detail->>'snapshot_ts')::timestamptz) FROM job_run"
-        " WHERE job = 'opportunities' AND status = 'ok' AND (detail->>'house')::int = %s",
+def newest_streams(conn: psycopg.Connection, house_id: int) -> dict[str, datetime]:
+    """Newest processed snapshot of each stream (kind) of the house."""
+    rows = conn.execute(
+        "SELECT kind, max(ts) FROM snapshot WHERE house_id = %s AND processed_at IS NOT NULL"
+        " GROUP BY kind",
         (house_id,),
+    ).fetchall()
+    return {str(k): ts for k, ts in rows}
+
+
+def complete_to(conn: psycopg.Connection, house_id: int) -> datetime | None:
+    """The time the house's data is complete to, which the pages show as its age: the
+    older of its two streams' newest processed snapshots; a stream that never had one is
+    ignored (spec 07 section 7; P15, D2-1)."""
+    return min(newest_streams(conn, house_id).values(), default=None)
+
+
+def run_detail(conn: psycopg.Connection, house_id: int) -> tuple[datetime | None, dict[str, Any]]:
+    """The house's newest processed snapshot and the start of a run's `detail`, with the
+    newest snapshot of each stream (`streams`), which `unseen_streams` compares."""
+    streams = newest_streams(conn, house_id)
+    snap = max(streams.values(), default=None)
+    return snap, {
+        "house": house_id,
+        "snapshot_ts": snap.isoformat() if snap else None,
+        "streams": {k: ts.isoformat() for k, ts in streams.items()},
+    }
+
+
+def unseen_streams(conn: psycopg.Connection, job_name: str, house_id: int) -> bool:
+    """A stream of the house has a processed snapshot that the last successful run of
+    `job_name` for the house did not see. The two streams of a house carry the same
+    snapshot time and can be processed in different poll cycles, so the house's newest
+    time alone would miss the second one (P15, D2-1). A one-user run (crafting after a
+    settings save, `user` in its detail) is not the house's run."""
+    row = conn.execute(
+        "SELECT detail->'streams' FROM job_run WHERE job = %s AND status = 'ok'"
+        " AND (detail->>'house')::int = %s AND NOT detail ? 'user'"
+        " ORDER BY started_at DESC, job_run_id DESC LIMIT 1",
+        (job_name, house_id),
     ).fetchone()
-    return row is None or row[0] is None or snap > row[0]
+    seen = (row[0] if row else None) or {}
+    return any(
+        k not in seen or ts > datetime.fromisoformat(seen[k])
+        for k, ts in newest_streams(conn, house_id).items()
+    )
+
+
+def generation_due(conn: psycopg.Connection, house_id: int) -> bool:
+    """A processed snapshot of either stream that the last successful generation for the
+    house did not see."""
+    return unseen_streams(conn, "opportunities", house_id)
 
 
 ALL_PROFILE_TIERS = ("A", "B", "C")  # the tiers of the most permissive profile
@@ -358,16 +399,17 @@ def run_house(
     houses = load_houses(conn)
     bw = blackwater(houses)
     homes = [h for h in home_houses(conn) if house_id in reachable(h, bw)]
-    snap = newest_snapshot(conn, house_id)
-    detail: dict[str, Any] = {"house": house_id, "snapshot_ts": snap.isoformat() if snap else None}
+    snap, detail = run_detail(conn, house_id)
     if snap is None:
         return detail
     data: dict[int, HouseData] = {}
+    buy_snaps: dict[int, datetime] = {}  # newest snapshot per house, read before its book
     loader = replace(StrategySettings(), tiers=ALL_PROFILE_TIERS)
     for home in homes:
         for h in reachable(home, bw):
             if h not in houses or h in data:
                 continue
+            buy_snaps[h] = newest_snapshot(conn, h) or snap
             hd = HouseData(houses[h][0], books=load_books(conn, h))
             hd.stats, hd.cycles = load_stats(conn, hd.house, loader, now)
             data[h] = hd
@@ -396,7 +438,7 @@ def run_house(
                 emitted.setdefault(profile, Counter())[o.strategy] += 1
     opps = [(k[0], o) for k, o in found.items()]
     t_gen = time.perf_counter()
-    write(conn, house_id, snap, now, opps)
+    write(conn, house_id, snap, now, opps, buy_snaps)
     t_write = time.perf_counter()
     detail.update(
         {
@@ -420,9 +462,13 @@ def write(
     snapshot_ts: datetime,
     now: datetime,
     opps: list[tuple[str | None, st.Opportunity]],
+    buy_snaps: dict[int, datetime] | None = None,
 ) -> None:
     """Mark the house's previous set inactive and insert the new one, in one transaction.
-    `opps`: (profile or None, opportunity)."""
+    `opps`: (profile or None, opportunity). A row carries the newest snapshot of the house
+    it buys on (`buy_snaps`, else `snapshot_ts`), not of the house the run is for: a route
+    buys from the other house's book, and units other users bought are matched on the
+    book's time (spec 07 section 6b; P15, D2-2)."""
     with conn.transaction():
         conn.execute(
             "UPDATE opportunity SET active = false WHERE active AND strategy <> 'craft'"
@@ -440,7 +486,7 @@ def write(
                     [
                         (
                             now,
-                            snapshot_ts,
+                            (buy_snaps or {}).get(o.buy_house, snapshot_ts),
                             o.strategy,
                             o.buy_house,
                             o.sell_house,

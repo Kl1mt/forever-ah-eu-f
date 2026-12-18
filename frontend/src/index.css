@@ -348,7 +348,7 @@ textarea {
 
 /* Wowhead tooltip HTML (P08 task 13), sanitised by the API; our own styles, never
    Wowhead's tooltips.js or CSS. Classes: q (item level), q0-q5 (quality), whtt-sellprice,
-   moneygold / moneysilver / moneycopper. */
+   moneygold / moneysilver / moneycopper, indent (the pieces of a set). */
 .wh-tooltip {
   font-size: 12px;
   line-height: 1.35;
@@ -368,6 +368,7 @@ textarea {
 .wh-tooltip .q4 { color: var(--q-epic); }
 .wh-tooltip .q5 { color: var(--q-legendary); }
 .wh-tooltip .whtt-sellprice { margin-top: 2px; }
+.wh-tooltip .indent { padding-left: 0.75em; }
 .wh-tooltip .moneygold::after { content: 'g'; color: var(--gold); font-size: 0.85em; margin-left: 1px; }
 .wh-tooltip .moneysilver::after { content: 's'; color: var(--silver); font-size: 0.85em; margin-left: 1px; }
 .wh-tooltip .moneycopper::after { content: 'c'; color: var(--copper); font-size: 0.85em; margin-left: 1px; }

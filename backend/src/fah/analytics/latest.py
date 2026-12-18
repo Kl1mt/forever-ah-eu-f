@@ -66,14 +66,20 @@ def newest_snapshot(conn: psycopg.Connection, house: int, kind: str) -> tuple[in
 
 def refresh_stream(conn: psycopg.Connection, house: int, kind: str) -> int:
     """Replace the stream's `sku_latest` rows from its newest snapshot, in one
-    transaction, keeping each sku's previous sales rates. Returns rows written."""
+    transaction, keeping each sku's previous sales rates. Returns rows written.
+
+    Kept rates are as of the row they were computed for at the latest (`least`): a
+    house's rates run with the time of its newest snapshot, which is also the time of
+    the other stream's snapshot when that one is processed a poll cycle later, and its
+    rows would otherwise look up to date to `rates_due` (P15)."""
     newest = newest_snapshot(conn, house, kind)
     t0 = time.perf_counter()
     with conn.transaction(), conn.cursor() as cur:
         cur.execute(
             "CREATE TEMP TABLE old_rates ON COMMIT DROP AS"
             " SELECT sku_id, covered_hours, sold_per_day, gold_per_day, avg_sale_price,"
-            " sell_through, rates_as_of FROM sku_latest WHERE house_id = %s AND kind = %s",
+            " sell_through, least(rates_as_of, ts) AS rates_as_of"
+            " FROM sku_latest WHERE house_id = %s AND kind = %s",
             (house, kind),
         )
         cur.execute("CREATE INDEX ON old_rates (sku_id)")
@@ -105,7 +111,8 @@ def house_as_of(conn: psycopg.Connection, house: int) -> datetime | None:
 
 
 def rates_due(conn: psycopg.Connection, house: int) -> bool:
-    """True when the house has a snapshot newer than its rates (or rows without rates)."""
+    """True when the house has a snapshot newer than its rates (or rows without rates):
+    after every stream refresh, see `refresh_stream`."""
     as_of = house_as_of(conn, house)
     if as_of is None:
         return False

@@ -39,11 +39,12 @@ _OPP_COLS = (
 
 
 def snapshots(conn: psycopg.Connection, houses: tuple[int, ...]) -> list[dict[str, Any]]:
-    """Newest processed snapshot per house, its age in minutes and the stale flag."""
+    """Per house the time its data is complete to (the older of its two streams' newest
+    processed snapshots), its age in minutes and the stale flag."""
     now = datetime.now(UTC)
     out = []
     for h in houses:
-        ts = generate.newest_snapshot(conn, h)
+        ts = generate.complete_to(conn, h)
         age = None if ts is None else (now - ts).total_seconds() / 60
         out.append(
             {
@@ -148,12 +149,13 @@ def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
     cap = personal.position_cap(settings)
     held = position_costs(conn, uid)
     taken = taken_by_others(conn, uid, {r["snapshot_ts"] for r, _ in cands})
-    rp.taken = {(h, s): n for (h, s, _), n in taken.items()}
     gone = {
         id(o): n
         for r, o in cands
         if o.strategy != "craft" and (n := taken.get((o.buy_house, o.sku_id, r["snapshot_ts"])))
     }
+    # off a book come the units its rows report, not those logged against an older book
+    rp.taken = {(o.buy_house, o.sku_id): gone[id(o)] for _, o in cands if id(o) in gone}
     rp.prefetch(
         [
             o
@@ -195,6 +197,25 @@ def taken_by_others(
         " JOIN trade_advice ad USING (trade_id) JOIN opportunity o ON o.opp_id = ad.opp_id"
         " AND o.sku_id = t.sku_id AND o.buy_house = t.house_id"
         " WHERE t.user_id <> %s AND t.side = 'buy' AND o.strategy <> 'craft'"
+        " AND o.snapshot_ts = ANY(%s) GROUP BY 1, 2, 3",
+        (uid, sorted(snapshots)),
+    ).fetchall()
+    return {(int(h), int(s), ts): int(n) for h, s, ts, n in rows}
+
+
+def own_buys(
+    conn: psycopg.Connection, uid: int, snapshots: set[datetime]
+) -> dict[tuple[int, int, datetime], int]:
+    """What the user paid for units logged as bought from a flip of these snapshots, in
+    copper per (buy house, sku, snapshot): the same match as `taken_by_others`. The daily
+    plan does not charge that part of a row to the budget a second time (P15)."""
+    if not snapshots:
+        return {}
+    rows = conn.execute(
+        "SELECT o.buy_house, o.sku_id, o.snapshot_ts, sum(t.total) FROM trade t"
+        " JOIN trade_advice ad USING (trade_id) JOIN opportunity o ON o.opp_id = ad.opp_id"
+        " AND o.sku_id = t.sku_id AND o.buy_house = t.house_id"
+        " WHERE t.user_id = %s AND t.side = 'buy' AND o.strategy <> 'craft'"
         " AND o.snapshot_ts = ANY(%s) GROUP BY 1, 2, 3",
         (uid, sorted(snapshots)),
     ).fetchall()
@@ -359,7 +380,17 @@ def build_plan(
                 return None
         return adv.replanner.replan(o, room, settings)
 
-    result = allocate(adv.opps, settings.budget, classes.get, replan)
+    # the budget is the gold tied up in trades: the stock held counts (P15). A purchase
+    # logged from a row of the current book is in the stock and in the row until the
+    # next snapshot shows the smaller book; the row is charged for the rest only.
+    held = sum(adv.held.values())
+    own = own_buys(conn, user_id, {r["snapshot_ts"] for r in adv.rows})
+
+    def paid(o: Opportunity) -> int:
+        book = (o.buy_house, o.sku_id, row_of[id(o)]["snapshot_ts"])
+        return min(own.get(book, 0), adv.held.get(o.sku_id, 0))
+
+    result = allocate(adv.opps, settings.budget, classes.get, replan, spent=held, paid=paid)
     buys: list[dict[str, Any]] = []
     crafts: list[dict[str, Any]] = []
     for pick in result.buys:
@@ -374,6 +405,8 @@ def build_plan(
         "crafts": crafts,
         "totals": {
             "budget": settings.budget,
+            "held": held,
+            "used": result.used,
             "capital": result.capital,
             "exp_profit": result.exp_profit,
             "cons_profit": result.cons_profit,
@@ -411,8 +444,10 @@ def _stamp(conn: psycopg.Connection, uid: int) -> tuple[Any, ...]:
         "SELECT (SELECT count(*) FROM opportunity WHERE active),"
         " (SELECT max(opp_id) FROM opportunity WHERE active),"
         " (SELECT max(updated_at) FROM user_setting WHERE user_id = %s),"
-        " (SELECT count(*) FROM user_setting WHERE user_id = %s)",
-        (uid, uid),
+        " (SELECT count(*) FROM user_setting WHERE user_id = %s),"
+        # the stock held counts against the budget (P15): the user's trades change the plan
+        " (SELECT row(count(*), max(trade_id), sum(total))::text FROM trade WHERE user_id = %s)",
+        (uid, uid, uid),
     ).fetchone()
     return tuple(row) if row else ()
 

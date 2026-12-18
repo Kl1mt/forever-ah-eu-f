@@ -34,5 +34,6 @@ cooldown.
 The product (list price, fair value, tier, sales, the listings ahead of you, listing length,
 chance to sell), the profit per craft and for the best quantity, the reagent table (per
 craft, needed, source, unit cost, limit, make or buy), the cost curve as the cheap
-reagents run out, and a shopping list to copy. "I crafted this" logs the craft in your
-[inventory](/help/inventory).
+reagents run out, and a shopping list to copy. The note that a recipe is in today's
+recommendations follows your risk profile, like the list. "I crafted this" logs the craft
+in your [inventory](/help/inventory).

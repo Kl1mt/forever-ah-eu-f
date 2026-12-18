@@ -674,7 +674,8 @@ export interface PlanResponse {
   crafts: Opportunity[]
   /** Open positions with sell advice, best expected profit first (P10). */
   sells: PositionRow[]
-  totals: { budget: number; capital: number; exp_profit: number; cons_profit: number } | null
+  /** `held`: cost of the stock held; `used`: `held` plus what the plan's rows take from the budget (P15). */
+  totals: { budget: number; held: number; used: number; capital: number; exp_profit: number; cons_profit: number } | null
   skipped: Record<string, number>
 }
 
@@ -689,7 +690,7 @@ export interface TooltipResponse {
 // ------------------------------------------------------------------ P09 crafting
 
 export type CraftFlag = 'no_market' | 'incomplete' | 'deposit_unknown' | 'cooldown' | 'zero_qty_reagent' | 'cap_below_one_craft'
-export type CraftStop = 'incomplete' | 'market_share' | 'unprofitable' | 'no_added_profit' | 'no_market' | 'cooldown'
+export type CraftStop = 'incomplete' | 'market_share' | 'unprofitable' | 'no_added_profit' | 'no_market' | 'cooldown' | 'max_crafts'
 
 /** A `craft_calc` row with its recipe, profession and product (`GET /api/crafting`). */
 export interface CraftingRow {
@@ -916,6 +917,8 @@ export interface Trade extends Partial<ItemCols> {
   unit_price: number
   total: number
   cut: number
+  /** The cut is the one the API computed from the total and the house, not one the user typed. */
+  cut_computed: boolean
   strategy: Strategy | null
   opp_id: number | null
   batch: number | null

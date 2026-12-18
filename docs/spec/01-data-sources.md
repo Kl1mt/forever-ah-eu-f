@@ -124,6 +124,15 @@ The normalizer validates every snapshot:
   had rows an hour before is an error, not an empty market: keep the body, skip processing,
   raise `schema_drift`). The same holds when the list has rows but none survives
   normalizing (P15: `buyout` is optional, so a renamed key would drop every row).
+- A snapshot with fewer than half the rows of the stream's previous processed snapshot
+  raises `schema_drift` when that snapshot is at most 180 minutes older (the longest gap
+  over which flows are computed, spec 04 section 4): it is a cut-off answer, and every
+  listing missing from it would be booked as sold, expired or cancelled. After a longer
+  gap the low count is taken as real; no flows are computed across such a gap, so
+  nothing is booked from it. Counted are the rows after normalizing, like `snapshot.n_rows`.
+  Measured on the VPS (2026-12-15 to 2026-12-18, 77 transitions a stream): the smallest
+  ratio was 0.856 within an hour and 0.734 across the 179-minute maintenance gap, so
+  the rule has never fired. (P15, finding A-12; the user chose 50% on 2026-12-18.)
 - Each row has the required keys for its kind. Unknown extra keys are counted per key and
   stored in the row's `extra` column, never dropped silently.
 - Unknown `time_left` values or negative numbers raise `schema_drift`.

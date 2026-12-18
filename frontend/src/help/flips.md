@@ -31,7 +31,8 @@ should take to sell, the confidence and the [score](/help/glossary#score); the r
 the score start hidden, "Columns" shows them. "Views" saves your filters and columns under
 a name (see [saved views](/help/market#views)). Only the
 [tiers](/help/glossary#tier) your risk profile allows are listed. A banner warns when the
-house's data is {{app_fresh_minutes}} minutes old or more.
+house's data is {{app_fresh_minutes}} minutes old or more. A house has two data streams
+(stackable goods and everything else); the age shown is that of the older one.
 
 Open a row for the whole plan: the plan sentence, the numbers behind it, *why* (fair
 value and z, units at the limit, sales per day, regime, cycle), warning flags, and the

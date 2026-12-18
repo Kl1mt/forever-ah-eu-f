@@ -240,7 +240,9 @@ def list_trades(
     date_to: Annotated[date | None, Query(alias="to")] = None,
 ) -> Response:
     """The ledger, newest first, with item fields and per trade the realized profit
-    (sales) or the computed cost (crafted products)."""
+    (sales) or the computed cost (crafted products). `cut_computed`: the stored cut is
+    the one `core.complete_money` computes, not one the user typed; the edit form then
+    sends no cut, so that an edit of the price, quantity or house computes it again."""
     uid = target_user(request, user)
     trades = store.load_trades(conn, uid)
     led = core.replay(trades)
@@ -261,9 +263,13 @@ def list_trades(
     total = len(sel)
     sel = sel[page.offset : page.offset + page.limit]
     items = store.item_fields(conn, sorted({t.sku_id for t in sel}))
+    cuts = store.cut_map(conn)
     out = []
     for t in sel:
         row = {**(items.get(t.sku_id) or {}), **_trade_json(t)}
+        bps = cuts.get(t.house_id, 500)
+        computed = core.complete_money(t.side, t.qty, t.unit_price, t.total, None, bps)[2]
+        row["cut_computed"] = t.cut == computed
         row["realized"] = profit.get(t.trade_id)
         row["craft_cost"] = led.craft_cost.get(t.trade_id)
         out.append(row)

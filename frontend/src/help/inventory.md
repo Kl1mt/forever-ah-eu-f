@@ -9,7 +9,8 @@ The bar under the title jumps to a section (totals, positions, net worth, profit
 The tool cannot see your trades: log them, or the positions and profit are wrong. "Log
 trade" (on this page and the Item page) takes the item, the type, the house, the quantity
 and the price (each or in total). The cut is computed when left empty; the time is now when
-left empty. Types:
+left empty. When you edit a sale, the cut follows the new price and quantity unless you
+typed your own cut. Types:
 
 - **Buy**, **Sale**, **Vendor sale**;
 - **Craft** (the product of a craft), **Lost deposit** (a listing that expired);
@@ -39,5 +40,7 @@ For each position the tool compares four options and advises the one worth most:
 - **Vendor it**: no cut, no waiting.
 
 When the price is falling by more than {{advisor_falling_slope}} a day, it advises selling
-now unless another option is worth more than {{advisor_falling_margin}} times as much. The
+now unless another option is worth more than {{advisor_falling_margin}} times as much. A
+"deposit unknown" mark on an option means the item has no vendor price on record, so the
+deposit could not be counted and the real value is a little lower. The
 cards below compare past advice with what your sales brought.

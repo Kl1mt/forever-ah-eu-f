@@ -25,11 +25,13 @@ from fah.db import users
 from fah.db.jobs import job
 from fah.strategy import crafting as cr
 from fah.strategy.generate import (
+    home_houses,
     load_houses,
     load_settings,
     load_stats,
-    newest_snapshot,
     profile_settings,
+    run_detail,
+    unseen_streams,
 )
 from fah.strategy.planner import Book, House, SellStats
 
@@ -327,10 +329,19 @@ def write(
     res: Result,
     recipes: dict[int, cr.RecipeDef],
     sku_of: dict[int, int],
+    fingerprint: tuple[Any, ...],
 ) -> None:
+    """Replace the owner's rows on the house by `res`, calculated with the settings of
+    `fingerprint`."""
     with conn.transaction(), conn.cursor() as cur:
         # The worker and a settings save (API) may both recalculate; one writer at a time.
         cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CRAFT_LOCK, house_id))
+        # Read again under the lock: when the owner's settings changed while this run
+        # calculated (or the owner left the house), that save's own run has the newer
+        # result and this one is not written.
+        cs = owners_of_house(conn, house_id).get(owner)
+        if cs is None or cs.fingerprint() != fingerprint:
+            return
         cur.execute(
             "DELETE FROM craft_calc WHERE house_id = %s AND user_id = %s", (house_id, owner)
         )
@@ -411,11 +422,15 @@ def write(
         )
 
 
-def cleanup(conn: psycopg.Connection, house_id: int, owners: list[int]) -> None:
+def cleanup(conn: psycopg.Connection, house_id: int, owners: list[int] | None = None) -> None:
     """Drop the rows of owners no longer calculated on the house (home house moved,
-    professions removed, account disabled)."""
+    professions removed, account disabled). `owners`: the ones to keep; by default the
+    house's owners as they are under the lock, not as the run read them before it
+    calculated (a user may have become an owner since, with rows of their own)."""
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CRAFT_LOCK, house_id))
+        if owners is None:
+            owners = sorted(owners_of_house(conn, house_id))
         conn.execute(
             "DELETE FROM craft_calc WHERE house_id = %s AND NOT user_id = ANY(%s)",
             (house_id, owners),
@@ -425,6 +440,29 @@ def cleanup(conn: psycopg.Connection, house_id: int, owners: list[int]) -> None:
             " AND buy_house = %s AND NOT user_id = ANY(%s)",
             (house_id, owners),
         )
+
+
+def drop_unused_houses(conn: psycopg.Connection) -> None:
+    """Drop the rows of the houses that are no enabled user's home house any more. The
+    worker calculates only the home houses in use, so such a house has no next full run
+    to clean up after it (spec 08 section 4)."""
+    homes = home_houses(conn)
+    for (house_id,) in conn.execute(
+        "SELECT house_id FROM craft_calc WHERE NOT house_id = ANY(%s)"
+        " UNION SELECT buy_house FROM opportunity"
+        " WHERE active AND strategy = 'craft' AND NOT buy_house = ANY(%s)",
+        (homes, homes),
+    ).fetchall():
+        with conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CRAFT_LOCK, house_id))
+            if house_id in home_houses(conn):  # a save has just moved a user here
+                continue
+            conn.execute("DELETE FROM craft_calc WHERE house_id = %s", (house_id,))
+            conn.execute(
+                "UPDATE opportunity SET active = false WHERE active AND strategy = 'craft'"
+                " AND buy_house = %s",
+                (house_id,),
+            )
 
 
 def run_house(
@@ -437,8 +475,7 @@ def run_house(
     settings save; no cleanup then)."""
     t0 = time.perf_counter()
     now = now or datetime.now(UTC)
-    snap = newest_snapshot(conn, house_id)
-    detail: dict[str, Any] = {"house": house_id, "snapshot_ts": snap.isoformat() if snap else None}
+    snap, detail = run_detail(conn, house_id)
     houses = load_houses(conn)
     if snap is None or house_id not in houses:
         return detail
@@ -461,7 +498,7 @@ def run_house(
         res = calculate(recipes, inp, owners[ids[0]], settings)
         t_calc += time.perf_counter() - t
         for o in ids:
-            write(conn, house_id, o, snap, now, res, by_id, inp.sku_of)
+            write(conn, house_id, o, snap, now, res, by_id, inp.sku_of, owners[o].fingerprint())
         runs.append(
             {
                 "owners": ids,
@@ -471,7 +508,7 @@ def run_house(
             }
         )
     if only is None:
-        cleanup(conn, house_id, sorted(owners))
+        cleanup(conn, house_id)
     detail.update(
         {
             "recipes": len(recipes),
@@ -497,16 +534,8 @@ def run_user(conn: psycopg.Connection, user_id: int) -> dict[str, Any]:
 
 
 def craft_due(conn: psycopg.Connection, house_id: int) -> bool:
-    snap = newest_snapshot(conn, house_id)
-    if snap is None:
-        return False
-    row = conn.execute(
-        "SELECT max((detail->>'snapshot_ts')::timestamptz) FROM job_run"
-        " WHERE job = 'crafting' AND status = 'ok' AND (detail->>'house')::int = %s"
-        " AND NOT detail ? 'user'",  # a one-user run (settings save) is not the full run
-        (house_id,),
-    ).fetchone()
-    return row is None or row[0] is None or snap > row[0]
+    """As `generation_due`; a one-user run (settings save) is not the full run."""
+    return unseen_streams(conn, "crafting", house_id)
 
 
 def run_crafting(conn: psycopg.Connection, house_id: int, *, force: bool = False) -> None:
@@ -514,6 +543,7 @@ def run_crafting(conn: psycopg.Connection, house_id: int, *, force: bool = False
     if not force and not craft_due(conn, house_id):
         return
     if conn.execute("SELECT 1 FROM recipe WHERE status = 'ok' LIMIT 1").fetchone() is None:
+        cleanup(conn, house_id, [])  # nothing to calculate: the last run's advice ends
         return
     with job(conn, "crafting") as jr:
         jr.detail = {"house": house_id}

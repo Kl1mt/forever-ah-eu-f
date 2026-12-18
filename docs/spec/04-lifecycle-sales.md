@@ -104,6 +104,8 @@ survivors of the sku (NULL if none).
         `tol = 0` for commodities and `ITEM_TOL` for non-commodities. Compare in integers.
         For commodities also: no survivor at `L.unit_price` that was first seen later
         than `L` (equal `first_seen_ts` does not count: the order is unknown).
+     d. not a re-post: if `L` was the only listing of its sku with a `unit_price` in `P`,
+        no auction of the sku that is new in `C` has a `unit_price <= L.unit_price`.
    - Class:
 
      | expirable | plausible_sale | class |
@@ -121,6 +123,22 @@ check C4; on the 12-hour sample, of 2,196 partial fills with another listing at 
 price none left a newer one whole and 489 left an older one whole), so a listing cannot
 have sold while one posted after it still has units at its price. Added on 2026-12-18
 with the user's agreement (P15 review, finding B-9).
+
+Rule d is the re-post rule. For the only listing of a sku the market price of rule b is
+its own price, so rule b cannot fire, and there is no survivor for rule c: a seller who
+cancels such a listing was counted as a sale at whatever price was asked. When a new
+listing of the sku stands at or below that price in the same snapshot, the seller cut
+the price or listed it again (auction addons cancel and re-post in one step); a buyer
+who re-lists, or another seller answering an empty market, asks more. The rule holds for
+both kinds; bid-only auctions do not make a listing less alone. Measured on the VPS,
+2026-12-15 to 2026-12-18: 129,260 of 1,439,193 single-item units counted as sold were
+lone listings (9.0%; 5.6% of the value), and 8,151 of them (117,491 of 7,710,300 g,
+1.5% of the value, at about three times the average price) were followed by such a
+listing. Among them one sword "sold" four times in two days at 3,500 to 8,701 g. Added
+on 2026-12-18 with the user's agreement (P15 review, finding B-10; `PIPELINE_VERSION`
+4). The counter `lone_reposts` of `snapshot.lifecycle` counts the listings the rule
+moved. A lone listing that is cancelled and not listed again within the hour is still
+counted as sold (section 8).
 
 Flows per sku for this transition:
 
@@ -180,6 +198,24 @@ Each is the only listing of its sku at a plausible price.
 P: H at 1,000, I at 1,040, J at 1,500, K at 1,080; none expirable. C: only I.
 `s_min` = 1,040, limit = 1,040 x 1.05 = 1,092. H: `sold_likely`. K: `sold_likely`
 (1,080 <= 1,092). J: `cancelled` (1,500 > 1,092).
+
+### Worked example (a lone listing, rule d)
+
+P holds one listing of the sku, at 9,000, not expirable. It is gone in C.
+
+| New listings of the sku in C | Class of the vanished listing |
+|---|---|
+| none | `sold_likely` |
+| one at 8,500 | `cancelled` (re-posted at a lower price) |
+| one at 9,000 | `cancelled` (re-posted at the same price) |
+| one at 9,001 | `sold_likely` |
+| one at 9,500 and one at 8,999 | `cancelled` (the cheapest new one counts) |
+| a new listing of another sku at 100 | `sold_likely` |
+
+With a second listing of the sku at 9,200 in P that is still in C, rule d does not
+apply and the first listing gone with a new one at 8,500 is `sold_likely` (rule c:
+9,000 <= 9,200 x 1.05). With the lone listing expirable, the re-posted rows are
+`expired`. The same table holds for a commodity that is one listing.
 
 ## 5. Diagnostics (written to `diagnostic` daily, shown on the System page)
 
@@ -274,8 +310,11 @@ change to this spec's rules bumps `PIPELINE_VERSION` and is followed by a replay
 - Auctions posted and bought inside one interval are never seen: sales are undercounted,
   most for fast-moving cheap commodities.
 - A seller who cancels the cheapest listing is counted as a sale. So is a cancelled
-  listing that was the only one of its sku, whatever its price: the price guard (rule b)
-  compares it with a market price that is its own (P15 review, finding B-10).
+  listing that was the only one of its sku, whatever its price, unless a new listing of
+  the sku at or below its price follows in the same snapshot (rule d): the price guard
+  (rule b) compares it with a market price that is its own (P15 review, finding B-10).
+  The value of such sales (`gold_per_day`, the tier's gold threshold) is therefore less
+  sure than their count.
 - `ambiguous` quantities are excluded from `sold_qty`; a real sale in an auction's last
   hour (from `EPS` after its earliest possible end) is therefore missed.
 - An auction that runs out within `EPS` of its earliest possible end, at a plausible

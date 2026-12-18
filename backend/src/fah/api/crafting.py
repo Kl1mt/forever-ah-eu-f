@@ -15,13 +15,16 @@ from fastapi.responses import Response
 from psycopg.rows import dict_row
 
 from fah.api.common import JSON, ApiError
-from fah.api.market import _house, _st, _uid
-from fah.api.opportunities import other_plans
+from fah.api.market import _house, _like, _st, _uid
+from fah.api.opportunities import _OPP_COLS, _to_opp, other_plans
 from fah.api.routes import Conn, private
-from fah.strategy import craft_job, generate
+from fah.strategy import craft_job, generate, personal
 
 RECIPE_CLASS = 9  # item class "Recipe"
 PAYBACK_PREFIXES = ("Recipe", "Plans", "Pattern", "Schematic", "Formula", "Manual")
+# what the recipe page shows of the recipe's opportunity
+_OPP_KEYS = ("opp_id", "qty", "buy_cost", "sell_price", "exp_profit", "cons_profit", "roi",
+             "days_to_sell", "confidence", "score")  # fmt: skip
 
 _ITEM = (
     "{a}.name AS {p}name, {a}.quality AS {p}quality, {a}.icon AS {p}icon,"
@@ -78,7 +81,7 @@ def crafting(
         args.append(min_sold)
     if q:
         where.append("(r.name ILIKE %s OR i.name ILIKE %s)")
-        args += [f"%{q}%", f"%{q}%"]
+        args += [_like(q), _like(q)]  # the typed text, `%` and `_` included (as on Market)
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             "SELECT r.recipe_id, r.name AS recipe, r.profession_id, p.name AS profession,"  # noqa: S608
@@ -119,7 +122,7 @@ def crafting(
             "computed_at": computed,
             "professions": _professions(conn),
             "mine": [{"id": k, "skill": v} for k, v in mine_ids.items()],
-            "snapshot": generate.newest_snapshot(conn, h),
+            "snapshot": generate.complete_to(conn, h),
             "rows": rows,
         }
     )
@@ -206,10 +209,9 @@ def recipe_detail(
             (h, recipe_id, owner),
         ).fetchone()
         opp = cur.execute(
-            "SELECT opp_id, qty, buy_cost, sell_price, exp_profit, cons_profit, roi,"
-            " days_to_sell, confidence, score FROM opportunity"
-            " WHERE active AND strategy = 'craft' AND recipe_id = %s AND buy_house = %s"
-            " AND user_id = %s",
+            f"SELECT {_OPP_COLS} FROM opportunity o"  # noqa: S608 - a fixed column list
+            " WHERE o.active AND o.strategy = 'craft' AND o.recipe_id = %s AND o.buy_house = %s"
+            " AND o.user_id = %s",
             (recipe_id, h, owner),
         ).fetchone()
         makers = cur.execute(
@@ -218,6 +220,14 @@ def recipe_detail(
             " WHERE r.status = 'ok' AND r.crafted_item_id = ANY(%s) ORDER BY r.name",
             ([g["item_id"] for g in reagents],),
         ).fetchall()
+    # The job emits with the most permissive profile; the page keeps the opportunity by
+    # the rule of the feed and the plan (spec 08 section 4).
+    if opp is not None and not personal.craft_fits(
+        _to_opp(opp),
+        (opp["details"] or {}).get("tier"),
+        generate.load_settings(conn, _uid(request)),
+    ):
+        opp = None
     ids = {int(g["item_id"]) for g in reagents}
     if r["crafted_item_id"] is not None:
         ids.add(int(r["crafted_item_id"]))
@@ -242,7 +252,7 @@ def recipe_detail(
             "product": items.get(int(r["crafted_item_id"])) if r["crafted_item_id"] else None,
             "items": {str(k): v for k, v in items.items()},
             "calc": calc,
-            "opportunity": opp,
+            "opportunity": opp and {k: opp[k] for k in _OPP_KEYS},
             "payback": payback(conn, r["name"], h, calc["profit_one"] if calc else None),
             "mine": r["profession_id"] in cs.professions,
             "able": cs.able_for(int(r["profession_id"]), r["required_skill"]),

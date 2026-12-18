@@ -186,6 +186,9 @@ As built (P10, `fah.strategy.advisor`, pure; `GET /api/positions` and the plan's
 - `no_history` (no statistics, no `fv` or no sales rate): `now` is valued at
   `proceeds(n * price)`, no sale plan; the vendor option is still offered.
 - The `falling` flag is set whenever the rule applies, also when `now` wins anyway.
+- `deposit_unknown` (spec 05 section 3) is set when the item has no vendor price and the
+  listings are valued by a sale plan, which then counts the deposit as 0; not with
+  `no_history`, where no sale plan is made.
 - `below_cost` compares the chosen option's per-unit return (`proceeds(price)`, or the
   vendor price) with the average cost; the loss is the cost basis minus
   `proceeds(n * price)`. "How far `fv` has moved since the purchase" compares `fv` with the
@@ -215,6 +218,27 @@ budget and the class's remaining room. Vendor flips count against the budget lik
 buy. A budget of 0 (the Settings default) means "not set": no per-sku cap applies and
 the plan asks for a budget.
 
+**The stock held counts (P15, decided by the user).** The budget is the gold tied up in
+trades, so the walk starts with `budget - held`, where `held` is the cost basis of all
+open positions of the user (every sku and house; `allocate(..., spent=held)`). The plan
+ignored it before: with 15 g of a 20 g budget in stock it still planned 7.3 g of buys.
+With `held >= budget` the plan has no buys and says so. One correction keeps the plan
+steady while the user works through it: a purchase logged with "I bought this" from a
+flip of the current snapshot (same match as "units other users bought", section 6b) is
+in `held`, and the row it came from stays in the plan until the next snapshot shows the
+smaller book. That row takes from the budget only its cost less what was paid from its
+book (`paid`, at most the cost held in that sku), so the purchase is not counted in
+both and the rows below it are not pushed out. The class rule is unchanged: it counts
+the plan's rows, not the stock. The totals carry `held`, `capital` (the cost of the
+plan's rows) and `used` (`held` plus what the rows take; never over the budget unless
+`held` alone is). Example (`test_the_stock_held_counts_against_the_budget`): budget
+200,000, rows of 10,000, 24,000 and 39,000; with 150,000 in stock the first two are
+taken and the third is cut to the 16,000 left. Example (`test_a_purchase_logged_from_a_
+row_is_not_counted_twice`): 127,000 in stock, the three rows use the budget to the
+copper; after the 24,000 row is bought and logged, `held` is 151,000, the other two rows
+stay whole and `used` is still 200,000. Reagents bought for a craft are stock like any
+other: the craft row then stands for a further craft.
+
 ## 6b. Several users (P09B)
 
 `setting` holds installation-wide strategy overrides; each user's `home_house`,
@@ -243,6 +267,16 @@ generation caps `n` at the largest count whose cost fits the cap, and when the u
 cost already fits, the cap does not change `n`. Tests: the section 2 example for every
 profile and budgets from 50,000 to 1,000,000 (`tests/test_personal.py`).
 
+The reverse does not hold (P15 review, finding D2-3): only plans that pass section 2
+step 8 at their full size are stored, so a plan that fails it at full size and would
+pass it at the size the user's cap allows is not offered. Example: book 500 x 30,
+820 x 45, 1,000 x 200, `fv` 1,000, `vol` 0.30, tier A, 400 sold a day, balanced. Without
+a budget: 75 units with `cons_profit` -133, not stored. With a budget of 75,000 (cap
+15,000) generation would emit 30 units for 15,000 with `cons_profit` 5,674; the user is
+shown nothing. A row is missing, never wrong. 25 of 60,000 random books in the review;
+the rate on live books is not measured. Open for P17 (store such plans as hidden
+candidates for sizing).
+
 Why not one run with the most permissive profile, filtered per user (the first design):
 the limit price `proceeds(s_fair) * 10000 // (10000 + roi_bps)` depends on `MIN_ROI`, so
 the aggressive run buys units a stricter user must not. Example: book 600x10, 700x15,
@@ -257,7 +291,13 @@ book; only a buy whose own sku and house are the opportunity's counts, so a trad
 to another item, or linked to another deal, takes nothing from this one) are taken off
 the cheap end of that book (`personal.take`) before the user's row is
 re-planned with the user's settings; the row carries `taken` (units) and is dropped when
-the smaller book no longer gives an emitted plan. The user's own purchases count through
+the smaller book no longer gives an emitted plan. A row's `snapshot_ts` is the newest
+processed snapshot of the house it buys on when the row was generated, not of the house
+the run was for: the route 111 to 117 is written by the runs of both houses and buys from
+111's book, so it carries 111's time like the dip on 111, and units logged against either
+come off both (the houses' times differ by seconds; with the run's time the route kept
+them; P15, D2-2). The re-planner takes off a book the units its rows report, summed per
+book, and nothing logged against an older book. The user's own purchases count through
 the position cap instead. Craft purchases are not tracked per reagent. The next snapshot
 shows the real book and ends the adjustment. Example (`test_units_others_bought_leave_
 the_book_for_everyone`): book 600x30, 700x30, 1000x200, balanced dip of 60 units; another
@@ -275,8 +315,24 @@ user's settings change, at most 15 minutes.
 
 After every processed snapshot of a house: regenerate the opportunities whose buy or sell
 house is that house, for every home house in use that reaches it and every risk profile
-(section 6b). Mark the previous set inactive in the same transaction. The page
-shows the snapshot time and its age; an age of 75 minutes or more is shown as stale.
+(section 6b). Mark the previous set inactive in the same transaction.
+
+"Every processed snapshot" counts each stream. The two streams of a house (auctions,
+commodities) carry the same snapshot time and can be processed in different poll cycles
+(for example when one becomes downloadable later than the other, or one download
+fails). A run records the newest processed
+snapshot of each stream it saw (`job_run.detail.streams`) and the job is due when a
+stream has a newer one than the last successful run saw, so generation runs after the
+first stream and again after the second. Comparing the house's newest time alone left
+the rows of the second stream on the previous hour's book for an hour (P15, D2-1). The
+crafting job (spec 08) and the user alert rules (spec 09 section 4) follow the same rule.
+
+The page shows, per house, the snapshot time and its age; an age of 75 minutes or more
+is shown as stale. The time is the one the house's data is complete to: the older of its
+two streams' newest processed snapshots (a stream that never had a snapshot is ignored).
+With the newest of the two, one stream stuck for six hours read "5 minutes old" while
+half the rows came from the six-hour-old book (P15, D2-1). `/api/opportunities`,
+`/api/plan` and `/api/crafting` report this time.
 
 ## 8. What the tool cannot do
 

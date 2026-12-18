@@ -8,6 +8,7 @@ export const STOP_LABEL: Record<CraftStop, string> = {
   no_added_profit: 'one more craft would add no profit',
   no_market: 'the product has no market (no fair value or under one sold a day)',
   cooldown: 'the cooldown allows no more crafts in two days (one per character with the profession, plus one per full cooldown)',
+  max_crafts: 'the calculation goes no further (1,000 crafts at most)',
 }
 
 export const SOURCE_LABEL: Record<'ah' | 'vendor' | 'craft', string> = {

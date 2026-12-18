@@ -35,8 +35,17 @@ _SUM_KEYS = (
     "d2_violations",
     "same_price_fills",
     "newest_first_violations",
+    "lone_reposts",
 )
-_COUNTERS = ("qty_increase", "bounds_reset", "price_changed", "sku_changed", "n_new", "n_vanished")
+_COUNTERS = (
+    "qty_increase",
+    "bounds_reset",
+    "price_changed",
+    "sku_changed",
+    "n_new",
+    "n_vanished",
+    "lone_reposts",
+)
 
 
 def _share(num: int, den: int) -> float | None:

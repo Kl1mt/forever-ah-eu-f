@@ -108,8 +108,12 @@ sku_latest(house_id SMALLINT, sku_id INT, kind TEXT, ts timestamptz, snapshot_id
   - **Rates**: `sales_rates(house, as_of, 7)` (spec 04 section 6) with `as_of` the
     house's newest snapshot, written into every row of the house by `refresh_rates`. It
     scans the house's last seven days of `sku_hour`, so it runs once per house after a
-    poll that brought a newer snapshot (worker job `rates`), not per stream; a stream
-    refresh carries each sku's previous rates (and `rates_as_of`) over. Measured on a
+    poll that brought a new snapshot of either stream (worker job `rates`), not per
+    stream; a stream refresh carries each sku's previous rates over, with a
+    `rates_as_of` no later than the `ts` of the row they were computed for. (The two
+    streams of a house carry the same snapshot time; when the second is processed a
+    poll cycle after the first, its rows are older than the house's newest time and the
+    rates run again.) Measured on a
     synthetic VPS-sized house (45,000 skus, 7 days, 7.56 M `sku_hour` rows, cloud
     session): stream refresh 1.2 s (35,000 skus) and 0.3 s (10,000), rates 4.1 s.
   - `fah latest`, `fah replay` and `fah import-dev` rebuild it for every stream.
@@ -164,13 +168,19 @@ backtest_trade(run_id INT, strategy TEXT, sku_id INT, house_id SMALLINT, opened 
                closed timestamptz, qty INT, cost BIGINT, proceeds BIGINT, fees BIGINT)
 ```
 
+- `opportunity.snapshot_ts` is the newest processed snapshot of the row's buy house when
+  the row was generated (spec 07 section 6b; P15, D2-2).
 - `sold_per_day` and `gold_per_day` of `sku_stats` are `REAL` (0006): rate estimates
   with 7 significant digits, so `gold_per_day` is exact only up to 16.7 million copper a
   day (1,677 gold) and rounded above. `sku_latest` holds its rates as `DOUBLE PRECISION`.
 - `seas_buy_how` and `seas_sell_how` are hours of week (0 to 167) when `seas_kind` is
   `weekly` and hours of day (0 to 23) when it is `daily` (spec 06 section 4).
-- As built (migration `0006_analytics`, P07): `sku_stats` has one row per sku listed in
-  the newest snapshot of its stream (`tier` NOT NULL, `flags` NOT NULL with
+- As built (migration `0006_analytics`, P07): `sku_stats` has one row per sku with a
+  `sku_hour` row in the newest snapshot of its stream. That is every sku listed there
+  and every sku that sold out or left in that hour (`qty = 0`, written for its flows):
+  such a sku has no row in `sku_latest` but keeps its statistics for an hour, with
+  `days_of_supply` 0 and the z-score of the last price seen (the sell advisor reads
+  them; P15, E-5: this line said "listed") (`tier` NOT NULL, `flags` NOT NULL with
   `insufficient` and `forecast_skill`); it is replaced per house by each hourly run.
 - `seasonal_summary(house_id, sku_id, computed_at, as_of, seas_kind, seas_amp,
   seas_buy_how, seas_sell_how, seas_consistency)`, PK `(house_id, sku_id)`: the windows

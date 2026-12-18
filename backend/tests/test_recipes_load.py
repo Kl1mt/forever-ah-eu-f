@@ -137,9 +137,13 @@ def test_overrides() -> None:
 
 
 def fake_api() -> dict[str, Any]:
+    """Blacksmithing as recorded. The index lists it and the test profession only: a
+    listed profession without a document is a load error (P15, F-3)."""
     tier = fixture("skill_tier_164_2938")
+    index = fixture("profession_index")
+    index["professions"] = [p for p in index["professions"] if p["id"] in (164, 2933)]
     api: dict[str, Any] = {
-        "/data/wow/profession/index": fixture("profession_index"),
+        "/data/wow/profession/index": index,
         "/data/wow/profession/164": fixture("profession_164"),
         "/data/wow/profession/164/skill-tier/2938": tier,
     }
@@ -153,8 +157,9 @@ def fake_api() -> dict[str, Any]:
     return api
 
 
-def test_walk_skips_test_profession_and_missing() -> None:
+def test_walk_skips_test_profession() -> None:
     api = fake_api()
+    assert "/data/wow/profession/2933" not in api  # skipped by its name, never fetched
     seen = list(rl.walk(api.get))
     assert {p for p, *_ in seen} == {164}
     assert all(name == "Blacksmithing" for _, name, *_ in seen)

@@ -70,6 +70,7 @@ def _listing(
         ahead=ahead,
         rate=stats.sold_per_day,
         hold_rate=settings.hold_rate,
+        competition=settings.competition,
     )
     if plan is None:
         return None
@@ -161,6 +162,8 @@ def advise(
             options.append(Option("now", now_price, net, float(net)))
     else:
         assert stats is not None
+        if vendor_sell is None:  # the sale plans below count the deposit as 0 (spec 05)
+            flags.append("deposit_unknown")
         if now_price is not None:
             o = _listing("now", n, now_price, 0, stats, house, vendor_sell, settings)
             if o is not None:

@@ -44,8 +44,12 @@ disappears before it could have expired, was not priced over {{price_guard}} tim
 market price, and had no cheaper identical listing left behind counts as a likely sale.
 For stackable goods one more thing must hold: no listing at the same price that was
 posted later is still there untouched, because the game sells the newest of equal
-listings first. Numbers built on this are marked "est.". Sales bought within the hour are missed, and a
-cheapest listing that was cancelled counts as a sale. Sales per day need
+listings first. And when the only listing of an item disappears and a new one stands at
+or below its price in the same hour, the seller listed it again: not a sale. Numbers
+built on this are marked "est.". Sales bought within the hour are missed, and a
+cheapest listing that was cancelled counts as a sale; so does the only listing of an
+item that was cancelled and not listed again within the hour, at whatever price it
+asked. Sales per day need
 {{tier_min_hours}} hours of observation.
 
 ## Fair value {#fair-value}

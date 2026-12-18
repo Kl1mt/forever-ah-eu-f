@@ -85,6 +85,11 @@ def parse_yield(cq: Any) -> tuple[float, float]:
     return 1.0, 1.0
 
 
+def usable_yield(lo: float, hi: float) -> bool:
+    """A usable yield: the calculation divides by the expected yield (P15, F-6)."""
+    return lo >= 0 and lo + hi > 0
+
+
 def parse_recipe(
     doc: dict[str, Any],
     *,
@@ -127,6 +132,8 @@ def parse_recipe(
         status = "service" if name.startswith(SERVICE_PREFIXES) else "no_product"
     elif not reagents:
         status = "no_reagents"
+    elif not usable_yield(lo, hi):
+        status = "no_product"  # a yield of 0 or less: the craft makes nothing
     else:
         status = "ok"
     return Recipe(
@@ -167,6 +174,8 @@ def parse_overrides(text: str) -> dict[int, dict[str, Any]]:
             or (isinstance(y, list) and len(y) == 2 and all(isinstance(v, int | float) for v in y))
         ):
             raise RecipeLoadError(f"override {key}: yield must be a number or [min, max]")
+        if y is not None and not usable_yield(*(y if isinstance(y, list) else (y, y))):
+            raise RecipeLoadError(f"override {key}: yield must be above 0")
         out[key] = dict(fields_)
     return out
 
@@ -188,7 +197,8 @@ def apply_override(r: Recipe, o: Mapping[str, Any] | None) -> Recipe:
     r = replace(r, **changes)
     if o.get("exclude"):
         return replace(r, status="excluded")
-    if r.crafted_item_id is not None and r.status in ("no_product", "service"):
+    usable = r.crafted_item_id is not None and usable_yield(r.yield_min, r.yield_max)
+    if usable and r.status in ("no_product", "service"):
         r = replace(r, status="ok" if r.reagents else "no_reagents")
     return r
 
@@ -199,7 +209,8 @@ def is_test_profession(name: str) -> bool:
 
 def walk(fetch: Fetch) -> Iterable[tuple[int, str, str | None, str | None, int]]:
     """`(profession_id, profession name, tier, category, recipe_id)` for every listed
-    recipe, test professions skipped."""
+    recipe, test professions skipped. A profession or skill tier that is listed but not
+    found is an error: read as "no recipes", it would empty the tables (P15, F-3)."""
     idx = fetch("/data/wow/profession/index")
     if not idx:
         raise RecipeLoadError("profession index not found")
@@ -207,9 +218,15 @@ def walk(fetch: Fetch) -> Iterable[tuple[int, str, str | None, str | None, int]]
         pname, _ = _name(p.get("name"))
         if not pname or is_test_profession(pname):
             continue
-        prof = fetch(f"/data/wow/profession/{p['id']}") or {}
+        prof = fetch(f"/data/wow/profession/{p['id']}")
+        if not prof:
+            raise RecipeLoadError(f"profession {p['id']} is listed but not found")
         for t in prof.get("skill_tiers") or []:
-            tier = fetch(f"/data/wow/profession/{p['id']}/skill-tier/{t['id']}") or {}
+            tier = fetch(f"/data/wow/profession/{p['id']}/skill-tier/{t['id']}")
+            if not tier:
+                raise RecipeLoadError(
+                    f"skill tier {t['id']} of profession {p['id']} is listed but not found"
+                )
             tname, _ = _name(tier.get("name") or t.get("name"))
             for c in tier.get("categories") or []:
                 cname, _ = _name(c.get("name"))

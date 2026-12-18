@@ -4,7 +4,10 @@
 
 Source: Blizzard `static-forever` (spec 01). Walk `profession/index`, each profession,
 each of its skill tiers, each category's recipe list, then `recipe/{id}`. About 2,500
-calls at 10 per second; run at first deploy and weekly. Store the raw JSON.
+calls at 10 per second; run at first deploy and weekly. Store the raw JSON. A profession
+or skill tier that is listed but not found (404) fails the load: nothing is stored, the
+recipes of the last load stay and the job is tried again at the next daily slot. A recipe
+that is listed but not found is skipped.
 
 For each recipe:
 
@@ -12,7 +15,9 @@ For each recipe:
   `alliance_crafted_item` / `horde_crafted_item`; else the single item whose English name
   equals the recipe name exactly; else unresolved (`status='no_product'`).
 - `yield_min`, `yield_max`: from `crafted_quantity` (`value`, or `minimum` and `maximum`);
-  default 1. The expected yield is their mean.
+  default 1. The expected yield is their mean. A yield with a mean of 0 or less, or a
+  negative minimum, cannot be used (the calculation divides by the expected yield): the
+  recipe is kept with `status='no_product'` and not calculated.
 - Reagents: `reagents[].reagent.id` and `quantity`.
 - A recipe with no reagents or no product is kept with a status and excluded from
   calculations. `status`: `ok` (calculated), `no_product`, `service` (no product and the
@@ -30,7 +35,8 @@ The worker refreshes the recipes weekly, after the daily job (`job_run` name `re
 `fah recipes load` does it by hand.
 
 `backend/src/fah/metadata/recipe_overrides.yaml` can set, per recipe id: `crafted_item_id`,
-`yield`, `cooldown_s`, `exclude`. Overrides win and are marked `source='override'`.
+`yield`, `cooldown_s`, `exclude`. Overrides win and are marked `source='override'`. A
+`yield` that cannot be used (as above) is an error in the file and fails the load.
 
 **Coverage report** (P09 acceptance): per profession, the number of recipes, the share
 with a product, the share whose product and all reagents have item metadata, and the list
@@ -246,7 +252,14 @@ the user's profile, `exp_profit >= MIN_PROFIT` and `exp_profit / buy_cost >= MIN
 (from the integers): the same rule as above, so the result equals a calculation with the
 user's profile. Saving characters, sourcing switches or the home house recalculates that
 user's owner at once; the next full run of the house drops rows of owners no longer
-calculated there. `max_buy_price` of a craft opportunity is the highest limit price of
+calculated there. Only one run at a time writes a house's rows, and it reads the owners
+and their settings again when it writes: an owner whose settings changed while the run
+calculated keeps the rows of the save's own run. A house that is no enabled user's home
+house any more has no next full run: the worker's next cycle drops its `craft_calc` rows
+and ends its craft opportunities.
+With no calculable recipe (none loaded yet, or a refresh left none) the worker calculates
+nothing and ends the house's craft opportunities.
+`max_buy_price` of a craft opportunity is the highest limit price of
 its shopping list; `details` carries the shopping list. Confidence as in spec 07 section 3 using the
 product's statistics, times 0.9 for each reagent sourced from the auction house whose
 book holds less than twice the needed quantity. Score as in spec 07, with
@@ -278,7 +291,9 @@ unit cost, limit price, `options` = cost per available source for the make-or-bu
 comparison, sub-craft tree), `shopping` (leaf purchases merged per item and source),
 `sale` (duration, `q`, days to sell, deposit), `curve` (`[k, cost, revenue, profit]` for
 k = 1 up to the first failing step, at most 100 points), `stop` (why the walk ended:
-`incomplete`, `market_share`, `unprofitable`, `no_added_profit`, `no_market`, `cooldown`), `flags`
+`incomplete`, `market_share`, `unprofitable`, `no_added_profit`, `no_market`, `cooldown`,
+`max_crafts`: the walk's safety bound of 1,000 crafts was reached with every craft still
+adding profit), `flags`
 (`no_market`, `incomplete`, `deposit_unknown`, `cooldown`, `zero_qty_reagent`,
 `cap_below_one_craft`), `today` (section 3a). With `best_qty` 0 the reagents and shopping list are those of one
 craft.

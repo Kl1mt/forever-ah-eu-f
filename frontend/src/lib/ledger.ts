@@ -1,6 +1,6 @@
 // Pure helpers of the trade form and the Inventory page (P10). Money stays integer copper.
-import type { Advice, AdviceOptionName, Strategy, TradeInput, TradeSide } from '@/lib/api'
-import { parseGold } from '@/lib/format'
+import type { Advice, AdviceOptionName, Strategy, Trade, TradeInput, TradeSide } from '@/lib/api'
+import { formatGold, parseGold } from '@/lib/format'
 
 /** What the form holds: typed text, parsed on submit. */
 export interface TradeFormState {
@@ -71,6 +71,15 @@ export function tradeBody(f: TradeFormState): { body: TradeInput } | { error: st
   if (f.opp_id != null) body.opp_id = f.opp_id
   if (f.move_to != null && f.side === 'buy') body.move_to = f.move_to
   return { body }
+}
+
+/**
+ * The cut field when a trade is edited. A cut the API computed stays empty, so the edit
+ * sends none and the API computes it again from the new price, quantity and house; a cut
+ * the user typed is shown and sent back.
+ */
+export function editCut(t: Pick<Trade, 'side' | 'cut' | 'cut_computed'>): string {
+  return t.side === 'sell' && !t.cut_computed ? formatGold(t.cut) : ''
 }
 
 export const ADVICE_LABEL: Record<AdviceOptionName, string> = {
