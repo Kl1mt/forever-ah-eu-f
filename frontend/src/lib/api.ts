@@ -916,6 +916,8 @@ export interface Trade extends Partial<ItemCols> {
   unit_price: number
   total: number
   cut: number
+  /** The cut is the one the API computed from the total and the house, not one the user typed. */
+  cut_computed: boolean
   strategy: Strategy | null
   opp_id: number | null
   batch: number | null

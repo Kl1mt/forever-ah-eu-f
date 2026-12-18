@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adviceLabel, daysBefore, tradeBody, type TradeFormState } from './ledger'
+import { adviceLabel, daysBefore, editCut, tradeBody, type TradeFormState } from './ledger'
 
 const base: TradeFormState = {
   sku_id: 7,
@@ -43,6 +43,28 @@ describe('tradeBody', () => {
       body: { side: 'move', house_id: 111, sku_id: 7, qty: 20, to_house: 117 },
     })
     expect(tradeBody({ ...base, side: 'move', to_house: 111 })).toHaveProperty('error')
+  })
+})
+
+describe('editCut', () => {
+  // Review finding D1-1: the edit form sent the stored cut back, so a sale whose price or
+  // house was changed kept the cut of the old total.
+  const sale = { ...base, side: 'sell' as const, qty: '1', price_mode: 'total' as const }
+  it('leaves a computed cut empty, so the edited sale is sent without a cut', () => {
+    const cut = editCut({ side: 'sell', cut: 5_000, cut_computed: true })
+    expect(cut).toBe('')
+    expect(tradeBody({ ...sale, price: '20g', cut })).toEqual({
+      body: { side: 'sell', house_id: 111, sku_id: 7, qty: 1, total: 200_000 },
+    })
+  })
+  it('shows a cut the user typed and sends it back', () => {
+    const cut = editCut({ side: 'sell', cut: 4_000, cut_computed: false })
+    expect(cut).toBe('40s 00c')
+    expect(tradeBody({ ...sale, price: '20g', cut })).toMatchObject({ body: { total: 200_000, cut: 4_000 } })
+  })
+  it('is empty for every other side', () => {
+    expect(editCut({ side: 'buy', cut: 0, cut_computed: true })).toBe('')
+    expect(editCut({ side: 'vendor_sell', cut: 0, cut_computed: false })).toBe('')
   })
 })
 

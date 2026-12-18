@@ -28,7 +28,7 @@ import {
   type TradeSide,
 } from '@/lib/api'
 import { formatGold, formatInt, formatTime, parseGold } from '@/lib/format'
-import { ADVICE_LABEL, adviceLabel, daysSince, toLocalInput } from '@/lib/ledger'
+import { ADVICE_LABEL, adviceLabel, daysSince, editCut, toLocalInput } from '@/lib/ledger'
 import { durationLabel, FLAG_LABEL, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
 import { useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
 
@@ -463,7 +463,7 @@ function editInit(t: Trade): TradeFormInit {
     qty: String(t.qty),
     price_mode: 'total',
     price: formatGold(t.total),
-    cut: t.side === 'sell' ? formatGold(t.cut) : '',
+    cut: editCut(t),
     when: toLocalInput(t.ts),
     strategy: t.strategy ?? '',
     note: t.note,
