@@ -110,7 +110,10 @@ Files are written to a temporary name and renamed, so a crash never leaves a par
 A snapshot found in the archive but not in the database (a crash between archive and
 commit, a failed database step, or a body that was only archived) is processed at the
 start of the stream's next poll: from its normalized file when that exists (the raw body
-is not read again), else from its raw body. A raw body already recorded as
+is not read again), else from its raw body. A normalized file that cannot be read counts
+as missing while the raw body is still there (P15): the body is normalized again and
+the file rewritten; without a raw body the recovery fails (section 2) until the file is
+removed. A raw body already recorded as
 `schema_drift` is skipped; one that is no longer valid JSON, or whose file can no longer
 be decoded (P15), is recorded as `schema_drift` once and then skipped: one lost snapshot
 instead of a recovery that fails on every poll. The newest archived time, not only the

@@ -95,3 +95,23 @@ def test_a3_undecodable_raw_body_is_skipped_as_drift(url: str, root: Path) -> No
     assert "cannot be decoded" in drift[0][3]
     assert _cycle(url, client, root) == ["not_modified", "not_modified"]
     assert len(_drifts(url)) == 1  # recorded once, not on every poll
+
+
+@pytest.mark.db
+def test_a3_damaged_normalized_file_falls_back_to_the_raw_body(url: str, root: Path) -> None:  # noqa: F811
+    """A normalized file that cannot be read made recovery raise on every poll although
+    the raw body lay next to it: the operator had to delete the file by hand. Recovery
+    now normalizes the raw body again, which also rewrites the file."""
+    client = Blizzard(TS)
+    assert _cycle(url, client, root) == ["processed", "processed"]
+    t1, t2 = TS + HOUR, TS + 2 * HOUR
+    archive.write_raw_json(root, 111, "auctions", t1, BODIES["auctions"])
+    norm = archive.snapshot_path(root, "norm", 111, "auctions", t1)
+    norm.parent.mkdir(parents=True, exist_ok=True)
+    norm.write_bytes(b"not a parquet file")
+
+    client.ts = t2
+    assert _cycle(url, client, root) == ["processed", "processed"]
+    assert _auction_rows(url) == [(TS, None, False), (t1, TS, True), (t2, t1, True)]
+    assert archive.read_norm(norm).height > 0  # the file is whole again
+    assert _drifts(url) == []

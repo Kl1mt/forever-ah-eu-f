@@ -594,9 +594,10 @@ def _record_normalize_counters(
 
 def recover(conn: psycopg.Connection, root: Path, house: int, kind: Kind) -> list[SnapshotResult]:
     """Process archived snapshots newer than the stream's last processed one, oldest
-    first: from the normalized file when it exists, else from the raw body (unless that
-    body was already found to drift; one that cannot be decoded is recorded as drift
-    here). This is how a crash between archive and commit is recovered."""
+    first: from the normalized file when it exists and can be read, else from the raw
+    body (unless that body was already found to drift; one that cannot be decoded is
+    recorded as drift here). This is how a crash between archive and commit is
+    recovered."""
     last = last_processed(conn, house, kind)
     after = last[0] if last else None
     results: list[SnapshotResult] = []
@@ -607,7 +608,18 @@ def recover(conn: psycopg.Connection, root: Path, house: int, kind: Kind) -> lis
         fetched_at = (
             datetime.fromtimestamp(raw.path.stat().st_mtime, UTC) if raw is not None else None
         )
+        frame: pl.DataFrame | None = None
         if ts in norms:
+            try:
+                frame = read_norm(norms[ts].path)
+            except (pl.exceptions.PolarsError, OSError):
+                if raw is None:
+                    raise  # nothing to fall back on: the stream's error until it is removed
+                log.exception(
+                    "normalized file of %s/%s %s cannot be read; using the raw body",
+                    house, kind, ts,
+                )  # fmt: skip
+        if frame is not None:
             log.info("recovering %s/%s %s from the normalized archive", house, kind, ts)
             result = SnapshotResult(house=house, kind=kind, ts=ts, status="processed")
             results.append(
@@ -616,7 +628,7 @@ def recover(conn: psycopg.Connection, root: Path, house: int, kind: Kind) -> lis
                     house=house,
                     kind=kind,
                     ts=ts,
-                    frame=read_norm(norms[ts].path),
+                    frame=frame,
                     fetched_at=fetched_at,
                     n_bytes=archive.raw_json_size(raw.path) if raw else None,
                     norm_path=norms[ts].path,
