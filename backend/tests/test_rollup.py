@@ -148,3 +148,41 @@ def test_retention_job_on_week_pieces(db: psycopg.Connection, tmp_path: Path) ->
     assert days == 56  # the daily rows of dropped hours stay
     assert detail["prune_norm"]["files"] == 1
     assert [s.ts for s in archive.list_snapshots(root, "norm", 111, "auctions")] == [hours[-1]]
+
+
+def _processed(conn: psycopg.Connection, ts: datetime) -> None:
+    conn.execute(
+        "INSERT INTO snapshot (house_id, kind, ts, processed_at)"
+        " VALUES (111, 'commodities', %s, now())",
+        (ts,),
+    )
+
+
+def test_hourly_rollup_covers_days_recovered_from_the_archive(db: psycopg.Connection) -> None:
+    """P15: after an outage the poller's recovery processes archived snapshots of days
+    older than yesterday. The hourly job must roll those days up too, or `sku_day`
+    keeps a partial day (or none) that hourly retention later makes permanent."""
+    migrate(db)
+    for h in (5, 6, 7):  # the 14th, processed live
+        _processed(db, utc(14, h))
+        _hour(db, utc(14, h), 100, 10, 1)
+    assert rollup.run_rollup(db, now=utc(14, 8)) == 1
+    assert [(r[2], r[15]) for r in _days(db)] == [(date(2026, 12, 14), 3)]
+
+    # Processing stops; three days later recovery works through the archive.
+    for d, h in ((14, 12), (14, 13), (15, 9), (15, 10), (16, 9), (17, 9)):
+        _processed(db, utc(d, h))
+        _hour(db, utc(d, h), 300, 10, 2)
+    rollup.run_rollup(db, now=utc(17, 10))
+    got = {r[2]: (r[4], r[10], r[15]) for r in _days(db)}  # close_mkt, sold_qty, n_snapshots
+    assert got == {
+        date(2026, 12, 14): (300, 7, 5),
+        date(2026, 12, 15): (300, 4, 2),
+        date(2026, 12, 16): (300, 2, 1),
+        date(2026, 12, 17): (300, 2, 1),
+    }
+
+    # The next hourly run is back to yesterday and today: nothing older was processed.
+    db.execute("DELETE FROM sku_day WHERE day = %s", (date(2026, 12, 14),))
+    rollup.run_rollup(db, now=utc(17, 11))
+    assert date(2026, 12, 14) not in {r[2] for r in _days(db)}

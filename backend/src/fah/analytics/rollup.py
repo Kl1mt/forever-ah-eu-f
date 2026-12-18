@@ -117,9 +117,20 @@ def rollup_range(
 
 
 def rollup_recent(conn: psycopg.Connection, now: datetime | None = None) -> int:
-    """The hourly job: yesterday and today (realm time)."""
+    """The hourly job: yesterday and today (realm time), and any older day that had a
+    snapshot processed since the last successful run. After an outage the poller's
+    recovery works through archived snapshots of earlier days; without this their
+    `sku_day` rows would stay partial or missing (P15)."""
     today = realm_day(now or datetime.now(UTC))
-    return rollup_range(conn, today - timedelta(days=1), today)
+    first = today - timedelta(days=1)
+    row = conn.execute(
+        "SELECT min(ts) FROM snapshot WHERE processed_at >= coalesce("
+        "(SELECT max(started_at) FROM job_run WHERE job = 'rollup' AND status = 'ok'),"
+        " '-infinity')"
+    ).fetchone()
+    if row is not None and row[0] is not None:
+        first = min(first, realm_day(row[0]))
+    return rollup_range(conn, first, today)
 
 
 def rollup_due(conn: psycopg.Connection, now: datetime) -> bool:
