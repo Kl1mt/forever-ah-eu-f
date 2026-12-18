@@ -483,17 +483,22 @@ def restore(
     url = settings.database_url.get()
     admin_url = conninfo.make_conninfo(url, dbname="postgres")
     target_url = conninfo.make_conninfo(url, dbname=into)
+    pg_restore = _tool("pg_restore")
     with psycopg.connect(admin_url, autocommit=True) as admin:
         exists = admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (into,)).fetchone()
         if exists and not replace:
             raise BackupError(f"database {into} exists (use --replace to drop it first)")
+        # Before anything is dropped the dump is read to its end, as a script written
+        # nowhere. `--list` would read the table of contents only: a dump cut short
+        # in its data passes that and fails after the target is gone (P15).
+        _run([pg_restore, f"--file={os.devnull}", str(dump)], pg_env(target_url))
         if exists:
             admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(into)))
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(into)))
     started = datetime.now(UTC)
     _run(
         [
-            _tool("pg_restore"),
+            pg_restore,
             "--no-owner",
             "--no-privileges",
             "--exit-on-error",

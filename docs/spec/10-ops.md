@@ -158,7 +158,10 @@ maintenance; retried an hour after a failure, never every cycle):
 - The book is not backed up (the next snapshot rebuilds it), nor `data/state` (lost
   state costs one transition its flows), `data/icons` and the residual cache (refetched
   and recomputed). The raw archive is optional off-site (about 70 MB a day).
-- `fah restore DUMP|latest --into NAME [--replace] [--migrate] [--drop-after]` creates
+- `fah restore DUMP|latest --into NAME [--replace] [--migrate] [--drop-after]` first
+  reads the whole dump (`pg_restore --file=/dev/null`; P15: a dump that is missing or cut
+  short is refused before `--replace` drops anything; `--list` would read only the table
+  of contents), then creates
   the database, `pg_restore`s the dump, loads every daily file and the hourly files from
   the first day of the dump's oldest `sku_hour` partition on, and compares the counts
   with the side file (`restore OK` or `restore check FAILED`); `--migrate` then applies

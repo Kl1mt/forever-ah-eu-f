@@ -184,6 +184,42 @@ def test_a_backup_that_fails_after_the_dump_leaves_the_last_good_one_as_latest(
     assert rows == [("failed",), ("ok",)]
 
 
+# ---------------------------------------------------------------- C-9
+
+
+@pytest.mark.db
+def test_restore_reads_the_whole_dump_before_it_drops_the_target(
+    db: psycopg.Connection, db_url: str, tmp_path: Path
+) -> None:
+    """`--replace` dropped the target first: a dump cut short left an empty database."""
+    migrate(db)
+    seed(db, datetime(2031, 2, 16, 3, 3, tzinfo=UTC), 30, [SkuSpec(1, 60, 1000.0)])
+    settings = Settings(database_url=Secret(db_url), data_dir=tmp_path)
+    backup.run_backup(db, settings, datetime(2031, 2, 16, 4, 0, tzinfo=UTC))
+    dump = backup.latest_dump(settings)
+    scratch = _scratch(db_url)
+    scratch_url = conninfo.make_conninfo(db_url, dbname=scratch)
+    try:
+        assert backup.restore(settings, dump, scratch, replace=True)["ok"]
+        with psycopg.connect(scratch_url, autocommit=True) as other:
+            other.execute("CREATE TABLE still_here (x INT)")
+        # Cut in the data behind the table of contents: `pg_restore --list` still reads it.
+        dump.write_bytes(dump.read_bytes()[:-100])
+        with pytest.raises(backup.BackupError, match="pg_restore exited"):
+            backup.restore(settings, dump, scratch, replace=True)
+        with psycopg.connect(scratch_url) as other:
+            assert _one(other, "SELECT to_regclass('still_here')") == "still_here"
+            assert _one(other, "SELECT count(*) FROM snapshot") == 30
+        # a dump that is not there creates nothing either
+        with pytest.raises(backup.BackupError, match="pg_restore exited"):
+            backup.restore(settings, tmp_path / "none.dump", f"{scratch}_2")
+        made = db.execute("SELECT 1 FROM pg_database WHERE datname = %s", (f"{scratch}_2",))
+        assert made.fetchone() is None
+    finally:
+        backup.drop_database(settings, scratch)
+        backup.drop_database(settings, f"{scratch}_2")
+
+
 def _run_restore_sh(tmp_path: Path, restore_exit: int) -> tuple[int, str, list[str]]:
     """Run `deploy/restore.sh live` in a copy of the layout with a stand-in `docker`
     that logs its arguments and exits `restore_exit` for `docker compose ... run`."""
