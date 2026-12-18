@@ -33,6 +33,8 @@ _SUM_KEYS = (
     "partial_fills",
     "partial_fill_qty",
     "d2_violations",
+    "same_price_fills",
+    "newest_first_violations",
 )
 _COUNTERS = ("qty_increase", "bounds_reset", "price_changed", "sku_changed", "n_new", "n_vanished")
 
@@ -96,6 +98,11 @@ def _stream_report(
             "partial_fills": sums["partial_fills"],
             "violations": sums["d2_violations"],
             "violation_share": _share(sums["d2_violations"], sums["partial_fills"]),
+            "same_price_fills": sums["same_price_fills"],
+            "newest_first_violations": sums["newest_first_violations"],
+            "newest_first_violation_share": _share(
+                sums["newest_first_violations"], sums["same_price_fills"]
+            ),
         },
         "D4": {
             "transitions": len(gaps),

@@ -6,13 +6,14 @@ The review of everything built in P01 to P14 against the specs and `FACTS.md`
 | Session | Date | Areas | State |
 |---|---|---|---|
 | 1 | 2026-12-18 | A collection and metadata, B lifecycle and sales, C database | read; 5 defects fixed; open findings below |
-| 1, continued | 2026-12-18 | the fixes of A, B, C; B-9 and B-10 measured | B-1 coded; 32 more findings fixed, 3 in part; 2 answers needed (B-9, C-8) |
+| 1, continued | 2026-12-18 | the fixes of A, B, C; B-9 and B-10 measured | B-1 and B-9 coded; 32 more findings fixed, 3 in part; 1 answer needed (C-8) |
 | 2 | | D costs, E statistics, F strategies | not started |
 | 3 | | G ledger, H API, I frontend, J alerts, K tests, L operations | not started |
 
 ## Summary for the user (session 1, continued the same day)
 
-**Two answers are needed from you.**
+**One answer is still needed from you (C-8, point 2). B-9 is answered: yes
+(2026-12-18), and it is in the code.**
 
 1. **B-9: at the same price, the newest commodity listing sells first** (`FACTS.md` C4,
    measured in the game). The sales rule ignores it: when an older listing vanishes
@@ -23,9 +24,9 @@ The review of everything built in P01 to P14 against the specs and `FACTS.md`
    untouched, as the rule says). With the correction, units counted as sold fall by
    155,496 of 3,886,168 (4.0%; 0.7% of the gold value), and 616,579 units move from
    "ambiguous" to "expired". Only commodities change; 833 listings go from sold to
-   cancelled. The code, three tests and the spec text are ready in
-   `docs/plan/p15-b9.patch` and pass together with every other test. **Yes or no?**
-   I recommend yes. Answer before the replay, so that one replay covers both rules.
+   cancelled. **You said yes; the rule, three tests and the spec text are in.** A replay
+   of the sample with the final code gives exactly these figures, so one replay on the
+   VPS covers B-1 and B-9.
 2. **C-8: how long to keep the job log, the diagnostics and the alert history.** They
    are kept for ever today (about 350 MB a year, and two pages get slower with them).
    No job of the tool reads more than 14 days back. **Proposal: 90 days**, always
@@ -65,7 +66,7 @@ The review of everything built in P01 to P14 against the specs and `FACTS.md`
   have at the next export), and specs 01, 02, 03, 04, 07, 09 and 10 are corrected
   where they said something else than the code does.
 
-Tests: 573 → 661, `ruff` and `mypy` clean; frontend lint, types, tests and build pass.
+Tests: 573 → 664, `ruff` and `mypy` clean; frontend lint, types, tests and build pass.
 
 **Looked at, not fixed.**
 - **C-6** (retention drops hourly data when a day has *any* daily row, not a complete
@@ -83,7 +84,7 @@ Tests: 573 → 661, `ruff` and `mypy` clean; frontend lint, types, tests and bui
   The sample's smallest hour-to-hour ratio is 0.947; the check file measures the VPS.
 - About a dozen smaller ones, each with a proposal in the tables below, for session 3.
 
-**What you run on the VPS, after your answer to B-9** (the commands are in `STATUS.md`,
+**What you run on the VPS, after merging the pull request** (the commands are in `STATUS.md`,
 hand-off note of this session): deploy, `fah replay --all` (about 5 minutes for the
 three days held), then `scripts/p15-checks.sql`, and paste its output into the next
 session. The archive is kept 30 days now, so the replay has time until about 2027-01-13.
@@ -294,7 +295,7 @@ tests. Measurements on the dev dataset (72 snapshots, 12 hours, six streams).
 | B-6 | test gap | spec 04 s4 | No test pins the direction of the `EPS` rule or the two `expirable` examples: with the rule flipped, all 54 tests of lifecycle, replay, pipeline, sales rates, rollup, dev data and drills pass. "Every example is a unit test" is not met here. | T | **fixed** for `expirable`: five example cases and two end-to-end cases (a 2-hour and an 8-hour auction sold at their earliest end) fail with the old rule. The other mutations listed under "Test gaps" stay for area K |
 | B-7 | data | `analytics/rollup.py` `rollup_recent` | The hourly rollup covered yesterday and today only. After an outage the poller's recovery processes archived snapshots of earlier days; their `sku_day` rows stayed partial or missing (reproduced: Monday 11 sold in `sku_day`, 61 in `sku_hour`), and the retention guard only asks that a row exists. | T | fixed: also every day that had a snapshot processed since the hourly job's own last successful run (not before its first; a `fah rollup` by hand does not count). Cost: after a replay the next hourly run rolls the replayed days up once more |
 | B-8 | data | spec 04 s7; `pipeline/replay.py` | A replay rewrites its first snapshot as a "first" one: flows NULL, `flows_done` false, its sold-out rows deleted. For `--all` on a complete archive that is the true first snapshot. For any `--from` range, and for `--all` once the archive has been pruned, it blanks one transition of live flows per stream, again at each later replay (reproduced: hour 00:03 sold 10 → NULL, a sold-out row deleted, `sku_day` sold 12 → 2). The spec says so ("the next one starts fresh"). | R | **fixed** (T): a replay reads the 30 hours before its range only to seed the state and rewrites a snapshot only when it has a state before it, or is the stream's first ever; three tests (a range equals live, the first files gone, a file missing in the middle); spec 04 s7 |
-| B-9 | numbers (rule) | spec 04 s4 rule c; `FACTS.md` C4 (measured) | At equal price the most recently posted commodity listing sells first. A vanished listing at the same price as an untouched, more recently posted survivor cannot have sold, yet with tolerance 0 and `<=` it is `sold_likely` (two listings at 100, one vanishes, the newer keeps its 10 units: 10 sold). `first_seen_ts` is in the state. | R | **decision.** Measured, see "B-9 and B-10, measured". Code, tests and spec text ready as `docs/plan/p15-b9.patch` |
+| B-9 | numbers (rule) | spec 04 s4 rule c; `FACTS.md` C4 (measured) | At equal price the most recently posted commodity listing sells first. A vanished listing at the same price as an untouched, more recently posted survivor cannot have sold, yet with tolerance 0 and `<=` it is `sold_likely` (two listings at 100, one vanishes, the newer keeps its 10 units: 10 sold). `first_seen_ts` is in the state. | R | **fixed** (T), agreed by the user 2026-12-18: a vanished commodity listing is not a plausible sale while a listing of the sku at its price that was first seen later is still there; spec 04 s4 rule c with a worked example; D2 counts `same_price_fills` and `newest_first_violations`. Measured, see "B-9 and B-10, measured"; `fah replay --all` on the dev database gives exactly those figures |
 | B-10 | numbers (rule) | spec 04 s4 rule b | The market price that guards against overpriced "sales" is taken from the previous book, which contains the vanished listing itself. For a lone listing it is its own price, so the guard cannot fire: one listing at 999,999 g cancelled while `VERY_LONG` is booked as 1 sold for 9,999,990,000 copper. Spec s8 names only "a seller who cancels the cheapest listing". Random-suffix gear is often a lone listing. | R | measured, see "B-9 and B-10, measured". The rule is session 2's, with the VPS figures of `scripts/p15-checks.sql` (queries 5 and 6) |
 | B-11 | data (if it ever happens) | `lifecycle.py:281-282`, `normalize.py:219` | A duplicated auction id in a snapshot (counted by the normalizer, rows kept) doubles its state rows at every transition: 8,193 rows and 8,192 units "sold" after 12 hours for a 1-unit fill. `FACTS.md`: ids are unique (measured; 0 in the sample). | R | **fixed** (T): the normalizer raises `schema_drift`; `transition` itself raises on a repeated id (a replay of an old file). VPS check: query 1 of `scripts/p15-checks.sql` |
 | B-12 | robustness (unreal input) | `lifecycle.py:366-377` | Flow sums run on `Int32` and are cast afterwards: three vanished auctions of 10⁹ units wrap `sold_qty` negative. Needs over 2.1 billion units of one sku in one hour. | R | **fixed** (T) |
@@ -428,8 +429,11 @@ value). Listings that change class: 833 from sold to cancelled, 1,790 from ambig
 expired; all commodities. The large move from ambiguous to expired is the useful part:
 those listings could have run out, and the rule now knows they were not bought.
 
-The patch also adds two counters to the daily D2 diagnostic (`same_price_fills`,
-`newest_first_violations`), so the game rule stays under watch on live data.
+**Agreed by the user on 2026-12-18 and coded.** The change also adds two counters to
+the daily D2 diagnostic (`same_price_fills`, `newest_first_violations`), so the game
+rule stays under watch on live data. A replay of the dev database with the final code:
+sold 3,730,672, ambiguous 583,922, cancelled 1,580,452, expired 3,204,703, sold value
+19,676,500,468 copper, the figures of the table.
 
 **B-10, a lone listing.** The price guard compares a vanished listing with the market
 price of the book before, and for the only listing of an item that is its own price.

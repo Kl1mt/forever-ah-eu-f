@@ -102,6 +102,8 @@ survivors of the sku (NULL if none).
      b. `L.unit_price <= PRICE_GUARD * mkt_price` of the sku in `P`;
      c. no cheaper survivor: `s_min` is NULL, or `L.unit_price <= s_min * (1 + tol)` with
         `tol = 0` for commodities and `ITEM_TOL` for non-commodities. Compare in integers.
+        For commodities also: no survivor at `L.unit_price` that was first seen later
+        than `L` (equal `first_seen_ts` does not count: the order is unknown).
    - Class:
 
      | expirable | plausible_sale | class |
@@ -113,7 +115,12 @@ survivors of the sku (NULL if none).
 
 Rule c is the cheapest-first rule: buyers take the cheapest units of identical goods
 first (forced for commodities, rational for single items), so a listing cannot have sold
-while a cheaper identical one sat untouched for the whole interval.
+while a cheaper identical one sat untouched for the whole interval. Among commodity
+listings at one price the game sells the most recently posted first (FACTS, in-game
+check C4; on the 12-hour sample, of 2,196 partial fills with another listing at their
+price none left a newer one whole and 489 left an older one whole), so a listing cannot
+have sold while one posted after it still has units at its price. Added on 2026-12-18
+with the user's agreement (P15 review, finding B-9).
 
 Flows per sku for this transition:
 
@@ -143,6 +150,20 @@ Result: `sold_certain_qty` 8, `sold_qty` 18, `sold_value` 8x105 + 10x100 = 1,840
 (The market price 101 follows from spec 03 on the book 100x10, 104x3, 105x20, 110x5,
 120x7, 500x1; that is a test too.)
 
+### Worked example (equal prices, commodity)
+
+Two listings at 100 with 10 units each, neither expirable; in C one of them is gone and
+the other still has its 10 units.
+
+| Gone | Survivor | Class of the vanished listing |
+|---|---|---|
+| first seen 08:00 | first seen 10:00 | `cancelled` 10 (the newer one would have sold first) |
+| first seen 10:00 | first seen 08:00 | `sold_likely` 10 |
+| first seen 08:00 | first seen 08:00 | `sold_likely` 10 (order unknown) |
+| the first row, non-commodity | | `sold_likely` (a buyer picks the auction) |
+
+With the first row's vanished listing expirable, it is `expired`.
+
 ### Worked example (short auctions, snapshots on the hour)
 
 | Auction | Observations | Bounds | Gone at | Class |
@@ -168,7 +189,9 @@ P: H at 1,000, I at 1,040, J at 1,500, K at 1,080; none expirable. C: only I.
   classified `expired`, and the share of it within the two hours below an offered
   duration.
 - **D2** share of partial fills where a strictly cheaper survivor kept its full quantity
-  (expect under 1%).
+  (expect under 1%). Also, among the partial fills that had another survivor at their
+  price, the share where one first seen later kept its full quantity (expect none: it
+  checks the equal-price half of rule c; not part of the gate).
 - **D3** item ids present in both streams of a house (expect none).
 - **D4** snapshot gaps per stream; share of transitions with `gap > 75 min`.
 - Class shares per day and stream, and `qty_increase`, `bounds_reset`, `price_changed`,

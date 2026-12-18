@@ -4,6 +4,7 @@ examples as tests plus the edge cases of phase P04 task 3."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import polars as pl
 import pytest
@@ -214,6 +215,73 @@ def test_sale_at_the_earliest_end_is_counted(first_tl: str, end_lo: int, end_hi:
     assert late.flows is not None
     assert late.diagnostics["classes"]["ambiguous"] == 1
     assert late.flows["sold_qty"].to_list() == [0]
+
+
+def _equal_price(vanished_seen: int, survivor_seen: int, *, commodity: bool = True) -> Any:
+    """Two listings at 100: one first seen at `vanished_seen` is gone at 13:00, the other
+    (first seen at `survivor_seen`) keeps its 10 units."""
+    far = (at(20), at(21))
+    p = pl.concat(
+        [
+            state([(1, 1, 100, 10, "LONG", *far)], first_seen=at(vanished_seen)),
+            state([(2, 1, 100, 10, "LONG", *far)], first_seen=at(survivor_seen)),
+        ]
+    )
+    tr = transition(p, snap([(2, 1, 100, 10, "LONG")]), at(12), at(13), commodity=commodity)
+    assert tr.flows is not None
+    return tr.flows.row(0, named=True)
+
+
+def test_equal_price_worked_example() -> None:
+    """Spec 04 section 4, rule c for commodities: at equal price the most recently posted
+    listing sells first, so an older one that vanishes beside it was not bought."""
+    older = _equal_price(8, 10)  # the vanished listing was posted first
+    assert (older["sold_qty"], older["cancelled_qty"]) == (0, 10)
+    newer = _equal_price(10, 8)  # the vanished listing was the newer one
+    assert (newer["sold_qty"], newer["sold_value"], newer["cancelled_qty"]) == (10, 1000, 0)
+    unknown = _equal_price(8, 8)  # first seen together: the order is not known
+    assert unknown["sold_qty"] == 10
+    single_items = _equal_price(8, 10, commodity=False)  # buyers pick the auction
+    assert single_items["sold_qty"] == 10
+
+
+def test_equal_price_older_listing_that_could_expire_is_expired() -> None:
+    p = pl.concat(
+        [
+            state([(1, 1, 100, 10, "SHORT", at(12, 30), at(13, 5))], first_seen=at(8)),
+            state([(2, 1, 100, 10, "LONG", at(20), at(21))], first_seen=at(10)),
+        ]
+    )
+    tr = transition(p, snap([(2, 1, 100, 10, "LONG")]), at(12), at(13), commodity=True)
+    assert tr.diagnostics["classes"] == {
+        "sold_likely": 0, "cancelled": 0, "ambiguous": 0, "expired": 1
+    }  # fmt: skip
+
+
+def test_newest_first_diagnostic() -> None:
+    """Fills that had another survivor at their price, and those that contradict C4."""
+    far = (at(20), at(21))
+    p = pl.concat(
+        [
+            state([(1, 1, 100, 10, "LONG", *far), (4, 2, 100, 10, "LONG", *far)], at(8)),
+            state([(2, 1, 100, 10, "LONG", *far), (5, 2, 100, 10, "LONG", *far)], at(10)),
+            state([(3, 1, 105, 10, "LONG", *far)], at(11)),
+        ]
+    )
+    # sku 1: the newer listing is bought first; sku 2: the older one while the newer is whole
+    c = snap(
+        [
+            (1, 1, 100, 10, "LONG"),
+            (2, 1, 100, 4, "LONG"),
+            (3, 1, 105, 10, "LONG"),
+            (4, 2, 100, 7, "LONG"),
+            (5, 2, 100, 10, "LONG"),
+        ]
+    )
+    d = transition(p, c, at(12), at(13), commodity=True).diagnostics
+    assert (d["partial_fills"], d["same_price_fills"], d["newest_first_violations"]) == (2, 2, 1)
+    d = transition(p, c, at(12), at(13), commodity=False).diagnostics
+    assert (d["same_price_fills"], d["newest_first_violations"]) == (0, 0)
 
 
 def test_non_commodity_worked_example() -> None:

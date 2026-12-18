@@ -43,9 +43,9 @@ Updated by every session. Newest notes at the top of each section.
   tasks 10 to 12 (PR 45, branch `claude/ecstatic-ramanujan-kbuhvd`). The user's sign-off of the
   session 4 screenshots (`docs/plan/screens/P14/after/`) is the one open criterion
 - [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17). Session 1
-  (areas A to C) done 2026-12-18 and continued the same day: B-1 coded
-  (`PIPELINE_VERSION` 3), 32 more findings fixed. Open with the user: B-9 and C-8, then
-  the replay on the VPS. Sessions 2 (areas D to F) and 3 (G to L) are left; the Resume
+  (areas A to C) done 2026-12-18 and continued the same day: B-1 and B-9 coded
+  (`PIPELINE_VERSION` 3), 32 more findings fixed. Open with the user: C-8, and the
+  replay on the VPS. Sessions 2 (areas D to F) and 3 (G to L) are left; the Resume
   note is under "Hand-off notes"; report `docs/plan/review-P15.md`
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
@@ -135,9 +135,11 @@ Finished phases kept their numbers, P09B included.
   replay). `RAW_RETENTION_DAYS`: recommended back to 30 until P16 is done, command given;
   **confirmed as run by the user at the start of the continuation ("set to 30 days
   now")**. The three-day lifecycle gate was run and passed.
-- **Open with the user since the P15 continuation (2026-12-18):** B-9 (at equal price
-  the newest commodity listing sells first; yes or no, recommendation yes, numbers in
-  the report) and C-8 (keep `job_run`, `diagnostic`, `alert_event` for 90 days?).
+- **P15 continuation (2026-12-18): B-9 yes** ("Add B-9 rule"): at equal price the
+  newest commodity listing sells first, so a vanished listing is not counted as sold
+  while a later-posted one at its price is still there. Coded with B-1 under
+  `PIPELINE_VERSION` 3. **Still open:** C-8 (keep `job_run`, `diagnostic`,
+  `alert_event` for 90 days?).
 - **P13 retention (2026-12-17, session 2), option A of three:** `HOURLY_RETENTION_DAYS=70`
   (the weekly forecast recompute reads 68 days), `RAW_RETENTION_DAYS=14`, Docker build
   cache 1 GB. Projection under "Data collection". `sku_day` thinning or a bigger disk is
@@ -499,12 +501,12 @@ Each session adds a dated entry: what was built, what deviates from the specs an
 what the next session must know, open problems.
 
 - **2026-12-18, P15 session 1 continued (the fixes of areas A, B, C; B-9 and B-10
-  measured): B-1 coded, 32 more findings fixed, 3 in part; two answers needed from the
-  user (B-9, C-8), then the replay.** Branch `claude/wonderful-galileo-0fgimr`, PR 47. The
+  measured): B-1 and B-9 coded, 32 more findings fixed, 3 in part; one answer needed
+  from the user (C-8); the replay on the VPS is the user's next step.** Branch `claude/wonderful-galileo-0fgimr`, PR 47. The
   model was checked (Fable, also the three fixing subagents). Report:
   `docs/plan/review-P15.md` (a new plain-words summary at its top; the state of every
   finding in its tables; a new section "B-9 and B-10, measured"). No dependency added,
-  no migration. `PIPELINE_VERSION` is **3**. Backend 661 tests (573 before), `ruff` and
+  no migration. `PIPELINE_VERSION` is **3**. Backend 664 tests (573 before), `ruff` and
   `mypy` clean; frontend lint, types, tests and build pass.
   - **The user confirmed `RAW_RETENTION_DAYS=30` on the VPS.** Replay deadline about
     2027-01-13 (was 2026-12-29). "Data collection" has the line.
@@ -541,21 +543,21 @@ what the next session must know, open problems.
       hourly files older than the dump's oldest piece are skipped; `restore.sh live`
       always starts the services again and prints `restore FAILED` on a failure.
     - `fah export-dev` exports six named columns of `bonus_suffix` (no tooltip HTML).
-  - **B-9 waits for the user's yes or no.** The change (rule, two D2 counters, three
-    tests, spec 04 text with a worked example) is `docs/plan/p15-b9.patch`, made on top
-    of this branch; with it all 664 tests pass. **Yes:** `git apply
-    docs/plan/p15-b9.patch`, delete the patch file, add to the glossary entry
-    "Estimated sales" that for a commodity a listing does not count as sold while a
-    newer one at the same price is left whole, run the checks, then the replay. **No:**
-    delete the patch file and say so in the report. The replay should run once, after
-    this answer; if it ran before, a yes needs a second `fah replay --all`.
+  - **B-9: the user said yes in this session and it is in the code** (spec 04
+    section 4 rule c with a worked example, three tests, the D2 counters
+    `same_price_fills` and `newest_first_violations`, the glossary entry "Estimated
+    sales", the what's-new entry). It shares `PIPELINE_VERSION` 3 with B-1, because no
+    snapshot was ever stamped 3 before it: one `fah replay --all` covers both. Checked
+    on the dev database with the final code: sold 3,730,672, ambiguous 583,922,
+    cancelled 1,580,452, expired 3,204,703 units, the measured figures. After the
+    replay, `fah diagnostics` should show `newest_first_violations` at or near 0 of
+    `same_price_fills`; a clear share would contradict `FACTS.md` C4 (stop and ask).
   - **C-8 waits for a figure.** Proposal 90 days for `job_run`, `diagnostic` and
     `alert_event`, keeping the two newest finished runs per job and the newest
     diagnostic per (name, house); it needs a migration (with the index
     `alert_event (rule_id, fired_at DESC) WHERE rule_id IS NOT NULL`) and a line in
     spec 02 section 7.
-  - **For the user on the VPS, after the pull request is merged and B-9 is answered,
-    in this order:**
+  - **For the user on the VPS, after the pull request is merged, in this order:**
     1. `cd /opt/fah && git pull && docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.public.yml up -d --build`
     2. `docker compose -f deploy/docker-compose.yml exec worker fah replay --all`
        (about 0.6 s per snapshot: 5 to 10 minutes for the days held; the collector
@@ -568,7 +570,7 @@ what the next session must know, open problems.
     If the worker was ever down for more than a day since 2026-12-15, also once:
     `docker compose -f deploy/docker-compose.yml exec worker fah rollup --from 2026-12-15`.
   - **Resume (start the next session with "Continue phase P15").** Left, in this order:
-    1. The user's answers to B-9 and C-8 (above), if not yet given or not yet applied.
+    1. The user's answer to C-8 (above), if not yet given.
     2. Read the pasted output of `scripts/p15-checks.sql`. Query 1 must return no row.
        A row of query 2 is an item stored with the crafted item's sell price before
        the fix: `UPDATE item SET fetched_at = now() - interval '31 days' WHERE item_id
@@ -2173,7 +2175,9 @@ what the next session must know, open problems.
   Spec 03 section 6 and spec 10: guarded worker steps, backup naming, what restore
   loads and skips, the 10 s lock wait of a retention drop. Not done as planned: C-6
   (the session-1 proposal was wrong, corrected design in the report), C-8 (waits for a
-  figure), B-9 (waits for the user; ready as a patch).
+  figure). Spec 04 section 4 rule c also gained the equal-price clause for commodities
+  (B-9, agreed by the user): no later-posted listing of the sku at the same price is
+  left with units.
 - P15 (session 1): a snapshot whose rows all lose their price is schema drift (spec 01
   section 4 named only an empty list); the hourly rollup also recomputes older days that
   had a snapshot processed since its own last successful run, and hourly retention drops

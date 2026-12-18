@@ -9,6 +9,10 @@ Changes you can see, newest first.
   expired". A 2-hour auction that sold out was never counted, and longer ones lost an hour.
   Such a listing now counts as a likely sale. On a sample of real data the units counted
   as sold rose by about half.
+- The other way round for stackable goods: when several listings have the same price,
+  the game sells the newest first. A listing that disappears while a newer one at its
+  price is untouched was cancelled or ran out, and no longer counts as sold (4% fewer
+  units on the same sample, and far fewer "ambiguous" ones).
 - Sold per day, gold per day, sell-through, tiers and everything built on them
   (expected profit, days to sell, scores) move with it once the stored history has been
   recomputed. Expect more items in tiers A to C and somewhat different plans.
