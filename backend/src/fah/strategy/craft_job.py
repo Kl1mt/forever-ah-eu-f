@@ -538,6 +538,7 @@ def run_crafting(conn: psycopg.Connection, house_id: int, *, force: bool = False
     if not force and not craft_due(conn, house_id):
         return
     if conn.execute("SELECT 1 FROM recipe WHERE status = 'ok' LIMIT 1").fetchone() is None:
+        cleanup(conn, house_id, [])  # nothing to calculate: the last run's advice ends
         return
     with job(conn, "crafting") as jr:
         jr.detail = {"house": house_id}

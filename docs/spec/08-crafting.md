@@ -4,7 +4,10 @@
 
 Source: Blizzard `static-forever` (spec 01). Walk `profession/index`, each profession,
 each of its skill tiers, each category's recipe list, then `recipe/{id}`. About 2,500
-calls at 10 per second; run at first deploy and weekly. Store the raw JSON.
+calls at 10 per second; run at first deploy and weekly. Store the raw JSON. A profession
+or skill tier that is listed but not found (404) fails the load: nothing is stored, the
+recipes of the last load stay and the job is tried again at the next daily slot. A recipe
+that is listed but not found is skipped.
 
 For each recipe:
 
@@ -248,6 +251,8 @@ user's profile. Saving characters, sourcing switches or the home house recalcula
 user's owner at once; the next full run of the house drops rows of owners no longer
 calculated there. A house that is no enabled user's home house any more has no next full
 run: the worker's next cycle drops its `craft_calc` rows and ends its craft opportunities.
+With no calculable recipe (none loaded yet, or a refresh left none) the worker calculates
+nothing and ends the house's craft opportunities.
 `max_buy_price` of a craft opportunity is the highest limit price of
 its shopping list; `details` carries the shopping list. Confidence as in spec 07 section 3 using the
 product's statistics, times 0.9 for each reagent sourced from the auction house whose

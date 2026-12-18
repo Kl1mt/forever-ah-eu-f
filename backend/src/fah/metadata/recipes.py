@@ -199,7 +199,8 @@ def is_test_profession(name: str) -> bool:
 
 def walk(fetch: Fetch) -> Iterable[tuple[int, str, str | None, str | None, int]]:
     """`(profession_id, profession name, tier, category, recipe_id)` for every listed
-    recipe, test professions skipped."""
+    recipe, test professions skipped. A profession or skill tier that is listed but not
+    found is an error: read as "no recipes", it would empty the tables (P15, F-3)."""
     idx = fetch("/data/wow/profession/index")
     if not idx:
         raise RecipeLoadError("profession index not found")
@@ -207,9 +208,15 @@ def walk(fetch: Fetch) -> Iterable[tuple[int, str, str | None, str | None, int]]
         pname, _ = _name(p.get("name"))
         if not pname or is_test_profession(pname):
             continue
-        prof = fetch(f"/data/wow/profession/{p['id']}") or {}
+        prof = fetch(f"/data/wow/profession/{p['id']}")
+        if not prof:
+            raise RecipeLoadError(f"profession {p['id']} is listed but not found")
         for t in prof.get("skill_tiers") or []:
-            tier = fetch(f"/data/wow/profession/{p['id']}/skill-tier/{t['id']}") or {}
+            tier = fetch(f"/data/wow/profession/{p['id']}/skill-tier/{t['id']}")
+            if not tier:
+                raise RecipeLoadError(
+                    f"skill tier {t['id']} of profession {p['id']} is listed but not found"
+                )
             tname, _ = _name(tier.get("name") or t.get("name"))
             for c in tier.get("categories") or []:
                 cname, _ = _name(c.get("name"))

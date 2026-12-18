@@ -6,17 +6,22 @@ docs/plan/review-P15.md)."""
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from fah import worker
+from fah.db.jobs import job
+from fah.db.migrate import migrate
+from fah.metadata import recipes as rl
 from fah.strategy import craft_job, generate
 from fah.strategy.generate import home_houses as real_home_houses
 from tests.craft_seed import RECIPE, seed_example
 from tests.test_api_crafting import _get, ctx  # noqa: F401 - fixture
 from tests.test_craft_job import setting
+from tests.test_recipes_load import fake_api
 from tests.test_review_p15_collector import cycle, url  # noqa: F401 - fixtures
 
 NOW = datetime.now(UTC).replace(microsecond=0)
@@ -79,3 +84,48 @@ def test_rows_of_a_house_nobody_calls_home_are_dropped(
         assert generate.home_houses(conn) == [114]
         assert w.run(once=True) == 0  # the worker's next cycle
         assert craft_rows(conn, 111) == (0, 0)
+
+
+# ---------------------------------------------------------------- F-3
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    "missing", ["/data/wow/profession/164", "/data/wow/profession/164/skill-tier/2938"]
+)
+def test_a_listed_document_that_is_missing_stops_the_refresh(
+    db: psycopg.Connection, tmp_path: Path, missing: str
+) -> None:
+    """F-3: a 404 on a profession or skill-tier document that the API lists was read as
+    "no tiers": the refresh replaced every recipe by nothing, dropped the craft results
+    and ended `ok`, so the next try was a week later."""
+    migrate(db)
+    ov = tmp_path / "o.yaml"
+    ov.write_text("recipes: {}\n")
+    api = fake_api()
+    n = rl.load(db, api.get, ov)["recipes"]
+    db.execute(
+        "INSERT INTO craft_calc (user_id, house_id, recipe_id, computed_at, complete)"
+        " VALUES (0, 111, 1631, now(), true)"
+    )
+    del api[missing]  # the API answers 404
+    with pytest.raises(rl.RecipeLoadError, match="listed but not found"), job(db, "recipes") as jr:
+        jr.detail = rl.load(db, api.get, ov)
+    # the recipes of the last good load and their results stay
+    assert n > 0 and db.execute("SELECT count(*) FROM recipe").fetchone() == (n,)
+    assert db.execute("SELECT count(*) FROM craft_calc").fetchone() == (1,)
+    assert rl.recipes_due(db)  # a failed run: tried again at the next daily slot
+
+
+@pytest.mark.db
+def test_craft_opportunities_end_when_no_recipe_is_left(ctx: Ctx) -> None:
+    """F-3 (follow-on): with no calculable recipe left after a refresh, the worker's
+    crafting step returned before the run, so the craft opportunities of the last run
+    stayed active."""
+    c, conn = ctx
+    assert len(_get(c, "/api/opportunities?strategy=craft")["rows"]) == 1
+    rl.store(conn, {}, [])  # a refresh that found no recipe
+    assert craft_rows(conn, 111) == (0, 1)
+    craft_job.run_crafting(conn, 111, force=True)  # the worker, at the next snapshot
+    assert craft_rows(conn, 111) == (0, 0)
+    assert _get(c, "/api/opportunities?strategy=craft")["rows"] == []
