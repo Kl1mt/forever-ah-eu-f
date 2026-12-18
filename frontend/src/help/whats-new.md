@@ -2,6 +2,18 @@
 
 Changes you can see, newest first.
 
+## 2026-12-18 · New look: Dashboard, Item, Market and Flips
+
+- The Dashboard is now "Today's plan": what the plan should earn and what it costs at the
+  top, then each thing to buy, craft and sell as one row you can tick off. Ticking opens
+  the trade form already filled in.
+- The Item page opens with the price chart. It marks fair value, the plan's buy limit and
+  list price, your average cost and your own buys and sales.
+- Market and Flips show each item's price over the last 7 days as a small line.
+- Saved views on Market and Flips: keep a set of filters and columns under a name.
+- The search box on the Market and Item pages is gone; the search at the top does the same.
+- No number or recommendation changed. The remaining pages and the phone layout follow.
+
 ## 2026-12-18 · New look, first part
 
 - A new design: darker, calmer, with its own typeface. The pages are being redone one by

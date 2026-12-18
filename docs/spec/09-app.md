@@ -105,7 +105,7 @@ Endpoints (each phase adds its own; names are fixed here):
 |---|---|---|
 | P05 | `GET /api/health` | collector status, latest snapshot per stream, database ok |
 | P05 | `GET /api/houses` | houses with latest snapshot time |
-| P05 | `GET/PUT /api/settings` | all settings, defaults and options; PUT takes a partial object, validates every key and writes all or nothing (422 on a bad value). P12: `options.profiles` gives each risk profile's `min_roi`, `tiers`, `max_position_pct`, `min_profit` as generation runs it (defaults plus the installation's overrides) |
+| P05 | `GET/PUT /api/settings` | all settings, defaults and options; PUT takes a partial object, validates every key and writes all or nothing (422 on a bad value). P12: `options.profiles` gives each risk profile's `min_roi`, `tiers`, `max_position_pct`, `min_profit` as generation runs it (defaults plus the installation's overrides). P14: the key `views` holds the saved views of Market and Flips, `{market: [...], flips: [...]}`, per page up to 12 of `{name, query, hidden}`: a name of 1 to 40 characters (unique per page, case ignored), the page's URL query (filters and sort, up to 400 characters, stored as text) and the ids of the hidden columns |
 | P05 | `POST /api/logout`, `GET /api/session` | clear the cookie; `{"authenticated": true, "user": {user_id, username, is_admin}}` for the frontend's session check (P09B adds `user`) |
 | P09B | `POST /api/password` | body `{"current", "new"}`: 403 on a wrong current password, 422 under 12 characters; ends the user's other sessions and sets a new cookie |
 | P09B | `GET/POST /api/admin/users`, `PATCH /api/admin/users/{id}`, `GET /api/admin/users/{id}` | admin only. List (user fields, `budget`, `risk_profile`, `home_house`, number of `characters`; never the hash); create `{"username", "password", "is_admin"?}` (201, 409 when taken); change any of `disabled`, `is_admin`, `password` (422 for the admin's own disable or demotion and for the last enabled admin); one user's `settings`, `professions`, `options` and today's `plan`, read-only |
@@ -114,6 +114,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P06 | `GET /api/items/search?q=&house=&limit=` | items by name (substring or trigram) or id, at most 50; each with the sku to open |
 | P06 | `GET /api/market?house=&class=&subclass=&quality=&q=&kind=&min_sold=&watch=` (P07: `&max_z=&tier=&cycle=`) | market table rows: item, min, market price, quantity, change 24 h and 7 d, sold per day, days of supply; P07 adds `fv`, `fv_cons`, `vol`, `z`, `tier`, `regime`, `slope_7d`, `seas_kind`, `seas_amp`, `seas_consistency`, `tradable`, `insufficient` |
 | P06 | `GET /api/market/classes?house=` | item classes and subclasses listed on the house (filter options) |
+| P14 | `GET /api/sparks?skus=1,2,3&house=` | the 7-day price line of the rows on screen, one request per house: `{house_id, days: 7, bucket_hours: 4, from, to, series: {"<sku_id>": [[bucket, copper], ...]}, snapshot_ts}`. Reads `sku_hour` over the 7 days ending at the house's newest snapshot; a bucket (0 to 41, the newest hour in 41) is 4 hours and its value the rounded mean of the hours' `mkt_price`; hours without a price are left out, a sku without any has no entry. Up to 200 skus; 400 on a bad, empty or longer list or an unknown house |
 | P06 | `GET /api/sku/{id}?house=` | metadata, latest metrics (or last seen), statistics for 7 and 30 days, variants of the item, watched |
 | P06 | `GET /api/sku/{id}/history?house=&from=&to=&res=auto\|hour\|day` | series: min, market, median, quantity, sold, expired, cancelled (hour: also ambiguous, new) |
 | P06 | `GET /api/sku/{id}/book?house=&limit=&offset=&order=` | price levels with cumulative quantity and cost |
@@ -156,10 +157,10 @@ sales-derived number, "not enough history" placeholder.
 | Page | Phase | Content |
 |---|---|---|
 | Login | P05 | password form; from P09B username and password |
-| Dashboard | P05, grows | data health, snapshot age and next expected snapshot; from P08 the daily plan (buy, craft, sell lists with totals); from P10 profit and net worth; from P11 recent alerts |
-| Market | P06 | filterable, sortable table of all skus on the chosen house |
-| Item | P06, grows | header (prices, fair value, z, tier, regime); price chart (market price, lowest price, fair value band; sold and listed quantity as bars; range 24 h, 7 d, 30 d, all); order book depth chart and table; the three houses side by side; from P07 the hour-by-weekday heat map with best buy and sell windows and the forecast fan; from P08 current opportunities for the item; from P09 "used in" and "made by"; from P10 my position and trades |
-| Flips | P08 | opportunities table by strategy with filters; a row expands to the plan: buy up to N at or below X, list at Y for duration D, expected and conservative profit, reasons, flags; button "I bought this" opens the trade form prefilled |
+| Dashboard | P05, grows | from P14 "Today's plan": the hero (date, home house, snapshot ages; expected profit, capital used against the budget, conservative profit, actions still to do), then the buy, craft and sell lists as action rows (tick box, icon, name and the limit-order sentence, 7-day line, cost or held, profit, confidence; a click opens the full plan; ticking opens the prefilled trade form and the tick is set when it is saved; ticks last the realm day and live in the browser), one "Copy shopping list" for buys and crafts; then profit (today, 7 and 30 days, net worth with its line) and recent alerts; a system strip (collector, streams fresh, and for admins disk, failed jobs and item coverage) that opens to the per-stream list. The "getting started" card shows until it is dismissed, the data-readiness card while a milestone is still ahead |
+| Market | P06 | filterable, sortable table of all skus on the chosen house; from P14 a 7-day price line per row (`/api/sparks`, one request for the page) and saved views (the views menu saves, applies and deletes named sets of filters, sort and hidden columns). The page has no search box of its own: the top bar's search finds items |
+| Item | P06, grows | header (prices, fair value, z, tier, regime); price chart (market price, lowest price, fair value band; sold and listed quantity as bars; range 24 h, 7 d, 30 d, all); order book depth chart and table; the three houses side by side; from P07 the hour-by-weekday heat map with best buy and sell windows and the forecast fan; from P08 current opportunities for the item; from P09 "used in" and "made by"; from P10 my position and trades. P14 order: header (icon, name, house, Watch, Alert me, the market price as the display number, chips for the 24 h and 7 d change, tier, z and regime, the facts lowest, fair value, conservative, sold per day, listed, supply, vendor price); the price chart (section 2a); a section bar; the plan cards; weekly pattern and forecast; order book and the three houses; statistics (with median price, hourly volatility and covered days); my position with the trades in the item; crafting |
+| Flips | P08 | opportunities table by strategy with filters; a row expands to the plan: buy up to N at or below X, list at Y for duration D, expected and conservative profit, reasons, flags; button "I bought this" opens the trade form prefilled; from P14 the best-scored plan under the filters said in full above the table, a 7-day line per row (the price where the plan sells) and saved views as on Market; Return and Score start hidden (both are in the row's plan) |
 | Crafting | P09 | recipe table and recipe detail (spec 08 section 5) |
 | Inventory | P10 | positions with sell advice, trade ledger, profit and loss by day, item and strategy, net worth chart |
 | Alerts | P11 | rules, history, channel test button |
@@ -355,8 +356,10 @@ Direction "modern fintech", chosen by the user on 2026-12-18 from three mockups
 (`docs/plan/design/`; the reference is `fintech/`). Dark only. The rules here are the
 target of P14; sessions 2 to 4 build them and correct this section where the build differs.
 Built by session 2 (the foundation): tokens, type, the shared components, the shell, the
-chart theme and the motion helpers. The page layouts (hero, action rows, the Item price
-chart's marks, card lists and filter sheets on phones) are sessions 3 and 4.
+chart theme and the motion helpers. Built by session 3: the Dashboard, the Item page with
+the price chart's marks, the 7-day lines and saved views of Market and Flips. Left for
+session 4: the other pages, and on phones the card lists and filter sheets (tables still
+scroll inside their card there).
 
 **Principles.** One hero per page (Dashboard: today's plan; Item: the price chart; Flips:
 the opportunity). Surfaces are separated by tone and spacing, not borders. Explanations
@@ -447,7 +450,9 @@ plot with a shared time axis, never over the price. Crosshair with a tooltip (ti
 distance to fair value, sold est., listed); drag or wheel zoom; range tabs 24 h, 7 d,
 30 d, All. Heat map: `buy` to `sell` diverging by opacity, 4 px rounded cells, the windows
 outlined. Small 7-day lines in rows are `neg` when the price ends below its start and the
-accent otherwise, with a soft area and an end dot. Charts draw in once (about 0.9 s line,
+accent otherwise, with a soft area and an end dot; each line has its own scale, the box
+stands for the whole week, and a row with under a day of prices shows a dash instead of a
+sliver. Charts draw in once (about 0.9 s line,
 then the area fades in).
 
 **Motion.** 150 to 300 ms, CSS and the browser's view transitions: hover and focus 150 ms;

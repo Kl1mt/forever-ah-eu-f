@@ -19,7 +19,7 @@ from fah.analytics import seasonality, stats
 from fah.api import auth, timing
 from fah.api.common import JSON, ApiError, parse_json
 from fah.api.routes import Conn, admin, private, user_id
-from fah.api.usersettings import MAX_BRIEFINGS
+from fah.api.usersettings import MAX_BRIEFINGS, MAX_VIEWS
 from fah.pipeline.lifecycle import DEFAULT_PARAMS
 from fah.strategy import advisor, allocator, crafting, fees, planner
 from fah.strategy.generate import SALES_WINDOW_DAYS
@@ -89,6 +89,7 @@ def code_values() -> dict[str, str]:
         "undercut": gold_words(d.undercut),
         "class_share": pct(allocator.CLASS_SHARE),
         "sales_window_days": num(SALES_WINDOW_DAYS),
+        "max_views": num(MAX_VIEWS),  # saved views per page (Market, Flips)
         # confidence (spec 07 section 3)
         "history_full_days": num(planner.HISTORY_FULL_DAYS),
         "unknown_deposit": num(planner.UNKNOWN_DEPOSIT),

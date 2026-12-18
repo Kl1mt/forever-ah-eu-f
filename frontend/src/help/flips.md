@@ -19,10 +19,13 @@ Vendor flips work from the first snapshot.
 
 ## The table
 
-Filter by house, [confidence](/help/glossary#confidence) and item name. Each row shows the
-quantity, the price to buy at or below, the cost, the price to list at, the expected and
+The card above the table says the best-scored plan under your filters in full. Filter by
+house, [confidence](/help/glossary#confidence) and item name. Each row shows the item's
+price over the last 7 days on the house where the plan sells, the quantity, the price to buy at or below, the cost, the price to list at, the expected and
 the [conservative profit](/help/glossary#conservative-profit), the return, the days it
-should take to sell, the confidence and the [score](/help/glossary#score). Only the
+should take to sell, the confidence and the [score](/help/glossary#score); the return and
+the score start hidden, "Columns" shows them. "Views" saves your filters and columns under
+a name (see [saved views](/help/market#views)). Only the
 [tiers](/help/glossary#tier) your risk profile allows are listed. A banner warns when the
 house's data is {{app_fresh_minutes}} minutes old or more.
 

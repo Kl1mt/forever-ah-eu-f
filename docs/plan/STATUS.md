@@ -38,8 +38,9 @@ Updated by every session. Newest notes at the top of each section.
   Session 1 (branch `claude/sharp-turing-38f4ok`): tasks 1, 2, 3 and the lockout part
   of 6 done; see the Resume note in the hand-off
 - [ ] P14 Redesign (new 2026-12-17). Session 1: direction, tasks 1 and 2 (PR 41); session
-  2: foundation, tasks 3 to 6 (PR 42, branch `claude/p14-foundation`). Sessions 3 and 4 (pages,
-  tasks 7 to 12) are left; see the Resume note in the hand-off
+  2: foundation, tasks 3 to 6 (PR 42, branch `claude/p14-foundation`); session 3: pages,
+  tasks 7 to 9 (branch `claude/p14-pages`). Session 4 (tasks 10 to 12) is left; see the
+  Resume note in the hand-off
 - [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17)
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
@@ -464,6 +465,55 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-18, P14 session 3 (pages): tasks 7, 8 and 9 done.** Branch `claude/p14-pages`.
+  No dependency added, no formula or rounding changed. Backend changes are the two the
+  phase names: `GET /api/sparks` and the `views` setting (spec 09 section 1 has both).
+  - **Built.** Dashboard as "Today's plan" (`components/DailyPlan.tsx`, `pages/Dashboard.tsx`):
+    hero figures, action rows with tick boxes, profit, alerts, a system strip. Item page
+    (`pages/Item.tsx`, new `pages/ItemChart.tsx` with `historyOption(points, res, marks)`
+    and `PriceChart`): header, price chart with fair value, buy limit, list price, average
+    cost, own trades and the last price, a section bar, plan cards, the other cards
+    restyled. Market and Flips: `Sparkline` and `SparkCell` (`useSparks`, one request per
+    house for the rows on screen), `SavedViews` (`lib/views.ts`), the best plan above the
+    Flips table. `DataTable` takes `hidden` and `onHiddenChange` when the page keeps the
+    column visibility (saved views need it).
+  - **Things the next session must know.**
+    - Ticks on the Dashboard live in the browser (`localStorage` key `fah.done.v1`, per
+      user and realm day, `lib/done.ts`), not on the server: a tick is set when the trade
+      form it opened is saved. Nothing in the spec asked for server storage.
+    - A row's 7-day line shows a dash when its prices cover under a day of the week
+      (`tooThin` in `lib/spark.ts`); the dev dataset (two hours of data) therefore shows
+      dashes everywhere on Market. `seed_screens` and the seeds built on it show lines.
+    - `Chart` drew its first frame from the option of its first render: data that arrived
+      while echarts was still loading was lost until the next change. Fixed (the first
+      draw takes the newest option); it showed as missing own-trade marks.
+    - Table cells have 8 px side padding (was 10) so Market and Flips fit 1440 without
+      scrolling inside their card. With gold in the thousands a table can still scroll
+      inside its card; phones always do until task 11 turns tables into card lists.
+    - Both "what's new" entries of the redesign carry the date 2026-12-18, so a user who
+      opened the first one today gets no new dot for the second.
+    - Page checks changed for structure only: `flips.cjs`, `crafting.cjs`, `ledger.cjs`,
+      `users.cjs` (plan rows are `[data-testid=action-row]` inside `plan-buys`,
+      `plan-crafts`, `plan-sells`; the budget is `plan-budget`; the break-even sentence is
+      in the order book's "i"), `market.cjs` (item search through the top bar; houses by
+      test id; two new checks: one `/api/sparks` request per page, and saved views save,
+      apply, delete). All nine checks pass on their seeds (alerts, flips, crafting, ledger,
+      users, onboarding, analytics, market, shell; `measure.cjs` is for session 4).
+  - **Screenshots.** `docs/plan/screens/P14/pages/` (Dashboard, an open plan row, Item
+    with a plan and position, Item with a weekly cycle, Item with little history, Market,
+    the views menu, Flips; 1440 and 390; seed `tests.seed_alerts`). In full-page phone
+    shots the fixed tab bar is drawn mid-page; on a real phone it sits at the bottom.
+  - **Resume: "Continue phase P14" = session 4.** Tasks left: **10** Crafting, Recipe,
+    Inventory, Alerts, Settings, Help, Login, wizard, admin pages in the new system (they
+    already use the new tokens and components; what is left is layout: page heads, cards
+    around tables, chips, info popovers instead of paragraphs); **11** phone layout
+    (tables to card lists under 761 px, filters in a sheet; Market, Flips, the Item page's
+    order book, houses and statistics tables scroll inside their card today); **12**
+    after screenshots of every page in `docs/plan/screens/P14/after/`, spec 09 section 2a
+    checked against the build, the final measurement (`node frontend/e2e/measure.cjs`,
+    compare with the session 2 numbers above). The user looks at
+    `docs/plan/screens/P14/pages/` first (phase rule).
+
 - **2026-12-18, P14 session 2 (foundation): tasks 3 to 6 done.** Branch
   `claude/p14-foundation`. No dependency was added (select, popover, dialog and tabs come
   from the `radix-ui` package that was already there; the search is our own component), so
@@ -525,7 +575,7 @@ what the next session must know, open problems.
     `InfoPopover`, never a paragraph under a title; `Chip` for strategy, tier, z and
     regime, `Badge` for states; controls from `components/ui/`; charts through `Chart`
     with `tok()` colours; `/dev/components` shows every piece.
-  - **Resume: "Continue phase P14" = session 3 (pages).** Tasks left: **7** Dashboard as
+  - **Resume (done by session 3 for tasks 7 to 9):** "Continue phase P14" = session 3 (pages). Tasks left: **7** Dashboard as
     "what to do today", **8** Item page, **9** Market and Flips (the 7-day line endpoint
     and saved views are the only backend work of the phase), **10** the other pages,
     **11** phone layout, **12** checks, after screenshots, spec, the final measurement.
@@ -1864,6 +1914,14 @@ what the next session must know, open problems.
   readiness card has no "full confidence" line until P16 has a constant (specs 02 and 09
   updated).
 
+- P14 session 3: the Dashboard's title is "Today's plan"; its per-stream data health table
+  is a list behind "Streams" in the system strip, and the collector, coverage, disk and
+  jobs cards are one line there. The plan's "Budget" figure is "of N" beside the capital
+  used. The Market and Item pages have no search box of their own (the top bar's search
+  replaces it). On the Item page the median price, hourly volatility and covered days
+  moved from the header to Statistics, and the forecast table has no "At" column. Flips
+  hides Return and Score until the user shows them. A 7-day line needs a day of prices.
+  Spec 09 (pages table, sections 1 and 2a) says all of this.
 - P14 session 2: the confidence meter shows the percentage instead of the words low,
   medium, high, and one accent colour instead of red, amber, green (spec 09 section 2a;
   glossary updated). Chart lines are smoothed monotonically, which spec 2a did not say.
