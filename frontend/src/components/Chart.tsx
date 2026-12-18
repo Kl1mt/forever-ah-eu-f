@@ -15,7 +15,7 @@ const base: EChartsOption = {
   backgroundColor: 'transparent',
   color: CHART_COLORS,
   textStyle: { color: tok('chart-axis'), fontFamily: FONT, fontSize: 11 },
-  grid: { left: 4, right: 12, top: 36, bottom: 4, containLabel: true },
+  grid: { left: 4, right: 12, top: 48, bottom: 4, containLabel: true },
   legend: {
     top: 0,
     left: 0,
@@ -57,10 +57,11 @@ const axis = {
   nameTextStyle: { color: tok('chart-axis'), fontSize: 11, fontFamily: FONT },
 }
 
-// Lines are smooth and 2 px unless a page says otherwise.
+// Lines are smooth (monotone: a curve never overshoots its points, so it shows no price
+// that was not there) and 2 px unless a page says otherwise.
 function seriesDefaults(s: unknown): unknown {
   const one = (x: Record<string, unknown>) =>
-    x.type === 'line' ? { smooth: x.step ? false : 0.35, ...x, lineStyle: { width: 2, ...(x.lineStyle as object) } } : x
+    x.type === 'line' ? { smooth: x.step ? false : 0.35, smoothMonotone: 'x', ...x, lineStyle: { width: 2, ...(x.lineStyle as object) } } : x
   return Array.isArray(s) ? s.map((x) => one(x as Record<string, unknown>)) : s ? one(s as Record<string, unknown>) : s
 }
 

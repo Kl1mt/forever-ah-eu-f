@@ -12,6 +12,17 @@ Every suggestion is a limit order: *buy up to N at or below X, list at Y for D h
 [Dashboard](/help/dashboard#reading-a-plan) article walks through one with real numbers;
 [how recommendations work](/help/how-recommendations-work) says how the numbers are made.
 
+## Finding your way {#shell}
+
+The pages are in the navigation on the left; on a phone the main ones sit in a bar at the
+bottom and "More" holds the rest. The bar at the top has two things:
+
+- **Search.** Press Ctrl+K (Cmd+K on a Mac), or click the search bar, and type part of an
+  item's name, a page or a help topic. The arrow keys move, Enter opens.
+- **Data age.** How old the newest snapshot of your home auction house is, and when the
+  next one is expected. Snapshots come about hourly. An open page refreshes by itself
+  when the next one has been processed, so you never need to reload.
+
 ## The setup steps {#steps}
 
 The setup wizard asks for these once; you can [open it again](/welcome) at any time, and

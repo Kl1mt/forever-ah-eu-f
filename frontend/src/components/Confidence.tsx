@@ -102,7 +102,7 @@ export function Estimated({ className }: { className?: string }) {
 export function NotEnoughHistory({ need, className }: { need?: string; className?: string }) {
   return (
     <span
-      className={cn('hatched inline-flex items-center gap-1 rounded-[8px] px-2.5 py-0.5 text-label whitespace-nowrap text-muted', className)}
+      className={cn('hatched inline-block max-w-full rounded-[8px] px-2.5 py-0.5 text-label text-muted', className)}
       title={need ? `Needs ${need}` : undefined}
     >
       not enough history{need ? ` (needs ${need})` : ''}

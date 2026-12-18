@@ -21,5 +21,7 @@ choose from (P14 task 1). They are not part of the app and are not built or serv
   mockups exists there (line with a gradient area, a mark area for the band, mark lines for the
   limits, scatter marks for trades, a second grid for the quantity strip).
 - Item icons are placeholder tiles. The app shows the icons it already stores from the API.
-- `fonts/` holds the candidates, all under the SIL Open Font License 1.1 (from the `@fontsource`
-  packages). Only the chosen direction's files move to `frontend/`; the others are deleted.
+- Fonts: the candidates were all under the SIL Open Font License 1.1 (from the `@fontsource`
+  packages). Since session 2 only Geist and Geist Mono are kept, in `frontend/src/assets/fonts/`;
+  the other files are deleted, so the terminal and Warcraft mockups now open in system fonts
+  (their screenshots in `shots/` show them as designed).

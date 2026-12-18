@@ -37,7 +37,9 @@ Updated by every session. Newest notes at the top of each section.
   test passed, security checklist complete (SSH switched to keys only)
   Session 1 (branch `claude/sharp-turing-38f4ok`): tasks 1, 2, 3 and the lockout part
   of 6 done; see the Resume note in the hand-off
-- [ ] P14 Redesign (new 2026-12-17)
+- [ ] P14 Redesign (new 2026-12-17). Session 1: direction, tasks 1 and 2 (PR 41); session
+  2: foundation, tasks 3 to 6 (branch `claude/p14-foundation`). Sessions 3 and 4 (pages,
+  tasks 7 to 12) are left; see the Resume note in the hand-off
 - [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17)
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
@@ -296,6 +298,11 @@ node frontend/e2e/screens.cjs       # login, then each page at 1440 and 390 px -
 PAGES=market=/market node frontend/e2e/screens.cjs docs/plan/screens/P06   # later phases
 ```
 
+Redesign (P14): `node frontend/e2e/shell.cjs` (dev dataset: search, data age, controls,
+motion, phone shell) and `node frontend/e2e/measure.cjs` (the Dashboard's load, median
+of `RUNS` cold loads). Page checks choose and read a select through
+`frontend/e2e/helpers.cjs` (`selectOption`, `selectValue`).
+
 `scripts/dev-stack.sh` only builds `frontend/dist` if it is missing; run `npm run build`
 after frontend changes. `fah set-password` prints the `.env` line (`--stdin` for scripts,
 `--session-secret` for a new secret too).
@@ -456,6 +463,73 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-18, P14 session 2 (foundation): tasks 3 to 6 done.** Branch
+  `claude/p14-foundation`. No dependency was added (select, popover, dialog and tabs come
+  from the `radix-ui` package that was already there; the search is our own component), so
+  decision 4 needed no question. No number, formula or API changed; no backend change.
+  - **Measurements before the redesign** (the phase file's rule; dev dataset, built app,
+    `node frontend/e2e/measure.cjs`, median of 7 cold loads at 1440): JavaScript 889.2 kB
+    (267.4 gzip) plus ECharts 1,117.1 kB (370.6 gzip) in its own lazy chunk, CSS 33.1 kB
+    (7.2 gzip); Dashboard first paint 116 ms, largest paint 232 ms, network idle 247 ms,
+    15 requests, 643 KiB transferred. **After session 2:** JavaScript 943.3 kB (284.5),
+    ECharts unchanged, CSS 44.4 kB (9.5), two font files 52.5 kB; first paint 116 ms,
+    largest paint 252 ms, network idle 239 ms, 18 requests, 717 KiB. Session 4 measures
+    again.
+  - **Task 3.** `frontend/src/index.css` holds the tokens of spec 09 section 2a, the type
+    scale, radius, keyframes and the Geist faces (`src/assets/fonts/`, with the licence
+    note; the other candidate fonts are deleted from `docs/plan/design/`). Every colour
+    class was renamed to its token (`text-muted-foreground` to `text-muted`,
+    `text-destructive` to `text-neg`, `text-ok` to `text-pos`, `bg-card` to `bg-surface`,
+    `bg-primary` to `bg-accent`, and so on); the old names no longer exist, so a class
+    copied from an older branch renders without colour. Restyled: button, card, table,
+    input, badge (plus `Chip`), skeleton, `DataTable` (no frame; the column chooser is a
+    popover), gold amount, item link (`size="lg"` is the 38 px tile), snapshot age,
+    confidence meter (bars and the percentage; the words low, medium, high are gone),
+    "est." and "not enough history". New in `src/components/ui/`: `select.tsx`,
+    `popover.tsx` (`InfoPopover`), `dialog.tsx`, `tabs.tsx` (`Segmented`), `Checkbox` and
+    `Textarea` in `input.tsx`. All 63 native selects and all tick boxes now use them; the
+    trade, alert, wallet and import dialogs use `Dialog` through the old `Modal` name.
+  - **Task 4.** `Layout.tsx`: the 232 px navigation with an Admin heading and the account
+    card, the top bar with the search button and `DataAge`, the phone tab bar with "More"
+    (a sheet), `PageHeader` (`eyebrow` is new) and `SectionBar` (not used by a page yet).
+    `CommandPalette.tsx` is the Ctrl+K search. `src/lib/live.ts` polls the health and
+    refetches the open page when a snapshot has been processed.
+  - **Task 5.** `Chart.tsx` builds the theme from the tokens; chart options name colours
+    with `tok()` and `areaFade()` from `src/lib/theme.ts`. `zoom` is a prop (wheel and
+    drag on the x axis), not yet set by a page. The hard-coded colours of the Item,
+    analytics, Recipe and Inventory charts became tokens; their layout is untouched.
+  - **Task 6.** `src/lib/motion.ts` and `src/components/Motion.tsx` (`Tick`, `useFlash`,
+    `Rise`, `withViewTransition`, `useReducedMotion`); the switch is one rule in
+    `index.css` plus `reducedMotion()`. No page uses `Tick` or `useFlash` yet.
+  - **Checks.** `src/lib/no-hard-colours.test.ts` is the acceptance criterion's test.
+    New page check `frontend/e2e/shell.cjs` (9 checks, dev dataset). The eight older page
+    checks pass on their seeds; they changed only where the structure did:
+    `selectOption` and reading a select's value go through `frontend/e2e/helpers.cjs`
+    (a select is a button with a list now), and `getByLabel('Page')` became exact (the
+    search button's label also holds "pages"). 83 unit tests, lint, types and build pass.
+  - **Screenshots.** `docs/plan/screens/P14/before/` (every page at 1440 and 390, taken
+    before any change; the Recipe page is missing because the dev dataset has no
+    recipes: session 3 takes it from `tests.seed_crafting` on `main`'s look if wanted)
+    and `docs/plan/screens/P14/foundation/` (after this session). In full-page phone
+    screenshots the fixed tab bar is drawn once, mid-page; that is the screenshot, not
+    the page.
+  - **Known and left for sessions 3 and 4:** the pages keep their old layouts in the new
+    skin (grey paragraphs under titles, tables at phone width, the Item chart's bars);
+    the Item header's facts overlap at 1440 when two "not enough history" pills sit side
+    by side; the Dashboard's banner and health cards are unstyled leftovers. The time
+    zone select lists about 400 options without type-ahead search beyond the first
+    letters (the list component's own); a searchable one is worth it in session 4.
+  - **How a later phase adds a page in this design:** `PageHeader`, then `Card`s on the
+    `bg` page; numbers with `GoldAmount`, `ChangePct`, `Tick`; explanations in
+    `InfoPopover`, never a paragraph under a title; `Chip` for strategy, tier, z and
+    regime, `Badge` for states; controls from `components/ui/`; charts through `Chart`
+    with `tok()` colours; `/dev/components` shows every piece.
+  - **Resume: "Continue phase P14" = session 3 (pages).** Tasks left: **7** Dashboard as
+    "what to do today", **8** Item page, **9** Market and Flips (the 7-day line endpoint
+    and saved views are the only backend work of the phase), **10** the other pages,
+    **11** phone layout, **12** checks, after screenshots, spec, the final measurement.
+    The user looks at `docs/plan/screens/P14/foundation/` first (phase rule).
 
 - **2026-12-18, P14 session 1 (direction): tasks 1 and 2 done.** Branch
   `claude/vigilant-hopper-hy3p0z`. The user chose **modern fintech**; spec 09 has the design
@@ -1790,6 +1864,11 @@ what the next session must know, open problems.
   readiness card has no "full confidence" line until P16 has a constant (specs 02 and 09
   updated).
 
+- P14 session 2: the confidence meter shows the percentage instead of the words low,
+  medium, high, and one accent colour instead of red, amber, green (spec 09 section 2a;
+  glossary updated). Chart lines are smoothed monotonically, which spec 2a did not say.
+  The phone's "More" is a sheet with the remaining navigation, not a page. Skeletons do
+  not pulse (nothing loops). Spec 09 section 2a updated for all four.
 - 2026-12-17: four phases added (P12 onboarding and help, P14 redesign, P15 review, P17
   closing pass), hardening moved in front of the backtest, the backtest renumbered P12 to
   P16 and the addon P14 to P18, all at the user's request (master plan section 4).

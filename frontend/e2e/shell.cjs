@@ -113,10 +113,11 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     assert.equal(await row.locator('[data-ticks]').getAttribute('data-ticks'), '0')
     assert.equal(await row.evaluate((el) => getComputedStyle(el).animationName), 'none')
     await row.getByRole('button', { name: 'New snapshot' }).click()
-    assert.equal(await page.getByTestId('dev-flash').locator('[data-ticks]').getAttribute('data-ticks'), '1')
+    await row.locator('[data-ticks="1"]').waitFor() // the tick follows the render
     assert.equal(await page.getByTestId('dev-flash').evaluate((el) => getComputedStyle(el).animationName), 'flash')
     assert.equal(await page.getByTestId('dev-flash').evaluate((el) => getComputedStyle(el).animationIterationCount), '1')
     await row.getByRole('button', { name: 'New snapshot' }).click() // the next change plays it again
+    await row.locator('[data-ticks="2"]').waitFor()
     assert.equal(await row.evaluate((el) => getComputedStyle(el).animationName), 'flash-b')
   })
 
@@ -136,6 +137,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
   await check('reduced motion turns animations and transitions off', async () => {
     await still.goto(`${base}/dev/components`)
     await still.getByTestId('dev-flash').getByRole('button', { name: 'New snapshot' }).click()
+    await still.locator('[data-ticks="1"]').waitFor()
     assert.equal(await still.getByTestId('dev-flash').evaluate((el) => getComputedStyle(el).animationName), 'none')
     assert.equal(await still.getByRole('button', { name: 'Primary' }).evaluate((el) => getComputedStyle(el).transitionDuration), '0s')
     assert.equal(await still.locator('main > div').first().evaluate((el) => getComputedStyle(el).animationName), 'none')
