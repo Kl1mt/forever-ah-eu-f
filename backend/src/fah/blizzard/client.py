@@ -53,7 +53,12 @@ class ApiResponse:
     headers: dict[str, str]
 
     def json(self) -> Any:
-        return orjson.loads(self.body)
+        try:
+            return orjson.loads(self.body)
+        except orjson.JSONDecodeError:
+            raise BlizzardError(
+                f"the body is not JSON ({len(self.body)} bytes)", self.status
+            ) from None
 
 
 def http_date(ts: datetime) -> str:
@@ -289,6 +294,11 @@ class BlizzardClient:
                 log.warning("%s: %s, retry in %.0f s", what, type(exc).__name__, wait)
                 self._sleep(wait)
                 continue
+            except httpx.DecodingError as exc:
+                # A body that cannot be decoded (damaged gzip). Not retried here.
+                raise BlizzardError(
+                    f"{what}: the body could not be decoded ({type(exc).__name__})"
+                ) from None
             if response.status_code in RETRY_STATUSES and not last_try:
                 retry_after = parse_retry_after(response.headers.get("Retry-After"))
                 wait = (

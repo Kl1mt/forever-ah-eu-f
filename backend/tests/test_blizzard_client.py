@@ -287,3 +287,26 @@ def test_parse_retry_after() -> None:
     assert parse_retry_after(LAST_MODIFIED, now) == 12.0
     assert parse_retry_after(None) is None
     assert parse_retry_after("soon") is None
+
+
+def test_undecodable_body_is_a_blizzard_error(client: BlizzardClient, server: Server) -> None:
+    """P15 A-8: a damaged gzip stream raised `httpx.DecodingError`, which callers that
+    catch `BlizzardError` (the metadata job) did not see."""
+    server.api_responses = [
+        httpx.Response(
+            200, stream=httpx.ByteStream(b"not gzip"), headers={"Content-Encoding": "gzip"}
+        )
+    ]
+    with pytest.raises(BlizzardError, match="DecodingError"):
+        client.get("/data/wow/item/1", "static-forever")
+    assert len(server.api_requests()) == 1  # not retried: the caller's next run fetches again
+
+
+def test_body_that_is_not_json_is_a_blizzard_error(client: BlizzardClient, server: Server) -> None:
+    """P15 A-8: so did `orjson.JSONDecodeError` from a 200 with an HTML or empty body."""
+    server.api_responses = [httpx.Response(200, content=b"<html>busy</html>"), httpx.Response(200)]
+    with pytest.raises(BlizzardError, match="not JSON") as exc:
+        client.get_json("/data/wow/item/1", "static-forever")
+    assert "busy" not in str(exc.value)  # the message has the size, not the body
+    with pytest.raises(BlizzardError, match="not JSON"):
+        client.get("/data/wow/item/1", "static-forever").json()
