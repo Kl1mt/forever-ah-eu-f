@@ -125,6 +125,9 @@ The normalizer validates every snapshot:
 - Each row has the required keys for its kind. Unknown extra keys are counted per key and
   stored in the row's `extra` column, never dropped silently.
 - Unknown `time_left` values or negative numbers raise `schema_drift`.
+- An auction id that appears more than once in a snapshot raises `schema_drift` (P15,
+  finding B-11): FACTS.md measured ids as unique, and the lifecycle keys its state by id,
+  so a repeated id would double that auction's state rows at every transition.
 
 `fah verify` runs the measurements of FACTS.md section 2 against the live API and writes
 `docs/plan/verify-report.md` plus trimmed fixtures under `backend/tests/fixtures/`.

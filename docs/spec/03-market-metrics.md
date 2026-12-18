@@ -100,7 +100,8 @@ Example: book 100x2, 105x3, 110x5. `buy_cost(4)` = 2x100 + 2x105 = 410, highest 
 7. Later phases hook in here: refresh statistics, opportunities, alerts.
 
 A snapshot is processed exactly once per `pipeline_version`. If step 5 fails, nothing is
-recorded and the next poll retries with the same body from the raw archive.
+recorded and the next poll retries from the archive: the normalized file when it exists,
+else the raw body (spec 01 section 3).
 
 ## 6. Daily rollup (`sku_day`)
 
