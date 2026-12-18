@@ -47,9 +47,10 @@ from fah.pipeline.normalize import (
 log = logging.getLogger(__name__)
 
 # 2: lifecycle flows (P04). 3: `expirable` is `exp_lo <= ts - EPS`, and at equal price
-# the newest commodity listing sells first (P15, findings B-1 and B-9).
+# the newest commodity listing sells first (P15, findings B-1 and B-9). 4: a lone
+# listing followed by a new one at or below its price was re-posted (P15, B-10).
 # Any change to spec 04's rules bumps this, then a replay.
-PIPELINE_VERSION = 3
+PIPELINE_VERSION = 4
 
 _KEYS = ["item_id", "bonus_key"]
 ROW_COLUMNS: tuple[str, ...] = (*METRIC_COLUMNS, *FLOW_COLUMNS)

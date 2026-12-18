@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import orjson
 import polars as pl
@@ -217,3 +218,86 @@ def test_a_survivor_whose_price_or_sku_changed_is_counted() -> None:
     assert (tr.diagnostics["price_changed"], tr.diagnostics["sku_changed"]) == (1, 1)
     same = transition(p, _snap([(1, 1, 100, 5)]), _T0, _T0 + timedelta(hours=1), commodity=True)
     assert (same.diagnostics["price_changed"], same.diagnostics["sku_changed"]) == (0, 0)
+
+
+# -- lifecycle: a lone listing that was re-posted (B-10) --------------------------------
+
+
+def _lone(new: list[tuple[int, int, int, int]], *, commodity: bool = False, also: int = 0) -> Any:
+    """Sku 1 has one listing at 9,000 in P (plus `also` bid-only ones); it is gone in C,
+    which holds `new`. Returns the sku's flows and the diagnostics."""
+    rows = [(10, 1, 9_000, 1)]
+    state = _state(rows)
+    if also:
+        bid_only = _state([(20 + i, 1, 1, 1) for i in range(also)]).with_columns(
+            unit_price=pl.lit(None, dtype=pl.Int64)
+        )
+        state = pl.concat([state, bid_only])
+    snap = _snap(new)
+    if also:
+        kept = pl.DataFrame(
+            [(20 + i, 1, None, 1, 2) for i in range(also)], schema=_SNAP, orient="row"
+        )
+        snap = pl.concat([snap, kept])
+    out = transition(state, snap, _T0, _T0 + timedelta(hours=1), commodity=commodity)
+    assert out.flows is not None
+    row = out.flows.filter(pl.col("sku_id") == 1).row(0, named=True)
+    return row, out.diagnostics
+
+
+@pytest.mark.parametrize(
+    ("new", "sold", "cancelled", "reposts"),
+    [
+        ([], 1, 0, 0),  # nothing new: a plausible sale, as before
+        ([(11, 1, 8_500, 1)], 0, 1, 1),  # the seller cut the price
+        ([(11, 1, 9_000, 1)], 0, 1, 1),  # the same price again
+        ([(11, 1, 9_001, 1)], 1, 0, 0),  # dearer: bought, and someone lists above it
+        ([(11, 2, 100, 1)], 1, 0, 0),  # a new listing of another item says nothing
+        ([(11, 1, 9_500, 1), (12, 1, 8_999, 1)], 0, 1, 1),  # the cheapest new one counts
+    ],
+)
+def test_a_lone_listing_followed_by_a_new_one_at_or_below_its_price_was_reposted(
+    new: list[tuple[int, int, int, int]], sold: int, cancelled: int, reposts: int
+) -> None:
+    """B-10 (decided 2026-12-18): the only listing of an item guards itself against the
+    price rule, so a seller who cancelled and re-listed it was booked as a sale at any
+    asking price (an epic sword "sold" four times in two days at 3,500 to 8,701 g).
+    Spec 04 section 4, rule d and its worked example."""
+    row, diag = _lone(new)
+    assert (row["sold_qty"], row["cancelled_qty"]) == (sold, cancelled)
+    assert row["sold_value"] == 9_000 * sold
+    assert diag["lone_reposts"] == reposts
+
+
+def test_the_repost_rule_holds_for_commodities_and_ignores_bid_only_listings() -> None:
+    """B-10: a commodity that is one listing is the same case; a bid-only auction of the
+    item is no second seller with a price, so the listing is still the lone one."""
+    row, diag = _lone([(11, 1, 9_000, 5)], commodity=True)
+    assert (row["sold_qty"], row["cancelled_qty"], diag["lone_reposts"]) == (0, 1, 1)
+    row, diag = _lone([(11, 1, 8_000, 1)], also=2)
+    assert (row["sold_qty"], row["cancelled_qty"], diag["lone_reposts"]) == (0, 1, 1)
+
+
+def test_the_repost_rule_needs_a_lone_listing() -> None:
+    """B-10: with a second priced listing of the item in P the rule does not apply; rule
+    c decides, as before (spec 04 section 4, non-commodity example)."""
+    state = _state([(10, 1, 9_000, 1), (13, 1, 9_200, 1)])
+    snap = _snap([(13, 1, 9_200, 1), (11, 1, 8_500, 1)])
+    out = transition(state, snap, _T0, _T0 + timedelta(hours=1), commodity=False)
+    assert out.flows is not None
+    row = out.flows.filter(pl.col("sku_id") == 1).row(0, named=True)
+    assert (row["sold_qty"], row["cancelled_qty"], out.diagnostics["lone_reposts"]) == (1, 0, 0)
+
+
+def test_a_reposted_lone_listing_that_could_have_run_out_is_expired() -> None:
+    """B-10: like every listing with no plausible sale, it is `expired` when it could
+    have run out, not `ambiguous`."""
+    near = _state([(10, 1, 9_000, 1)]).with_columns(
+        exp_lo=pl.lit(_T0 + timedelta(minutes=20)).cast(pl.Datetime("us", "UTC")),
+        exp_hi=pl.lit(_T0 + timedelta(minutes=50)).cast(pl.Datetime("us", "UTC")),
+    )
+    snap = _snap([(11, 1, 9_000, 1)])
+    out = transition(near, snap, _T0, _T0 + timedelta(hours=1), commodity=False)
+    assert out.flows is not None
+    row = out.flows.filter(pl.col("sku_id") == 1).row(0, named=True)
+    assert (row["expired_qty"], row["ambiguous_qty"], row["sold_qty"]) == (1, 0, 0)

@@ -354,6 +354,17 @@ def transition(
         ),
         ["sku_id"],
     )
+    # Rule d: the only priced listing of a sku guards itself against rule b (the market
+    # price of the book is its own price). When it is gone and a new listing of the sku
+    # stands at or below its price in this snapshot, the seller re-posted it.
+    n_priced = (
+        p.filter(pl.col("unit_price").is_not_null()).group_by("sku_id").agg(n_priced=pl.len())
+    )
+    new_min = (
+        new.filter(pl.col("unit_price").is_not_null())
+        .group_by("sku_id")
+        .agg(new_min=pl.col("unit_price").min())
+    )
     tol_bp = params.commodity_tol_bp if commodity else params.item_tol_bp
     eps_us = params.eps_min * _US_PER_MIN
     gone = (
@@ -361,6 +372,13 @@ def transition(
         .join(s_min, on="sku_id", how="left")
         .join(s_newest, on=["sku_id", "unit_price"], how="left")
         .join(mkt, on="sku_id", how="left")
+        .join(n_priced, on="sku_id", how="left")
+        .join(new_min, on="sku_id", how="left")
+        .with_columns(
+            reposted=(
+                (pl.col("n_priced") == 1) & (pl.col("new_min") <= pl.col("unit_price"))
+            ).fill_null(False)
+        )
         .with_columns(
             # It was posted after the snapshot `exp_lo` is counted from, so it ends
             # after `exp_lo`: gone at a snapshot taken at `exp_lo` it cannot have run
@@ -381,6 +399,10 @@ def transition(
                 )
             ).fill_null(False),
         )
+        # Counted for the diagnostics: lone listings that rules a to c alone would have
+        # taken as a plausible sale.
+        .with_columns(reposted=pl.col("reposted") & pl.col("plausible"))
+        .with_columns(plausible=pl.col("plausible") & ~pl.col("reposted"))
         .with_columns(
             cls=pl.when(~pl.col("expirable") & pl.col("plausible"))
             .then(pl.lit("sold_likely"))
@@ -462,6 +484,7 @@ def transition(
         d2_violations=d2_violations,
         same_price_fills=same_fills.height if commodity else 0,
         newest_first_violations=int(newest_violations.sum()) if commodity else 0,
+        lone_reposts=int(gone["reposted"].sum()),
         expired_lifetime_hours=_hist(expired_life["hours"]),
     )
     return Transition(state_out, flows, diag)
