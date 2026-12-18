@@ -126,10 +126,11 @@ The move, in this order (commands in `deploy/README.md`):
 
 ## 4. Backups
 
-Daily job: `pg_dump` in custom format of everything except `book_level` and the oldest
-`sku_hour` partitions already rolled up, to `data/backups/`, keep 7 daily and 4 weekly.
-`sku_day`, user data (trades, settings, watchlist, alerts) and metadata are always in the
-dump. A restore script and a tested restore (into a scratch database) are part of P13.
+Daily job: `pg_dump` in custom format of everything except the rows of `book_level`,
+`sku_hour` and `sku_day`, to `data/backups/db/`, keep 7 daily and 4 weekly; `sku_hour`
+and `sku_day` are written beside it as one file per day. User data (trades, settings,
+watchlist, alerts) and metadata are always in the dump. A restore script and a tested
+restore (into a scratch database) are part of P13.
 Off-site copies are the user's choice; P13 documents `rclone` and `scp` variants.
 
 As built in P13 (`fah.db.backup`; job `backup` in the worker right after the daily
@@ -193,9 +194,9 @@ maintenance; retried an hour after a failure, never every cycle):
 - Built-in alerts (spec 09): `collector_stale`, `disk`, `schema_drift`, plus `job_failed`
   when an hourly or daily job fails twice in a row. The `api` service evaluates them on a
   five-minute timer, independent of the worker, so a dead worker cannot silence them.
-- The daily maintenance job creates next month's `sku_hour` partition, applies retention
-  (spec 02 section 7), prunes the raw archive, vacuums, records table sizes and disk use
-  in `diagnostic`.
+- The daily maintenance job creates the `sku_hour` partitions (week pieces) of the coming
+  eight days, applies retention (spec 02 section 7), prunes the raw archive, vacuums,
+  records table sizes and disk use in `diagnostic`.
 - If the Discord webhook is not configured, alerts appear only in the app; the System
   page shows a banner for any active built-in alert.
 - As built (P11): `fah.alerts.timer` runs as an asyncio task started by the api's
