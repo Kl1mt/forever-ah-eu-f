@@ -44,9 +44,12 @@ Updated by every session. Newest notes at the top of each section.
   session 4 screenshots (`docs/plan/screens/P14/after/`) is the one open criterion
 - [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17). Session 1
   (areas A to C) done 2026-12-18 and continued the same day: B-1 and B-9 coded
-  (`PIPELINE_VERSION` 3), 32 more findings fixed. Open: the replay on the VPS (the
-  user), and the 90-day log retention to build (C-8, decided). Sessions 2 (areas D to F) and 3 (G to L) are left; the Resume
-  note is under "Hand-off notes"; report `docs/plan/review-P15.md`
+  (`PIPELINE_VERSION` 3), 32 more findings fixed. Session 2 (areas D to F and the
+  carried-over points) done 2026-12-18: 16 defects fixed, three decisions of the user
+  built (A-12 threshold, B-10 re-post rule with `PIPELINE_VERSION` 4, the budget counts
+  stock held). Open: deploy, replay and recipe reload on the VPS (the user, before
+  Monday 2026-12-21), the 90-day log retention to build (C-8). Session 3 (G to L) is
+  left; the Resume note is under "Hand-off notes"; report `docs/plan/review-P15.md`
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
   backtest or older data, a review of the backtest, the open real-data checks)
@@ -144,6 +147,14 @@ Finished phases kept their numbers, P09B included.
   diagnostic per (name, house), as proposed. Not built yet (session 3, with the review
   of the alert and operations code that reads these tables); nothing is older than 90
   days before 2027-03-15, so nothing is lost by the wait.
+- **P15 session 2 (2026-12-18), three answers.** **A-12:** "is this more like a safety
+  measure? ... just do A as you recommended": a snapshot with under 50% of the rows of
+  the stream's previous snapshot (at most 180 minutes older) is refused as schema
+  drift. **B-10:** "Count as re-posted": a lone listing that vanishes and is followed
+  in the same snapshot by a new listing of the sku at or below its price is not a sale
+  (spec 04 section 4 rule d, `PIPELINE_VERSION` 4). **Budget:** "Count stock held":
+  the daily plan spends the budget less the cost of the open positions (spec 07
+  section 6).
 - **P13 retention (2026-12-17, session 2), option A of three:** `HOURLY_RETENTION_DAYS=70`
   (the weekly forecast recompute reads 68 days), `RAW_RETENTION_DAYS=14`, Docker build
   cache 1 GB. Projection under "Data collection". `sku_day` thinning or a bigger disk is
@@ -504,6 +515,93 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-18, P15 session 2 (areas D, E, F and the carried-over points): 16 defects
+  fixed, three decisions built; deploy before Monday 2026-12-21; session 3 is left.**
+  Branch `claude/quirky-mendel-sio6wv`. The model was checked (Fable, also the
+  reviewing and fixing subagents). Report: `docs/plan/review-P15.md` ("Summary for the
+  user (session 2)" at its top, then per area: files read, findings with their state,
+  "Decisions for the user", "For session 3"). No dependency added, no migration.
+  `PIPELINE_VERSION` is **4**. Backend 719 tests (668 at the start), `ruff` and `mypy`
+  clean; frontend 102 tests, lint, types and build pass; page checks `flips.cjs`,
+  `ledger.cjs`, `crafting.cjs` pass.
+  - **The pasted server checks** (`scripts/p15-checks.sql`, queries 1 to 6): the replay
+    to version 3 is complete on all six streams (78 snapshots, 77 with flows). Query 2's 114
+    rows were a false alarm of the query (armor-set pieces link their set members
+    before the sell price); four fetched from Wowhead match the stored prices; no
+    `UPDATE` was needed; the query is rewritten. Smallest row ratio 0.734. Lone
+    listings: 9.0% of the units and 5.6% of the gold counted as sold on auctions,
+    1.5% of the gold re-posted. Figures in the report.
+  - **Why the deploy has a date.** Until a house has skus with 9 covered days (about
+    2026-12-25 on the VPS) the daily seasonal run writes no rows, and the old code
+    took that as "not run": it and the full residual recompute repeated at every
+    hourly run from 05:00 realm time. On a Monday the recompute covers every sku
+    (inferred: about 6 minutes per house per hour; measured here 24 s against 1.3 s on
+    3,000 skus). Fixed by marks in the `setting` row `stats_job:<house>` (`seasonal`,
+    `full`, `snapshots`). The first run after the deploy from 05:00 on does both once.
+  - **Two streams, one time.** Both streams of a house carry the same `Last-Modified`.
+    Every "is a run due" test that compared the newest snapshot time with the last run
+    missed the second stream when the worker processed the two in different poll
+    rounds (dev sample: 1 of 36 house-hours). Now: generation and crafting compare the
+    snapshot ids in the last ok run's `detail.streams` (`generate.unseen_streams`),
+    alert rules keep a list per stream under `EVAL_KEY`, statistics keep
+    `snapshots` in `stats_job:<house>`, and `sku_latest.rates_as_of` is not moved
+    forward by the other stream's refresh. A new job of this kind must do the same.
+  - **Opportunity rows carry the snapshot time of the house they buy on**, not of the
+    house the run was for (a route 111 to 117 carries 111's time). "Units other users
+    bought" and the new "own purchases from the current book" (`own_buys`) match on
+    (buy house, sku, `snapshot_ts`). Age and "stale" in the API come from
+    `generate.complete_to` (the older stream of the house).
+  - **Budget.** `allocate(..., spent=held, paid=...)`: `held` is the cost basis of
+    all open positions; `paid(o)` is what the user paid for units logged from a flip
+    of the row's current book (at most the cost held in the sku), so a row just bought
+    is charged only for the rest. `Plan.used = spent + charged`; `/api/plan` totals
+    carry `held` and `used`. The plan cache stamp of the "others" counter now includes
+    the user's trades. The class rule still counts the plan's rows only. Reagents
+    bought for a craft are stock; the craft row stands for a further craft.
+  - **Rule d (B-10)** applies to both kinds; a bid-only listing is not a second
+    listing; a re-posted listing that could have run out is booked as expired.
+    Counter `lone_reposts` in `snapshot.lifecycle` and in the diagnostics sums. A lone
+    listing with no successor still counts as sold whatever it asked (spec 04 s8).
+  - **Recipes (F-3).** `walk` raises `RecipeLoadError` when a profession or skill tier
+    listed by the index is missing; nothing is stored then and the job fails visibly.
+    A single missing recipe document is still skipped. **Not run against the live API
+    in this session** (no credentials here): step 3 below is that check.
+  - **Not done, recorded in the report:** D1-3 (three fee tests), tests for six
+    analytics constants, the analytics guard against a price of 0 (the source is
+    closed by A-13), E-7 (clock-change days, before 2027-03-28), E-8, F-8, D2-3
+    (spec 07 s6b now describes it), the market chart's bar across the maintenance gap.
+    Eight points are the user's to decide with P16 or P17 (report, "Decisions for the
+    user": S1 to S8; S1, S2 and S5 change advice, the rest coppers or wording).
+  - **How the session ran.** Four reviewing subagents, then one fixing subagent per
+    area in its own working copy. Three fixers were stopped by a usage limit; their
+    finished commits were read and taken over, E-2 and E-4 were completed in the main
+    session. The work then moved into one of those working copies
+    (`.claude/worktrees/...`, branch `p15-session2`, pushed to the session's branch).
+  - **For the user on the VPS, after the pull request is merged, in this order, before
+    Monday 2026-12-21:**
+    1. `cd /opt/fah && git pull && docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.public.yml up -d --build`
+    2. `docker compose -f deploy/docker-compose.yml exec worker fah replay --all`
+       (version 4; 5 to 10 minutes; safe to interrupt and run again).
+    3. `docker compose -f deploy/docker-compose.yml exec worker fah recipes load`
+       (about 4 minutes; it must end with the recipe counts, not with an error naming
+       a missing profession or skill tier).
+    4. `docker compose -f deploy/docker-compose.yml exec -T db psql -U fah -d fah < scripts/p15-checks.sql`
+       and paste the output into the next session. Expected: query 2 no rows; query 3
+       every snapshot at version 4; query 7 no newest-first violations; query 8 zeros;
+       query 9 the lone listings that are left, by price band.
+  - **Resume (start the next session with "Continue phase P15") = session 3.** In
+    this order:
+    1. Read the pasted output of step 4 and of `fah recipes load`. A profession or
+       tier error there means F-3's refusal is too strict for the live index: read
+       the error, compare with `backend/tests/fixtures/`, and ask before loosening.
+    2. **Areas G to L** (ledger, API, frontend, alerts, tests, operations) with X-3,
+       X-4, and step 4 of session 1's Resume note below (C-6, C-8's migration, C-11,
+       the rest of A-3, A-9, A-14, the A-28 lock and the others listed there).
+    3. From session 2 ("For session 3" in the report): the three fee tests of D1-3,
+       tests for the six analytics constants, the E-6 guard, the chart bar across the
+       maintenance gap, the "to check" lists of areas D, E and F.
+    4. Put S1 to S8 before the user once, as a list for P16 and P17; none needs an
+       answer for session 3.
 - **2026-12-18, after the deploy of PR 47: `fah replay --all` stopped on the VPS with
   "an auction id appears more than once in the snapshot". Fixed the same day (PR 48);
   the replay is still to run.**
@@ -618,7 +716,8 @@ what the next session must know, open problems.
        pipeline version, row-count ratios for A-12, lone-listing sales for B-10).
     If the worker was ever down for more than a day since 2026-12-15, also once:
     `docker compose -f deploy/docker-compose.yml exec worker fah rollup --from 2026-12-15`.
-  - **Resume (start the next session with "Continue phase P15").** Left, in this order:
+  - **Resume (steps 2 and 3 done by session 2; step 4 is in session 2's Resume note
+    above).** Left, in this order:
     1. (Answered in this session: B-9 yes and coded, C-8 90 days and to build.)
     2. Read the pasted output of `scripts/p15-checks.sql`. Query 1 must return no row.
        A row of query 2 is an item stored with the crafted item's sell price before
@@ -2210,6 +2309,18 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P15 (session 2): spec 04 section 4 has a rule d (a re-posted lone listing is not a
+  sale; agreed by the user, B-10) with a worked example; `PIPELINE_VERSION` 4. Spec 01
+  section 4: a snapshot under 50% of the previous one's rows is schema drift (A-12).
+  Spec 03 section 1: a price of 0 is no price. Spec 07 section 6: the stock held
+  counts against the budget (agreed by the user), with two examples; section 6b says
+  that a plan failing only at full size is not offered at a budget's size (D2-3, as
+  built) and that a row carries the snapshot time of its buy house; section 7 and
+  specs 02 and 09: "due" and data age per stream. Spec 06: the daily runs are marked
+  when they finish; the tier thresholds are constants (the text said settings). Spec
+  02 section 3: `sku_stats` also holds skus sold out this hour (the text said
+  "listed"). Spec 08: stop reason `max_crafts`, a yield of 0 is refused, a missing
+  profession or tier fails the load. No expected value of an existing example changed.
 - P15 (after the deploy of PR 47): spec 01 section 4 on a repeated auction id says "one
   row per id is kept" (was "raises `schema_drift`", written in PR 47 on the evidence of
   the dev dataset alone and contradicted by the VPS archive); `FACTS.md` has the

@@ -7,8 +7,98 @@ The review of everything built in P01 to P14 against the specs and `FACTS.md`
 |---|---|---|---|
 | 1 | 2026-12-18 | A collection and metadata, B lifecycle and sales, C database | read; 5 defects fixed; open findings below |
 | 1, continued | 2026-12-18 | the fixes of A, B, C; B-9 and B-10 measured | B-1 and B-9 coded; 32 more findings fixed, 3 in part; C-8 decided (90 days), to build in session 3 |
-| 2 | | D costs, E statistics, F strategies | not started |
-| 3 | | G ledger, H API, I frontend, J alerts, K tests, L operations | not started |
+| 2 | 2026-12-18 | D fees, strategies, plan and per-user feed; E statistics, seasonality, forecast; F recipes and crafting; carried over A-12, A-13, B-3, B-10, X-2, X-5 | read; 16 defects fixed and 3 decisions of the user built, each with tests; open findings and decisions below |
+| 3 | | G ledger, H API, I frontend, J alerts, K tests, L operations; C-8; the list "For session 3" | not started |
+
+## Summary for the user (session 2)
+
+**What was looked at.** The output of the server checks you pasted, then three areas:
+D (fees, profit, strategies, sizing, the daily plan, per-user filtering), E (statistics,
+seasonality, forecast) and F (recipes and crafting), plus the points session 1 left for
+this one. Four reviewers read the code against specs 05 to 08; every defect below was
+reproduced by a test that failed before its fix.
+
+**The server checks.**
+
+- The recompute after session 1 is complete: all six streams at pipeline version 3,
+  78 snapshots, 77 with sales.
+- Check 2 listed 114 items "stored with a wrong vendor price". It was the check that
+  was wrong, not the prices: all 114 are armor-set pieces, whose tooltip names the other
+  set pieces before the price. Four of them fetched again from Wowhead match what is
+  stored. Nothing to correct; the check is rewritten and one set piece is now a test.
+- A snapshot never held under 73% of the rows of the one before (86% within an hour).
+- Lone listings (the only listing of an item, which then disappears) carry 9.0% of the
+  units and 5.6% of the gold counted as sold on the auctions side. 1.5% of the gold
+  (117,491 g of 7,710,300 g in three days) was followed in the same hour by a new
+  listing at the same or a lower price: a re-post, not a sale. The four dearest "sales"
+  of the three days are the same rare sword (8,701 g, 4,500 g, 3,501 g and 3,500 g on
+  two houses). Four buyers at those prices in two days are unlikely; listing it again
+  is the likelier reading.
+
+**Your three decisions, all built.**
+
+1. *A download with under half the rows of the hour before is refused* (kept, not
+   processed, reported). A safety net; it has never fired.
+2. *A lone listing that is re-posted does not count as sold.* Pipeline version 4. On
+   the dev sample: 38 fewer auctions sold, 15,917 g less sold value (1.5%), 65 re-posts.
+3. *The stock you hold counts against the budget.* With 15 g of a 20 g budget in
+   stock the plan spent another 7.3 g; now it spends at most the 5 g left. A purchase
+   you have just logged is not counted twice while its row is still shown.
+
+**Defects found and fixed (16, each with a test).**
+
+- *Statistics would have run heavy every hour.* In a house's first weeks the daily
+  seasonal run writes nothing, so the job took it as "not done" and repeated it, with
+  the full recompute, every hour from 05:00. On Mondays that recompute covers every
+  item: an estimated six minutes per house per hour on the server (measured here: 24
+  seconds against 1.3 on a house of 3,000 items). The server is in this state until
+  about 25 December. Fixed; **deploy before Monday 21 December.**
+- *The second data stream of an hour could be ignored.* Each house has two streams with
+  the same time stamp. When the worker processed them in two rounds, plans, crafting,
+  alerts, statistics and sales rates had already run for "this hour" and skipped the
+  second stream until the next hour. Seen once in 36 house-hours on the dev sample.
+- *Old data shown as fresh.* The age badge took the newer of the two streams. With one
+  stream stuck for six hours, plans built on the old book were shown as five minutes old.
+- *Routes ignored what other users bought.* Units another user logged came off the dip
+  row but not off the cross-house row that buys from the same book.
+- *Editing a sale kept the old cut.* Changing a sale from 10 g to 20 g left the cut at
+  50 s where it is 1 g, so the profit was 50 s too high; a change of house likewise.
+- *Sell advice ignored the competition setting* (no effect today, it is at its default)
+  and did not say when the deposit of an item is unknown.
+- *Crafting:* a recipe's page showed "in today's recommendations" for a recipe your
+  profile does not allow; results of a house nobody calls home any more were kept; a
+  recipe refresh that met a missing page at Blizzard emptied the whole recipe list and
+  reported success; a settings save during the hourly run could be overwritten; a
+  recipe with yield 0 stopped the run for the remaining houses; two smaller ones.
+- *A price of 0 counted as a price* (never seen in the data; now "no price").
+
+**Found right.** Cut, proceeds, break-even and deposit against brute force; 200,000
+random sale plans against a second implementation, no difference; 13,594 random flip
+plans; every worked example of specs 05 to 08 has a test with the spec's values;
+statistics against a slow reference written from the spec, including both clock-change
+weeks; no analytics function reads past its `as_of`; maintenance gaps do not distort
+the sales rates (sums over covered minutes).
+
+**Open, none blocking. Your call when P16 and P17 come up** (details under "Decisions
+for the user" below):
+
+- How long to post: the formula favours 2-hour postings more than its own sales model
+  justifies (about a third of the items on the dev sample).
+- Crafting prices a reagent that is needed directly and inside a sub-craft twice from
+  the cheap end of the book, so cost can be too low and the shopping list can ask for
+  more units than exist.
+- One dear sale lifts an item's "gold per day" and with it the tier. The re-post rule
+  removes the commonest case; a cap is proposed.
+- The 15% cut and fivefold deposit on Blackwater come from community sources. One
+  posting and one sale there would measure them.
+
+**Not verified here.** The recipe refresh against Blizzard's live API (this session has
+no credentials): `fah recipes load` on the server confirms it. The six-minute estimate
+above is inferred from the smaller measurement.
+
+**What you do.** Deploy, recompute (version 4), reload the recipes, run the check file
+and paste the output into the next session ("Continue phase P15"). Commands in
+`STATUS.md` and in the pull request.
 
 ## Summary for the user (session 1, continued the same day)
 
@@ -206,8 +296,8 @@ tooltip), their tests and fixtures.
 | A-9 | robustness | `poller.py:120-127` | No check for a `Last-Modified` in the future: one bad header stalls the stream until that time, and `collector_stale` shows a negative age. | read | not fixed, proposal: a guard needs `poll_all` to take a `now` (with the wall clock it breaks `test_drills.py::test_month_boundary_without_a_partition`); never observed |
 | A-10 | robustness | `config.py:80-87` | `FAH_HOUSES` is not validated: `","` polls nothing, an unknown house fails at the first insert (and then A-3). | R | **fixed** (T): checked at start; a house without a row in `house` stops the worker with the reason |
 | A-11 | robustness | `client.py:171-177` | A failed token refresh inside the 10-minute margin fails the request although the cached token is still valid. | R | **fixed** (T) |
-| A-12 | data (proposal) | `normalize.py` drift check | A valid response with a fraction of the rows (300 → 1 in the test: 8,143 units booked as ambiguous) is accepted. The spec has no rule for a collapse. | R | **decision** (a threshold). Dev dataset: the smallest hour-to-hour row ratio of a stream is 0.947. `scripts/p15-checks.sql` query 4 measures the VPS |
-| A-13 | numbers | `normalize.py` | A commodity `unit_price` of 0 passes as a real price (an auction `buyout` of 0 means "no buyout"). | read | to check in session 2 (never seen in fixtures) |
+| A-12 | data (proposal) | `normalize.py` drift check | A valid response with a fraction of the rows (300 → 1 in the test: 8,143 units booked as ambiguous) is accepted. The spec has no rule for a collapse. | R | **fixed** in session 2 (T): under 50% of the previous snapshot's rows is drift; see "Carried over from session 1" |
+| A-13 | numbers | `normalize.py` | A commodity `unit_price` of 0 passes as a real price (an auction `buyout` of 0 means "no buyout"). | read | **fixed** in session 2 (T): a price of 0 is no price |
 | A-14 | data | `poller.py` `ingest()` | The body is archived only after a database step: with the database down for over an hour snapshots are lost although the disk is fine. | read | not fixed, proposal: an archive pass that needs no database (the body is written first, recorded when the database is back) |
 
 Checked in the continuation: the worker's waits now end at once on `SIGTERM` (fixed;
@@ -246,7 +336,7 @@ All reproduced with mock transports (R) unless marked.
 
 | Id | Severity | Where | What happens | State |
 |---|---|---|---|---|
-| A-20 | numbers | `metadata/parse.py:114,121-131` | The first `whtt-sellprice` block anywhere in a Wowhead tooltip is taken. A recipe item with no sell price of its own would get the crafted item's (fixture 6271 with its own block removed gives 160). Not shown that Wowhead renders such a tooltip. | **fixed** (T) on the evidence of one fixture: only the item's own sell-price div counts; the embedded tooltip of the crafted item (it starts with that item's name as a link in a quality span, fixture 6271) is not read. The VPS query stays, as query 2 of `scripts/p15-checks.sql`: a row it returns was stored with the wrong price before the fix |
+| A-20 | numbers | `metadata/parse.py:114,121-131` | The first `whtt-sellprice` block anywhere in a Wowhead tooltip is taken. A recipe item with no sell price of its own would get the crafted item's (fixture 6271 with its own block removed gives 160). Not shown that Wowhead renders such a tooltip. | **fixed** (T) on the evidence of one fixture: only the item's own sell-price div counts; the embedded tooltip of the crafted item (it starts with that item's name as a link in a quality span, fixture 6271) is not read. The VPS query stays, as query 2 of `scripts/p15-checks.sql`: a row it returns was stored with the wrong price before the fix. Session 2: the query returned 114 rows on the VPS, all false alarms of the query (armor-set pieces); nothing stored was wrong, the query is corrected |
 | A-21 | data | `metadata/job.py:206-224` | A Blizzard 404 at the 30-day refresh sends an item that came from Blizzard to Wowhead, and `store_item` overwrites every column (class, level, skill; `vendor_list_price` NULL). | **fixed** (T): a `source='blizzard'` row is kept as it is and asked again after 7 days; Wowhead is not asked |
 | A-22 | robustness | `job.py:207-211,250,453,456`; `parse.py:61-64,81,92,106,145`; `icons.py:28-29` | One bad response (quality as a string, an empty 200, level 70000, NUL in a tooltip, an unsafe icon name) raises out of the run; the item stays first in the queue, so the whole metadata job fails every run. | **fixed** (T): a document that cannot be read or stored fails its own item (retry after an hour) and the run goes on |
 | A-23 | robustness | `worker.py:85-89` | The daily caps are charged only when a run succeeds; failed runs can spend five times the cap. | **fixed** (T) |
@@ -291,14 +381,14 @@ tests. Measurements on the dev dataset (72 snapshots, 12 hours, six streams).
 |---|---|---|---|---|---|
 | B-1 | numbers, in stored history | spec 04 s4; `lifecycle.py` (`expirable`) | See below. | T (scratch) and measured | **fixed** (T): `expirable = exp_lo <= ts1 - EPS`; spec 04 s4 with five examples and a worked example for short auctions, all tests; `PIPELINE_VERSION` 3. `fah replay --all` on the dev database gives exactly the measured figures |
 | B-2 | (gate) | `STATUS.md` P04 hand-off | The three-day D1/D2 gate (`fah diagnostics --days 3` on the VPS) was never run; `FACTS.md` entries the lifecycle uses are still marked from the 12-hour sample. On the sample itself they hold (738,554 surviving pairs: 0 item or bonus changes, 0 price changes, 0 quantity increases, 3,036 decreases, 0 `time_left` increases, 0 duplicate ids; no id ever reappears). | measured | **closed 2026-12-18: gate PASS** on 2.96 days of VPS data (D1 0 of 8,615,501; D2 13 of 70,699, 0.02%); `FACTS.md` bucket meaning now MEASURED. `bounds_reset` 0.06% to 0.29% of new auctions is to check |
-| B-3 | clarity | spec 04 s5, `max_gap` 180 min | The weekly maintenance gap is 179 minutes (01:03 to 04:02), so flows across it switch on or off by a minute of jitter. When on, three hours of flows land in one `sku_hour` row. Seen on the VPS: the gap of 2026-12-16 was 178.8 minutes, flows on. | read, VPS | to check in session 2: every hour-binned statistic must divide by `gap_minutes` |
+| B-3 | clarity | spec 04 s5, `max_gap` 180 min | The weekly maintenance gap is 179 minutes (01:03 to 04:02), so flows across it switch on or off by a minute of jitter. When on, three hours of flows land in one `sku_hour` row. Seen on the VPS: the gap of 2026-12-16 was 178.8 minutes, flows on. | read, VPS | **answered** in session 2: the statistics sum over covered minutes; one chart bar recorded for session 3 |
 | B-4 | clarity | `lifecycle.py:408` | Lifetime hours of expired auctions use floor; snapshot jitter (59 min 58 s) splits them between D−1 and D−2. `_near_duration` already absorbs both. | read | no action |
 | B-5 | numbers (low) | `sales_rates`, "since first row" | The first row is `min(sku_hour.ts)`; after hourly retention (70 days) a sku absent for 63 days and then relisted looks new, so its covered hours shrink. | read | recorded (marginal; revisit with P16) |
 | B-6 | test gap | spec 04 s4 | No test pins the direction of the `EPS` rule or the two `expirable` examples: with the rule flipped, all 54 tests of lifecycle, replay, pipeline, sales rates, rollup, dev data and drills pass. "Every example is a unit test" is not met here. | T | **fixed** for `expirable`: five example cases and two end-to-end cases (a 2-hour and an 8-hour auction sold at their earliest end) fail with the old rule. The other mutations listed under "Test gaps" stay for area K |
 | B-7 | data | `analytics/rollup.py` `rollup_recent` | The hourly rollup covered yesterday and today only. After an outage the poller's recovery processes archived snapshots of earlier days; their `sku_day` rows stayed partial or missing (reproduced: Monday 11 sold in `sku_day`, 61 in `sku_hour`), and the retention guard only asks that a row exists. | T | fixed: also every day that had a snapshot processed since the hourly job's own last successful run (not before its first; a `fah rollup` by hand does not count). Cost: after a replay the next hourly run rolls the replayed days up once more |
 | B-8 | data | spec 04 s7; `pipeline/replay.py` | A replay rewrites its first snapshot as a "first" one: flows NULL, `flows_done` false, its sold-out rows deleted. For `--all` on a complete archive that is the true first snapshot. For any `--from` range, and for `--all` once the archive has been pruned, it blanks one transition of live flows per stream, again at each later replay (reproduced: hour 00:03 sold 10 → NULL, a sold-out row deleted, `sku_day` sold 12 → 2). The spec says so ("the next one starts fresh"). | R | **fixed** (T): a replay reads the 30 hours before its range only to seed the state and rewrites a snapshot only when it has a state before it, or is the stream's first ever; three tests (a range equals live, the first files gone, a file missing in the middle); spec 04 s7 |
 | B-9 | numbers (rule) | spec 04 s4 rule c; `FACTS.md` C4 (measured) | At equal price the most recently posted commodity listing sells first. A vanished listing at the same price as an untouched, more recently posted survivor cannot have sold, yet with tolerance 0 and `<=` it is `sold_likely` (two listings at 100, one vanishes, the newer keeps its 10 units: 10 sold). `first_seen_ts` is in the state. | R | **fixed** (T), agreed by the user 2026-12-18: a vanished commodity listing is not a plausible sale while a listing of the sku at its price that was first seen later is still there; spec 04 s4 rule c with a worked example; D2 counts `same_price_fills` and `newest_first_violations`. Measured, see "B-9 and B-10, measured"; `fah replay --all` on the dev database gives exactly those figures |
-| B-10 | numbers (rule) | spec 04 s4 rule b | The market price that guards against overpriced "sales" is taken from the previous book, which contains the vanished listing itself. For a lone listing it is its own price, so the guard cannot fire: one listing at 999,999 g cancelled while `VERY_LONG` is booked as 1 sold for 9,999,990,000 copper. Spec s8 names only "a seller who cancels the cheapest listing". Random-suffix gear is often a lone listing. | R | measured, see "B-9 and B-10, measured". The rule is session 2's, with the VPS figures of `scripts/p15-checks.sql` (queries 5 and 6) |
+| B-10 | numbers (rule) | spec 04 s4 rule b | The market price that guards against overpriced "sales" is taken from the previous book, which contains the vanished listing itself. For a lone listing it is its own price, so the guard cannot fire: one listing at 999,999 g cancelled while `VERY_LONG` is booked as 1 sold for 9,999,990,000 copper. Spec s8 names only "a seller who cancels the cheapest listing". Random-suffix gear is often a lone listing. | R | **fixed** in session 2 (T): rule d, a re-posted lone listing is not a sale; `PIPELINE_VERSION` 4 |
 | B-11 | data (if it ever happens) | `lifecycle.py:281-282`, `normalize.py:219` | A duplicated auction id in a snapshot (counted by the normalizer, rows kept) doubles its state rows at every transition: 8,193 rows and 8,192 units "sold" after 12 hours for a 1-unit fill. `FACTS.md`: ids are unique (measured; 0 in the sample). | R | **fixed, in two steps.** First fix (PR 47): refuse such a snapshot as `schema_drift`. That was wrong: it rested on the sample (0 repeats in 72 snapshots), which the report and spec 01 called a measured fact. On the VPS `fah replay --all` stopped at the first such file, and the live collector would have refused about one auctions snapshot in 46. Measured there (2026-12-18, now in `FACTS.md`): 5 of 231 auction snapshots repeat one id, always an auction with a bid; four pairs identical, one differs in `bid` only. **Second fix (T):** one row per id is kept (the higher bid), in the normalizer and wherever a normalized file is read back; copies that differ in anything else stay `schema_drift`. No snapshot was refused in between |
 | B-12 | robustness (unreal input) | `lifecycle.py:366-377` | Flow sums run on `Int32` and are cast afterwards: three vanished auctions of 10⁹ units wrap `sold_qty` negative. Needs over 2.1 billion units of one sku in one hour. | R | **fixed** (T) |
 | B-13 | clarity | `lifecycle.py:282` | A survivor whose sku or price changed is taken at the new value without a trace (`FACTS.md`: "price never changes" is community knowledge; 0 changes in 738,554 pairs). | R | **fixed** (T): `price_changed`, `sku_changed` in the transition counters and the D2 report |
@@ -522,6 +612,159 @@ every per-user table; replace-all writes in one transaction; the four advisory l
 are distinct; no read after `as_of` in the live paths; partition pruning measured for
 `sales_rates`, the `sku_latest` refresh, the statistics load and the rollup.
 
+## Session 2: method
+
+Four reviewers (subagents on the same model, each given the spec and the files, not a
+conclusion): D1 fees and profit, D2 strategies and the per-user feed, E statistics, F
+crafting. Fixes were written in separate working copies, one fixer per area, and read
+by me before they went onto the branch. Three fixers were stopped by a usage limit;
+their finished commits were taken over after reading, the unfinished part of area E
+(E-2, E-4) was completed and checked by me (both tests fail on the old code), and D1-3
+was not started. The whole suite was run on the combined branch afterwards.
+
+Baseline at the start of the session: 668 tests passed. After: 719 passed with the dev
+dataset present (51 new tests), `ruff` and `mypy` clean; frontend 102 tests (99 before),
+`eslint`, `tsc` and the build clean; page checks `flips.cjs`, `ledger.cjs` and
+`crafting.cjs` pass on their seeds.
+
+## The server checks of 2026-12-18 (pasted by the user)
+
+| Check | Result | Consequence |
+|---|---|---|
+| 1 duplicate ids | 5 snapshots | as expected (session 1) |
+| 2 vendor prices from an embedded tooltip | 114 rows | **false alarm of the query.** All 114 are armor-set pieces: the tooltip links the other set pieces (item links in quality spans) before the sell price, which the query took for an embedded tooltip. Four fetched from Wowhead agree with the stored price and with the parser: 16680 → 13,535 c, 273920 → 27,585 c, 10329 → 3,151 c, 286980 → 447 c. No `UPDATE`. The query now uses the parser's own marker; fixture `wowhead_16680.json` and two tests pin a set piece. The fixture showed that the tooltip sanitiser dropped Wowhead's `indent` class (set lists lost their indentation): allowed, with a style |
+| 3 replay | six streams at version 3, 78 snapshots, 77 with flows | B-1 and B-9 are in the stored history |
+| 4 row ratio (A-12) | smallest 0.734 to 0.786 per stream; 0.856 to 0.896 between snapshots at most an hour apart | threshold 0.5 chosen by the user |
+| 5 lone listings (B-10), auctions, 3 days | 1,439,193 units and 7,710,300 g counted as likely sold; lone listings 129,260 units (9.0%) and 429,526 g (5.6%); of these with no reference price 58,317 units / 186,895 g, above three times the reference 1,897 / 14,786 g, followed by a new listing at or below their price 8,151 / 117,491 g. Commodities: lone 41,654 units, 5,329 g; re-posted 172 units, 2,599 g | the re-post rule (below) |
+| 6 dearest "sales" | Teebu's Blazing Longsword 8,701 g and 3,500 g on 114, 4,500 g and 3,501 g on 111 | four "sales" of one rare sword in two days: re-listing is the likelier reading; see E-3 |
+
+Added to `scripts/p15-checks.sql`: query 7 (the C4 counters on live data: partial
+fills, same-price fills, newest-first violations), 8 (prices of 0 in `sku_hour` and
+`book_level`), 9 (lone listings by price band and by what followed).
+
+## Carried over from session 1
+
+| Id | State now |
+|---|---|
+| A-12 | **fixed** (T). The user chose "refuse under half". `normalize(..., prev_n_rows, prev_gap_min)` raises `SchemaDriftError` when the snapshot holds under 50% of the rows of the stream's previous snapshot and that one is at most `max_gap` (180 minutes) older; after a longer gap any size is accepted, so a market that really shrank is taken an hour or a maintenance later. Seven cases and a database test; spec 01 s4 |
+| A-13 | **fixed** (T). A commodity `unit_price` of 0 is dropped as "no price" (`dropped_no_price`); an auction whose `buyout // quantity` is 0 has no unit price. Spec 03 s1. Check 8 looks for zeros already stored |
+| A-20 | check 2 was a false alarm, see above; nothing stored was wrong |
+| B-3 | **answered.** Sales reach the statistics as sums over covered minutes (`sales_rates`) and as day sums, so the 179-minute maintenance pair counts once and correctly: 2 units an hour for 7 days gives 48.000 a day with and without the gap (R). No hour-binned sales statistic exists in `analytics/`. One exposure outside the area: `api/market.py:509-514` returns `sold_qty` per row without `gap_minutes`, so the chart's bar after maintenance holds three hours. Recorded for session 3 (area H/I) |
+| B-10 | **fixed** (T), rule d of spec 04 s4, chosen by the user: a vanished listing that was the only priced listing of its sku, followed in the same snapshot by a new listing of the sku at or below its unit price, was re-posted. It is booked as cancelled (or expired when it could have run out), both kinds; a bid-only listing is not a second listing. `PIPELINE_VERSION` 4, counter `lone_reposts` in the snapshot diagnostics. Dev sample replayed: auctions sold 31,342 → 31,304 listings, sold value −15,917 g (−1.5%); commodities −464 units, −108 g; 56 and 9 re-posts. What stays: a lone listing with no successor still counts as sold whatever its price (spec 04 s8) |
+| X-2 | = E-2, **fixed** |
+| X-5 | = E-5: the rows are wanted; spec 02 corrected |
+
+## Area D: fees, profit, strategies, sizing, daily plan, per-user filtering
+
+**Read.** Specs 05 and 07 (and 08 s3 for revenue). `strategy/fees.py`, `planner.py`,
+`strategies.py`, `advisor.py`, `settings.py`, `generate.py`, `allocator.py`,
+`personal.py`, `api/opportunities.py`; the fee call sites in `crafting.py`,
+`craft_job.py`, `ledger/core.py`, `api/ledger.py`, `api/market.py`, `api/help.py`; the
+trade form and `lib/ledger.ts`; `sales_rates` and the path from `sku_hour` to the tier;
+their tests.
+
+| Id | Severity | Where | What happens | Conf. | State |
+|---|---|---|---|---|---|
+| D1-1 | numbers (stored) | `pages/Inventory.tsx` (edit form), `lib/ledger.ts`, `ledger/core.py:188` | The edit form was prefilled with the stored cut and sent it back; the server computes a cut only when none is sent. A sale of 100,000 c edited to 200,000 c kept the cut of 5,000 c (10,000 c is right); moved to Blackwater it kept 5,000 c where 15% is 30,000 c | T | **fixed**: the API marks a cut that equals the computed one (`cut_computed`); the form then leaves the field empty, so the cut follows the edit. A cut the user typed is kept |
+| D1-2 | numbers (none while `COMPETITION` is 1.5) | `strategy/advisor.py:64-73` | The sell advisor called `fees.sale_plan` without the competition setting the planner and crafting pass. At 3.0: advisor net 9,264 c (q 0.851) where the plan gives 8,652 c (q 0.614) | T | **fixed** |
+| D1-3 | robustness (tests) | `tests/` | The suite passes under four mutations: deposit multiplier 1 on every house, competition never passed, 5% cut on every house in the ledger API, 500/1 for every house in generation. The code is right today (two passing checks: route to 117 deposit 20,250 c = 225 x 30 x 60% x 5; Blackwater sale of 20,000 c, cut 3,000 c) | R | **recorded** for session 3 (area K): three tests |
+| D1-4 | clarity | `advisor.py:146-234` | No `deposit_unknown` flag when `vendor_sell` is NULL (spec 05 s3: "callers set the flag"): "fair, net 9,500" with no mark | T | **fixed**: flag set; the chips on the Dashboard and Inventory explain it |
+| D2-1 | robustness (old advice shown as fresh) | `strategy/generate.py`, `craft_job.py`, `alerts/engine.py`, `api/opportunities.py`, `api/crafting.py` | A house's "snapshot" was the newest of its two streams. (a) One stream stuck: commodity dips from a 6-hour-old book, page says 5 minutes, not stale. (b) The streams of one hour processed in two poll rounds: generation, crafting and alert rules had run for that time and skipped the second stream until the next hour (dev sample: 1 of 36 house-hours) | T | **fixed**: a run records the snapshot of each stream it read and is due when either is new; age and "stale" follow the older stream (`complete_to`); specs 02, 07, 09 |
+| D2-2 | numbers, across users | `generate.py` (row time), `api/opportunities.py` | Every row of a run carried the snapshot time of the house the run was for. The route 111 → 117 carried 117's time, so units another user bought from 111's book came off the dip but not off the route (dip 15, route still 20). Two entries for one book overwrote each other instead of adding | T | **fixed**: a row carries the time of the house it buys on; taken units are summed per book |
+| D2-3 | numbers (a row missing, never a wrong one) | `strategies.py:94-95`, `generate.py:393-396`, `personal.py:42-57` | Only plans that pass without a budget are stored. A plan that fails the conservative-profit test at full size but passes at the size a user's budget allows is not offered to that user. 25 of 60,000 random books | T (scratch) | **recorded**: spec 07 s6b now says so; candidate for P17 |
+| D2-4 | numbers (rule) | `api/opportunities.py` (plan) | The plan did not count the stock held: `allocate` has `spent`, nothing passed it. Budget 200,000 c, 150,000 c in stock: 73,000 c planned on top | T | **fixed**, the user's decision: `spent` is the cost of all open positions; a purchase logged from a row of the current book is not charged twice (`paid`); totals carry `held` and `used`; spec 07 s6, help |
+
+**Also tested now (gaps, no defect):** the position cap where the share of the budget
+falls just under a whole copper (0.35 x 180), and "stale from 75 minutes" at 74 and 76
+minutes (the only test used a snapshot days old).
+
+**To check (read only, not confirmed).** A user who chooses Blackwater as home adds
+dips on 117 to every other user's feed (the reach rule of s6b allows it literally).
+`api/opportunities.py` applies `LIMIT 1000` before the per-user craft filter and
+sizing, so counts are of the cut list. Units logged as bought have no upper bound: a
+typo of 1,050 against a 60-unit deal removes it for everyone until the next snapshot.
+Vendor flips take `item.vendor_sell` at confidence 1.0 whatever its source. Generation
+does not compare `sku_stats.as_of` with the snapshot (after a failed statistics run it
+uses the older statistics and counts as done). A cycle row that needs sizing is dropped
+when requested after its buy window. Suffixed gear takes the base item's vendor price
+for the deposit. `advisor.peak_candidates` truncates the forecast price (`int(v)`), not
+half up. The class rule of the plan counts the plan's rows, not the stock held.
+
+## Area E: statistics, seasonality, forecast
+
+**Read.** Spec 06, spec 02 s2-3, spec 04 s5, 6, 8. All nine modules of `analytics/`,
+`api/analytics.py`, `api/timing.py`, `sales_rates` (migration 0005), the worker's
+calls, `generate.load_stats`, ten test files, `tests/synth_house.py`.
+
+| Id | Severity | Where | What happens | Conf. | State |
+|---|---|---|---|---|---|
+| E-1 | numbers (an hour late) | `analytics/stats_job.py` (`stats_due`), `analytics/latest.py` (`rates_due`) | "Due" compared the newest snapshot time with the last run's `as_of`; both streams of a house carry the same time. A stream processed a poll round after the other got no statistics that hour: no forecast, z and days of supply from the previous hour under the new time, no row for newly listed skus; the 7-day rates in `sku_latest` likewise | T | **fixed**: the run stores the snapshot ids it read (`setting` row `stats_job:<house>`); `rates_as_of` is not moved forward by a refresh of the other stream |
+| E-2 (= X-2) | robustness (load) | `stats_job.py` (`seasonal_due`) | The daily seasonal run was known as done by the rows it wrote. With no sku old enough (9 covered days: the VPS until about 2026-12-25) it writes none, so it and the full residual recompute ran again at every hourly run from 05:00; on Mondays the recompute covers every sku. Measured on 3,000 skus: 24 s a run against 1.3 s; inferred about 6 minutes per 45,000-sku house per run (spec: 5 minutes for the whole job) | T | **fixed**: `daily_due` reads marks `seasonal` and `full`, written when each part has finished |
+| E-3 | numbers (rule) | `sales_rates`, `stats.liquidity` | One dear lone "sale" is summed without a cap. Unmoved: fair value, volatility, z, slopes, seasonality, forecast (listing prices only), so limit and sell prices stay. Moved: `gold_per_day`, `avg_sale_price`, sell-through of a thin sku, and through the gold threshold the tier. 5 real sales a day at 1 g plus one lone 8,701 g: 5 → 1,248 g a day, tier C → B; 20 a day at 1 g: B → A. The four sword "sales" of check 6, modelled as one sku over 3 days: 1.33 a day, 6,734 g a day, tier C | R | **partly fixed** by B-10 rule d (the re-posted ones). **Decision** for the rest, see below |
+| E-4 | robustness | `stats_job.py` | The seasonal rows are stored before the recompute starts. A run that died during the recompute was retried with "seasonal done" and skipped the recompute: Monday's recompute of every sku lost for a week | T | **fixed** with E-2: the recompute has its own mark, written after its rows are saved |
+| E-5 (= X-5) | clarity | `stats_job.py`, spec 02 s3 | A sku that sold out this hour keeps a `sku_stats` row (16 of 1,179 on the dev sample) with days of supply 0 and the z of the last price. The sell advisor and the ledger read such rows; the market table joins from `sku_latest` and does not show them | R | **spec corrected** (02 s3 said "listed"); no code change |
+| E-6 | numbers (hypothetical) | `stats_job.build_grid`, `stats.daily_medians`, `forecast.band` | A newest price of 0 gives z = −inf without a flag and −inf residuals for 28 days; at 10 of 100 residuals the quantile is NaN and `fc.band` raises, failing the house's run. No zero in the dev data (lowest price 8 c) | R | source closed by A-13; the guard in analytics is **recorded** for session 3 (4 lines) |
+| E-7 | numbers (small) | `seasonality.py:126-133`, `stats_job.py` | On the two clock-change days a year one consistency cycle has its sell window an hour off, and the daily run falls at 04:00 or 06:00 realm time. The bins themselves are right (23 and 25 slots) | R | **recorded**; before 2027-03-28 |
+| E-8 | numbers (tiny) | `stats_job.py:440-458` | A sku with exactly two covered days and 48 points gets `vol` NULL where the spec's reference gives 0.02; without a fair value nothing uses it | R | **recorded** |
+| E-9 | clarity | spec 06 s3 | "Thresholds are settings": no setting exists | read | **spec corrected** |
+
+**Rules no test pins** (six mutations left all 48 analytics tests passing): `SHRINK_K`
+2 → 50, `MIN_CYCLES` 3 → 1, `seas.DAYS` 30 → 37, `stats.SEEN_DAYS` 30 → 60,
+`NOW_MAX_AGE` 2 h → 9 h, `quality.MIN_EVAL` 100 → 1. Recorded for session 3 (area K).
+
+**To check.** `stats_job.py` reads the tier positionally from a right join (aligned in
+30 trials up to 1 M rows; polars promises no order). `.unique("sku_id")` picks an
+arbitrary row only for an item in both streams. A sku with two days of history gets a
+168-hour band from the pooled residuals of other skus with no marker (follows the spec).
+
+## Area F: recipes and crafting
+
+**Read.** Spec 08. `metadata/recipes.py`, `strategy/crafting.py`, `craft_job.py`,
+`api/crafting.py` and its helpers, their tests (51). The dev database holds no recipes,
+so every case is synthetic.
+
+| Id | Severity | Where | What happens | Conf. | State |
+|---|---|---|---|---|---|
+| F-1 | numbers (advice outside the profile) | `api/crafting.py` (`recipe_detail`) | The recipe page showed the owner's craft opportunity without the user's profile filter: a tier C product "in today's recommendations: craft 5" for a balanced user whose list and plan did not have it | T | **fixed** |
+| F-2 | robustness | `craft_job.py`, `worker.py` | Results and active craft opportunities stayed on a house nobody calls home any more (cleanup ran only in a house's own run) | T | **fixed**: `drop_unused_houses` after the loop |
+| F-3 | data | `metadata/recipes.py` (`walk`), `craft_job.py` | A 404 on a listed profession or skill-tier document read as "no tiers": the store replaced everything (30 recipes → 0), emptied the results, reported "ok" and waited 7 days; the last craft opportunities stayed active | T | **fixed**: a listed profession or tier that is missing raises `RecipeLoadError` (nothing stored); with no usable recipe the house's results are cleaned. A single recipe document that is missing is still skipped. Not run against the live API in this session |
+| F-4 | robustness | `craft_job.py` | The worker's run could delete the result of a settings save made while it calculated (the owner list was read before, the lock covered only the write) | T | **fixed**: owners and fingerprints are read again under the lock |
+| F-5 | clarity | `crafting.py`, spec 08 s5, `lib/crafting.ts` | Stop reason `max_crafts` was in neither the spec nor the labels ("Stops at 1,000 crafts: .") | T | **fixed** |
+| F-6 | robustness | `recipes.py`, `crafting.py:116` | A yield of 0 was accepted and divided by: `ZeroDivisionError` out of the calculation, and the worker skipped the remaining home houses | T | **fixed**: refused at load (`no_product`; an override with it is an error) |
+| F-7 | clarity | `api/crafting.py` (search) | `%` and `_` in the search were wildcards (`q=%` returned everything). A bound parameter, not an injection | T | **fixed** |
+| F-8 | numbers (no recipe affected) | `recipes.py:220-228,251` | Faction-specific products follow the first admin's home house. 0 of 2,494 recipes have one | read | **recorded** |
+
+**To check.** The cooldown cap holds per acquire call, not over a whole tree (needs a
+real tree that uses a cooldown product twice). Whether transmutes share one cooldown
+(FACTS is silent; an in-game check). A character's house is ignored: a Horde
+alchemist's skill counts on 111 (the spec says "union of characters"). Vendor items
+are global (faction vendors). The default home house is a setting in the job and the
+constant 111 in the API. `details.reagents[].unit_cost` is a float (a displayed
+average). Weak tests: `test_craft_job.py:120` cannot fail, `test_crafting.py:158`
+asserts only `> 0`.
+
+## Decisions for the user (none blocks; proposed for P16 or P17)
+
+| # | Spec | What looks wrong | Effect | Proposal |
+|---|---|---|---|---|
+| S1 | 05 s5 | `expected_days = (D/1440)/q` is not the time to sale of the spec's own model: with re-listing the mean time is `days_to_sell` for every duration. The holding cost differs between durations only through counting the whole last posting, which favours short postings | dev estimate: 2 h chosen for 405 of 1,163 sku-house rows (35%), all at q about 0.24 | P16 measures real time-to-sale first; then one formula for all durations |
+| S2 | 05 s5 | The clip of q at 0.02 caps a 2-hour posting's expected days at 4.17 whatever `days_to_sell` is: 1 unit at 50 g that sells once in 15 days is advised "2 h, about 4.2 d" | advice on slow items is too optimistic; the planner limits days to sell, the advisor does not | with S1 |
+| S3 | 08 s3 | `revenue_one = proceeds(s) * expected_yield` is the form spec 05 s1 forbids (`n * proceeds(s)`): yield 5 at 19 c gives 95 c where `proceeds(95)` is 91 c | coppers | P17 |
+| S4 | 05 s3 | Non-stackables are one auction each, so the deposit's floor and 1-copper minimum apply per auction; the spec applies them once per `n` | coppers on cheap gear | measure one posting in game, then decide |
+| S5 | 08 s2 | A reagent needed directly and inside a sub-craft is priced twice from the cheap end of the book ("slightly optimistic" in the spec): 3 units at 4 c, 2 needed directly and 2 in the sub-craft: cost 16 c and a list of "4 units at 4 c" where 3 exist; with 50 more at 60 c the true cost is 72 c | cost too low and a shopping list that cannot be filled, for users with sub-crafts on (the default) | P17: walk one shared book per reagent |
+| S6 | 06 s3 | The tier's gold threshold reads `gold_per_day`, which one dear sale moves (E-3) | a wrong tier B or A for a thin item | test the threshold on `sold_per_day x min(avg_sale_price, fv)`; decide with P16's calibration |
+| S7 | FACTS | Blackwater's 15% cut and fivefold deposit are COMMUNITY facts (the in-game check C2 was on a faction house) | every Blackwater profit | one posting and one sale on Blackwater, noted in FACTS |
+| S8 | 07 s1 | The reason given for the epsilon (0.2 x 30 x 2) is exact in binary; a case that needs it is 0.35 x 180 | none (now tested) | reword with P17 |
+
+## For session 3
+
+Besides areas G to L and C-8: the three fee tests of D1-3; tests for the six analytics
+constants; the analytics guard of E-6; the market chart's bar across the maintenance
+gap (B-3); the "to check" lists of D, E and F above; E-7 before the clock change of
+2027-03-28. After the deploy: the output of `scripts/p15-checks.sql` (check 2 should be
+empty, 7 should show no newest-first violations, 8 no zeros, 9 the price bands of the
+lone listings that are left) and of `fah recipes load` (F-3 on the live API).
+
 ## Found on the way in later areas
 
 From the SQL reading; sessions 2 and 3 take them up in their area. All reproduced (R).
@@ -529,10 +772,10 @@ From the SQL reading; sessions 2 and 3 take them up in their area. All reproduce
 | Id | Area | Severity | Where | What happens | Proposed fix |
 |---|---|---|---|---|---|
 | X-1 | F, G | numbers, across users | `api/opportunities.py:182-198`; `api/ledger.py:192-223,278-306` | `taken_by_others` joins trade → trade_advice → opportunity without `t.sku_id = o.sku_id AND t.house_id = o.buy_house`, and `create_trade` accepts any non-craft `opp_id`. One user's logged buy of any item with opportunity id X removes X from every other user's feed. | **Fixed in the continuation (T):** the two join conditions; `POST /api/trades` answers 400 for a non-craft opportunity of another sku or, for a buy, another house (specs 07 s6b, 09). `update_trade`, craft logging and CSV import: to check in session 3 (area G) |
-| X-2 | E | robustness | `analytics/stats_job.py:140-150` | `seasonal_due` reads `max(as_of)` of `seasonal_summary`; a run that writes no rows is due again every hour (a house's first 10 days: the VPS now). `stats_due` may share the pattern. | Its own marker |
+| X-2 | E | robustness | `analytics/stats_job.py:140-150` | `seasonal_due` reads `max(as_of)` of `seasonal_summary`; a run that writes no rows is due again every hour (a house's first 10 days: the VPS now). `stats_due` may share the pattern. | Its own marker. **fixed** in session 2 (E-2) |
 | X-3 | G | robustness | `ledger/store.py:205-232` | `close_min_lookup` has no `house_id` predicate: a scan of all of `sku_day` (144 ms at 3.5 M rows against 0.8 ms with it). | `house_id = ANY(...)` |
 | X-4 | H | robustness | `api/market.py:473-505` | `sku_history` with a `from`/`to` without time zone: `TypeError`, HTTP 500. | Read as UTC, or 400 |
-| X-5 | E | numbers (low) | `stats_job.py:426-427` | The newest-snapshot rows lack `qty > 0`: sold-out skus get `sku_stats` rows (spec 02 s3: listed only). | Add the filter |
+| X-5 | E | numbers (low) | `stats_job.py:426-427` | The newest-snapshot rows lack `qty > 0`: sold-out skus get `sku_stats` rows (spec 02 s3: listed only). | Add the filter. spec 02 corrected in session 2 (E-5): the rows are wanted |
 
 To check there: `.unique("sku_id")` picks an arbitrary row when a sku is in both
 streams; `recipes.py:443-452` joins without house or time; `item_search` orders without
