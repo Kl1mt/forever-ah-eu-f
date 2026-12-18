@@ -11,6 +11,7 @@ import { ItemLink } from '@/components/ItemLink'
 import type { HouseSnapshot, Opportunity, ShoppingLine } from '@/lib/api'
 import { zWord } from '@/lib/analytics'
 import { formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, shoppingList } from '@/lib/opportunities'
 
 /** The strategy as a small badge; a route also names its houses. */
@@ -54,18 +55,27 @@ export function SnapshotAges({ snapshots, houses }: { snapshots: HouseSnapshot[]
 function Fact({ label, children, title }: { label: string; children: React.ReactNode; title?: string }) {
   return (
     <div className="flex flex-col gap-0.5" title={title}>
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="tabular">{children}</dd>
+      <dt className="text-label font-medium text-muted">{label}</dt>
+      <dd className="tabular text-h2">{children}</dd>
     </div>
   )
 }
 
+/** One reason of a plan, as a chip. */
+function Why({ children, title }: { children: React.ReactNode; title?: string }) {
+  return (
+    <li title={title} className="inline-flex min-h-[26px] items-center rounded-sm bg-surface-3 px-2 py-0.5 text-label text-muted [&_.tabular]:text-text">
+      <span>{children}</span>
+    </li>
+  )
+}
+
 /** The plan sentence: buy up to N at or below X, list at Y for D (spec 07, a limit order). */
-export function PlanSentence({ o }: { o: Opportunity }) {
+export function PlanSentence({ o, className }: { o: Opportunity; className?: string }) {
   const d = o.details
   if (o.strategy === 'craft') {
     return (
-      <p className="leading-relaxed">
+      <p className={cn('leading-relaxed [&_b]:font-semibold', className)}>
         Buy the reagents below on <b>{houseName(o.buy_house)}</b> (about <GoldAmount copper={o.buy_cost} /> now), craft{' '}
         <b className="tabular">{formatInt(o.qty)}</b> × <b>{d.recipe ?? 'the recipe'}</b>, then list{' '}
         {d.units != null && <b className="tabular">{formatInt(d.units)} </b>}at <GoldAmount copper={o.sell_price} /> each for{' '}
@@ -74,7 +84,7 @@ export function PlanSentence({ o }: { o: Opportunity }) {
     )
   }
   return (
-    <p className="leading-relaxed">
+    <p className={cn('leading-relaxed [&_b]:font-semibold', className)}>
       Buy up to <b className="tabular">{formatInt(o.qty)}</b> at or below <GoldAmount copper={o.max_buy_price} /> each on{' '}
       <b>{houseName(o.buy_house)}</b> (the cheapest {formatInt(o.qty)} cost <GoldAmount copper={o.buy_cost} /> now).{' '}
       {o.strategy === 'vendor' ? (
@@ -102,29 +112,32 @@ export function OpportunityPlan({
   showItemLink = true,
   readOnly = false,
   onLogged,
+  hero = false,
 }: {
   o: Opportunity
   showItemLink?: boolean
   readOnly?: boolean
   /** After "I bought this" or "I crafted this" was saved. */
   onLogged?: () => void
+  /** The Item page's plan card: the sentence in the plan-sentence size. */
+  hero?: boolean
 }) {
   const d = o.details
   const [form, setForm] = useState<'buy' | 'craft' | null>(null)
   const flags = d.flags ?? []
   const vendor = o.strategy === 'vendor'
   return (
-    <div className="flex flex-col gap-3 p-3 text-sm" data-testid="opportunity-plan">
-      <PlanSentence o={o} />
+    <div className="flex flex-col gap-4 p-3 md:p-4" data-testid="opportunity-plan">
+      <PlanSentence o={o} className={hero ? 'max-w-3xl text-[16px] md:text-say' : 'text-sm'} />
       {o.buy_house !== o.sell_house && (
-        <p className="flex items-center gap-1.5 text-warn">
-          <Plane className="size-4" /> Needs a character on {houseName(o.buy_house)} to buy and one on {houseName(o.sell_house)} to
+        <p className="flex items-center gap-1.5 text-sm text-warn">
+          <Plane className="size-4 shrink-0" /> Needs a character on {houseName(o.buy_house)} to buy and one on {houseName(o.sell_house)} to
           sell, or the trip between them.
         </p>
       )}
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
+      <dl className="flex flex-wrap gap-x-10 gap-y-3">
         <Fact label="Expected profit">
-          <GoldAmount copper={o.exp_profit} signed /> ({formatPct(o.roi)})
+          <GoldAmount copper={o.exp_profit} signed /> <span className="text-label font-medium text-muted">{formatPct(o.roi)}</span>
         </Fact>
         <Fact label="Conservative profit" title="If the cheapest units are gone and the price stays low">
           <GoldAmount copper={o.cons_profit} signed />
@@ -133,66 +146,59 @@ export function OpportunityPlan({
           {formatDaysToSell(o.days_to_sell)}
           {!vendor && <Estimated />}
         </Fact>
-        <Fact label="Score">{o.score.toFixed(4)}</Fact>
         {!vendor && (
           <>
             <Fact label="Sale chance per listing">{d.q != null ? formatPct(d.q) : '–'}</Fact>
             <Fact label="Deposit per listing round">
               <GoldAmount copper={d.deposit} />
             </Fact>
-            <Fact label="Conservative case" title="The most expensive units of the plan, sold at the conservative price">
-              {d.n_cons != null ? (
-                <>
-                  {formatInt(d.n_cons)} for <GoldAmount copper={d.cost_cons} />, sold at <GoldAmount copper={d.s_cons} />
-                </>
-              ) : (
-                '–'
-              )}
-            </Fact>
           </>
         )}
       </dl>
-      <div>
-        <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">Why</h4>
-        <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
-          {d.fv != null && (
-            <li>
-              Fair value <GoldAmount copper={d.fv} />
-              {d.z != null && (
-                <span className="text-muted">
-                  {' '}
-                  (z {d.z >= 0 ? '+' : ''}
-                  {d.z.toFixed(2)}, {zWord(d.z)} against the last 7 days)
-                </span>
-              )}
-            </li>
-          )}
-          {d.units != null && o.strategy !== 'craft' && (
-            <li>
-              {formatInt(d.units)} units listed at or below the limit
-              {d.units > o.qty && <span className="text-muted"> (sized down to {formatInt(o.qty)})</span>}
-            </li>
-          )}
-          {vendor && d.vendor_sell != null && (
-            <li>
-              A vendor pays <GoldAmount copper={d.vendor_sell} /> each
-            </li>
-          )}
-          {d.ahead != null && <li>{formatInt(d.ahead)} units listed below your price, ahead of you</li>}
-          {d.sold_per_day != null && (
-            <li>
-              About {formatRate(d.sold_per_day)} sold per day
-              <Estimated />
-            </li>
-          )}
-          {d.regime && <li>Market: {d.regime}</li>}
-          {d.cycle && <li>{d.cycle === 'weekly' ? 'Weekly' : 'Daily'} price cycle</li>}
-          {d.sell_window && <li>Best sell window starts {formatTime(d.sell_window)}</li>}
-        </ul>
-      </div>
+      <ul className="flex flex-wrap gap-1.5" aria-label="Why">
+        {d.fv != null && (
+          <Why>
+            Fair value <GoldAmount copper={d.fv} />
+            {d.z != null && (
+              <>
+                {' '}
+                · z {d.z >= 0 ? '+' : ''}
+                {d.z.toFixed(2)}, {zWord(d.z)} against the last 7 days
+              </>
+            )}
+          </Why>
+        )}
+        {d.units != null && o.strategy !== 'craft' && (
+          <Why>
+            {formatInt(d.units)} units listed at or below the limit
+            {d.units > o.qty && <>, sized down to {formatInt(o.qty)}</>}
+          </Why>
+        )}
+        {vendor && d.vendor_sell != null && (
+          <Why>
+            A vendor pays <GoldAmount copper={d.vendor_sell} /> each
+          </Why>
+        )}
+        {d.ahead != null && <Why>{formatInt(d.ahead)} units listed below your price, ahead of you</Why>}
+        {d.sold_per_day != null && (
+          <Why>
+            About {formatRate(d.sold_per_day)} sold per day
+            <Estimated />
+          </Why>
+        )}
+        {d.regime && <Why>Market: {d.regime}</Why>}
+        {d.cycle && <Why>{d.cycle === 'weekly' ? 'Weekly' : 'Daily'} price cycle</Why>}
+        {d.sell_window && <Why>Best sell window starts {formatTime(d.sell_window)}</Why>}
+        {!vendor && d.n_cons != null && (
+          <Why title="The most expensive units of the plan, sold at the conservative price">
+            Conservative case: {formatInt(d.n_cons)} for <GoldAmount copper={d.cost_cons} />, sold at <GoldAmount copper={d.s_cons} />
+          </Why>
+        )}
+        <Why title="The number the plans are ranked by, best first">Score {o.score.toFixed(4)}</Why>
+      </ul>
       {o.strategy === 'craft' && d.shopping && <ShoppingTable lines={d.shopping} />}
       {flags.length > 0 && (
-        <ul className="flex flex-col gap-1">
+        <ul className="flex flex-col gap-1 text-sm">
           {flags.map((f) => (
             <li key={f} className="flex items-start gap-1.5 text-warn">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -204,21 +210,21 @@ export function OpportunityPlan({
       <div className="flex flex-wrap gap-2">
         {!readOnly &&
           (o.strategy === 'craft' && o.recipe_id != null ? (
-            <Button size="sm" variant="outline" onClick={() => setForm('craft')}>
+            <Button size="sm" onClick={() => setForm('craft')}>
               I crafted this
             </Button>
           ) : (
-            <Button size="sm" variant="outline" onClick={() => setForm('buy')}>
+            <Button size="sm" onClick={() => setForm('buy')}>
               I bought this
             </Button>
           ))}
         {o.strategy === 'craft' && o.recipe_id != null && (
-          <Button size="sm" variant="ghost" asChild>
+          <Button size="sm" variant="outline" asChild>
             <Link to={`/crafting/${o.recipe_id}?house=${o.buy_house}`}>Open recipe</Link>
           </Button>
         )}
         {showItemLink && (
-          <Button size="sm" variant="ghost" asChild>
+          <Button size="sm" variant="outline" asChild>
             <Link to={`/item/${o.sku_id}?house=${o.sell_house}`}>Open item page</Link>
           </Button>
         )}
@@ -235,7 +241,7 @@ export function OpportunityPlan({
 export function ShoppingTable({ lines, heading = true }: { lines: ShoppingLine[]; heading?: boolean }) {
   return (
     <div className="overflow-x-auto">
-      {heading && <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">Shopping list</h4>}
+      {heading && <h4 className="mb-1 text-label font-medium text-muted">Shopping list</h4>}
       <table className="w-full max-w-2xl text-sm" data-testid="shopping-list">
         <thead className="text-xs text-muted">
           <tr>
