@@ -5,12 +5,14 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
+import orjson
 import psycopg
 import pytest
 
@@ -18,8 +20,10 @@ from fah.blizzard import BlizzardClient
 from fah.config import Secret
 from fah.metadata import icons
 from fah.metadata import job as metadata
+from fah.metadata.tooltip import sanitize
 from fah.metadata.wowhead import MAX_PAUSE_S, PAUSE_S, WowheadClient, WowheadError
 from tests.test_metadata_job import (  # noqa: F401 - fixtures
+    FIX,
     JPEG,
     Net,
     clients,
@@ -463,3 +467,21 @@ def test_a_failed_bonus_key_is_tried_with_the_next_item(
     assert mdb.execute("SELECT status, sample_item_id FROM bonus_suffix").fetchall() == [
         ("ok", 14176)
     ]
+
+
+# ---------------------------------------------------------------- A-30
+
+
+def test_the_sanitiser_keeps_tooltip_classes_only() -> None:
+    """A-30: any class token passed, so a hostile tooltip could use the app's utility
+    classes (`fixed inset-0 z-50`) to cover the page."""
+    hostile = '<div class="fixed inset-0 z-50 bg-black q2 whtt-extra"><b class="hidden">x</b></div>'
+    assert sanitize(hostile) == '<div class="q2 whtt-extra"><b>x</b></div>'
+    assert sanitize('<span class="quote q12 Q1 money whtt- moneygold toycolor q">x</span>') == (
+        '<span class="moneygold toycolor q">x</span>'
+    )
+    # every class of the recorded tooltips is still there
+    for path in sorted(FIX.glob("wowhead_*.json")):
+        html = orjson.loads(path.read_bytes()).get("tooltip") or ""
+        classes = re.findall(r'class="([^"]*)"', html)
+        assert re.findall(r'class="([^"]*)"', sanitize(html) or "") == classes, path.name
