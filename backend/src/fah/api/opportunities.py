@@ -149,12 +149,13 @@ def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
     cap = personal.position_cap(settings)
     held = position_costs(conn, uid)
     taken = taken_by_others(conn, uid, {r["snapshot_ts"] for r, _ in cands})
-    rp.taken = {(h, s): n for (h, s, _), n in taken.items()}
     gone = {
         id(o): n
         for r, o in cands
         if o.strategy != "craft" and (n := taken.get((o.buy_house, o.sku_id, r["snapshot_ts"])))
     }
+    # off a book come the units its rows report, not those logged against an older book
+    rp.taken = {(o.buy_house, o.sku_id): gone[id(o)] for _, o in cands if id(o) in gone}
     rp.prefetch(
         [
             o

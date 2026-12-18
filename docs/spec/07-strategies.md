@@ -267,7 +267,13 @@ book; only a buy whose own sku and house are the opportunity's counts, so a trad
 to another item, or linked to another deal, takes nothing from this one) are taken off
 the cheap end of that book (`personal.take`) before the user's row is
 re-planned with the user's settings; the row carries `taken` (units) and is dropped when
-the smaller book no longer gives an emitted plan. The user's own purchases count through
+the smaller book no longer gives an emitted plan. A row's `snapshot_ts` is the newest
+processed snapshot of the house it buys on when the row was generated, not of the house
+the run was for: the route 111 to 117 is written by the runs of both houses and buys from
+111's book, so it carries 111's time like the dip on 111, and units logged against either
+come off both (the houses' times differ by seconds; with the run's time the route kept
+them; P15, D2-2). The re-planner takes off a book the units its rows report, summed per
+book, and nothing logged against an older book. The user's own purchases count through
 the position cap instead. Craft purchases are not tracked per reagent. The next snapshot
 shows the real book and ends the adjustment. Example (`test_units_others_bought_leave_
 the_book_for_everyone`): book 600x30, 700x30, 1000x200, balanced dip of 60 units; another

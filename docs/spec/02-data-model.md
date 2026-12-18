@@ -164,6 +164,8 @@ backtest_trade(run_id INT, strategy TEXT, sku_id INT, house_id SMALLINT, opened 
                closed timestamptz, qty INT, cost BIGINT, proceeds BIGINT, fees BIGINT)
 ```
 
+- `opportunity.snapshot_ts` is the newest processed snapshot of the row's buy house when
+  the row was generated (spec 07 section 6b; P15, D2-2).
 - `sold_per_day` and `gold_per_day` of `sku_stats` are `REAL` (0006): rate estimates
   with 7 significant digits, so `gold_per_day` is exact only up to 16.7 million copper a
   day (1,677 gold) and rounded above. `sku_latest` holds its rates as `DOUBLE PRECISION`.

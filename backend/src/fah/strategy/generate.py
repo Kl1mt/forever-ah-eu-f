@@ -403,11 +403,13 @@ def run_house(
     if snap is None:
         return detail
     data: dict[int, HouseData] = {}
+    buy_snaps: dict[int, datetime] = {}  # newest snapshot per house, read before its book
     loader = replace(StrategySettings(), tiers=ALL_PROFILE_TIERS)
     for home in homes:
         for h in reachable(home, bw):
             if h not in houses or h in data:
                 continue
+            buy_snaps[h] = newest_snapshot(conn, h) or snap
             hd = HouseData(houses[h][0], books=load_books(conn, h))
             hd.stats, hd.cycles = load_stats(conn, hd.house, loader, now)
             data[h] = hd
@@ -436,7 +438,7 @@ def run_house(
                 emitted.setdefault(profile, Counter())[o.strategy] += 1
     opps = [(k[0], o) for k, o in found.items()]
     t_gen = time.perf_counter()
-    write(conn, house_id, snap, now, opps)
+    write(conn, house_id, snap, now, opps, buy_snaps)
     t_write = time.perf_counter()
     detail.update(
         {
@@ -460,9 +462,13 @@ def write(
     snapshot_ts: datetime,
     now: datetime,
     opps: list[tuple[str | None, st.Opportunity]],
+    buy_snaps: dict[int, datetime] | None = None,
 ) -> None:
     """Mark the house's previous set inactive and insert the new one, in one transaction.
-    `opps`: (profile or None, opportunity)."""
+    `opps`: (profile or None, opportunity). A row carries the newest snapshot of the house
+    it buys on (`buy_snaps`, else `snapshot_ts`), not of the house the run is for: a route
+    buys from the other house's book, and units other users bought are matched on the
+    book's time (spec 07 section 6b; P15, D2-2)."""
     with conn.transaction():
         conn.execute(
             "UPDATE opportunity SET active = false WHERE active AND strategy <> 'craft'"
@@ -480,7 +486,7 @@ def write(
                     [
                         (
                             now,
-                            snapshot_ts,
+                            (buy_snaps or {}).get(o.buy_house, snapshot_ts),
                             o.strategy,
                             o.buy_house,
                             o.sell_house,

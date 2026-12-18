@@ -201,3 +201,85 @@ def test_a_stream_stuck_for_hours_makes_the_house_stale(two: Two) -> None:
     db.execute("UPDATE snapshot SET ts = %s WHERE kind = 'commodities'", (fresh,))
     snap = next(s for s in _get(a, "/api/opportunities")["snapshots"] if s["house_id"] == 111)
     assert snap["stale"] is False and datetime.fromisoformat(snap["ts"]) == fresh
+
+
+# -- D2-2: units another user bought -----------------------------------------------------
+
+
+def _sku6(c: TestClient) -> dict[str, tuple[int, int | None]]:
+    """The user's rows for sku 6 on the Flips page (the whole list, no filter):
+    (quantity, units others took) per strategy."""
+    rows = _get(c, "/api/opportunities")["rows"]
+    return {r["strategy"]: (r["qty"], r.get("taken")) for r in rows if r["sku_id"] == 6}
+
+
+def _buy(c: TestClient, db: psycopg.Connection, strategy: str, qty: int) -> None:
+    """Log "I bought this": `qty` units of sku 6 on 111 from the active `strategy` row."""
+    opp = db.execute(
+        "SELECT opp_id FROM opportunity WHERE active AND sku_id = 6 AND buy_house = 111"
+        " AND strategy = %s AND profile = 'balanced'",
+        (strategy,),
+    ).fetchone()
+    assert opp is not None
+    trade = {"side": "buy", "qty": qty, "unit_price": 1200, "house_id": 111, "sku_id": 6}
+    r = c.post("/api/trades", json={**trade, "ts": "2026-12-16T20:10:00Z", "opp_id": opp[0]})
+    assert r.status_code == 201, r.text
+
+
+@pytest.mark.db
+def test_units_another_user_bought_leave_the_route_out_of_the_same_book(two: Two) -> None:
+    """D2-2: spec 07 section 6b takes units another user bought off every flip that buys
+    from the same book, matched by buy house, sku and snapshot time. Every row of a run
+    carried the time of the house the run was for, so the route 111 -> 117 carried
+    Blackwater's time, the dip on 111 carried 111's, and the route kept the units."""
+    a, b, db = two
+    assert _sku6(b) == {"dip": (20, None), "route": (20, None)}
+    _buy(a, db, "dip", 5)
+    assert _sku6(b) == {"dip": (15, 5), "route": (15, 5)}
+    assert _sku6(a) == {"dip": (20, None), "route": (20, None)}  # the buyer's own rows
+    # a row carries the snapshot time of the house it buys on
+    stamps = db.execute(
+        "SELECT DISTINCT buy_house, snapshot_ts FROM opportunity WHERE active ORDER BY 1"
+    ).fetchall()
+    assert stamps == [(111, SNAP)]
+
+
+@pytest.mark.db
+def test_units_bought_from_two_rows_of_one_book_add_up(two: Two) -> None:
+    """D2-2 (`rp.taken`, read by the reviewer, confirmed): units logged against the dip
+    and against the route out of the same book were two entries, one per snapshot time;
+    each row showed its own entry and the book lost whichever entry came last, instead
+    of both rows losing the sum."""
+    a, b, db = two
+    _buy(a, db, "dip", 5)
+    _buy(a, db, "route", 3)
+    assert _sku6(b) == {"dip": (12, 8), "route": (12, 8)}
+
+
+@pytest.mark.db
+def test_units_bought_from_last_hours_book_stay_in_the_new_one(two: Two) -> None:
+    """D2-2 (`rp.taken`, read by the reviewer, confirmed): the units taken were handed to
+    the re-planner per (house, sku) without the snapshot time. Units logged against last
+    hour's book came off the new book of a row sized to the budget whenever another of
+    the user's rows still carried the old time (here Blackwater, whose snapshot had the
+    same second as 111's and was not renewed yet). Spec 07 section 6b: the next snapshot
+    shows the real book and ends the adjustment."""
+    a, b, db = two
+    db.execute("UPDATE snapshot SET ts = %s WHERE house_id = 117", (SNAP,))
+    db.execute(
+        "INSERT INTO book_level (house_id, kind, sku_id, unit_price, qty, n_auctions)"
+        " VALUES (117, 'auctions', 5, 1000, 10, 1)"  # a vendor flip on Blackwater
+    )
+    generate.run_house(db, 117, NOW)
+    _buy(a, db, "dip", 5)
+    # bob's cap: 0.2 x 100,000 = 20,000, 16 units at 1,200; 15 are left in this book
+    assert b.put("/api/settings", json={"budget": 100_000}).status_code == 200
+    assert _sku6(b) == {"dip": (15, 5), "route": (15, 5)}
+    # the next snapshot of 111 (the same 20 units listed) ends the adjustment
+    db.execute(
+        "INSERT INTO snapshot (house_id, kind, ts, processed_at)"
+        " VALUES (111, 'auctions', %s, now())",
+        (SNAP + timedelta(hours=1),),
+    )
+    generate.run_house(db, 111, NOW + timedelta(hours=1))
+    assert _sku6(b) == {"dip": (16, None), "route": (16, None)}
