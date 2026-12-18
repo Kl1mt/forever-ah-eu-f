@@ -5,15 +5,43 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import psycopg
 import pytest
 
+from fah.blizzard import BlizzardClient
+from fah.config import Secret
 from fah.metadata import job as metadata
+from fah.metadata.wowhead import WowheadClient
 from tests.test_metadata_job import Net, clients, fixture, item, mdb, net, run, seed  # noqa: F401 - fixtures
+
+Clients = tuple[BlizzardClient, WowheadClient, httpx.Client]
+
+
+def clients_with(net: Net, special: Callable[[httpx.Request], httpx.Response | None]) -> Clients:
+    """Clients whose requests go to `special` first, then to `net`."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        answer = special(request)
+        return net.handler(request) if answer is None else answer
+
+    transport = httpx.MockTransport(handler)
+    bz = BlizzardClient(
+        "id", Secret("secret"), "eu", transport=transport, sleep=lambda s: None, max_rps=1e9
+    )
+    wh = WowheadClient(httpx.Client(transport=transport), sleep=lambda s: None)
+    return bz, wh, httpx.Client(transport=transport)
+
+
+def in_an_hour(ts: datetime) -> bool:
+    now = datetime.now(UTC)
+    return now + timedelta(minutes=50) < ts < now + timedelta(minutes=70)
+
 
 # ---------------------------------------------------------------- A-21
 
@@ -48,3 +76,85 @@ def test_a_blizzard_404_at_the_refresh_keeps_the_blizzard_item(
     # asked again in a week, not at once and not every hour
     assert after["retry_at"] > datetime.now(UTC) + timedelta(days=6)
     assert metadata.due_items(mdb, 10) == []
+
+
+# ---------------------------------------------------------------- A-22
+
+
+def _empty_200(path: str) -> Callable[[httpx.Request], httpx.Response | None]:
+    return lambda request: httpx.Response(200, content=b"") if request.url.path == path else None
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("case", ["quality is a string", "empty 200", "level 70000", "NUL"])
+def test_one_bad_item_document_does_not_stop_the_queue(
+    mdb: psycopg.Connection, net: Net, tmp_path: Path, case: str
+) -> None:
+    """A-22: one bad response raised out of the run; the item stayed first in the queue,
+    so the metadata job failed at the same item every run."""
+    bad = 2589 if case == "NUL" else 3041
+    seed(mdb, {bad: 10, 3010: 5})
+    special: Callable[[httpx.Request], httpx.Response | None] = lambda request: None  # noqa: E731
+    if case == "quality is a string":
+        net.blizzard["/data/wow/item/3041"] = {**fixture("item_3041.json"), "quality": "RARE"}
+    elif case == "empty 200":
+        special = _empty_200("/data/wow/item/3041")
+    elif case == "level 70000":  # item_level is a SMALLINT
+        net.blizzard["/data/wow/item/3041"] = {**fixture("item_3041.json"), "level": 70000}
+    else:  # PostgreSQL text and jsonb cannot hold a NUL
+        doc = fixture("wowhead_2589.json")
+        net.wowhead["2589"] = {**doc, "tooltip": doc["tooltip"] + "\x00"}
+
+    detail = run(mdb, clients_with(net, special), tmp_path)
+
+    assert (detail["items_failed"], detail["items_blizzard"]) == (1, 1)
+    assert item(mdb, 3010)["status"] == "ok"  # the item behind the bad one
+    row = item(mdb, bad)
+    assert row["status"] == "pending" and in_an_hour(row["retry_at"])
+    assert metadata.due_items(mdb, 10) == []
+    assert detail["blizzard_calls"] >= 2  # the failed call is charged to the budget
+
+
+@pytest.mark.db
+def test_a_bad_tooltip_document_does_not_stop_the_tooltip_and_suffix_steps(
+    mdb: psycopg.Connection, net: Net, clients: Any, tmp_path: Path
+) -> None:
+    """A-22: a NUL in the HTML of an extra tooltip or of a `?bonus=` tooltip."""
+    seed(mdb, {14176: 9, 3041: 5, 3010: 1}, bonus={14176: "12742"})
+    net.blizzard["/data/wow/item/14176"] = {**fixture("item_3010.json"), "id": 14176}
+    bonus = fixture("wowhead_14176_bonus_12742.json")
+    net.wowhead["14176?bonus=12742"] = {**bonus, "tooltip": bonus["tooltip"] + "\x00"}
+    net.wowhead["14176"] = {**bonus, "tooltip": "\x00" + bonus["tooltip"]}
+    net.wowhead["3041"] = fixture("wowhead_3041.json")
+
+    detail = run(mdb, clients, tmp_path)
+
+    assert mdb.execute("SELECT status, suffix_name, tooltip FROM bonus_suffix").fetchall() == [
+        ("failed", None, None)
+    ]
+    assert metadata.due_bonus_keys(mdb, 10) == []  # again after 7 days
+    assert item(mdb, 14176)["tooltip_status"] == "failed"  # again after a day
+    assert item(mdb, 3041)["tooltip_status"] == "ok"  # the items behind it
+    assert item(mdb, 3010)["tooltip_status"] == "none"
+    assert (detail["suffixes_failed"], detail["suffixes_named"]) == (1, 0)
+    assert (detail["tooltips_failed"], detail["tooltips_ok"], detail["tooltips_none"]) == (1, 1, 1)
+
+
+@pytest.mark.db
+def test_a_bad_icon_does_not_stop_the_icon_step(
+    mdb: psycopg.Connection, net: Net, tmp_path: Path
+) -> None:
+    """A-22: an unsafe icon name from Wowhead and an empty 200 for a media document."""
+    seed(mdb, {2589: 9, 3041: 5, 6948: 1})
+    net.wowhead["2589"] = {**fixture("wowhead_2589.json"), "icon": "../../etc/passwd"}
+    net.wowhead["6948"] = fixture("wowhead_6948.json")
+    cl = clients_with(net, _empty_200("/data/wow/media/item/3041"))
+
+    detail = run(mdb, cl, tmp_path)
+
+    assert item(mdb, 2589)["icon_status"] == "missing"  # it can never be a file name
+    assert item(mdb, 3041)["icon_status"] is None  # the media document: again next run
+    hearth = item(mdb, 6948)  # the icon behind them
+    assert (hearth["icon"], hearth["icon_status"]) == ("inv_misc_rune_01", "ok")
+    assert (detail["icons_ok"], detail["icons_missing"]) == (1, 1)
+    assert not list(tmp_path.rglob("passwd*"))

@@ -13,6 +13,9 @@ Each run does, within a call budget and a deadline:
 3. tooltips: the Wowhead tooltip HTML of every named item that has none yet (P08).
 4. icons: Blizzard media for Blizzard items, the Wowhead icon name otherwise; each icon
    file is downloaded once.
+
+One bad document (not JSON, a wrong type, a value the table cannot hold) fails its own
+item only: it is logged and marked for a later try, and the run goes on.
 """
 
 from __future__ import annotations
@@ -197,6 +200,11 @@ def mark(conn: psycopg.Connection, item_id: int, *, unknown: bool, retry: timede
         conn.execute("UPDATE item SET retry_at = now() + %s WHERE item_id = %s", (retry, item_id))
 
 
+def _warn(what: str, key: object, exc: Exception) -> None:
+    """One bad document must not end the run: log it and go on with the next."""
+    log.warning("%s %s: %s: %s", what, key, type(exc).__name__, str(exc)[:200])
+
+
 # -- step 1: items ------------------------------------------------------------------
 
 
@@ -264,18 +272,24 @@ def run_items(
             if budget.blizzard <= 0 or should_stop() or budget.out_of_time():
                 return
             b0, w0 = c.blizzard_calls, c.wowhead_calls
-            outcome, row, raw = fetch_item(
-                bz,
-                wh,
-                item_id,
-                c,
-                wowhead_allowed=budget.wowhead > 0,
-                blizzard_row=item_id in from_blizzard,
-            )
-            budget.blizzard -= c.blizzard_calls - b0
-            budget.wowhead -= c.wowhead_calls - w0
+            try:
+                outcome, row, raw = fetch_item(
+                    bz,
+                    wh,
+                    item_id,
+                    c,
+                    wowhead_allowed=budget.wowhead > 0,
+                    blizzard_row=item_id in from_blizzard,
+                )
+                if row is not None:
+                    store_item(conn, row, raw)
+            except Exception as exc:
+                _warn("item", item_id, exc)
+                outcome, row = "failed", None
+            finally:
+                budget.blizzard -= c.blizzard_calls - b0
+                budget.wowhead -= c.wowhead_calls - w0
             if row is not None:
-                store_item(conn, row, raw)
                 if outcome == "blizzard":
                     c.items_blizzard += 1
                 else:
@@ -354,19 +368,12 @@ def run_suffixes(
                 log.warning("bonus %s: %s", bonus_key, exc)
                 doc, status, name = None, "failed", None
                 c.wowhead_failed += 1
-                c.suffixes_failed += 1
             else:
                 # A 404 says nothing about the bonus: try again later (maybe another item).
                 name = suffix_from_tooltip(str(doc.get("name") or ""), doc) if doc else None
                 status = "ok" if name else "none" if doc else "failed"
-                if name:
-                    c.suffixes_named += 1
-                elif doc:
-                    c.suffixes_none += 1
-                else:
-                    c.suffixes_failed += 1
             html = doc.get("tooltip") if doc else None
-            conn.execute(
+            sql = (
                 "INSERT INTO bonus_suffix (bonus_key, suffix_name, status, source,"
                 " sample_item_id, fetched_at, tooltip, tooltip_at)"
                 " VALUES (%s, %s, %s, 'wowhead', %s, now(), %s, now())"
@@ -380,9 +387,21 @@ def run_suffixes(
                 "   THEN bonus_suffix.sample_item_id ELSE EXCLUDED.sample_item_id END,"
                 " fetched_at = now(),"
                 " tooltip = coalesce(EXCLUDED.tooltip, bonus_suffix.tooltip), tooltip_at = now()"
-                " WHERE bonus_suffix.source <> 'manual'",
-                (bonus_key, name, status, item_id, html if isinstance(html, str) else None),
+                " WHERE bonus_suffix.source <> 'manual'"
             )
+            params = (bonus_key, name, status, item_id, html if isinstance(html, str) else None)
+            try:
+                conn.execute(sql, params)
+            except Exception as exc:  # e.g. a NUL in the HTML: a failed try
+                _warn("bonus", bonus_key, exc)
+                status = "failed"
+                conn.execute(sql, (bonus_key, None, status, item_id, None))
+            if status == "ok":
+                c.suffixes_named += 1
+            elif status == "none":
+                c.suffixes_none += 1
+            else:
+                c.suffixes_failed += 1
     apply_suffixes(conn)
 
 
@@ -427,21 +446,27 @@ def run_tooltips(
             except WowheadError as exc:
                 log.warning("tooltip %s: %s", item_id, exc)
                 c.wowhead_failed += 1
-                c.tooltips_failed += 1
                 html, status = None, "failed"
             else:
                 raw = doc.get("tooltip") if doc else None
                 html = raw if isinstance(raw, str) and raw else None
                 status = "ok" if html else "none"
-                if html:
-                    c.tooltips_ok += 1
-                else:
-                    c.tooltips_none += 1
-            conn.execute(
+            sql = (
                 "UPDATE item SET tooltip = coalesce(%s, tooltip), tooltip_status = %s,"
-                " tooltip_at = now() WHERE item_id = %s",
-                (html, status, item_id),
+                " tooltip_at = now() WHERE item_id = %s"
             )
+            try:
+                conn.execute(sql, (html, status, item_id))
+            except Exception as exc:  # e.g. a NUL in the HTML: a failed try
+                _warn("tooltip", item_id, exc)
+                status = "failed"
+                conn.execute(sql, (None, status, item_id))
+            if status == "ok":
+                c.tooltips_ok += 1
+            elif status == "none":
+                c.tooltips_none += 1
+            else:
+                c.tooltips_failed += 1
 
 
 # -- step 4: icons --------------------------------------------------------------------
@@ -457,13 +482,14 @@ def run_icons(
     should_stop: Callable[[], bool],
 ) -> None:
     icons.ensure_placeholder(http, icons_dir)
+    later: list[int] = []  # tried in this run without a result: due again next run
     while True:
         rows = conn.execute(
             f"WITH listed AS ({_LISTED})"  # noqa: S608 (constant SQL)
             " SELECT i.item_id, i.source, i.icon FROM item i LEFT JOIN listed l USING (item_id)"
-            " WHERE i.status = 'ok' AND i.icon_status IS NULL"
+            " WHERE i.status = 'ok' AND i.icon_status IS NULL AND NOT (i.item_id = ANY(%s))"
             " ORDER BY coalesce(l.n, 0) DESC, i.item_id LIMIT %s",
-            (BATCH,),
+            (later, BATCH),
         ).fetchall()
         if not rows:
             return
@@ -471,20 +497,24 @@ def run_icons(
             if should_stop() or budget.out_of_time():
                 return
             url = None
-            if source == "blizzard" and icon is None:
-                if budget.blizzard <= 0:
-                    return
-                budget.blizzard -= 1
-                c.blizzard_calls += 1
-                try:
+            try:
+                if source == "blizzard" and icon is None:
+                    if budget.blizzard <= 0:
+                        return
+                    budget.blizzard -= 1
+                    c.blizzard_calls += 1
                     r = bz.get(f"/data/wow/media/item/{item_id}", STATIC)
-                except BlizzardError as exc:
-                    log.warning("media %d: %s", item_id, exc)
-                    return  # try again next run
-                found = parse_blizzard_media(r.json()) if r.status == 200 else None
-                if found:
-                    icon, url = found
-            ok = bool(icon) and icons.download(http, icons_dir, icon, url)
+                    found = parse_blizzard_media(r.json()) if r.status == 200 else None
+                    if found:
+                        icon, url = found
+                ok = bool(icon) and icons.download(http, icons_dir, icon, url)
+            except BlizzardError as exc:
+                log.warning("media %d: %s", item_id, exc)
+                return  # try again next run
+            except Exception as exc:
+                _warn("icon of item", item_id, exc)
+                later.append(item_id)
+                continue
             conn.execute(
                 "UPDATE item SET icon = %s, icon_status = %s WHERE item_id = %s",
                 (icon, "ok" if ok else "missing", item_id),

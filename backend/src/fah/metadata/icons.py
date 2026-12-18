@@ -32,7 +32,11 @@ def icon_path(icons_dir: Path, icon: str) -> Path:
 
 def download(http: httpx.Client, icons_dir: Path, icon: str, url: str | None = None) -> bool:
     """Download `icon` unless it is already there. True when the file exists after."""
-    path = icon_path(icons_dir, icon)
+    try:
+        path = icon_path(icons_dir, icon)
+    except ValueError as exc:  # a name from a third party that can never be a file
+        log.warning("icon: %s", exc)
+        return False
     if path.exists():
         return True
     url = url or ICON_URL.format(icon=icon)
