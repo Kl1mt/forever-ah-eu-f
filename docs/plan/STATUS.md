@@ -505,8 +505,8 @@ Each session adds a dated entry: what was built, what deviates from the specs an
 what the next session must know, open problems.
 
 - **2026-12-18, after the deploy of PR 47: `fah replay --all` stopped on the VPS with
-  "an auction id appears more than once in the snapshot". Fixed the same day; the
-  replay is still to run.**
+  "an auction id appears more than once in the snapshot". Fixed the same day (PR 48);
+  the replay is still to run.**
   - **What happened.** The fix of finding B-11 in PR 47 refused a snapshot with a
     repeated auction id as `schema_drift`, and `transition` raised on one. It rested on
     the dev dataset (no repeat in 72 snapshots), which the report and spec 01 called a
