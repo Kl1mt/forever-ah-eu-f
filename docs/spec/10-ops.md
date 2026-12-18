@@ -157,11 +157,16 @@ maintenance; retried an hour after a failure, never every cycle):
   state costs one transition its flows), `data/icons` and the residual cache (refetched
   and recomputed). The raw archive is optional off-site (about 70 MB a day).
 - `fah restore DUMP|latest --into NAME [--replace] [--migrate] [--drop-after]` creates
-  the database, `pg_restore`s the dump, loads every hourly and daily file and compares the counts
+  the database, `pg_restore`s the dump, loads every daily file and the hourly files from
+  the first day of the dump's oldest `sku_hour` partition on, and compares the counts
   with the side file (`restore OK` or `restore check FAILED`); `--migrate` then applies
-  this code's pending migrations to the copy (the upgrade test).
+  this code's pending migrations to the copy (the upgrade test). Older hourly files are
+  skipped (P15): they outlive their partition by up to 8 days, and loading them would
+  make the dropped partitions again and fail the count.
   `deploy/restore.sh test` does that into `fah_restore` and drops it;
-  `deploy/restore.sh live DUMP` stops `worker` and `api`, replaces `fah`, starts them.
+  `deploy/restore.sh live DUMP` stops `worker` and `api`, replaces `fah`, and starts them
+  again whatever the result (P15); it exits non-zero and prints `restore FAILED` when
+  the restore or its count check failed.
   After a live restore the worker processes the snapshots still in the raw archive.
 - The backend image carries `postgresql-client-17` (Debian 13), the server's major.
 - Off-site (the user's choice, 2026-12-17): the user's own computer pulls

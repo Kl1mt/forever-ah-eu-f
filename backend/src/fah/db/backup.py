@@ -18,8 +18,10 @@ The daily `backup` job writes into `data/backups/`:
   deleted (`sku_day` is kept forever). Out of the dump so that the dump stays small:
   `sku_day` grows by about 100,000 rows a day.
 
-Restore (`restore`): create the target database, `pg_restore` the dump, load every
-hourly and daily file, compare the row counts with the dump's side file.
+Restore (`restore`): create the target database, `pg_restore` the dump, load the daily
+files and the hourly files from the oldest `sku_hour` partition of the dump on (older
+hourly files hold rows that retention had already dropped), compare the row counts with
+the dump's side file.
 """
 
 from __future__ import annotations
@@ -430,13 +432,18 @@ def day_files(folder: Path, table: str = "sku_hour") -> list[Path]:
     return [best[d] for d in sorted(best)]
 
 
+def _file_day(path: Path) -> date:
+    """The day in a day file's name."""
+    return date.fromisoformat(_FILE_RE.match(path.name).group(2))  # type: ignore[union-attr]
+
+
 def _load_day(conn: psycopg.Connection, table: str, path: Path) -> int:
     with open(path, "rb") as fh:
         reader = io.BufferedReader(zstandard.ZstdDecompressor().stream_reader(fh))
         header = reader.readline().decode().strip()
         if not header:
             return 0
-        day = date.fromisoformat(_FILE_RE.match(path.name).group(2))  # type: ignore[union-attr]
+        day = _file_day(path)
         if table == "sku_hour":
             conn.execute(
                 "SELECT ensure_sku_hour_partition(%s)", (datetime.combine(day, time(12), UTC),)
@@ -464,6 +471,8 @@ def restore(
     """Restore `dump` and the hourly files into database `into` and compare the row
     counts with the dump's side file. `replace` drops an existing `into` first;
     `apply_migrations` then applies this code's pending migrations to it."""
+    from fah.analytics.rollup import partition_bounds
+
     if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", into):
         raise BackupError(f"bad database name {into!r}")
     url = settings.database_url.get()
@@ -490,11 +499,20 @@ def restore(
         pg_env(target_url),
     )
     loaded: dict[str, dict[str, int]] = {"sku_hour": {}, "sku_day": {}}
+    skipped: list[str] = []
     base = backups_dir if backups_dir is not None else backup_root(settings)
     with psycopg.connect(target_url, autocommit=True) as conn:
+        # Hourly files outlive their partition by up to `HOURLY_FILES_EXTRA_DAYS`: the
+        # ones of days before the dump's oldest partition hold rows that retention had
+        # dropped. Loading them would make the dropped pieces again and fail the count.
+        bounds = partition_bounds(conn)
+        oldest = bounds[0][1].astimezone(UTC).date() if bounds else None
         for table, sub in DAY_TABLES:
             folder = base / sub
             for path in day_files(folder, table) if folder.is_dir() else []:
+                if table == "sku_hour" and oldest is not None and _file_day(path) < oldest:
+                    skipped.append(path.name)
+                    continue
                 loaded[table][path.name] = _load_day(conn, table, path)
         conn.execute("ANALYZE")
         counts = row_counts(conn)
@@ -514,6 +532,7 @@ def restore(
         "seconds": round((datetime.now(UTC) - started).total_seconds(), 1),
         "hourly_files": len(loaded["sku_hour"]),
         "hourly_rows": sum(loaded["sku_hour"].values()),
+        "hourly_skipped": len(skipped),
         "daily_files": len(loaded["sku_day"]),
         "daily_rows": sum(loaded["sku_day"].values()),
         "counts": check,
