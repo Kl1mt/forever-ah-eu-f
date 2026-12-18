@@ -192,6 +192,14 @@ runs; `fah stats`, `fah model-quality`). Decisions the sections above left open:
   the daily profile). Nothing after the issue slot is read. Hourly runs resolve pending
   forecasts and append the new ones; the full recompute runs at the first run from 05:00
   realm time for tiers A and B, and for every sku on Mondays.
+- **Once a day.** The daily seasonal run and the full recompute each store the `as_of`
+  of their last finished run in the `setting` row `stats_job:<house>` (keys `seasonal`
+  and `full`; the recompute once the residual cache is saved) and are due when that is
+  older than 05:00 realm time of the current day. So a seasonal run that finds no sku
+  with enough history (a house's first days) still counts as done, and a run that
+  fails during the recompute is followed by one that repeats the recompute alone.
+  `fah stats --seasonal` forces the seasonal run only; the recompute follows its own
+  mark (`--full ab|all` or `--all` forces it).
 - **Skill and calibration** (`quality`, weekly per house, `diagnostic` name
   `forecast_quality`): scored on forecasts whose target hour is in the last 7 days, with
   quantiles from residuals whose target precedes the window start minus the horizon.

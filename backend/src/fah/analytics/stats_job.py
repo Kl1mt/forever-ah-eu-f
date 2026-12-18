@@ -134,7 +134,7 @@ def profile_matrix(profile: pl.DataFrame, ids: np.ndarray) -> np.ndarray:
     return eff
 
 
-# ---------------------------------------------------------------- what a run has read
+# ---------------------------------------------------------------- what the runs have done
 
 
 def _marks(conn: psycopg.Connection, house_id: int) -> dict[str, Any]:
@@ -166,17 +166,15 @@ def newest_snapshots(conn: psycopg.Connection, house_id: int) -> list[tuple[str,
 # ---------------------------------------------------------------- seasonality (daily)
 
 
-def seasonal_due(conn: psycopg.Connection, house_id: int, as_of: datetime) -> bool:
-    """Once a realm day, at the first run from 05:00 realm time on."""
-    today = realm_day(as_of)
-    run_at = day_start(today) + timedelta(hours=SEAS_HOUR)
+def daily_due(conn: psycopg.Connection, house_id: int, as_of: datetime, what: str) -> bool:
+    """Once a realm day, at the first run from 05:00 realm time on: true until a run of
+    the day has finished `what` ('seasonal' or 'full') and marked it with its `as_of`.
+    The mark, not the rows written: a house's first seasonal runs write none (P15)."""
+    run_at = day_start(realm_day(as_of)) + timedelta(hours=SEAS_HOUR)
     if as_of < run_at:
         return False
-    row = conn.execute(
-        "SELECT max(as_of) FROM seasonal_summary WHERE house_id = %s", (house_id,)
-    ).fetchone()
-    last = row[0] if row else None
-    return last is None or last < run_at
+    last = _marks(conn, house_id).get(what)
+    return last is None or datetime.fromisoformat(last) < run_at
 
 
 def _chunk_profiles(
@@ -424,7 +422,9 @@ def run_house(
 ) -> dict[str, Any]:
     """One statistics run for a house. `seasonal` and `full` ('ab', 'all' or 'none')
     default to the schedule: seasonality and the A/B residual recompute at the first run
-    from 05:00 realm time, the full recompute of every sku on Mondays."""
+    from 05:00 realm time, the full recompute of every sku on Mondays. Each of the two
+    is marked when it has finished, so a run that fails between them repeats only what
+    is missing."""
     t0 = time.monotonic()
     timing: dict[str, float] = {}
 
@@ -507,9 +507,10 @@ def run_house(
 
     detail: dict[str, Any] = {"as_of": as_of.isoformat(), "skus": len(ids)}
     if seasonal is None:
-        seasonal = seasonal_due(conn, house_id, as_of)
+        seasonal = daily_due(conn, house_id, as_of, "seasonal")
     if seasonal:
         detail["seasonality"] = run_seasonality(conn, house_id, as_of, cut)
+        _mark(conn, house_id, seasonal=as_of.isoformat())
         lap("seasonality")
     summary = read_frame(
         conn,
@@ -541,12 +542,9 @@ def run_house(
     cache = fc.resolve(load_cache(state_dir, house_id), grid)
     tiers = liq.join(pl.DataFrame({"sku_id": ids}), on="sku_id", how="right")["tier"]
     tiers_np = tiers.fill_null("D").to_numpy()
+    scheduled = "all" if realm_day(as_of).weekday() == FULL_ALL_WEEKDAY else "ab"
     if full is None:
-        full = (
-            ("all" if realm_day(as_of).weekday() == FULL_ALL_WEEKDAY else "ab")
-            if seasonal
-            else "none"
-        )
+        full = scheduled if daily_due(conn, house_id, as_of, "full") else "none"
     if full != "none":
         sel = ids if full == "all" else ids[np.isin(tiers_np, ["A", "B"])]
         fresh = full_residuals(conn, house_id, sel, as_of, cut)
@@ -556,6 +554,8 @@ def run_house(
     # the forecasts issued now replace any issued at this slot by the recompute
     cache = pl.concat([cache.filter(pl.col("u") != grid.last_slot), fc.pending_rows(grid, yhat)])
     save_cache(state_dir, house_id, cache)
+    if full in ("all", scheduled):  # the day's recompute is done once its rows are saved
+        _mark(conn, house_id, full=as_of.isoformat())
     groups = pool_groups(conn, ids, tiers_np)
     q_model = fc.residual_quantiles(cache, groups, "r")
     q_naive = fc.residual_quantiles(cache, groups, "rn")
