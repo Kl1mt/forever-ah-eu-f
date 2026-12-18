@@ -15,7 +15,7 @@ from fastapi.responses import Response
 from psycopg.rows import dict_row
 
 from fah.api.common import JSON, ApiError
-from fah.api.market import _house, _st, _uid
+from fah.api.market import _house, _like, _st, _uid
 from fah.api.opportunities import _OPP_COLS, _to_opp, other_plans
 from fah.api.routes import Conn, private
 from fah.strategy import craft_job, generate, personal
@@ -81,7 +81,7 @@ def crafting(
         args.append(min_sold)
     if q:
         where.append("(r.name ILIKE %s OR i.name ILIKE %s)")
-        args += [f"%{q}%", f"%{q}%"]
+        args += [_like(q), _like(q)]  # the typed text, `%` and `_` included (as on Market)
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             "SELECT r.recipe_id, r.name AS recipe, r.profession_id, p.name AS profession,"  # noqa: S608

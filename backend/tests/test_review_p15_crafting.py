@@ -1,7 +1,7 @@
 """Regression tests for the recipe and crafting findings of the P15 review (area F of
 docs/plan/review-P15.md)."""
 
-# ruff: noqa: F811 - the API fixture `ctx` is imported, then named as a test argument
+# ruff: noqa: F811 - fixtures of other test modules are imported, then named as arguments
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from fah.strategy import crafting as cr
 from fah.strategy.generate import home_houses as real_home_houses
 from fah.strategy.planner import House, SellStats
 from fah.strategy.settings import StrategySettings
-from tests.craft_seed import PRODUCT, R1, R2, R3, RECIPE, seed_example
+from tests.craft_seed import PRODUCT, R1, R2, R3, RECIPE, SUB_RECIPE, seed_example
 from tests.test_api_crafting import _get, ctx  # noqa: F401 - fixture
 from tests.test_craft_job import setting
 from tests.test_recipes_load import doc, fake_api, parse
@@ -334,3 +334,27 @@ def test_a_yield_of_zero_is_refused_where_it_is_read() -> None:
     nothing = parse(doc(crafted_item={"id": 1}, crafted_quantity={"value": 0}))
     assert rl.apply_override(nothing, {"cooldown_s": 60}).status == "no_product"
     assert rl.apply_override(nothing, {"yield": 2}).status == "ok"  # the override corrects it
+
+
+# ---------------------------------------------------------------- F-7
+
+
+@pytest.mark.db
+def test_crafting_search_reads_percent_and_underscore_as_text(ctx: Ctx) -> None:
+    """F-7: the Crafting search put the typed text into `ILIKE` as it was, so `%` listed
+    every recipe and `_` stood for any letter; the Market search escapes both."""
+    c, conn = ctx
+
+    def found(q: str) -> list[int]:
+        rows = c.get("/api/crafting", params={"q": q})
+        assert rows.status_code == 200, rows.text
+        return sorted(r["recipe_id"] for r in rows.json()["rows"])
+
+    assert found("synthetic") == [RECIPE, SUB_RECIPE]
+    assert found("%") == []
+    assert found("S_nthetic") == []
+    conn.execute(
+        "UPDATE recipe SET name = %s WHERE recipe_id = %s", ("Smelt 100% Ore_x", SUB_RECIPE)
+    )
+    assert found("100%") == [SUB_RECIPE] and found("ore_") == [SUB_RECIPE]
+    assert found("100_") == [] and found("\\") == []
