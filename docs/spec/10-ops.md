@@ -37,6 +37,13 @@ PR description ends with those commands.
   written is logged and does not stop the loop). The daily maintenance is tried once
   per 05:00 slot by a running worker, also when it fails; a restarted worker tries a
   failed slot again.
+- The worker's health check wants a heartbeat (`data/state/worker.heartbeat`) of the
+  last 10 minutes. The worker writes it at the start and the end of every cycle and,
+  since P15, before each chunk of 100 skus of the residual recompute (spec 06 section
+  6): the Monday recompute alone took 12 minutes for the three houses with two days of
+  history (measured 2026-12-16) and reads more rows with every day of history, so a
+  wider window would be a guess. Docker only reports `unhealthy` (`docker compose
+  ps`); nothing restarts the worker for it.
 - Swap: the bootstrap script adds a 2 GB swap file if the VPS has none.
 
 ## 2. First install (`deploy/bootstrap.sh`, written in P02)

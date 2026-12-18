@@ -224,7 +224,9 @@ class Worker:
                                 log.exception("rollup failed")
                         if not self.stop.is_set():
                             try:
-                                stats_job.run_stats(conn, s.houses, s.data_dir / "state")
+                                stats_job.run_stats(
+                                    conn, s.houses, s.data_dir / "state", beat=self._beat
+                                )
                             except Exception:  # recorded in job_run; the cycle goes on
                                 log.exception("statistics run failed")
                         if not self.stop.is_set():

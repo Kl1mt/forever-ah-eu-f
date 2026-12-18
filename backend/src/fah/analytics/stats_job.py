@@ -23,6 +23,7 @@ import io
 import logging
 import math
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -267,15 +268,24 @@ def save_cache(state_dir: Path, house_id: int, cache: pl.DataFrame) -> None:
 
 
 def full_residuals(
-    conn: psycopg.Connection, house_id: int, ids: np.ndarray, as_of: datetime, cut: float
+    conn: psycopg.Connection,
+    house_id: int,
+    ids: np.ndarray,
+    as_of: datetime,
+    cut: float,
+    beat: Callable[[], None] | None = None,
 ) -> pl.DataFrame:
     """Walk-forward residuals of the last 28 days for `ids`, recomputed from history.
     The issue slots are cut into four 7-day segments; each uses the seasonal profile
     computed as of its first slot (the daily run refreshes it daily, the recompute
-    weekly, to keep the cost down; neither reads data after the issue slot)."""
+    weekly, to keep the cost down; neither reads data after the issue slot).
+    `beat` is called before each chunk: the Monday recompute of a house takes minutes,
+    and the worker's health check needs a sign of life more often than that."""
     frames = []
     cur = realm_day(as_of)
     for i in range(0, len(ids), CHUNK):
+        if beat is not None:
+            beat()
         chunk = ids[i : i + CHUNK]
         hours = load_hours(
             conn, house_id, chunk.tolist(), as_of - timedelta(hours=FULL_SLOTS), as_of
@@ -419,6 +429,7 @@ def run_house(
     seasonal: bool | None = None,
     full: str | None = None,
     thresholds: stats.TierThresholds | None = None,
+    beat: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """One statistics run for a house. `seasonal` and `full` ('ab', 'all' or 'none')
     default to the schedule: seasonality and the A/B residual recompute at the first run
@@ -547,7 +558,7 @@ def run_house(
         full = scheduled if daily_due(conn, house_id, as_of, "full") else "none"
     if full != "none":
         sel = ids if full == "all" else ids[np.isin(tiers_np, ["A", "B"])]
-        fresh = full_residuals(conn, house_id, sel, as_of, cut)
+        fresh = full_residuals(conn, house_id, sel, as_of, cut, beat)
         cache = pl.concat([cache.filter(~pl.col("sku_id").is_in(sel.tolist())), fresh])
         detail["full_residuals"] = {"skus": len(sel), "rows": fresh.height}
         lap("full_residuals")
@@ -640,14 +651,16 @@ def run_stats(
     force: bool = False,
     seasonal: bool | None = None,
     full: str | None = None,
+    beat: Callable[[], None] | None = None,
 ) -> None:
-    """The worker's hourly job: every house with a newer snapshot (or all with `force`)."""
+    """The worker's hourly job: every house with a newer snapshot (or all with `force`).
+    `beat` is the worker's heartbeat, written during the long residual recompute."""
     for h in houses:
         if not force and not stats_due(conn, h):
             continue
         with job(conn, "stats") as jr:
             jr.detail = {"house": h}
-            jr.detail.update(run_house(conn, h, state_dir, seasonal=seasonal, full=full))
+            jr.detail.update(run_house(conn, h, state_dir, seasonal=seasonal, full=full, beat=beat))
         if quality_due(conn, h):
             with job(conn, "model_quality") as jq:
                 jq.detail = {"house": h, **run_quality(conn, h, state_dir)}
