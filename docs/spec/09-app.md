@@ -289,7 +289,8 @@ As built in P10 (frontend): Inventory (`/inventory`) shows totals (net worth, wa
 estimate with "enter"/"update", positions at cost, if sold now, at fair value,
 unrealized), the positions table (held, average cost, cost basis, unrealized, the advice
 as "Sell now / List at fair value / Wait for the peak / Vendor it: price · duration" with
-the reason and flags `below cost`, `falling market`, `no history`, expected profit, a
+the reason and flags `below cost`, `falling market`, `no history`, `deposit unknown`
+(hover: the sentence the flips show for that flag), expected profit, a
 "Sold" button that opens the sale form prefilled with the quantity and the advised price;
 a row opens every option valued), the net worth chart (net worth, wallet, positions),
 realized profit by day (bars; 7, 30, 90 or 365 days) with by-item and by-strategy tables,

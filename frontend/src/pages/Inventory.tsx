@@ -29,13 +29,14 @@ import {
 } from '@/lib/api'
 import { formatGold, formatInt, formatTime, parseGold } from '@/lib/format'
 import { ADVICE_LABEL, adviceLabel, daysSince, toLocalInput } from '@/lib/ledger'
-import { durationLabel, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
+import { durationLabel, FLAG_LABEL, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
 import { useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
 
 export const ADVICE_FLAG: Record<string, string> = {
   below_cost: 'below cost',
   falling: 'falling market',
   no_history: 'no history',
+  deposit_unknown: 'deposit unknown',
 }
 
 /** The sale form prefilled from a position and its advice ("sold" quick action). */
@@ -69,7 +70,7 @@ function AdviceCell({ p }: { p: PositionRow }) {
       {a.flags.length > 0 && (
         <span className="flex flex-wrap gap-1">
           {a.flags.map((f) => (
-            <Badge key={f} variant={f === 'below_cost' ? 'bad' : 'warn'} className="text-[10px]">
+            <Badge key={f} variant={f === 'below_cost' ? 'bad' : 'warn'} className="text-[10px]" title={FLAG_LABEL[f]}>
               {ADVICE_FLAG[f] ?? flagLabel(f)}
             </Badge>
           ))}

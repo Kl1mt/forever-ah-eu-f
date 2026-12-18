@@ -55,3 +55,16 @@ def test_advisor_uses_the_competition_setting() -> None:
     slow = {o.name: o for o in _advise(settings=StrategySettings(competition=3.0)).options}["fair"]
     assert (slow.price, slow.duration, slow.net) == (1000, 1440, 8_652)
     assert slow.q == pytest.approx(0.6142, abs=5e-5)
+
+
+def test_advisor_flags_an_unknown_deposit() -> None:
+    """D1-4: with no vendor price the deposit is unknown and counted as 0 (spec 05
+    section 3), but the sell advisor did not say so: the advice came with no flag."""
+    a = _advise(vendor_sell=None)
+    assert a.option is not None
+    # 24 h (not optimised), nothing lost on the deposit: net = proceeds(10 x 1,000) = 9,500
+    assert (a.option.name, a.option.duration, a.option.net) == ("fair", 1440, 9_500)
+    assert a.flags == ("deposit_unknown",)
+    assert "deposit_unknown" not in _advise().flags  # vendor price 225: the deposit is known
+    # without statistics no sale plan is made, so there is no deposit estimate to flag
+    assert _advise(stats=None, vendor_sell=None).flags == ("no_history",)

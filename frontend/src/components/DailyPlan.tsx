@@ -22,7 +22,7 @@ import { todoCount, useDone } from '@/lib/done'
 import { formatInt, formatPct } from '@/lib/format'
 import { adviceLabel } from '@/lib/ledger'
 import { useFlash } from '@/lib/motion'
-import { durationLabel, flagLabel, houseName, itemLabel } from '@/lib/opportunities'
+import { durationLabel, FLAG_LABEL, flagLabel, houseName, itemLabel } from '@/lib/opportunities'
 import { usePlan, useSession, useSparks } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { ADVICE_FLAG, AdviceOptions, positionAlert, soldInit } from '@/pages/Inventory'
@@ -474,7 +474,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                     icon={<ItemIcon icon={s.icon} quality={s.quality} size="lg" />}
                     title={<ItemLink skuId={s.sku_id} name={name} quality={s.quality} suffix={s.suffix_name} showIcon={false} />}
                     chips={a?.flags.map((f) => (
-                      <Chip key={f} variant={f === 'below_cost' ? 'bad' : 'warn'}>
+                      <Chip key={f} variant={f === 'below_cost' ? 'bad' : 'warn'} title={FLAG_LABEL[f]}>
                         {ADVICE_FLAG[f] ?? flagLabel(f)}
                       </Chip>
                     ))}

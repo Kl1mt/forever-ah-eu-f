@@ -186,6 +186,9 @@ As built (P10, `fah.strategy.advisor`, pure; `GET /api/positions` and the plan's
 - `no_history` (no statistics, no `fv` or no sales rate): `now` is valued at
   `proceeds(n * price)`, no sale plan; the vendor option is still offered.
 - The `falling` flag is set whenever the rule applies, also when `now` wins anyway.
+- `deposit_unknown` (spec 05 section 3) is set when the item has no vendor price and the
+  listings are valued by a sale plan, which then counts the deposit as 0; not with
+  `no_history`, where no sale plan is made.
 - `below_cost` compares the chosen option's per-unit return (`proceeds(price)`, or the
   vendor price) with the average cost; the loss is the cost basis minus
   `proceeds(n * price)`. "How far `fv` has moved since the purchase" compares `fv` with the
