@@ -6,8 +6,9 @@ import { useMemo } from 'react'
 import { Chart } from '@/components/Chart'
 import { GlossaryLink, NotEnoughHistory } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Chip } from '@/components/ui/badge'
+import { InfoPopover } from '@/components/ui/popover'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import {
@@ -24,8 +25,9 @@ import {
 } from '@/lib/analytics'
 import type { HistoryPoint, SeasonalityResponse, SkuAnalytics } from '@/lib/api'
 import { formatGold, formatPct, formatTime } from '@/lib/format'
-import { useReadiness, useSkuForecast, useSkuHistory, useSkuSeasonality } from '@/lib/queries'
+import { useSkuForecast, useSkuHistory, useSkuSeasonality } from '@/lib/queries'
 import { useNow } from '@/lib/hooks'
+import { cn } from '@/lib/utils'
 
 // Diverging scale for the heat map: blue = cheaper than usual (buy), orange = dearer
 // (sell), grey midpoint. Window outlines use the brighter step of the same hue.
@@ -40,82 +42,38 @@ const viewerTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
 // ---------------------------------------------------------------- header statistics
 
-/** Fair value, conservative value and the z, tier and regime chips (spec 06 sections
- * 1 to 3). A value whose sufficiency rule failed reads "not enough history". */
-export function AnalyticsStats({ a }: { a: SkuAnalytics | null }) {
-  // The sufficiency rules named below come from the analytics constants (P12).
-  const rules = useReadiness().data?.rules
-  if (a == null)
-    return (
-      <p className="text-xs text-muted" data-testid="analytics-none">
-        No statistics yet: computed hourly for items in the newest snapshot.
-      </p>
-    )
-  const lacks = new Set(a.insufficient)
+/** The tier, z and regime chips of the header (spec 06 sections 1 to 3). A value whose
+ * sufficiency rule failed reads "not enough history". Nothing without statistics. */
+export function AnalyticsChips({ a }: { a: SkuAnalytics | null | undefined }) {
+  if (a == null) return null
   return (
-    <div className="flex flex-col gap-3" data-testid="analytics">
-      <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <GlossaryLink term="tier" title={TIER_HELP[a.tier]}>
-          <Badge variant={a.tier === 'A' || a.tier === 'B' ? 'ok' : 'outline'} data-testid="chip-tier">
-            tier {a.tier}
-          </Badge>
-        </GlossaryLink>
+    <>
+      <GlossaryLink term="tier" title={TIER_HELP[a.tier]}>
+        <Chip variant={a.tier === 'A' || a.tier === 'B' ? 'ok' : 'default'} data-testid="chip-tier">
+          tier {a.tier}
+        </Chip>
+      </GlossaryLink>
+      <GlossaryLink term="z" title="z: distance of the market price from fair value in units of hourly volatility; negative is cheap">
         {a.z != null ? (
-          <Badge
-            variant={a.z <= -1.5 ? 'ok' : a.z >= 1.5 ? 'warn' : 'outline'}
-            title="z: distance of the market price from fair value in units of hourly volatility; negative is cheap"
-            data-testid="chip-z"
-          >
+          <Chip variant={a.z <= -1.5 ? 'accent' : a.z >= 1.5 ? 'warn' : 'default'} data-testid="chip-z">
             z {a.z >= 0 ? '+' : ''}
             {a.z.toFixed(2)} · {zWord(a.z)}
-          </Badge>
+          </Chip>
         ) : (
-          <Badge variant="outline" data-testid="chip-z">
-            z: not enough history
-          </Badge>
+          <Chip data-testid="chip-z">z: not enough history</Chip>
         )}
+      </GlossaryLink>
+      <GlossaryLink term="regime" title={a.regime ? REGIME_HELP[a.regime] : undefined}>
         {a.regime ? (
-          <Badge variant={a.regime === 'falling' ? 'bad' : a.regime === 'rising' ? 'ok' : 'outline'} title={REGIME_HELP[a.regime]} data-testid="chip-regime">
+          <Chip variant={a.regime === 'falling' ? 'bad' : a.regime === 'rising' ? 'ok' : 'default'} data-testid="chip-regime">
             {a.regime === 'falling' ? '↘' : a.regime === 'rising' ? '↗' : '→'} {a.regime}
             {a.slope_7d != null ? ` ${a.slope_7d >= 0 ? '+' : ''}${formatPct(a.slope_7d)}/day` : ''}
-          </Badge>
+          </Chip>
         ) : (
-          <Badge variant="outline" data-testid="chip-regime">
-            trend: not enough history
-          </Badge>
+          <Chip data-testid="chip-regime">trend: not enough history</Chip>
         )}
-      </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
-        <Stat
-          label={rules ? `Fair value (${rules.fv_days} d)` : 'Fair value'}
-          value={
-            lacks.has('fv') ? (
-              <NotEnoughHistory need={rules && `${rules.fv_min_days} covered days in the last ${rules.fv_days}`} />
-            ) : (
-              <GoldAmount copper={a.fv} />
-            )
-          }
-        />
-        <Stat
-          label="Conservative value"
-          value={a.fv_cons == null ? <NotEnoughHistory need={rules && `${rules.vol_min_points} hourly prices`} /> : <GoldAmount copper={a.fv_cons} />}
-        />
-        <Stat
-          label="Hourly volatility"
-          value={a.vol == null ? <NotEnoughHistory need={rules && `${rules.vol_min_points} hourly prices`} /> : formatPct(a.vol)}
-        />
-        <Stat label="Covered days (30 d)" value={a.days_seen ?? '–'} />
-      </dl>
-    </div>
-  )
-}
-
-function Stat({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="mt-0.5 text-sm font-medium tabular">{value}</dd>
-    </div>
+      </GlossaryLink>
+    </>
   )
 }
 
@@ -124,7 +82,7 @@ function Stat({ label, value }: { label: string; value: React.ReactNode }) {
 export function heatOption(cells: HeatCell[], maxAbs: number): EChartsOption {
   const hours = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0'))
   return {
-    grid: { left: 8, right: 8, top: 8, bottom: 48, containLabel: true },
+    grid: { left: 4, right: 4, top: 4, bottom: 44, containLabel: true },
     tooltip: {
       trigger: 'item',
       formatter: (raw: unknown) => {
@@ -145,8 +103,8 @@ export function heatOption(cells: HeatCell[], maxAbs: number): EChartsOption {
       orient: 'horizontal',
       left: 'center',
       bottom: 0,
-      itemHeight: 160,
-      itemWidth: 10,
+      itemHeight: 140,
+      itemWidth: 6,
       text: [`+${maxAbs.toFixed(1)}%`, `-${maxAbs.toFixed(1)}%`],
       textStyle: { color: tok('muted') },
       inRange: { color: [DIV_LOW, DIV_MID, DIV_HIGH] },
@@ -158,8 +116,10 @@ export function heatOption(cells: HeatCell[], maxAbs: number): EChartsOption {
           value: [c.hour, c.day, c.pct],
           cell: c,
           itemStyle: {
+            // rounded cells with a gap; the windows are outlined in their colour
+            borderRadius: 4,
             borderColor: c.window === 'buy' ? BUY_LINE : c.window === 'sell' ? SELL_LINE : tok('surface'),
-            borderWidth: c.window ? 2 : 1,
+            borderWidth: 2,
           },
         })),
         emphasis: { itemStyle: { borderColor: tok('text'), borderWidth: 2 } },
@@ -171,28 +131,52 @@ export function heatOption(cells: HeatCell[], maxAbs: number): EChartsOption {
 export function SeasonalityCard({ sku, house }: { sku: number; house: number }) {
   const q = useSkuSeasonality(sku, house)
   const s = q.data
+  const cutPct = s ? (Math.exp(s.tradable_min_amp) - 1) * 100 : null
   return (
-    <Card data-testid="seasonality">
-      <CardHeader>
-        <CardTitle>{s?.kind === 'weekly' ? 'Weekly pattern' : s?.kind === 'daily' ? 'Daily pattern' : 'Price cycle'}</CardTitle>
-        <CardDescription>
-          How far the price sits above or below its trend by hour and weekday, as a share of the price. Outlined: the cheapest 3-hour window to buy (blue) and
-          the dearest window to sell after it (orange).
-        </CardDescription>
+    <Card id="pattern" data-testid="seasonality" className="scroll-mt-28">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle className="flex items-center gap-2">
+          {s?.kind === 'weekly' ? 'Weekly pattern' : s?.kind === 'daily' ? 'Daily pattern' : 'Price cycle'}
+          <InfoPopover label="About the price pattern" to="/help/market#item-page">
+            <p>
+              How far the price sits above or below its trend by hour and weekday, as a share of the price. Outlined: the cheapest 3-hour window to{' '}
+              <b>buy</b> (blue) and the dearest window to <b>sell</b> after it (orange).
+            </p>
+            {s && cutPct != null && (
+              <p>
+                A cycle is tradable when its swing is over {cutPct.toFixed(1)}% (the cut plus a margin) and its consistency is at least{' '}
+                {formatPct(s.tradable_min_consistency, 0)}. Consistency is the share of past cycles in the last 30 days where selling in the sell window
+                beat buying in the buy window by more than the cut.
+              </p>
+            )}
+          </InfoPopover>
+        </CardTitle>
+        {s?.kind && (
+          <Chip variant={s.tradable ? 'ok' : 'warn'} data-testid="tradable">
+            {s.tradable ? 'tradable cycle' : 'not tradable'}
+          </Chip>
+        )}
       </CardHeader>
-      <CardContent>
-        {q.isPending ? <Skeleton className="h-64 w-full" /> : s && s.kind ? <SeasonalityBody s={s} /> : <SeasonalityEmpty s={s} />}
-      </CardContent>
+      <CardContent className="pt-3">{q.isPending ? <Skeleton className="h-64 w-full" /> : s && s.kind ? <SeasonalityBody s={s} /> : <SeasonalityEmpty s={s} />}</CardContent>
     </Card>
   )
 }
 
 function SeasonalityEmpty({ s }: { s: SeasonalityResponse | undefined }) {
   return (
-    <div className="grid h-32 place-items-center rounded-md border border-dashed text-center" data-testid="seasonality-empty">
+    <div className="grid h-32 place-items-center text-center" data-testid="seasonality-empty">
       <NotEnoughHistory
         need={`${s?.min_days.daily ?? 10} covered days in the last 30 for a daily pattern, ${s?.min_days.weekly ?? 21} for a weekly one`}
       />
+    </div>
+  )
+}
+
+function Window({ tone, label, children }: { tone: 'buy' | 'sell'; label: string; children: React.ReactNode }) {
+  return (
+    <div className={cn('rounded-lg bg-surface-2 px-3.5 py-2.5 shadow-[inset_2px_0_0_currentColor]', tone === 'buy' ? 'text-buy' : 'text-sell')}>
+      <div className="text-label font-medium text-muted">{label}</div>
+      <div className="text-h2 text-text">{children}</div>
     </div>
   )
 }
@@ -210,45 +194,40 @@ function SeasonalityBody({ s }: { s: SeasonalityResponse }) {
   const option = useMemo(() => heatOption(cells, maxAbs), [cells, maxAbs])
   const every = cycle === 24 ? ' every day' : ''
   const ampPct = s.amp != null ? (Math.exp(s.amp) - 1) * 100 : null
-  const cutPct = (Math.exp(s.tradable_min_amp) - 1) * 100
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-        <span>
-          <span className="text-muted">Buy from </span>
-          <span className="font-medium tabular" data-testid="buy-window">
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-3">
+        <Window tone="buy" label={`Cheapest ${s.window_hours} hours · buy from`}>
+          <span className="tabular" data-testid="buy-window">
             {s.buy_how != null ? howLabel(s.buy_how, cycle, shift) : '–'}
           </span>
           {every}
-        </span>
-        <span>
-          <span className="text-muted">Sell from </span>
-          <span className="font-medium tabular" data-testid="sell-window">
+        </Window>
+        <Window tone="sell" label={`Dearest ${s.window_hours} hours · sell from`}>
+          <span className="tabular" data-testid="sell-window">
             {s.sell_how != null ? howLabel(s.sell_how, cycle, shift) : '–'}
           </span>
           {every}
-        </span>
+        </Window>
+      </div>
+      <Chart option={option} height={260} />
+      <div className="flex flex-wrap gap-x-8 gap-y-1 text-table">
         <span>
           <span className="text-muted">Swing </span>
           <span className="font-medium tabular">{ampPct != null ? `${ampPct.toFixed(1)}%` : '–'}</span>
         </span>
-        <span title="Share of past cycles in the last 30 days where selling in the sell window beat buying in the buy window by more than the auction house cut">
+        <span>
           <span className="text-muted">Consistency </span>
           <span className="font-medium tabular" data-testid="consistency">
             {s.consistency != null ? formatPct(s.consistency, 0) : 'not enough cycles'}
           </span>
         </span>
-        <Badge variant={s.tradable ? 'ok' : 'outline'} data-testid="tradable">
-          {s.tradable ? 'tradable cycle' : 'not tradable'}
-        </Badge>
+        <span className="text-muted md:ml-auto">
+          Hours in {zoneText}
+          {cycle === 24 ? '; one daily profile, the same on every weekday' : ''}
+          {s.as_of ? ` · computed ${formatTime(s.as_of)}` : ''}
+        </span>
       </div>
-      <Chart option={option} height={260} />
-      <p className="text-xs text-muted">
-        Hours in {zoneText}. Tradable needs a swing over {cutPct.toFixed(1)}% (the cut plus a margin) and consistency of at least{' '}
-        {formatPct(s.tradable_min_consistency, 0)}.
-        {cycle === 24 ? ' Fewer than 21 covered days: one daily profile, the same on every weekday.' : ''}
-        {s.as_of ? ` Computed ${formatTime(s.as_of)}.` : ''}
-      </p>
     </div>
   )
 }
@@ -273,7 +252,7 @@ export function fanOption(hist: HistoryPoint[], lastTs: string, lastPrice: numbe
   const tip = (v: number) => formatGold(Math.round(v))
   return {
     legend: { top: 0, data: ['Market price', 'Median', '25-75%', '10-90%'] },
-    grid: { left: 8, right: 8, top: 36, bottom: 8 },
+    grid: { left: 4, right: 8, top: 36, bottom: 4 },
     tooltip: {
       trigger: 'axis',
       formatter: (raw: unknown) => {
@@ -341,25 +320,34 @@ export function ForecastCard({ sku, house, lastPrice }: { sku: number; house: nu
     [hist, f, lastPrice, fan],
   )
   const skill = f?.any_skill ?? false
+  const mixed = new Set(fan.map((p) => p.source)).size > 1
   return (
-    <Card data-testid="forecast">
-      <CardHeader>
-        <CardTitle>Forecast</CardTitle>
-        <CardDescription>Market price in 6 hours, 1, 3 and 7 days: median, 25-75% and 10-90% bands.</CardDescription>
+    <Card id="forecast" data-testid="forecast" className="scroll-mt-28">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle className="flex items-center gap-2">
+          Forecast
+          <InfoPopover label="About the forecast" to="/help/market#item-page">
+            <p>
+              The market price in 6 hours and in 1, 3 and 7 days: the median with a 25-75% and a 10-90% band. Where the model has not beaten "the price
+              stays where it is" on this item, that simple band is shown instead.
+            </p>
+          </InfoPopover>
+        </CardTitle>
+        {option && <Chip variant={skill ? 'accent' : 'default'}>{skill ? 'forecast' : 'naive band'}</Chip>}
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-col gap-3 pt-3">
         {fq.isPending ? (
           <Skeleton className="h-64 w-full" />
         ) : !option ? (
-          <div className="grid h-32 place-items-center rounded-md border border-dashed" data-testid="forecast-empty">
+          <div className="grid h-32 place-items-center" data-testid="forecast-empty">
             <NotEnoughHistory need="12 prices in the last 24 hours and enough past forecast errors" />
           </div>
         ) : (
           <>
             {!skill && (
-              <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted" data-testid="no-skill">
-                No forecast skill for this item yet: the model has not beaten "the price stays where it is". The band below is that naive forecast&apos;s range, not
-                a prediction of direction; use the fair value instead.
+              <p className="text-table text-muted" data-testid="no-skill">
+                No forecast skill for this item yet: the band is the range of "the price stays where it is", not a prediction of direction. Use the fair
+                value instead.
               </p>
             )}
             <Chart option={option} height={260} />
@@ -368,19 +356,19 @@ export function ForecastCard({ sku, house, lastPrice }: { sku: number; house: nu
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead>In</TableHead>
-                    <TableHead>At</TableHead>
                     <TableHead className="text-right">10%</TableHead>
                     <TableHead className="text-right">Median</TableHead>
                     <TableHead className="text-right">90%</TableHead>
-                    <TableHead>Band</TableHead>
+                    {mixed && <TableHead>Band</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {fan.map((p) => {
                     return (
                       <TableRow key={p.ts}>
-                        <TableCell className="tabular">{p.h < 24 ? `${p.h} h` : `${p.h / 24} d`}</TableCell>
-                        <TableCell className="tabular">{formatTime(p.ts)}</TableCell>
+                        <TableCell className="tabular" title={formatTime(p.ts)}>
+                          {p.h < 24 ? `${p.h} h` : `${p.h / 24} d`}
+                        </TableCell>
                         <TableCell className="text-right">
                           <GoldAmount copper={p.q.p10} />
                         </TableCell>
@@ -390,7 +378,7 @@ export function ForecastCard({ sku, house, lastPrice }: { sku: number; house: nu
                         <TableCell className="text-right">
                           <GoldAmount copper={p.q.p90} />
                         </TableCell>
-                        <TableCell className="text-xs text-muted">{p.source === 'model' ? 'forecast' : 'naive'}</TableCell>
+                        {mixed && <TableCell className="text-label text-muted">{p.source === 'model' ? 'forecast' : 'naive'}</TableCell>}
                       </TableRow>
                     )
                   })}

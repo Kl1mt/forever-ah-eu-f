@@ -70,9 +70,47 @@ async function rows(page) {
     await page.getByText('Your watchlist on this house is empty.').waitFor()
   })
 
+  await check('rows carry a 7-day price line from one request', async () => {
+    const calls = []
+    page.on('request', (r) => r.url().includes('/api/sparks') && calls.push(r.url()))
+    await page.goto(`${base}/market`)
+    // the dev dataset holds two hours of prices: too little for a line, so every row shows the dash
+    await page.locator('tbody [data-testid=spark], tbody [data-testid=spark-empty]').first().waitFor()
+    assert.equal(calls.length, 1, calls.join('\n'))
+    assert.equal(new URL(calls[0]).searchParams.get('skus').split(',').length, 50)
+  })
+
+  await check('saved views: save the filters and columns, apply them, delete', async () => {
+    await page.goto(`${base}/market?kind=commodity&sort=qty&order=desc`)
+    await page.getByRole('button', { name: 'Columns' }).click()
+    await page.getByLabel('Lowest').uncheck()
+    await page.keyboard.press('Escape')
+    assert.equal(await page.getByRole('columnheader', { name: 'Lowest' }).count(), 0)
+    await page.getByTestId('views-button').click()
+    await page.getByLabel('View name').fill('Stock')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByTestId('views-menu').getByRole('button', { name: 'Stock', exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    assert.match(await page.getByTestId('views-button').innerText(), /Stock/)
+    // a reload starts from the page's defaults; the view brings filters and columns back
+    await page.goto(`${base}/market`)
+    await page.getByRole('columnheader', { name: 'Lowest' }).waitFor()
+    await page.getByTestId('views-button').click()
+    await page.getByTestId('views-menu').getByRole('button', { name: 'Stock', exact: true }).click()
+    await page.waitForURL(/kind=commodity/)
+    assert.match(page.url(), /sort=qty/)
+    assert.equal(await page.getByRole('columnheader', { name: 'Lowest' }).count(), 0)
+    await page.getByRole('button', { name: 'Delete view Stock' }).click()
+    await page.getByText('No saved view yet.', { exact: false }).waitFor()
+    await page.keyboard.press('Escape')
+  })
+
   await check('item search opens the item page', async () => {
-    await page.getByLabel('Find an item').fill('mooncl')
-    await page.getByRole('option').first().getByRole('link').click()
+    // the page's own search box went with the redesign: the top bar's search finds items
+    await page.getByTestId('open-search').click()
+    const palette = page.getByRole('dialog')
+    await palette.getByRole('combobox').fill('mooncl')
+    await palette.getByRole('option', { name: /Mooncloth/ }).first().click()
     await page.waitForURL(/\/item\/\d+/)
     await page.getByRole('heading', { name: 'Mooncloth' }).waitFor()
   })
@@ -82,7 +120,7 @@ async function rows(page) {
     await page.waitForLoadState('networkidle')
     assert.ok((await page.locator('canvas').count()) >= 2, 'price and depth charts')
     await page.getByText('On all three houses').waitFor()
-    assert.equal(await page.locator('table').nth(0).locator('tbody tr').count(), 3)
+    assert.equal(await page.getByTestId('houses').locator('tbody tr').count(), 3)
     await page.getByText(/units in \d+ price levels/).waitFor()
     await page.getByText('First 25 of').waitFor()
     await page.getByRole('button', { name: '24 h' }).click()

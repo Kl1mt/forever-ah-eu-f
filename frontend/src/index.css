@@ -58,6 +58,7 @@
   --shadow-overlay: 0 16px 48px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.06);
   --glow: radial-gradient(520px 260px at 22% 40%, rgb(143 125 255 / 0.2), transparent 70%),
     radial-gradient(420px 220px at 70% 20%, rgb(69 219 160 / 0.07), transparent 70%);
+  --plan-glow: linear-gradient(180deg, rgb(143 125 255 / 0.09), transparent 70%);
   --brand: linear-gradient(135deg, #f6d77c, #e3a43a);
   --wh-level: #ffd100;
 }
@@ -84,6 +85,7 @@
   --color-buy: var(--buy);
   --color-sell: var(--sell);
   --color-scrim: var(--scrim);
+  --color-chart-line: var(--chart-line);
   --color-q-poor: var(--q-poor);
   --color-q-common: var(--q-common);
   --color-q-uncommon: var(--q-uncommon);
@@ -142,6 +144,7 @@
   --animate-tick-b: tick-b 0.25s ease-out;
   --animate-flash-b: flash-b 0.9s ease-out;
   --animate-pop: pop 0.15s ease-out;
+  --animate-fade: fade 0.3s ease-out 0.5s both;
 }
 
 @keyframes rise {
@@ -170,6 +173,16 @@
 @keyframes flash-b {
   from {
     background-color: var(--accent-soft);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
   }
 }
 @keyframes pop {
@@ -242,6 +255,12 @@ textarea {
   z-index: -1;
   pointer-events: none;
   background: var(--glow);
+}
+
+/* A small SVG line draws in once (its path has pathLength 1), then its area fades in. */
+.spark-draw {
+  stroke-dasharray: 1;
+  animation: draw 0.7s cubic-bezier(0.3, 0.6, 0.2, 1) both;
 }
 
 /* "Not enough history": a hatched muted pill in place of a number. */

@@ -298,6 +298,30 @@ def test_unknown_sku_is_404(mapi: TestClient) -> None:
     _get(mapi, "/api/sku/abc", 422)
 
 
+# ---------------------------------------------------------------- 7-day lines
+
+
+def test_sparks_buckets_and_houses(mapi: TestClient) -> None:
+    body = _get(mapi, "/api/sparks?skus=1,2,6,1")
+    assert body["house_id"] == 111 and body["days"] == 7 and body["bucket_hours"] == 4
+    s = body["series"]
+    assert set(s) == {"1", "2"}  # sku 6 was never listed
+    # sku 1: 61 hourly prices; the last bucket holds the 4 newest (10,570 to 10,600)
+    assert s["1"][-1] == [41, 10_585]
+    assert [b for b, _ in s["1"]] == list(range(26, 42))  # 60 h back: buckets 26 to 41
+    assert s["1"][0] == [26, 10_000]  # the oldest hour alone in its bucket
+    assert s["2"] == [[35, 2_000], [41, 2_200]]
+    assert _get(mapi, "/api/sparks?skus=1&house=114")["series"]["1"][-1] == [41, 21_170]
+
+
+def test_sparks_bad_params(mapi: TestClient) -> None:
+    _get(mapi, "/api/sparks", 422)
+    _get(mapi, "/api/sparks?skus=a", 400)
+    _get(mapi, "/api/sparks?skus=,", 400)
+    _get(mapi, "/api/sparks?skus=" + ",".join(map(str, range(1, 202))), 400)
+    _get(mapi, "/api/sparks?skus=1&house=5", 400)
+
+
 # ---------------------------------------------------------------- history
 
 

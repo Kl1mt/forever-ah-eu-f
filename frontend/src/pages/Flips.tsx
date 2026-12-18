@@ -1,20 +1,24 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { ChevronRight, HelpCircle } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ConfidenceMeter, Estimated } from '@/components/Confidence'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
-import { ItemLink } from '@/components/ItemLink'
+import { ItemIcon, ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
 import { ReadinessNote } from '@/components/Readiness'
-import { CopyShoppingList, OpportunityPlan, OthersBadge, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
+import { CopyShoppingList, OpportunityPlan, OthersBadge, PlanSentence, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
+import { SavedViews } from '@/components/SavedViews'
+import { SparkCell, SparkContext } from '@/components/SparkCell'
+import { Sparkline } from '@/components/Sparkline'
+import { Card } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { HOUSE_NAMES, type Opportunity, type Strategy } from '@/lib/api'
 import { formatGold, formatPct } from '@/lib/format'
 import { STRATEGY_HELP, STRATEGY_LABEL, STRATEGY_TABS, formatDaysToSell, itemLabel } from '@/lib/opportunities'
-import { useOpportunities } from '@/lib/queries'
+import { useOpportunities, useSparks } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 const NARROW = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
@@ -42,12 +46,20 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
       </div>
     ),
   },
+  {
+    id: 'spark',
+    header: '7 days',
+    enableSorting: false,
+    meta: { label: '7-day price line' },
+    // the price where the plan sells
+    cell: ({ row: { original: o } }) => <SparkCell house={o.sell_house} sku={o.sku_id} />,
+  },
   { id: 'qty', accessorKey: 'qty', header: 'Qty', meta: { numeric: true, label: 'Quantity' } },
   {
     id: 'max_buy_price',
     accessorKey: 'max_buy_price',
-    header: 'Buy at or below',
-    meta: { numeric: true },
+    header: 'Buy limit',
+    meta: { numeric: true, label: 'Buy at or below' },
     cell: ({ row }) => <GoldAmount copper={row.original.max_buy_price} />,
   },
   { id: 'buy_cost', accessorKey: 'buy_cost', header: 'Cost', meta: { numeric: true }, cell: ({ row }) => <GoldAmount copper={row.original.buy_cost} /> },
@@ -96,8 +108,9 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
   { id: 'score', accessorKey: 'score', header: 'Score', meta: { numeric: true }, cell: ({ row }) => row.original.score.toFixed(3) },
 ]
 
-/** Phones start with item, quantity, buy price and conservative profit. */
-const NARROW_HIDDEN = { buy_cost: true, sell_price: true, exp_profit: true, roi: true, days_to_sell: true, score: true }
+/** Hidden until the user shows them: return and score (both are in the row's full plan).
+ * Phones start with item, quantity, buy price and conservative profit. */
+const DEFAULT_HIDDEN = NARROW ? ['spark', 'buy_cost', 'sell_price', 'exp_profit', 'roi', 'days_to_sell', 'score'] : ['roi', 'score']
 
 export function FlipsPage() {
   const [params, setParams] = useSearchParams()
@@ -127,6 +140,10 @@ export function FlipsPage() {
     return needle ? all.filter((o) => itemLabel(o).toLowerCase().includes(needle)) : all
   }, [data.data, q])
 
+  const [hidden, setHidden] = useState<string[]>(DEFAULT_HIDDEN)
+  const sparks = useSparks(useMemo(() => rows.slice(0, 200).map((o) => ({ house: o.sell_house, sku: o.sku_id })), [rows]))
+  const best = rows[0]
+
   const counts = data.data?.counts ?? {}
   const total = Object.values(counts).reduce((s, n) => s + (n ?? 0), 0)
   const s = data.data?.settings
@@ -136,11 +153,20 @@ export function FlipsPage() {
 
   return (
     <div>
-      <PageHeader title="Flips">
+      <PageHeader title="Flips" eyebrow={s ? `${s.profile} profile · ${total} ${total === 1 ? 'opportunity' : 'opportunities'}` : undefined}>
         <SnapshotAges snapshots={data.data?.snapshots} />
+        <SavedViews
+          page="flips"
+          params={params}
+          hidden={hidden}
+          onApply={(v) => {
+            setParams(new URLSearchParams(v.query), { replace: true })
+            setHidden(v.hidden)
+          }}
+        />
       </PageHeader>
       {stale && (
-        <p className="mb-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
+        <p className="mb-3 rounded-md bg-warn/13 px-3 py-2 text-sm text-warn">
           The newest snapshot of a house these plans use is 75 minutes old or more: prices may have moved since these plans were made.
         </p>
       )}
@@ -173,11 +199,11 @@ export function FlipsPage() {
             title={t ? STRATEGY_HELP[t] : 'Every strategy'}
             onClick={() => update({ strategy: t })}
             className={cn(
-              'rounded-md border px-3 py-1 text-sm',
-              strategy === t ? 'border-accent bg-accent/15 text-text' : 'text-muted hover:text-text',
+              'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-table font-medium',
+              strategy === t ? 'bg-accent-soft text-accent-ink' : 'bg-surface-2 text-muted hover:text-text',
             )}
           >
-            {t ? STRATEGY_LABEL[t] : 'All'} <span className="tabular text-xs text-muted">{t ? (counts[t] ?? 0) : total}</span>
+            {t ? STRATEGY_LABEL[t] : 'All'} <span className="tabular text-xs opacity-70">{t ? (counts[t] ?? 0) : total}</span>
           </button>
         ))}
       </div>
@@ -209,27 +235,71 @@ export function FlipsPage() {
       {data.isError ? (
         <p className="text-sm text-neg">Could not load opportunities: {String(data.error.message)}</p>
       ) : (
-        <DataTable
-          columns={columns}
-          data={rows}
-          pageSize={50}
-          showFilter={false}
-          getRowId={(o) => String(o.opp_id)}
-          renderExpanded={(o) => <OpportunityPlan o={o} />}
-          initialHidden={NARROW ? NARROW_HIDDEN : {}}
-          toolbar={<CopyShoppingList rows={rows} />}
-          empty={
-            data.isPending
-              ? 'Loading…'
-              : 'No opportunity passes the rules right now.'
-          }
-        />
+        <SparkContext.Provider value={sparks}>
+          {best && <Best o={best} points={sparks.get(best.sell_house, best.sku_id)} span={sparks.span} />}
+          <Card className="p-3">
+            <DataTable
+              columns={columns}
+              data={rows}
+              pageSize={50}
+              showFilter={false}
+              getRowId={(o) => String(o.opp_id)}
+              renderExpanded={(o) => <OpportunityPlan o={o} />}
+              hidden={hidden}
+              onHiddenChange={setHidden}
+              toolbar={<CopyShoppingList rows={rows} />}
+              empty={data.isPending ? 'Loading…' : 'No opportunity passes the rules right now.'}
+            />
+          </Card>
+        </SparkContext.Provider>
       )}
       {!data.isPending && rows.length === 0 && <ReadinessNote house={house ? Number(house) : undefined} className="mt-2" />}
       <p className="mt-2 text-xs text-muted">
-        Sorted by score: conservative profit per copper per day, weighted by confidence. Click a row for the full plan. Every price is a limit:
+        Sorted by score: conservative profit per copper per day, weighted by confidence. Click a row for the full plan. The 7-day line is the market price where the plan sells. Every price is a limit:
         buy only what is listed at or below it.
       </p>
     </div>
+  )
+}
+
+/** The first plan of the list (the best score under the filters), said in full. */
+function Best({ o, points, span }: { o: Opportunity; points: [number, number][] | undefined; span: [number, number] }) {
+  return (
+    <Card data-testid="best-flip" className="mb-4 bg-(image:--plan-glow) p-4 md:p-5">
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+        <div className="flex min-w-0 flex-1 basis-80 gap-3">
+          <ItemIcon icon={o.icon} quality={o.quality} size="lg" />
+          <div className="min-w-0">
+            <div className="mb-1 flex flex-wrap items-center gap-2">
+              <span className="text-label font-medium text-muted">Best score right now</span>
+              <StrategyBadge o={o} />
+            </div>
+            <ItemLink skuId={o.sku_id} name={o.name ?? `item ${o.item_id}`} quality={o.quality} icon={o.icon} suffix={o.suffix_name} showIcon={false} className="text-h2" />
+            <PlanSentence o={o} className="mt-1.5 max-w-2xl text-sm" />
+          </div>
+        </div>
+        <Sparkline points={points} span={span} width={150} height={44} label="Market price, last 7 days" className="max-md:hidden" />
+        <dl className="flex flex-wrap gap-x-7 gap-y-2">
+          <div>
+            <dt className="text-label text-muted">Expected profit</dt>
+            <dd className="text-h2">
+              <GoldAmount copper={o.exp_profit} signed />
+            </dd>
+          </div>
+          <div>
+            <dt className="text-label text-muted">Conservative</dt>
+            <dd className="text-h2">
+              <GoldAmount copper={o.cons_profit} signed />
+            </dd>
+          </div>
+          <div>
+            <dt className="text-label text-muted">Confidence</dt>
+            <dd className="flex h-[26px] items-center">
+              <ConfidenceMeter value={o.confidence} />
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </Card>
   )
 }

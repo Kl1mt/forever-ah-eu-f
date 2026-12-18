@@ -647,6 +647,62 @@ def sku_houses(request: Request, conn: Conn, sku_id: int) -> Response:
     return JSON({"items": rows, "snapshot_ts": max(newest) if newest else None})
 
 
+# ---------------------------------------------------------------- 7-day lines (P14)
+
+SPARK_DAYS = 7
+SPARK_BUCKET_HOURS = 4  # 42 points a week: enough for a line 96 px wide
+SPARK_MAX_SKUS = 200  # one page of a table (MAX_LIMIT)
+
+
+@private.get("/sparks")
+def sparks(
+    request: Request,
+    conn: Conn,
+    skus: str = Query(..., max_length=2400),
+    house: int | None = Query(None),
+) -> Response:
+    """The small 7-day price line of each row on screen (spec 09 section 1): for every
+    sku of `skus` (comma list, at most 200) the market price of the last 7 days up to the
+    house's newest snapshot, from `sku_hour` in 4-hour buckets (the rounded mean, as the
+    history endpoint downsamples). `series[sku_id]` is a list of `[bucket, copper]` with
+    `bucket` 0..41 (bucket b ends at `from` + 4 (b + 1) hours); a sku without a priced
+    hour has no entry."""
+    h = _house(request, conn, house)
+    try:
+        ids = sorted({int(x) for x in skus.split(",") if x.strip()})
+    except ValueError as exc:
+        raise ApiError(400, "skus must be a comma list of sku ids") from exc
+    if not ids or len(ids) > SPARK_MAX_SKUS:
+        raise ApiError(400, f"skus must name 1 to {SPARK_MAX_SKUS} skus")
+    hi = _snapshot_ts(conn, h)
+    series: dict[str, list[list[int]]] = {}
+    lo = None
+    if hi is not None:
+        lo = hi - timedelta(days=SPARK_DAYS)
+        rows = conn.execute(
+            "SELECT sku_id,"
+            " ceil(extract(epoch FROM ts - %s) / %s)::int - 1 AS bucket,"
+            " round(avg(mkt_price))::bigint"
+            " FROM sku_hour WHERE house_id = %s AND sku_id = ANY(%s)"
+            " AND ts > %s AND ts <= %s AND mkt_price IS NOT NULL"
+            " GROUP BY 1, 2 ORDER BY 1, 2",
+            (lo, SPARK_BUCKET_HOURS * 3600, h, ids, lo, hi),
+        ).fetchall()
+        for sku_id, bucket, price in rows:
+            series.setdefault(str(sku_id), []).append([int(bucket), int(price)])
+    return JSON(
+        {
+            "house_id": h,
+            "days": SPARK_DAYS,
+            "bucket_hours": SPARK_BUCKET_HOURS,
+            "from": lo,
+            "to": hi,
+            "series": series,
+            "snapshot_ts": hi,
+        }
+    )
+
+
 # ---------------------------------------------------------------- watchlist
 
 WATCH_SORT = {"added_at": "w.added_at", "name": "i.name", "house_id": "w.house_id"}

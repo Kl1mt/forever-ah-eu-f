@@ -51,9 +51,9 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     return page
   }
   const budgetOf = async (page) => {
-    const plan = page.getByTestId('daily-plan')
-    await plan.getByText('Budget', { exact: true }).waitFor()
-    return (await plan.getByText('Budget', { exact: true }).locator('..').innerText()).replace('Budget', '').trim()
+    const budget = page.getByTestId('daily-plan').getByTestId('plan-budget')
+    await budget.waitFor()
+    return (await budget.innerText()).replace(/^of/, '').trim()
   }
   const nav = (page) => page.getByRole('navigation', { name: 'Main' }).first()
 
@@ -122,9 +122,9 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     await bob.waitForLoadState('networkidle')
     assert.deepEqual(calls, [])
     assert.equal(await bob.getByText('admin only').count(), 0)
-    assert.equal(await bob.getByText('Disk', { exact: true }).count(), 0)
+    assert.equal(await bob.getByTestId('dashboard-system').getByText(/Disk/).count(), 0)
     await admin.goto(`${base}/`)
-    await admin.getByText('Disk', { exact: true }).waitFor()
+    await admin.getByTestId('dashboard-system').getByText(/Disk/).waitFor()
   })
 
   await check('a non-admin has no System or Users page', async () => {

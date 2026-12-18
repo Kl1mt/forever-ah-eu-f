@@ -132,6 +132,16 @@ export interface UserSettings {
   discord: boolean
   /** P12: the setup wizard and the "getting started" card. */
   onboarding: OnboardingState
+  /** Saved views of the Market and Flips pages. */
+  views: Record<ViewPage, SavedView[]>
+}
+
+export type ViewPage = 'market' | 'flips'
+/** A page's URL query (filters and sort) and the ids of its hidden columns. */
+export interface SavedView {
+  name: string
+  query: string
+  hidden: string[]
 }
 
 /** Steps a user can tick by hand; the others follow the data (P12). */
@@ -1146,4 +1156,16 @@ export interface FeedbackItem {
 export interface FeedbackResponse {
   items: FeedbackItem[]
   open: number
+}
+
+/** `GET /api/sparks`: the 7-day price line of the rows on screen (P14). */
+export interface SparksResponse {
+  house_id: number
+  days: number
+  bucket_hours: number
+  from: string | null
+  to: string | null
+  /** Per sku id: `[bucket, copper]`, bucket 0 to `days * 24 / bucket_hours - 1`. */
+  series: Record<string, [number, number][]>
+  snapshot_ts: string | null
 }

@@ -109,6 +109,11 @@ export function Chart({
   const chart = useRef<import('echarts').ECharts | null>(null)
   const reduced = useReducedMotion()
   const build = () => resolveTokens(themed(option, { zoom, animate: !reduced }))
+  // the newest option, for the first draw: echarts may finish loading after the option changed
+  const latest = useRef(build)
+  useEffect(() => {
+    latest.current = build
+  })
 
   useEffect(() => {
     let disposed = false
@@ -116,7 +121,7 @@ export function Chart({
     void import('echarts').then((echarts) => {
       if (disposed || !el.current) return
       chart.current = echarts.init(el.current, undefined, { renderer: 'canvas' })
-      chart.current.setOption(build())
+      chart.current.setOption(latest.current())
       ro = new ResizeObserver(() => chart.current?.resize())
       ro.observe(el.current)
     })
@@ -127,7 +132,6 @@ export function Chart({
       chart.current = null
     }
     // The chart is created once; option changes are applied by the effect below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   type FeedbackResponse,
   type OnboardingResponse,
@@ -33,6 +33,7 @@ import {
   type TradesResponse,
   type AlertEventsResponse,
   type AlertsResponse,
+  type SparksResponse,
 } from '@/lib/api'
 
 export const useHealth = () =>
@@ -257,3 +258,33 @@ export const useAdminFeedback = (resolved: boolean | null = null) =>
     queryKey: ['admin-feedback', resolved],
     queryFn: () => api<FeedbackResponse>(`/admin/feedback${resolved == null ? '' : `?resolved=${resolved}`}`),
   })
+
+/** The 7-day price lines of the rows on screen (P14): one request per house for the skus
+ * shown. `get(house, sku)` gives a row's points (undefined while loading or without
+ * history); `span` is the x range of a week. */
+export function useSparks(rows: readonly { house: number; sku: number }[]) {
+  const byHouse = new Map<number, number[]>()
+  for (const r of rows) {
+    const list = byHouse.get(r.house) ?? []
+    if (!list.includes(r.sku)) list.push(r.sku)
+    byHouse.set(r.house, list)
+  }
+  const houses = [...byHouse.keys()].sort((a, b) => a - b)
+  const results = useQueries({
+    queries: houses.map((h) => {
+      const skus = [...byHouse.get(h)!].sort((a, b) => a - b).slice(0, 200)
+      return {
+        queryKey: ['sparks', h, skus.join(',')],
+        queryFn: () => api<SparksResponse>(`/sparks?house=${h}&skus=${skus.join(',')}`),
+        staleTime: MARKET_REFRESH,
+        placeholderData: keepPreviousData,
+      }
+    }),
+  })
+  const first = results.find((r) => r.data)?.data
+  const span: [number, number] = [0, first ? (first.days * 24) / first.bucket_hours - 1 : 41]
+  return {
+    span,
+    get: (house: number, sku: number) => results[houses.indexOf(house)]?.data?.series[String(sku)],
+  }
+}

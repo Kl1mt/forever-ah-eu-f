@@ -21,9 +21,9 @@ export function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
 }
 export function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
   return (
-    <th className={cn('h-9 px-2.5 text-left align-middle text-head font-medium whitespace-nowrap text-faint', className)} {...props} />
+    <th className={cn('h-9 px-2 text-left align-middle text-head font-medium whitespace-nowrap text-faint', className)} {...props} />
   )
 }
 export function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
-  return <td className={cn('px-2.5 py-2 align-middle whitespace-nowrap', className)} {...props} />
+  return <td className={cn('px-2 py-2 align-middle whitespace-nowrap', className)} {...props} />
 }

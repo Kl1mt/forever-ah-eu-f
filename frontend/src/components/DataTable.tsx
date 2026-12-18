@@ -54,6 +54,8 @@ export function DataTable<T>({
   renderExpanded,
   getRowId,
   toolbar,
+  hidden,
+  onHiddenChange,
 }: {
   columns: ColumnDef<T, unknown>[]
   data: T[]
@@ -70,14 +72,23 @@ export function DataTable<T>({
   getRowId?: (row: T) => string
   /** Extra controls left of the column chooser. */
   toolbar?: ReactNode
+  /** The hidden column ids, when the page keeps them (saved views); else the table does. */
+  hidden?: string[]
+  onHiddenChange?: (hidden: string[]) => void
 }) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting)
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize })
   // `initialHidden` lists columns to hide (true = hidden); TanStack's visibility state is
   // the opposite (false = hidden).
-  const [visibility, setVisibility] = useState<VisibilityState>(() =>
+  const [ownVisibility, setOwnVisibility] = useState<VisibilityState>(() =>
     Object.fromEntries(Object.entries(initialHidden).map(([id, hidden]) => [id, !hidden])),
   )
+  const visibility: VisibilityState = hidden ? Object.fromEntries(hidden.map((id) => [id, false])) : ownVisibility
+  const setVisibility: OnChangeFn<VisibilityState> = (u) => {
+    const next = typeof u === 'function' ? u(visibility) : u
+    if (hidden && onHiddenChange) onHiddenChange(Object.keys(next).filter((id) => next[id] === false))
+    else setOwnVisibility(next)
+  }
   const [filter, setFilter] = useState('')
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const toggle = (id: string) => setExpanded((e) => ({ ...e, [id]: !e[id] }))

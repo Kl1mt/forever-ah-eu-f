@@ -7,17 +7,19 @@ import { Estimated, GlossaryLink, NotEnoughHistory } from '@/components/Confiden
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
-import { ItemSearch } from '@/components/ItemSearch'
 import { PageHeader } from '@/components/Layout'
+import { SavedViews } from '@/components/SavedViews'
+import { SparkCell, SparkContext } from '@/components/SparkCell'
 import { SnapshotAge } from '@/components/SnapshotAge'
-import { Badge } from '@/components/ui/badge'
+import { Chip } from '@/components/ui/badge'
+import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { HOUSE_NAMES, QUALITY_NAMES, type MarketRow } from '@/lib/api'
 import { TIER_HELP, zWord } from '@/lib/analytics'
 import { formatDays, formatInt, formatPct, formatRate } from '@/lib/format'
-import { useClasses, useMarket, useSettings } from '@/lib/queries'
+import { useClasses, useMarket, useSettings, useSparks } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 const PAGE_SIZE = 50
@@ -37,11 +39,11 @@ const CHEAP_Z = -1.5
 function StatCell({ row, value }: { row: MarketRow; value: React.ReactNode | null }) {
   if (value != null) return <>{value}</>
   if (row.tier == null) return <span className="text-muted">–</span>
-  return <NotEnoughHistory className="whitespace-normal leading-tight" />
+  return <NotEnoughHistory className="px-1.5 whitespace-normal leading-tight" />
 }
 
 function SoldPerDay({ row }: { row: MarketRow }) {
-  if (row.sold_per_day == null) return <NotEnoughHistory className="whitespace-normal leading-tight" />
+  if (row.sold_per_day == null) return <NotEnoughHistory className="px-1.5 whitespace-normal leading-tight" />
   return (
     <span className="tabular">
       {formatRate(row.sold_per_day)}
@@ -57,7 +59,7 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
     header: 'Item',
     enableHiding: false,
     cell: ({ row: { original: r } }) => (
-      <ItemLink skuId={r.sku_id} name={r.name ?? `item ${r.item_id}`} quality={r.quality} icon={r.icon} suffix={r.suffix_name} className="max-w-72" />
+      <ItemLink skuId={r.sku_id} name={r.name ?? `item ${r.item_id}`} quality={r.quality} icon={r.icon} suffix={r.suffix_name} className="max-w-56 xl:max-w-60" />
     ),
   },
   {
@@ -66,6 +68,13 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
   {
  id: 'mkt_price',
  accessorKey: 'mkt_price', header: 'Market', meta: { numeric: true }, cell: ({ row }) => <GoldAmount copper={row.original.mkt_price} /> },
+  {
+    id: 'spark',
+    header: '7 days',
+    enableSorting: false,
+    meta: { label: '7-day price line' },
+    cell: ({ row: { original: r } }) => <SparkCell sku={r.sku_id} />,
+  },
   {
  id: 'qty',
  accessorKey: 'qty', header: 'Qty', meta: { numeric: true }, cell: ({ row }) => formatInt(row.original.qty) },
@@ -141,7 +150,7 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
       ) : (
         <span className="inline-flex items-center gap-1">
           <GlossaryLink term="tier" title={TIER_HELP[r.tier]}>
-            <Badge variant={r.tier === 'A' || r.tier === 'B' ? 'ok' : 'outline'}>{r.tier}</Badge>
+            <Chip variant={r.tier === 'A' || r.tier === 'B' ? 'ok' : 'outline'}>{r.tier}</Chip>
           </GlossaryLink>
           {r.tradable && (
             <span className="text-xs text-muted" title={`tradable ${r.seas_kind} cycle, swing ${formatPct(r.seas_amp)} (log), consistency ${formatPct(r.seas_consistency, 0)}`}>
@@ -173,6 +182,11 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
     cell: ({ row }) => formatInt(row.original.item_level),
   },
 ]
+
+/** The columns hidden until the user shows them (the column chooser, or a saved view). */
+const DEFAULT_HIDDEN = NARROW
+  ? ['item_level', 'min_price', 'qty', 'chg_7d', 'days_supply', 'fv', 'z', 'tier', 'seas_amp']
+  : ['item_level', 'seas_amp']
 
 export function MarketPage() {
   const [params, setParams] = useSearchParams()
@@ -233,6 +247,13 @@ export function MarketPage() {
   }, [params, house, sort, order, pageIndex])
 
   const market = useMarket(apiQuery)
+  const [hidden, setHidden] = useState<string[]>(DEFAULT_HIDDEN)
+  const items = market.data?.items
+  const sparks = useSparks(useMemo(() => (hidden.includes('spark') ? [] : house == null ? [] : (items ?? []).map((r) => ({ house, sku: r.sku_id }))), [items, hidden, house]))
+  const sparkValue = useMemo(() => ({ ...sparks, house }), [sparks, house])
+  /** A preset: its filters on the shown house. */
+  const preset = (filters: Record<string, string>) =>
+    setParams({ ...filters, ...(params.get('house') ? { house: params.get('house')! } : {}) }, { replace: true })
   const sorting: SortingState = sort === DEFAULT_SORT ? [] : [{ id: sort, desc: order === 'desc' }]
   const pagination: PaginationState = { pageIndex, pageSize: PAGE_SIZE }
   const classId = params.get('class')
@@ -241,52 +262,59 @@ export function MarketPage() {
 
   return (
     <>
-      <PageHeader title="Market">
+      <PageHeader title="Market" eyebrow={house ? `${HOUSE_NAMES[house] ?? house} · ${formatInt(market.data?.total ?? 0)} items` : undefined}>
         <SnapshotAge ts={market.data?.snapshot_ts} />
-        <ItemSearch />
+        <SavedViews
+          page="market"
+          params={params}
+          hidden={hidden}
+          onApply={(v) => {
+            setParams(new URLSearchParams(v.query), { replace: true })
+            setHidden(v.hidden)
+          }}
+        />
       </PageHeader>
 
-      <div className="mb-3 flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          variant={params.get('kind') === 'commodity' && params.get('min_sold') ? 'default' : 'outline'}
-          onClick={() =>
-            setParams({ kind: 'commodity', min_sold: String(LIQUID_MIN_SOLD), sort: 'sold_per_day', order: 'desc', ...(params.get('house') ? { house: params.get('house')! } : {}) }, { replace: true })
-          }
+      <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Presets">
+        <Preset
+          on={params.get('kind') === 'commodity' && !!params.get('min_sold')}
+          onClick={() => preset({ kind: 'commodity', min_sold: String(LIQUID_MIN_SOLD), sort: 'sold_per_day', order: 'desc' })}
         >
           <Waves /> Liquid commodities
-        </Button>
-        <Button
-          size="sm"
-          variant={params.get('max_z') === String(CHEAP_Z) && params.get('tier') === 'AB' ? 'default' : 'outline'}
-          onClick={() =>
-            setParams({ max_z: String(CHEAP_Z), tier: 'AB', sort: 'z', order: 'asc', ...(params.get('house') ? { house: params.get('house')! } : {}) }, { replace: true })
-          }
+        </Preset>
+        <Preset
+          on={params.get('max_z') === String(CHEAP_Z) && params.get('tier') === 'AB'}
+          onClick={() => preset({ max_z: String(CHEAP_Z), tier: 'AB', sort: 'z', order: 'asc' })}
         >
           <TrendingDown /> Cheap against fair value
-        </Button>
-        <Button
-          size="sm"
-          variant={params.get('cycle') === 'weekly' ? 'default' : 'outline'}
-          onClick={() => setParams({ cycle: 'weekly', sort: 'seas_amp', order: 'desc', ...(params.get('house') ? { house: params.get('house')! } : {}) }, { replace: true })}
+        </Preset>
+        <Preset
+          on={params.get('cycle') === 'weekly'}
+          onClick={() => {
+            preset({ cycle: 'weekly', sort: 'seas_amp', order: 'desc' })
+            setHidden((h) => h.filter((c) => c !== 'seas_amp'))
+          }}
         >
           <Activity /> Strong weekly cycle
-        </Button>
-        <Button
-          size="sm"
-          variant={params.get('watch') ? 'default' : 'outline'}
-          onClick={() => setParams({ watch: '1', ...(params.get('house') ? { house: params.get('house')! } : {}) }, { replace: true })}
-        >
+        </Preset>
+        <Preset on={!!params.get('watch')} onClick={() => preset({ watch: '1' })}>
           <Eye /> My watchlist
-        </Button>
+        </Preset>
         {filtered && (
-          <Button size="sm" variant="ghost" onClick={() => setParams(params.get('house') ? { house: params.get('house')! } : {}, { replace: true })}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              preset({})
+              setHidden(DEFAULT_HIDDEN)
+            }}
+          >
             <RotateCcw /> Reset
           </Button>
         )}
       </div>
 
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8">
+      <Card className="mb-4 grid grid-cols-2 gap-x-3 gap-y-2.5 p-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8">
         <Field label="House" id="f-house">
           <Select id="f-house" value={house ?? ''} onChange={(e) => update({ house: e.target.value })}>
             {houseOptions.map((h) => (
@@ -360,45 +388,54 @@ export function MarketPage() {
             placeholder="0"
           />
         </Field>
-      </div>
+      </Card>
 
       {market.isError ? (
         <p className="text-sm text-neg">Could not load the market: {market.error.message}</p>
       ) : (
-        <DataTable
-          key={params.get('cycle') ? 'cycle' : 'plain'}
-          columns={columns}
-          data={market.data?.items ?? []}
-          pageSize={PAGE_SIZE}
-          empty={market.isPending ? 'Loading…' : params.get('watch') ? 'Your watchlist on this house is empty.' : 'No item matches these filters.'}
-          initialHidden={
-            NARROW
-              ? { item_level: true, min_price: true, qty: true, chg_7d: true, days_supply: true, fv: true, z: true, tier: true, seas_amp: true }
-              : { item_level: true, seas_amp: params.get('cycle') == null }
-          }
-          server={{
-            rowCount: market.data?.total ?? 0,
-            pagination,
-            onPaginationChange: (u) => {
-              const next = typeof u === 'function' ? u(pagination) : u
-              update({ page: next.pageIndex ? String(next.pageIndex + 1) : null }, true)
-            },
-            sorting,
-            onSortingChange: (u) => {
-              const next = typeof u === 'function' ? u(sorting) : u
-              const s = next[0]
-              update({ sort: s ? s.id : null, order: s ? (s.desc ? 'desc' : 'asc') : null })
-            },
-          }}
-        />
+        <SparkContext.Provider value={sparkValue}>
+          <Card className="p-3 md:p-4">
+            <DataTable
+              columns={columns}
+              data={items ?? []}
+              pageSize={PAGE_SIZE}
+              empty={market.isPending ? 'Loading…' : params.get('watch') ? 'Your watchlist on this house is empty.' : 'No item matches these filters.'}
+              hidden={hidden}
+              onHiddenChange={setHidden}
+              server={{
+                rowCount: market.data?.total ?? 0,
+                pagination,
+                onPaginationChange: (u) => {
+                  const next = typeof u === 'function' ? u(pagination) : u
+                  update({ page: next.pageIndex ? String(next.pageIndex + 1) : null }, true)
+                },
+                sorting,
+                onSortingChange: (u) => {
+                  const next = typeof u === 'function' ? u(sorting) : u
+                  const s = next[0]
+                  update({ sort: s ? s.id : null, order: s ? (s.desc ? 'desc' : 'asc') : null })
+                },
+              }}
+            />
+          </Card>
+        </SparkContext.Provider>
       )}
       <p className="mt-3 text-xs text-muted">
         Default order: value listed (market price × quantity). Sold per day is inferred over the last 7 days and needs 48 observed hours.
         Prices are from the newest snapshot; changes compare the market price with the one nearest to 24 hours and 7 days earlier. Fair value is the median
         daily price of the last 7 days (needs 3 covered days); z is the distance of the market price from it in units of hourly volatility (below {CHEAP_Z}{' '}
-        is cheap). Tier A to D ranks liquidity; ∿ marks a tradable price cycle.
+        is cheap). Tier A to D ranks liquidity; ∿ marks a tradable price cycle. The 7-day line is the market price in 4-hour steps, each line on its own scale.
       </p>
     </>
+  )
+}
+
+/** A preset button: filled while its filters are the ones on screen. */
+function Preset({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Button size="sm" variant={on ? 'default' : 'outline'} aria-pressed={on} onClick={onClick}>
+      {children}
+    </Button>
   )
 }
 

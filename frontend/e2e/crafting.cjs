@@ -137,7 +137,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
 
   await check('dashboard: the plan lists the craft', async () => {
     await go('/')
-    const crafts = page.locator('[data-testid=plan-crafts] tbody tr')
+    const crafts = page.locator('[data-testid=plan-crafts] [data-testid=action-row]')
     assert.equal(await crafts.count(), 1)
     assert.match(await crafts.first().innerText(), /Synthetic Greatsword/)
   })

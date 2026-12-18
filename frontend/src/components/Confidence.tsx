@@ -99,13 +99,13 @@ export function Estimated({ className }: { className?: string }) {
 }
 
 /** Shown instead of a statistic whose sufficiency flag is false: a hatched muted pill. */
-export function NotEnoughHistory({ need, className }: { need?: string; className?: string }) {
+export function NotEnoughHistory({ need, short = false, className }: { need?: string; /** The need only as the hover title (a narrow figure). */ short?: boolean; className?: string }) {
   return (
     <span
-      className={cn('hatched inline-block max-w-full rounded-[8px] px-2.5 py-0.5 text-label text-muted', className)}
+      className={cn('hatched inline-block max-w-full rounded-[8px] px-2.5 py-0.5 text-label font-medium text-muted', className)}
       title={need ? `Needs ${need}` : undefined}
     >
-      not enough history{need ? ` (needs ${need})` : ''}
+      not enough history{need && !short ? ` (needs ${need})` : ''}
     </span>
   )
 }

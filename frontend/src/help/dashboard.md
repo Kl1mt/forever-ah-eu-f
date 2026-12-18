@@ -4,35 +4,45 @@ What the Dashboard shows, and how to read a plan.
 
 ## What is on the Dashboard
 
-- **Getting started** and **Price history**: the setup steps still open, and how many days
-  of history the tool has with what each length unlocks. See
+- **Today's plan**, at the top: the date, your home house and how old its data is, then
+  the expected profit of the plan, the gold it ties up against your budget, the
+  [conservative profit](/help/glossary#conservative-profit) and how many actions are still
+  to do. The age badge turns amber when the data is {{app_fresh_minutes}} minutes old or
+  more.
+- **Getting started** and **Price history**, while they apply: the setup steps still open,
+  and how many days of history the tool has with what each length unlocks. See
   [getting started](/help/getting-started#history).
-- **Collector**: when the newest snapshot arrived and when the next is due. The age badge
-  turns amber when the data is {{app_fresh_minutes}} minutes old or more.
-- **Daily plan**: what to buy, craft and sell today on your home house, within your budget.
-- **Data health**: the newest snapshot of each house.
+- **Buy, Craft, Sell**: the plan as rows of actions (see below).
 - **Profit and net worth**: realized profit today and over 7 and 30 days, and your net
-  worth (gold plus what your goods would sell for now). See [Inventory](/help/inventory).
+  worth (gold plus what your goods would sell for now) with its line. See
+  [Inventory](/help/inventory).
 - **Recent alerts**: the newest of your alerts. See [Alerts](/help/alerts).
+- **System**, at the bottom: whether the collector runs and how many data streams are
+  fresh. "Streams" lists the newest snapshot of each house.
 
 ## The daily plan {#plan}
 
 The plan needs a budget (in [Settings](/settings)). It takes the best plans by
 [score](/help/glossary#score) until the budget is used: each item once, no item class over
 {{class_share}} of the budget. A plan that does not fit is cut to the quantity that fits
-and marked "resized". The totals show the budget, the gold the plan ties up, and the
-expected and [conservative profit](/help/glossary#conservative-profit).
+and marked "resized".
 
-- **Buy**: item, quantity, the price to buy at or below, the cost, the expected and the
-  conservative profit. "In N other plans" means other users have the same deal in their
-  plan today: you compete with them for the same units. "Copy shopping list" copies
-  `item; quantity; max price` lines.
-- **Craft**: crafts, reagents, the price to list the product at, and the profits.
-- **Sell**: the goods you hold (from your logged trades) with the advice for each. "Sold"
-  opens the trade form filled with the advised price.
+Each row is one action, said as a sentence: what to buy, at or below which price, and what
+to list it at. Beside it are the item's price over the last 7 days (a red line ends lower
+than it began), the cost, the expected and the conservative profit, and the
+[confidence](/help/glossary#confidence).
 
-"I bought this" on a plan opens the trade form filled with the plan's quantity, cost and
-house, so your inventory follows. Plans are refreshed after every hourly snapshot.
+- **Buy**: "In N other plans" means other users have the same deal in their plan today:
+  you compete with them for the same units.
+- **Craft**: the crafts, the reagents to buy and the price to list the product at.
+- **Sell**: the goods you hold (from your logged trades) with the advice for each.
+
+Click a row for the whole plan and the reasons behind it. Tick a row when you have done
+it: the trade form opens, filled with the plan's quantity, price and house, and the row is
+ticked once you save it, so your inventory follows. "To do" counts the rows not ticked yet.
+Ticks are kept in this browser and start again each day. "Copy shopping list" copies
+`item; quantity; max price` lines for everything to buy. Plans are refreshed after every
+hourly snapshot.
 
 ## Reading a plan: an example {#reading-a-plan}
 

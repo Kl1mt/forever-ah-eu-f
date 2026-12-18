@@ -197,7 +197,8 @@ export function Layout() {
         <NavList />
         <div className="mt-auto pt-4">{account}</div>
       </aside>
-      <div className="min-w-0">
+      {/* clip: the hero's glow reaches past the page padding and must not widen the page */}
+      <div className="min-w-0 overflow-x-clip">
         <header className="sticky top-0 z-30 flex h-[54px] items-center gap-2.5 bg-bg/82 px-4 backdrop-blur-[14px] md:h-[60px] md:gap-4 md:px-10">
           <Brand className="md:hidden" />
           <button

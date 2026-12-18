@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { ChangePct } from '@/components/Change'
 import { iconUrl, PLACEHOLDER_ICON } from '@/components/ItemLink'
 import { formatDays, formatRate } from '@/lib/format'
-import { depthOption, historyOption } from '@/pages/Item'
+import { depthOption } from '@/pages/Item'
+import { historyOption } from '@/pages/ItemChart'
 
 describe('market formatting', () => {
   it('formats rates and days of supply', () => {
@@ -35,7 +36,7 @@ describe('market formatting', () => {
 })
 
 describe('item charts', () => {
-  it('puts prices on the left axis and quantities on the right', () => {
+  it('puts sold and listed in their own strip under the price, on a shared time axis', () => {
     const opt = historyOption(
       [
         { ts: '2026-12-15T13:03:00Z', min_price: 90, mkt_price: 100, median_price: 100, qty: 5, sold_qty: null, expired_qty: null, cancelled_qty: null, new_qty: null },
@@ -43,20 +44,25 @@ describe('item charts', () => {
       ],
       'hour',
     )
-    const series = opt.series as { name: string; yAxisIndex?: number; data: [string, number | null][] }[]
+    const series = opt.series as { name: string; xAxisIndex?: number; yAxisIndex?: number; data: [string, number | null][] }[]
     expect(series.map((s) => s.name)).toEqual(['Market price', 'Lowest', 'Sold', 'Listed'])
     expect(series[0].data[1]).toEqual(['2026-12-15T14:03:00Z', 110])
-    expect(series[2].yAxisIndex).toBe(1)
+    expect(series[0].xAxisIndex ?? 0).toBe(0)
+    // the strip: its own grid (x axis 1) and a scale each for sold and listed
+    expect([series[2].xAxisIndex, series[2].yAxisIndex]).toEqual([1, 1])
+    expect([series[3].xAxisIndex, series[3].yAxisIndex]).toEqual([1, 2])
     expect(series[2].data[0][1]).toBeNull()
+    expect((opt.grid as unknown[]).length).toBe(2)
+    expect((opt.yAxis as { position?: string }[])[0].position).toBe('right')
   })
 
   it('marks fair value and, with a position, your average cost (P10)', () => {
     const pts = [{ ts: '2026-12-15T13:03:00Z', min_price: 90, mkt_price: 100, median_price: 100, qty: 5, sold_qty: null, expired_qty: null, cancelled_qty: null, new_qty: null }]
     const lines = (o: ReturnType<typeof historyOption>) =>
       ((o.series as { markLine?: { data: { yAxis: number }[] } }[])[0].markLine?.data ?? []).map((d) => d.yAxis)
-    expect(lines(historyOption(pts, 'hour', 100, 90))).toEqual([100])
-    expect(lines(historyOption(pts, 'hour', 100, 90, 85))).toEqual([100, 85])
-    expect(lines(historyOption(pts, 'hour', null, null, 85))).toEqual([85])
+    expect(lines(historyOption(pts, 'hour', { fv: 100, fvCons: 90 }))).toEqual([100])
+    expect(lines(historyOption(pts, 'hour', { fv: 100, fvCons: 90, avgCost: 85 }))).toEqual([100, 85])
+    expect(lines(historyOption(pts, 'hour', { avgCost: 85 }))).toEqual([85])
   })
 
   it('cuts the depth chart at three times the lowest price', () => {
