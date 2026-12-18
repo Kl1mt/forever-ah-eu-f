@@ -31,7 +31,12 @@ PR description ends with those commands.
 - The worker is one process with one loop: poll every 3 minutes, and every 20 s
   around the expected hourly snapshot (spec 01 section 2); run the pipeline for
   each new snapshot one at a time; run hourly jobs after the pipeline; run daily jobs at
-  05:00 realm time. No job overlaps another. Each run is logged to `job_run`.
+  05:00 realm time. No job overlaps another. Each run is logged to `job_run`. A step
+  that fails is recorded there with its error and the cycle goes on with the next step
+  (P15: also the rollup and the daily maintenance; a heartbeat file that cannot be
+  written is logged and does not stop the loop). The daily maintenance is tried once
+  per 05:00 slot by a running worker, also when it fails; a restarted worker tries a
+  failed slot again.
 - Swap: the bootstrap script adds a 2 GB swap file if the VPS has none.
 
 ## 2. First install (`deploy/bootstrap.sh`, written in P02)

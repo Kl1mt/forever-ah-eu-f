@@ -7,7 +7,9 @@ Facts and their certainty are in `docs/plan/FACTS.md`. This spec says how the co
 - Config: `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET`, `BLIZZARD_REGION=eu`.
 - Token: `POST https://oauth.battle.net/token`, basic auth, form body
   `grant_type=client_credentials`. Cache the token in memory with its expiry; refresh when
-  under 10 minutes remain or on a 401. Never log the token or the secret.
+  under 10 minutes remain or on a 401. An early refresh that fails does not fail the
+  request: the cached token is used until it expires (P15). Never log the token or the
+  secret.
 - Requests: `GET https://{region}.api.blizzard.com{path}?namespace={ns}-{region}` with
   header `Authorization: Bearer <token>`. Do not send a `locale` parameter: the response
   then carries every locale and the code picks one (`en_US`, falling back to `en_GB`,
@@ -15,7 +17,11 @@ Facts and their certainty are in `docs/plan/FACTS.md`. This spec says how the co
 - One shared `httpx.Client` with HTTP/2 off, gzip on, timeouts 10 s connect and 120 s read.
 - Retries: on connection errors, timeouts, 429, 500, 502, 503 and 504, up to 4 tries
   with waits of 2, 5 and 15 s between them; a `Retry-After` header replaces the wait, up
-  to 300 s. A 404 with a valid token is a real "not found".
+  to 300 s. A 404 with a valid token is a real "not found". The worker's waits end at
+  once when it is told to stop.
+- Every failure leaves the client as `BlizzardError` (P15): also a body that cannot be
+  decoded (damaged gzip) and, from `ApiResponse.json()` and `get_json`, a 200 whose body
+  is not JSON. These two are not retried inside the client.
 - A global limiter keeps the client under 20 requests per second.
 
 Endpoints used:
@@ -35,15 +41,29 @@ Endpoints used:
 
 A **stream** is one (house, kind) pair, kind being `auctions` or `commodities`. The tool
 follows six streams: houses 111, 114, 117 times two kinds. Each stream has its own
-`Last-Modified` and is processed on its own.
+`Last-Modified` and is processed on its own. `FAH_HOUSES` must name at least one house,
+each once; the worker refuses at start a house that has no row in the `house` table
+(P15).
 
 Poller loop, for each stream (timing below):
 
-1. `GET` with `If-Modified-Since: <last snapshot ts of this stream>`.
+0. Process the stream's archived backlog, oldest first (section 3).
+1. `GET` with `If-Modified-Since: <newest snapshot ts held for this stream>`, processed
+   or archived.
 2. `304`: nothing to do.
-3. `200`: read `Last-Modified` as the snapshot time `ts`. If `ts` equals the stored one,
-   ignore the body. Otherwise hand the body to the pipeline (spec 03 and 04).
+3. `200`: read `Last-Modified` as the snapshot time `ts`. If `ts` is not later than the
+   newest one held, ignore the body. Otherwise hand the body to the pipeline (spec 03
+   and 04). A body that is not valid JSON (a cut-off transfer) is not archived and
+   nothing is recorded, so `If-Modified-Since` does not move and the next poll fetches
+   the snapshot again (P13).
 4. Any other status: log, count the failure, try again next cycle.
+
+Snapshots of a stream are processed in time order, and the backlog is never read behind
+the newest processed snapshot. So while step 0 cannot finish, because a replay holds the
+stream or because recovery fails, steps 1 to 3 still run (Blizzard serves a snapshot
+for an hour only), but a new body is only archived as raw JSON; a later poll processes
+it after the older ones (P15). A failing recovery is the stream's error in the `poll`
+job on every cycle until the archived snapshot it fails on is repaired or removed.
 
 **Poll timing.** Blizzard rebuilds every house once an hour (FACTS.md, D4: at :03 on
 2026-12-15, downloadable 2 to 25 s later), so a stream's next snapshot is expected at
@@ -86,8 +106,12 @@ Every accepted snapshot is written before any processing:
 
 Files are written to a temporary name and renamed, so a crash never leaves a partial file.
 A snapshot found in the archive but not in the database (a crash between archive and
-commit) is processed from the archive at the start of the stream's next poll; the newest
-archived time, not only the newest processed one, is sent as `If-Modified-Since`.
+commit, a failed database step, or a body that was only archived) is processed at the
+start of the stream's next poll: from its normalized file when that exists (the raw body
+is not read again), else from its raw body. A raw body already recorded as
+`schema_drift` is skipped; one that is no longer valid JSON is recorded as
+`schema_drift` once and then skipped. The newest archived time, not only the newest
+processed one, is sent as `If-Modified-Since`.
 The pipeline can be replayed from the normalized archive (`fah replay`, spec 04 section 7).
 
 ## 4. Drift
