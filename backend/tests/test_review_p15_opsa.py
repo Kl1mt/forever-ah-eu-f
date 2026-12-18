@@ -13,7 +13,7 @@ import pytest
 from fah import worker
 from fah.analytics import forecast as fc
 from fah.analytics import rollup, stats_job
-from fah.collector import archive
+from fah.collector import archive, poller
 from tests.synth_house import SkuSpec, seed
 from tests.test_review_p15_collector import (  # noqa: F401 - `cycle`, `root`, `url`: fixtures
     BODIES,
@@ -115,3 +115,55 @@ def test_a3_damaged_normalized_file_falls_back_to_the_raw_body(url: str, root: P
     assert _auction_rows(url) == [(TS, None, False), (t1, TS, True), (t2, t1, True)]
     assert archive.read_norm(norm).height > 0  # the file is whole again
     assert _drifts(url) == []
+
+
+# ---------------------------------------------------------------- A-9
+
+
+@pytest.mark.db
+def test_a9_last_modified_in_the_future_is_refused(url: str, root: Path) -> None:  # noqa: F811
+    """A `Last-Modified` hours ahead was stored as the snapshot's time. It was then sent
+    as `If-Modified-Since`, so the stream answered 304 or "unchanged" until the clock
+    reached it: every real snapshot of those hours was ignored."""
+    client = Blizzard(TS)
+    clock = [TS + timedelta(seconds=30)]
+
+    def poll() -> poller.PollOutcome:
+        with psycopg.connect(url, autocommit=True) as conn:
+            return poller.poll_stream(
+                conn, client, root, ruleset_id=2, house=111, kind="auctions", now=lambda: clock[0]
+            )
+
+    assert poll().status == "processed"
+    clock[0] += HOUR
+    client.ts = TS + 5 * HOUR  # one bad header
+    out = poll()
+    assert (out.status, out.ts) == ("error", None)
+    assert out.error is not None and "in the future" in out.error
+    assert _archived(root) == [TS]  # nothing kept under a time that never was
+    assert _auction_rows(url) == [(TS, None, False)]
+
+    client.ts = TS + HOUR  # the header is right again: the stream is not stalled
+    assert poll().status == "processed"
+    assert _auction_rows(url) == [(TS, None, False), (TS + HOUR, TS, True)]
+
+    # clocks differ a little: a time up to the tolerance ahead of ours is taken
+    clock[0] += HOUR
+    client.ts = clock[0] + poller.CLOCK_TOLERANCE
+    assert poll().status == "processed"
+    client.ts = clock[0] + poller.CLOCK_TOLERANCE + timedelta(seconds=1)
+    assert poll().status == "error"
+
+
+@pytest.mark.db
+def test_a9_poll_all_takes_the_clock(url: str, root: Path) -> None:  # noqa: F811
+    """`poll_all` read the wall clock only, so the guard could not be tested (or a drill
+    run) with snapshot times of another day."""
+    client = Blizzard(TS + 400 * 24 * HOUR)  # far ahead of the wall clock
+    with psycopg.connect(url, autocommit=True) as conn:
+        out = poller.poll_all(conn, client, root=root, ruleset_id=2, houses=(111,))
+        assert [o.status for o in out] == ["error", "error"]
+        out = poller.poll_all(
+            conn, client, root=root, ruleset_id=2, houses=(111,), now=lambda: client.ts
+        )
+        assert [o.status for o in out] == ["processed", "processed"]

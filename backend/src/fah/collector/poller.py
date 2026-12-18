@@ -35,6 +35,14 @@ FAST_LEAD = timedelta(seconds=60)
 FAST_TAIL = timedelta(minutes=10)
 SNAPSHOT_PERIOD = timedelta(hours=1)
 
+# A snapshot can be fetched 2 to 25 s after its `Last-Modified` (FACTS.md, D4), so that
+# time is never ahead of a right clock. Five minutes allow for a clock that is off (an
+# unsynchronized one drifts seconds a day) and cost nothing: a time that far ahead still
+# lies in the same hour slot and before the stream's next snapshot. Beyond it the
+# header is taken as wrong and the response refused (P15, finding A-9): stored, it
+# would be sent as `If-Modified-Since` and hide every snapshot until the clock reached it.
+CLOCK_TOLERANCE = timedelta(minutes=5)
+
 
 class Client(Protocol):
     def get(
@@ -175,6 +183,13 @@ def _fetch(
         if ts is None:
             out.status, out.error = "error", "200 without Last-Modified"
             return
+        if ts > fetched_at + CLOCK_TOLERANCE:
+            out.status = "error"
+            out.error = (
+                f"Last-Modified {ts.isoformat()} is in the future"
+                f" (fetched at {fetched_at.isoformat(timespec='seconds')})"
+            )
+            return
         out.ts = ts
         if known is not None and ts <= known:
             out.status = "unchanged"
@@ -250,16 +265,20 @@ def poll_all(
     ruleset_id: int,
     houses: tuple[int, ...],
     should_stop: Callable[[], bool] = lambda: False,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> list[PollOutcome]:
     """One poll cycle over every stream, logged as a `poll` job. Stops between
-    streams when `should_stop()` turns true (a snapshot in progress is finished)."""
+    streams when `should_stop()` turns true (a snapshot in progress is finished).
+    `now` is the clock a response's `Last-Modified` is held against."""
     outcomes: list[PollOutcome] = []
     with job(conn, "poll") as jr:
         for house, kind in streams(houses):
             if should_stop():
                 break
             outcomes.append(
-                poll_stream(conn, client, root, ruleset_id=ruleset_id, house=house, kind=kind)
+                poll_stream(
+                    conn, client, root, ruleset_id=ruleset_id, house=house, kind=kind, now=now
+                )
             )
         stale = collector_stale(conn)
         jr.detail = {"streams": [o.as_detail() for o in outcomes], "stale": stale.stale}

@@ -57,7 +57,13 @@ Poller loop, for each stream (timing below):
    newest one held, ignore the body. Otherwise hand the body to the pipeline (spec 03
    and 04). A body that is not valid JSON (a cut-off transfer) is not archived and
    nothing is recorded, so `If-Modified-Since` does not move and the next poll fetches
-   the snapshot again (P13).
+   the snapshot again (P13). The same holds for a `Last-Modified` more than 5 minutes
+   ahead of the worker's clock (P15, finding A-9; never observed): stored, it would be
+   sent as `If-Modified-Since` and hide every snapshot until the clock reached it. A
+   snapshot can be fetched 2 to 25 s after its `Last-Modified`, so the 5 minutes only
+   allow for a clock that is off; a time that far ahead still lies in the same hour and
+   before the stream's next snapshot. The stream's error in the `poll` job names both
+   times.
 4. Any other status: log, count the failure, try again next cycle.
 
 Snapshots of a stream are processed in time order, and the backlog is never read behind
