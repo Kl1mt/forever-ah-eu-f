@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 KINDS_OF_STREAM = ("auctions", "commodities")
 MAX_ATTEMPTS = 5  # Discord deliveries tried per event (each with its own retries)
 BRIEFING_LATE = timedelta(hours=2)  # a briefing missed by more than this is skipped
-EVAL_KEY = "alerts_evaluated"  # `setting`: newest snapshot ts the user rules last saw
+EVAL_KEY = "alerts_evaluated"  # `setting`: the newest snapshots the user rules last saw
 
 
 # ---------------------------------------------------------------- rules and state
@@ -238,9 +238,15 @@ def user_state(conn: psycopg.Connection, uid: int, rules: list[r.Rule]) -> r.Use
     )
 
 
-def newest_snapshot(conn: psycopg.Connection) -> datetime | None:
-    row = conn.execute("SELECT max(ts) FROM snapshot WHERE processed_at IS NOT NULL").fetchone()
-    return None if row is None else row[0]
+def newest_snapshots(conn: psycopg.Connection) -> list[str]:
+    """The newest processed snapshot of every stream. One time for all of them would miss
+    a stream processed in a later cycle than its house's other stream, which carries the
+    same time (P15, D2-1)."""
+    rows = conn.execute(
+        "SELECT house_id, kind, max(ts) FROM snapshot WHERE processed_at IS NOT NULL"
+        " GROUP BY house_id, kind ORDER BY house_id, kind"
+    ).fetchall()
+    return [f"{h}:{k}:{ts.isoformat()}" for h, k, ts in rows]
 
 
 def _get_setting(conn: psycopg.Connection, key: str) -> Any:
@@ -526,18 +532,18 @@ def run_digests(
 
 
 def after_snapshot(conn: psycopg.Connection, settings: Settings, now: datetime) -> dict[str, Any]:
-    """Worker hook, once per cycle: user rules and digests when a snapshot newer than the
-    last evaluation was processed, then delivery."""
-    newest = newest_snapshot(conn)
+    """Worker hook, once per cycle: user rules and digests when a stream has a processed
+    snapshot that the last evaluation did not see, then delivery."""
+    newest = newest_snapshots(conn)
     done = _get_setting(conn, EVAL_KEY)
     out: dict[str, Any] = {}
     webhook = bool(settings.discord_webhook_url)
-    if newest is not None and done != newest.isoformat():
+    if newest and done != newest:
         with job(conn, "alerts") as jr:
             out = run_user_rules(conn, settings.houses, now, webhook=webhook)
             out["digests"] = run_digests(conn, settings.houses, now, webhook=webhook)
             jr.detail = out
-        _put_setting(conn, EVAL_KEY, newest.isoformat())
+        _put_setting(conn, EVAL_KEY, newest)
     if webhook:
         out["delivered"] = deliver_pending(conn, channel_for(settings), settings)
     return out

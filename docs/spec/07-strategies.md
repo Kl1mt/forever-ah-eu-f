@@ -285,7 +285,18 @@ user's settings change, at most 15 minutes.
 
 After every processed snapshot of a house: regenerate the opportunities whose buy or sell
 house is that house, for every home house in use that reaches it and every risk profile
-(section 6b). Mark the previous set inactive in the same transaction. The page
+(section 6b). Mark the previous set inactive in the same transaction.
+
+"Every processed snapshot" counts each stream. The two streams of a house (auctions,
+commodities) carry the same snapshot time and can be processed in different poll cycles
+(one download fails and succeeds minutes later). A run records the newest processed
+snapshot of each stream it saw (`job_run.detail.streams`) and the job is due when a
+stream has a newer one than the last successful run saw, so generation runs after the
+first stream and again after the second. Comparing the house's newest time alone left
+the rows of the second stream on the previous hour's book for an hour (P15, D2-1). The
+crafting job (spec 08) and the user alert rules (spec 09 section 4) follow the same rule.
+
+The page
 shows the snapshot time and its age; an age of 75 minutes or more is shown as stale.
 
 ## 8. What the tool cannot do

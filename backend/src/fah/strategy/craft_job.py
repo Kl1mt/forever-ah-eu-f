@@ -29,8 +29,9 @@ from fah.strategy.generate import (
     load_houses,
     load_settings,
     load_stats,
-    newest_snapshot,
     profile_settings,
+    run_detail,
+    unseen_streams,
 )
 from fah.strategy.planner import Book, House, SellStats
 
@@ -474,8 +475,7 @@ def run_house(
     settings save; no cleanup then)."""
     t0 = time.perf_counter()
     now = now or datetime.now(UTC)
-    snap = newest_snapshot(conn, house_id)
-    detail: dict[str, Any] = {"house": house_id, "snapshot_ts": snap.isoformat() if snap else None}
+    snap, detail = run_detail(conn, house_id)
     houses = load_houses(conn)
     if snap is None or house_id not in houses:
         return detail
@@ -534,16 +534,8 @@ def run_user(conn: psycopg.Connection, user_id: int) -> dict[str, Any]:
 
 
 def craft_due(conn: psycopg.Connection, house_id: int) -> bool:
-    snap = newest_snapshot(conn, house_id)
-    if snap is None:
-        return False
-    row = conn.execute(
-        "SELECT max((detail->>'snapshot_ts')::timestamptz) FROM job_run"
-        " WHERE job = 'crafting' AND status = 'ok' AND (detail->>'house')::int = %s"
-        " AND NOT detail ? 'user'",  # a one-user run (settings save) is not the full run
-        (house_id,),
-    ).fetchone()
-    return row is None or row[0] is None or snap > row[0]
+    """As `generation_due`; a one-user run (settings save) is not the full run."""
+    return unseen_streams(conn, "crafting", house_id)
 
 
 def run_crafting(conn: psycopg.Connection, house_id: int, *, force: bool = False) -> None:

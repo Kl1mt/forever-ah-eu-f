@@ -329,17 +329,51 @@ def newest_snapshot(conn: psycopg.Connection, house_id: int) -> datetime | None:
     return row[0] if row else None
 
 
-def generation_due(conn: psycopg.Connection, house_id: int) -> bool:
-    """A newer processed snapshot than the last successful generation for the house."""
-    snap = newest_snapshot(conn, house_id)
-    if snap is None:
-        return False
-    row = conn.execute(
-        "SELECT max((detail->>'snapshot_ts')::timestamptz) FROM job_run"
-        " WHERE job = 'opportunities' AND status = 'ok' AND (detail->>'house')::int = %s",
+def newest_streams(conn: psycopg.Connection, house_id: int) -> dict[str, datetime]:
+    """Newest processed snapshot of each stream (kind) of the house."""
+    rows = conn.execute(
+        "SELECT kind, max(ts) FROM snapshot WHERE house_id = %s AND processed_at IS NOT NULL"
+        " GROUP BY kind",
         (house_id,),
+    ).fetchall()
+    return {str(k): ts for k, ts in rows}
+
+
+def run_detail(conn: psycopg.Connection, house_id: int) -> tuple[datetime | None, dict[str, Any]]:
+    """The house's newest processed snapshot and the start of a run's `detail`, with the
+    newest snapshot of each stream (`streams`), which `unseen_streams` compares."""
+    streams = newest_streams(conn, house_id)
+    snap = max(streams.values(), default=None)
+    return snap, {
+        "house": house_id,
+        "snapshot_ts": snap.isoformat() if snap else None,
+        "streams": {k: ts.isoformat() for k, ts in streams.items()},
+    }
+
+
+def unseen_streams(conn: psycopg.Connection, job_name: str, house_id: int) -> bool:
+    """A stream of the house has a processed snapshot that the last successful run of
+    `job_name` for the house did not see. The two streams of a house carry the same
+    snapshot time and can be processed in different poll cycles, so the house's newest
+    time alone would miss the second one (P15, D2-1). A one-user run (crafting after a
+    settings save, `user` in its detail) is not the house's run."""
+    row = conn.execute(
+        "SELECT detail->'streams' FROM job_run WHERE job = %s AND status = 'ok'"
+        " AND (detail->>'house')::int = %s AND NOT detail ? 'user'"
+        " ORDER BY started_at DESC, job_run_id DESC LIMIT 1",
+        (job_name, house_id),
     ).fetchone()
-    return row is None or row[0] is None or snap > row[0]
+    seen = (row[0] if row else None) or {}
+    return any(
+        k not in seen or ts > datetime.fromisoformat(seen[k])
+        for k, ts in newest_streams(conn, house_id).items()
+    )
+
+
+def generation_due(conn: psycopg.Connection, house_id: int) -> bool:
+    """A processed snapshot of either stream that the last successful generation for the
+    house did not see."""
+    return unseen_streams(conn, "opportunities", house_id)
 
 
 ALL_PROFILE_TIERS = ("A", "B", "C")  # the tiers of the most permissive profile
@@ -358,8 +392,7 @@ def run_house(
     houses = load_houses(conn)
     bw = blackwater(houses)
     homes = [h for h in home_houses(conn) if house_id in reachable(h, bw)]
-    snap = newest_snapshot(conn, house_id)
-    detail: dict[str, Any] = {"house": house_id, "snapshot_ts": snap.isoformat() if snap else None}
+    snap, detail = run_detail(conn, house_id)
     if snap is None:
         return detail
     data: dict[int, HouseData] = {}
