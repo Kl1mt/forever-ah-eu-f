@@ -249,3 +249,35 @@ def test_a_media_document_that_always_fails_does_not_block_the_icons_behind_it(
         assert item(mdb, 3041)["icon_status"] is None  # again next run
     assert item(mdb, 2589)["icon_status"] == "ok"
     assert detail["icons_missing"] == 0
+
+
+# ---------------------------------------------------------------- A-26
+
+
+@pytest.mark.db
+def test_a_retried_item_goes_behind_the_items_not_yet_tried(
+    mdb: psycopg.Connection, net: Net, tmp_path: Path
+) -> None:
+    """A-26: an item that fails comes due again after an hour and, being listed most,
+    was first in the queue each time: with a small budget nothing behind it was fetched."""
+    seed(mdb, {7537: 50, 3010: 5, 3041: 1})
+
+    def special(request: httpx.Request) -> httpx.Response | None:
+        return httpx.Response(500) if request.url.path == "/data/wow/item/7537" else None
+
+    def one_call() -> dict[str, Any]:
+        return run(mdb, clients_with(net, special), tmp_path, metadata.Budget(1, 10))
+
+    assert one_call()["items_failed"] == 1  # most listed: it is first once
+    for fetched in (3010, 3041):
+        mdb.execute("UPDATE item SET retry_at = now() - interval '1 minute' WHERE item_id = 7537")
+        assert metadata.due_items(mdb, 10)[-1] == 7537
+        assert one_call()["items_blizzard"] == 1
+        assert item(mdb, fetched)["status"] == "ok"
+    assert metadata.due_items(mdb, 10) == [7537]
+
+    # the same among rows due for their refresh: the one waiting for a retry is last
+    mdb.execute("UPDATE item SET fetched_at = now() - interval '31 days' WHERE status = 'ok'")
+    mdb.execute("UPDATE item SET retry_at = now() - interval '1 minute' WHERE item_id = 3010")
+    mdb.execute("UPDATE item SET retry_at = now() - interval '1 minute' WHERE item_id = 7537")
+    assert metadata.due_items(mdb, 10) == [7537, 3041, 3010]  # a never fetched item is first

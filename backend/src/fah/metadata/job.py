@@ -2,7 +2,8 @@
 
 The queue is the `item` table (migration 0003): an item is due when it was never
 fetched, when its `retry_at` has passed, or when its row is older than 30 days.
-Due items are taken in order of how many auctions list them now (`book_level`).
+Due items are taken in order of how many auctions list them now (`book_level`): never
+fetched items before refreshes and, in each of the two, items waiting for a retry last.
 
 Each run does, within a call budget and a deadline:
 1. items: Blizzard `item/{id}`; on 404 the Wowhead tooltip; both missing -> 'unknown',
@@ -125,13 +126,16 @@ _LISTED = """
 
 
 def due_items(conn: psycopg.Connection, limit: int) -> list[int]:
-    """Item ids due for a fetch, most listed first."""
+    """Item ids due for a fetch, most listed first. An item that waits for a retry (it
+    failed, or no Wowhead call was left) goes behind those not tried yet, so items that
+    keep failing cannot use up the budget before the others."""
     rows = conn.execute(
         f"WITH listed AS ({_LISTED})"  # noqa: S608 (constant SQL)
         " SELECT i.item_id FROM item i LEFT JOIN listed l USING (item_id)"
         " WHERE (i.retry_at IS NULL AND (i.status = 'pending' OR i.fetched_at < now() - %s))"
         "    OR i.retry_at <= now()"
-        " ORDER BY (i.status = 'pending') DESC, coalesce(l.n, 0) DESC, i.item_id"
+        " ORDER BY (i.status = 'pending') DESC, (i.retry_at IS NULL) DESC,"
+        "   coalesce(l.n, 0) DESC, i.item_id"
         " LIMIT %s",
         (REFRESH_AFTER, limit),
     ).fetchall()
