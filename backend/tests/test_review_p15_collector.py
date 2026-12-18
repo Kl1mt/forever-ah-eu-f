@@ -239,3 +239,20 @@ def test_a5_failing_maintenance_is_tried_once_per_daily_slot(
     monkeypatch.setattr(maintenance, "daily_slot", lambda now: slot + timedelta(days=1))
     assert w.run(once=True) == 0  # the next day's slot: tried again
     assert _job_runs(url, "maintenance") == [failed, failed]
+
+
+# ---------------------------------------------------------------- A-6
+
+
+@pytest.mark.db
+def test_a6_heartbeat_failure_does_not_end_the_loop(
+    cycle: tuple[worker.Worker, list[str]], tmp_path: Path
+) -> None:
+    """`_beat()` ran outside the loop's guard: an `OSError` from the heartbeat file (a
+    full disk) ended the worker before it polled or pruned."""
+    w, calls = cycle
+    (tmp_path / "state").write_text("a file where the state directory should be")
+    with pytest.raises(OSError):  # the input really fails
+        worker.heartbeat_path(w.settings).parent.mkdir(parents=True, exist_ok=True)
+    assert w.run(once=True) == 0
+    assert calls == ALL_STEPS

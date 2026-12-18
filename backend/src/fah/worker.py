@@ -104,9 +104,15 @@ class Worker:
         self.stop.set()
 
     def _beat(self) -> None:
-        p = heartbeat_path(self.settings)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(datetime.now(UTC).isoformat())
+        """Write the heartbeat file. A failure (a full disk) is logged and the cycle
+        goes on: the loop must still poll, and prune to free the disk. The container's
+        health check then reports the missing heartbeat."""
+        try:
+            p = heartbeat_path(self.settings)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(datetime.now(UTC).isoformat())
+        except OSError:
+            log.exception("heartbeat not written")
 
     def _load_vendors(self, client: BlizzardClient) -> None:
         """Load `vendor_items.yaml` at start; a bad list is logged, not fatal."""
