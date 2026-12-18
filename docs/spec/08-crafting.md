@@ -15,7 +15,9 @@ For each recipe:
   `alliance_crafted_item` / `horde_crafted_item`; else the single item whose English name
   equals the recipe name exactly; else unresolved (`status='no_product'`).
 - `yield_min`, `yield_max`: from `crafted_quantity` (`value`, or `minimum` and `maximum`);
-  default 1. The expected yield is their mean.
+  default 1. The expected yield is their mean. A yield with a mean of 0 or less, or a
+  negative minimum, cannot be used (the calculation divides by the expected yield): the
+  recipe is kept with `status='no_product'` and not calculated.
 - Reagents: `reagents[].reagent.id` and `quantity`.
 - A recipe with no reagents or no product is kept with a status and excluded from
   calculations. `status`: `ok` (calculated), `no_product`, `service` (no product and the
@@ -33,7 +35,8 @@ The worker refreshes the recipes weekly, after the daily job (`job_run` name `re
 `fah recipes load` does it by hand.
 
 `backend/src/fah/metadata/recipe_overrides.yaml` can set, per recipe id: `crafted_item_id`,
-`yield`, `cooldown_s`, `exclude`. Overrides win and are marked `source='override'`.
+`yield`, `cooldown_s`, `exclude`. Overrides win and are marked `source='override'`. A
+`yield` that cannot be used (as above) is an error in the file and fails the load.
 
 **Coverage report** (P09 acceptance): per profession, the number of recipes, the share
 with a product, the share whose product and all reagents have item metadata, and the list

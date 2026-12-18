@@ -27,10 +27,10 @@ from fah.strategy import crafting as cr
 from fah.strategy.generate import home_houses as real_home_houses
 from fah.strategy.planner import House, SellStats
 from fah.strategy.settings import StrategySettings
-from tests.craft_seed import RECIPE, seed_example
+from tests.craft_seed import PRODUCT, R1, R2, R3, RECIPE, seed_example
 from tests.test_api_crafting import _get, ctx  # noqa: F401 - fixture
 from tests.test_craft_job import setting
-from tests.test_recipes_load import fake_api
+from tests.test_recipes_load import doc, fake_api, parse
 from tests.test_review_p15_collector import cycle, url  # noqa: F401 - fixtures
 
 NOW = datetime.now(UTC).replace(microsecond=0)
@@ -270,3 +270,67 @@ def test_every_stop_reason_is_in_the_spec_and_has_a_label() -> None:
     block = re.search(r"STOP_LABEL: Record<CraftStop, string> = \{(.*?)\n\}", labels, re.S)
     assert block is not None
     assert set(re.findall(r"^\s*(\w+):", block.group(1), re.M)) == spec_stops()
+
+
+# ---------------------------------------------------------------- F-6
+
+
+def _reagent(item: int, qty: int) -> dict[str, Any]:
+    return {"reagent": {"id": item}, "quantity": qty}
+
+
+@pytest.mark.db
+def test_a_recipe_that_yields_nothing_does_not_stop_the_crafting_run(
+    db: psycopg.Connection, tmp_path: Path
+) -> None:
+    """F-6: a recipe with a yield of 0 was stored as calculable; as the maker of another
+    recipe's reagent it raised ZeroDivisionError out of the calculation, so the owner got
+    no rows and the worker skipped the home houses still to come."""
+    migrate(db)
+    seed_example(db, NOW)  # items, books and statistics of the spec 08 example
+    tier = {"name": {"en_US": "T"}, "categories": [{"recipes": [{"id": 9000}, {"id": 9001}]}]}
+    api = {
+        "/data/wow/profession/index": {
+            "professions": [{"id": 164, "name": {"en_US": "Blacksmithing"}}]
+        },
+        "/data/wow/profession/164": {"skill_tiers": [{"id": 1}]},
+        "/data/wow/profession/164/skill-tier/1": tier,
+        "/data/wow/recipe/9000": doc(
+            id=9000, crafted_item={"id": PRODUCT}, reagents=[_reagent(R1, 3), _reagent(R2, 1)]
+        ),
+        "/data/wow/recipe/9001": doc(  # makes the ore of recipe 9000, 0 at a time
+            id=9001,
+            name={"en_US": "Smelt"},
+            crafted_item={"id": R1},
+            reagents=[_reagent(R3, 2)],
+            crafted_quantity={"value": 0},
+        ),
+    }
+    ov = tmp_path / "o.yaml"
+    ov.write_text("recipes:\n  9001: {cooldown_s: 3600}\n")  # an override without a yield
+    loaded = rl.load(db, api.get, ov)
+    setting(db, "characters", SMITH)  # a smith: the ore would be sub-crafted
+    detail = craft_job.run_house(db, 111, NOW)
+    assert loaded["status"] == {"ok": 1, "no_product": 1} and detail["recipes"] == 1
+    assert db.execute(
+        "SELECT user_id, cost_one, best_qty FROM craft_calc WHERE recipe_id = 9000 ORDER BY 1"
+    ).fetchall() == [(0, 350, 5), (1, 350, 5)]  # the ore is bought, as in the example
+
+
+def test_a_yield_of_zero_is_refused_where_it_is_read() -> None:
+    """F-6: the parser took `crafted_quantity` 0 and the overrides took `yield: 0`."""
+
+    def status(cq: dict[str, float]) -> str:
+        return parse(doc(crafted_item={"id": 1}, crafted_quantity=cq)).status
+
+    assert status({"value": 0}) == "no_product"
+    assert status({"value": -1.0}) == "no_product"
+    assert status({"minimum": 0.0, "maximum": 0.0}) == "no_product"
+    assert status({"minimum": 0.0, "maximum": 4.0}) == "ok"  # 2 on average
+    assert status({"value": 1.0}) == "ok"
+    for bad in ("0", "-2", "[0, 0]", "[-1, 3]"):
+        with pytest.raises(rl.RecipeLoadError, match="yield"):
+            rl.parse_overrides(f"recipes:\n  1: {{yield: {bad}}}\n")
+    nothing = parse(doc(crafted_item={"id": 1}, crafted_quantity={"value": 0}))
+    assert rl.apply_override(nothing, {"cooldown_s": 60}).status == "no_product"
+    assert rl.apply_override(nothing, {"yield": 2}).status == "ok"  # the override corrects it

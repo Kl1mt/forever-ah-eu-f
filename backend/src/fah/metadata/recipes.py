@@ -85,6 +85,11 @@ def parse_yield(cq: Any) -> tuple[float, float]:
     return 1.0, 1.0
 
 
+def usable_yield(lo: float, hi: float) -> bool:
+    """A usable yield: the calculation divides by the expected yield (P15, F-6)."""
+    return lo >= 0 and lo + hi > 0
+
+
 def parse_recipe(
     doc: dict[str, Any],
     *,
@@ -127,6 +132,8 @@ def parse_recipe(
         status = "service" if name.startswith(SERVICE_PREFIXES) else "no_product"
     elif not reagents:
         status = "no_reagents"
+    elif not usable_yield(lo, hi):
+        status = "no_product"  # a yield of 0 or less: the craft makes nothing
     else:
         status = "ok"
     return Recipe(
@@ -167,6 +174,8 @@ def parse_overrides(text: str) -> dict[int, dict[str, Any]]:
             or (isinstance(y, list) and len(y) == 2 and all(isinstance(v, int | float) for v in y))
         ):
             raise RecipeLoadError(f"override {key}: yield must be a number or [min, max]")
+        if y is not None and not usable_yield(*(y if isinstance(y, list) else (y, y))):
+            raise RecipeLoadError(f"override {key}: yield must be above 0")
         out[key] = dict(fields_)
     return out
 
@@ -188,7 +197,8 @@ def apply_override(r: Recipe, o: Mapping[str, Any] | None) -> Recipe:
     r = replace(r, **changes)
     if o.get("exclude"):
         return replace(r, status="excluded")
-    if r.crafted_item_id is not None and r.status in ("no_product", "service"):
+    usable = r.crafted_item_id is not None and usable_yield(r.yield_min, r.yield_max)
+    if usable and r.status in ("no_product", "service"):
         r = replace(r, status="ok" if r.reagents else "no_reagents")
     return r
 
