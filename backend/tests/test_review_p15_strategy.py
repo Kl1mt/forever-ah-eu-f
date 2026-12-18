@@ -5,6 +5,7 @@ docstring names, except the two under "test gaps", which cover untested rules.""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -19,10 +20,12 @@ from fah.api.app import create_app, make_pool
 from fah.config import Settings
 from fah.db import users
 from fah.db.jobs import job
-from fah.strategy import craft_job, generate
+from fah.strategy import craft_job, generate, personal
+from fah.strategy.settings import StrategySettings
 from tests import conftest
 from tests.test_api import BASE, CSRF, PASSWORD, _settings
 from tests.test_generate import BOOK, GOOD, NOW, SNAP, _seed
+from tests.test_planner import STATS, plan
 
 BOB_PW = "bob's long password"
 Two = tuple[TestClient, TestClient, psycopg.Connection]
@@ -283,3 +286,40 @@ def test_units_bought_from_last_hours_book_stay_in_the_new_one(two: Two) -> None
     )
     generate.run_house(db, 111, NOW + timedelta(hours=1))
     assert _sku6(b) == {"dip": (16, None), "route": (16, None)}
+
+
+# -- test gaps (these passed before; the rules had no test that needs them) --------------
+
+
+def test_the_position_cap_when_the_share_of_the_budget_falls_just_under_a_copper() -> None:
+    """Test gap: a floor of a float expression is `floor(x + 1e-9)` (spec 07 section 1).
+    The tested cases (0.2 x 30, 0.2 x 30 x 2) are exact in binary and pass without the
+    epsilon. 0.35 x 180 is 62.99999999999999: the aggressive cap of that budget is 63
+    with it and 62 without; so are budgets a user sets, such as 18 g."""
+    assert 0.35 * 180 < 63 and 0.35 * 180_000 < 63_000  # the cases that need it
+    for budget, cap in ((180, 63), (180_000, 63_000)):
+        aggressive = StrategySettings.for_profile("aggressive", budget=budget)
+        # the sizing of a stored row to the user's budget (spec 07 section 6b)
+        assert personal.position_cap(aggressive) == cap
+        # the planner, section 2 step 4: 100 units cost the cap to the copper and fit
+        price = cap // 100 if cap >= 100 else 1
+        p = plan(book=[(price, 200)], stats=replace(STATS, sold_per_day=400), settings=aggressive)
+        assert (p.qty, p.buy_cost) == (cap // price, cap)
+
+
+@pytest.mark.db
+def test_a_house_is_stale_from_75_minutes(two: Two) -> None:
+    """Test gap: an age of 75 minutes or more is shown as stale (spec 07 section 7). The
+    only test compared the flag on a snapshot days old, which any threshold passes."""
+    a, _, db = two
+    now = datetime.now(UTC)
+    for house, minutes in ((111, 74), (117, 76)):
+        db.execute(
+            "UPDATE snapshot SET ts = %s WHERE house_id = %s",
+            (now - timedelta(minutes=minutes), house),
+        )
+    db.execute("DELETE FROM snapshot WHERE house_id = 114")
+    snaps = {s["house_id"]: s for s in _get(a, "/api/opportunities")["snapshots"]}
+    assert snaps[111]["stale"] is False and 74 <= snaps[111]["age_minutes"] < 75
+    assert snaps[117]["stale"] is True and 76 <= snaps[117]["age_minutes"] < 77
+    assert snaps[114] == {"house_id": 114, "ts": None, "age_minutes": None, "stale": True}
