@@ -21,6 +21,7 @@ from typing import Any
 import orjson
 import polars as pl
 import psycopg
+import zstandard
 from psycopg.types.json import Jsonb
 
 from fah.analytics.latest import refresh_stream
@@ -529,16 +530,7 @@ def ingest(
             max_gap_min=DEFAULT_PARAMS.max_gap_min,
         )
     except SchemaDriftError as exc:
-        result.status, result.error = "drift", str(exc)
-        record_diagnostic(
-            conn,
-            "schema_drift",
-            {"kind": kind, "ts": ts.astimezone(UTC).isoformat(), "error": str(exc)},
-            house_id=house,
-            ok=False,
-        )
-        log.error("schema drift in %s/%s at %s: %s", house, kind, ts, exc)
-        return result
+        return _record_drift(conn, result, str(exc))
     t2 = time.perf_counter()
     result.stats = stats.as_dict()
     _record_normalize_counters(conn, house, kind, ts, stats)
@@ -557,6 +549,21 @@ def ingest(
         result=result,
         data_dir=root.parent,
     )
+
+
+def _record_drift(conn: psycopg.Connection, result: SnapshotResult, error: str) -> SnapshotResult:
+    """The snapshot cannot be processed, now or later: a `schema_drift` diagnostic, which
+    also makes recovery skip its archived body (`drift_recorded`)."""
+    result.status, result.error = "drift", error
+    record_diagnostic(
+        conn,
+        "schema_drift",
+        {"kind": result.kind, "ts": result.ts.astimezone(UTC).isoformat(), "error": error},
+        house_id=result.house,
+        ok=False,
+    )
+    log.error("schema drift in %s/%s at %s: %s", result.house, result.kind, result.ts, error)
+    return result
 
 
 def read_norm(path: Path) -> pl.DataFrame:
@@ -588,8 +595,8 @@ def _record_normalize_counters(
 def recover(conn: psycopg.Connection, root: Path, house: int, kind: Kind) -> list[SnapshotResult]:
     """Process archived snapshots newer than the stream's last processed one, oldest
     first: from the normalized file when it exists, else from the raw body (unless that
-    body was already found to drift). This is how a crash between archive and commit
-    is recovered."""
+    body was already found to drift; one that cannot be decoded is recorded as drift
+    here). This is how a crash between archive and commit is recovered."""
     last = last_processed(conn, house, kind)
     after = last[0] if last else None
     results: list[SnapshotResult] = []
@@ -619,6 +626,14 @@ def recover(conn: psycopg.Connection, root: Path, house: int, kind: Kind) -> lis
             )
         elif raw is not None and not drift_recorded(conn, house, kind, ts):
             log.info("recovering %s/%s %s from the raw archive", house, kind, ts)
+            try:
+                body = archive.read_raw_json(raw.path)
+            except zstandard.ZstdError as exc:
+                # A damaged file stays damaged: one lost snapshot, recorded once, instead
+                # of a recovery that fails on every poll and holds the stream's later ones.
+                lost = SnapshotResult(house=house, kind=kind, ts=ts, status="drift")
+                results.append(_record_drift(conn, lost, f"archived body cannot be decoded: {exc}"))
+                continue
             results.append(
                 ingest(
                     conn,
@@ -626,7 +641,7 @@ def recover(conn: psycopg.Connection, root: Path, house: int, kind: Kind) -> lis
                     house=house,
                     kind=kind,
                     ts=ts,
-                    body=archive.read_raw_json(raw.path),
+                    body=body,
                     fetched_at=fetched_at,
                     write_raw=False,
                 )

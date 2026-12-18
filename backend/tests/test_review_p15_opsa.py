@@ -4,6 +4,7 @@ pipeline and the statistics job. Each test failed before its fix."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -12,9 +13,18 @@ import pytest
 from fah import worker
 from fah.analytics import forecast as fc
 from fah.analytics import rollup, stats_job
+from fah.collector import archive
 from tests.synth_house import SkuSpec, seed
-from tests.test_review_p15_collector import (  # noqa: F401 - `cycle` and `url` are fixtures
+from tests.test_review_p15_collector import (  # noqa: F401 - `cycle`, `root`, `url`: fixtures
+    BODIES,
+    HOUR,
+    TS,
+    Blizzard,
+    _archived,
+    _auction_rows,
+    _cycle,
     cycle,
+    root,
     url,
 )
 
@@ -51,3 +61,37 @@ def test_heartbeat_is_written_during_the_monday_recompute(
     assert w.run(once=True) == 0
     assert len(beats) == 3  # three skus, three chunks
     assert len(set(beats)) == 3  # and a heartbeat of its own before each
+
+
+# ---------------------------------------------------------------- A-3, the rest
+
+
+def _drifts(url: str) -> list[tuple[Any, ...]]:  # noqa: F811 - not the fixture
+    with psycopg.connect(url) as c:
+        return c.execute(
+            "SELECT house_id, result->>'kind', result->>'ts', result->>'error' FROM diagnostic"
+            " WHERE name = 'schema_drift' ORDER BY diagnostic_id"
+        ).fetchall()
+
+
+@pytest.mark.db
+def test_a3_undecodable_raw_body_is_skipped_as_drift(url: str, root: Path) -> None:  # noqa: F811
+    """An archived body whose `.zst` cannot be decoded made recovery raise on every
+    poll: the stream stayed in error and its new snapshots were archived, never
+    processed. It is one lost snapshot: recorded once as drift, then skipped."""
+    client = Blizzard(TS)
+    assert _cycle(url, client, root) == ["processed", "processed"]
+    t1, t2 = TS + HOUR, TS + 2 * HOUR
+    bad = archive.snapshot_path(root, "json", 111, "auctions", t1)
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_bytes(b"not a zstd frame" * 10)
+
+    client.ts = t2
+    assert _cycle(url, client, root) == ["processed", "processed"]
+    # the next snapshot follows the last processed one (a gap of 2 h still has flows)
+    assert _auction_rows(url) == [(TS, None, False), (t2, TS, True)]
+    drift = _drifts(url)
+    assert [d[:3] for d in drift] == [(111, "auctions", t1.isoformat())]
+    assert "cannot be decoded" in drift[0][3]
+    assert _cycle(url, client, root) == ["not_modified", "not_modified"]
+    assert len(_drifts(url)) == 1  # recorded once, not on every poll

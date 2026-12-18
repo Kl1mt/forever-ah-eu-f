@@ -111,9 +111,10 @@ A snapshot found in the archive but not in the database (a crash between archive
 commit, a failed database step, or a body that was only archived) is processed at the
 start of the stream's next poll: from its normalized file when that exists (the raw body
 is not read again), else from its raw body. A raw body already recorded as
-`schema_drift` is skipped; one that is no longer valid JSON is recorded as
-`schema_drift` once and then skipped. The newest archived time, not only the newest
-processed one, is sent as `If-Modified-Since`.
+`schema_drift` is skipped; one that is no longer valid JSON, or whose file can no longer
+be decoded (P15), is recorded as `schema_drift` once and then skipped: one lost snapshot
+instead of a recovery that fails on every poll. The newest archived time, not only the
+newest processed one, is sent as `If-Modified-Since`.
 The pipeline can be replayed from the normalized archive (`fah replay`, spec 04 section 7).
 
 ## 4. Drift
