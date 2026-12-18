@@ -146,7 +146,8 @@ Endpoints (each phase adds its own; names are fixed here):
 
 ## 2. Web app (`frontend/`)
 
-Dark theme, desktop first, usable on a phone. Shared components: gold amount
+Dark theme, desktop first, usable on a phone; the look is defined in section 2a (P14).
+Shared components: gold amount
 (`12g 34s 56c`, coloured), item link with icon and quality colour (on hover it shows the stored Wowhead
 tooltip, styled by our own CSS; spec 01 section 5; fetched on the first hover), snapshot-age badge
 (green under 75 minutes, amber at 75 minutes or more), confidence meter, "estimated" marker on every
@@ -347,6 +348,96 @@ at `/admin/feedback` (a button on Users with the open count) and mark them resol
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
+
+### 2a. Design system (P14)
+
+Direction "modern fintech", chosen by the user on 2026-12-18 from three mockups
+(`docs/plan/design/`; the reference is `fintech/`). Dark only. The rules here are the
+target of P14; sessions 2 to 4 build them and correct this section where the build differs.
+
+**Principles.** One hero per page (Dashboard: today's plan; Item: the price chart; Flips:
+the opportunity). Surfaces are separated by tone and spacing, not borders. Explanations
+live in an info popover ("i") that links the help article, not in a paragraph under the
+title. Numbers and their meaning do not change with the look.
+
+**Colour tokens** (CSS variables in `frontend/src/index.css`, the only place a colour is
+written; components, chart options and inline styles use the tokens, and a test fails on a
+hex, `rgb(` or `hsl(` literal elsewhere in `frontend/src`):
+
+| Token | Value | Use |
+|---|---|---|
+| `bg` | `#0a0b0f` | page |
+| `surface`, `surface-2`, `surface-3` | `#12141a`, `#191c24`, `#222631` | card; row, control, hover; chip, tooltip, pressed |
+| `line` | white at 6% | row separators inside a card only |
+| `text`, `muted`, `faint` | `#eeeff3`, `#9299a8`, `#7c8393` | values; labels; column heads (`faint` on `bg` and `surface` only: it is under 4.5 to 1 on the raised surfaces) |
+| `accent`, `accent-ink`, `accent-soft` | `#8f7dff`, `#b9adff`, accent at 14% | primary button and ticked box (text on it is `bg`, 6.1 to 1); links, active icons, focus ring; chips |
+| `pos`, `neg`, `warn` | `#45dba0`, `#ff8792`, `#f3b453` | profit and fresh data; loss and errors; stale data and flags. Always with a sign or a word |
+| `gold`, `silver`, `copper` | `#f2c14e`, `#c5cad6`, `#d9905f` | the unit letters of a gold amount (the digits are `text`, or `pos`/`neg` for a signed profit) |
+| `buy`, `sell` | `#5cb2ff`, `#f5a45d` | buy limit and own buys; list price and own sales; the heat map's cheap and dear ends |
+| quality | poor `#9d9d9d`, common `#eceef2`, uncommon `#4fe07a`, rare `#5aa2ff`, epic `#c07cf5`, legendary `#ff8000` | item names and the icon frame (the game's colours, lightened where they fail 4.5 to 1) |
+
+Measured contrast on `surface`: text 16.0, muted 6.4, faint 4.8, pos 10.4, neg 8.0, buy
+8.1, sell 9.1, copper 7.1; every pair used is 4.5 to 1 or more.
+
+**Type.** Geist (variable, weights 400, 500, 600) for everything, with tabular lining
+figures on every number; Geist Mono only for code-like text (ids, the shopping list
+preview). The files are self-hosted under `frontend/` (SIL Open Font License 1.1); the
+browser calls no font service. Scale in px: display 46 (one per page, the hero number),
+h1 30, big number 22, h2 17, plan sentence 19, body 14, table 13.5, label 12.5, column
+head 11.5. Headings and big numbers use weight 600 with tight tracking (-0.015 to -0.035
+em); labels 500. On phones: display 36, h1 25, big number 19.
+
+**Space, radius, elevation.** A 4 px unit: gaps 8, 12, 16, 20; card padding 24 (16 on
+phones); page padding 40 (16 on phones); section spacing 20. Radius: card 16, row, tooltip
+and popover 12, button, input and select 10, chip 7, pill badges fully round. No drop
+shadow on cards; only overlays (tooltip, popover, dialog, menu) have one. The hero alone
+carries a faint accent glow (a radial gradient behind it).
+
+**Components.** Gold amount: digits with small coloured unit letters (0.72 em). Item
+link: the stored icon in a 38 px tile with the quality colour as its frame, the name in
+the quality colour. Snapshot-age badge: a pill with a dot, `pos` under 75 minutes and
+`warn` from 75. Confidence meter: five bars and the percentage. "est." stays a superscript
+that opens the popover. "Not enough history": a hatched muted pill in place of the number.
+Chips for strategy, tier, z and regime. Controls are real select, popover, dialog and tabs
+components (shadcn/ui), not native ones. Lists of actions are rows (tick box, icon, name
+and the limit-order sentence, a 7-day line, the figures), not bordered tables.
+
+**Shell.** A 232 px side navigation (icons and names; admin entries under their own
+heading; the account at the bottom) and a sticky 60 px top bar with the global search
+(items and pages, Ctrl+K) and the data age: the badge for the home house and the countdown
+to the next expected snapshot. A long page (Item, Recipe, Inventory) has a sticky section
+bar under the top bar.
+
+**Charts** (ECharts, themed from the tokens in `Chart.tsx`): smooth lines, 2 px; the
+price line is `accent-ink`-toned with a gradient area that fades to nothing; grid lines
+white at 5%, axis labels 11 px `muted`, the price axis on the right in short gold
+(`2g 50s`). The Item price chart: fair value as a `pos` line with a band down to the
+conservative value at 10%; the plan's buy limit (`buy`) and list price (`sell`) as dashed
+lines with a labelled pill; the user's average cost as a dotted `muted` line; own buys and
+sales as up and down triangles; the last price as a dot with a pill on the axis; sold
+(bars, `surface-3`-toned) and listed (a thin line on its own scale) in a strip under the
+plot with a shared time axis, never over the price. Crosshair with a tooltip (time, price,
+distance to fair value, sold est., listed); drag or wheel zoom; range tabs 24 h, 7 d,
+30 d, All. Heat map: `buy` to `sell` diverging by opacity, 4 px rounded cells, the windows
+outlined. Small 7-day lines in rows are `neg` when the price ends below its start and the
+accent otherwise, with a soft area and an end dot. Charts draw in once (about 0.9 s line,
+then the area fades in).
+
+**Motion.** 150 to 300 ms, CSS and the browser's view transitions: hover and focus 150 ms;
+cards rise 300 ms on a page change; a number ticks and its row flashes once when a new
+snapshot changes it; the chart draw-in above. Nothing loops and nothing delays a click.
+One switch (`prefers-reduced-motion: reduce`) turns every transition and animation off,
+the chart's included.
+
+**Breakpoints.** 1180 px: hero figures and the Item facts wrap. 760 px (phone): the side
+navigation becomes a fixed bottom tab bar (Today, Market, Flips, Inventory, More), the
+search collapses to an icon, tables and action rows become card lists (name and the main
+figure first; secondary columns drop or move to a second line), filters open in a sheet,
+the price chart runs edge to edge, section bars scroll inside themselves. No page scrolls
+sideways at 390 px.
+
+**Accessibility.** Text contrast 4.5 to 1 or more; a visible 2 px focus ring
+(`accent-ink`) on every control; profit and loss carry a sign, flags carry words.
 
 ## 3. Ledger (`fah.ledger`)
 
