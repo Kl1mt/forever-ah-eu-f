@@ -4,7 +4,9 @@ PostgreSQL 17. Plain SQL migrations in `backend/src/fah/db/migrations/NNNN_name.
 applied in order by `fah migrate`, each in its own transaction, recorded in
 `schema_migrations(version, name, checksum, applied_at)`. A migration is never edited after
 it is merged; changes are new migrations. The runner refuses to continue if an applied
-migration's SHA-256 checksum no longer matches its file.
+migration's SHA-256 checksum no longer matches its file, or if a file that is not applied
+yet is numbered below an applied one (P15: it would run out of order; it needs the next
+free number). One run at a time: an advisory lock is taken before anything else.
 
 Conventions: money `BIGINT` copper; time `timestamptz` (UTC); quantities `INT` (sums
 `BIGINT`); ids `INT` unless noted. Each phase adds its own tables; this file lists them all
