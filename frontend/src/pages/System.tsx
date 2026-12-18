@@ -133,7 +133,7 @@ function Storage({ s }: { s: SystemInfo }) {
     () => ({
       grid: { left: 8, right: 24, top: 8, bottom: 8 },
       tooltip: { trigger: 'item' as const, valueFormatter: (v: unknown) => formatBytes(Number(v)) },
-      xAxis: { type: 'value' as const, axisLabel: { formatter: (v: number) => formatBytes(v) } },
+      xAxis: { type: 'value' as const, axisLabel: { formatter: (v: number) => formatBytes(v), hideOverlap: true }, splitNumber: 3 },
       yAxis: { type: 'category' as const, inverse: true, data: top.map((t) => t.table) },
       series: [{ type: 'bar' as const, data: top.map((t) => t.bytes), barMaxWidth: 18 }],
     }),

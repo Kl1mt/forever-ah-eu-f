@@ -109,6 +109,9 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
 
   await check('explain page', async () => {
     await page.goto(`${base}/flips`)
+    // the profile's rules and the link sit in the "i" beside the page's eyebrow
+    await page.getByRole('button', { name: 'The rules of your profile' }).click()
+    await page.getByTestId('profile-rules').waitFor()
     await page.getByRole('link', { name: 'How recommendations work' }).click()
     await page.waitForURL(/\/help\/how-recommendations-work/)
     await page.getByText('Every recommendation is a limit order').waitFor()

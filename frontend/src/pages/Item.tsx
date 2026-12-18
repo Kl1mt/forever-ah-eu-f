@@ -539,7 +539,7 @@ function OrderBook({ sku, house, limit }: { sku: number; house: number; limit: n
           <>
             {levels.length > 1 && <Chart option={option} height={220} />}
             <div className="overflow-x-auto">
-              <Table cards>
+              <Table className="max-md:[&_td:nth-child(3)]:hidden max-md:[&_td:nth-child(4)]:hidden max-md:[&_th:nth-child(3)]:hidden max-md:[&_th:nth-child(4)]:hidden">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="text-right">Unit price</TableHead>
@@ -745,7 +745,7 @@ function RawStats({ d }: { d: SkuDetail }) {
         {d.stats.length === 0 ? (
           <NotEnoughHistory />
         ) : (
-          <Table cards>
+          <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead />
