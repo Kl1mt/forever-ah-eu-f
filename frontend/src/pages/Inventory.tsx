@@ -31,7 +31,7 @@ import { ADVICE_LABEL, adviceLabel, daysSince, toLocalInput } from '@/lib/ledger
 import { durationLabel, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
 import { useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
 
-const ADVICE_FLAG: Record<string, string> = {
+export const ADVICE_FLAG: Record<string, string> = {
   below_cost: 'below cost',
   falling: 'falling market',
   no_history: 'no history',
@@ -79,7 +79,7 @@ function AdviceCell({ p }: { p: PositionRow }) {
 }
 
 /** Every option the advisor valued, for the expanded position row. */
-function AdviceOptions({ p }: { p: PositionRow }) {
+export function AdviceOptions({ p }: { p: PositionRow }) {
   const a = p.advice
   if (!a || a.options.length === 0) return <p className="p-3 text-sm text-muted">No way to price this position yet.</p>
   return (

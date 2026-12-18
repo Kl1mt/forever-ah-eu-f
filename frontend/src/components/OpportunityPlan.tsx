@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { Estimated } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
 import { SnapshotAge } from '@/components/SnapshotAge'
-import { Badge } from '@/components/ui/badge'
+import { Badge, Chip } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ItemLink } from '@/components/ItemLink'
 import type { HouseSnapshot, Opportunity, ShoppingLine } from '@/lib/api'
@@ -16,14 +16,14 @@ import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, 
 /** The strategy as a small badge; a route also names its houses. */
 export function StrategyBadge({ o }: { o: Opportunity }) {
   return (
-    <Badge variant="outline" className="whitespace-nowrap">
+    <Chip variant="accent">
       {STRATEGY_LABEL[o.strategy]}
       {o.buy_house !== o.sell_house && (
         <span className="inline-flex items-center gap-0.5">
           : {houseName(o.buy_house)} <ArrowRight className="size-3" /> {houseName(o.sell_house)}
         </span>
       )}
-    </Badge>
+    </Chip>
   )
 }
 
@@ -97,7 +97,18 @@ export function PlanSentence({ o }: { o: Opportunity }) {
 }
 
 /** The expanded row: the full plan, the conservative case, the reasons and the flags. */
-export function OpportunityPlan({ o, showItemLink = true, readOnly = false }: { o: Opportunity; showItemLink?: boolean; readOnly?: boolean }) {
+export function OpportunityPlan({
+  o,
+  showItemLink = true,
+  readOnly = false,
+  onLogged,
+}: {
+  o: Opportunity
+  showItemLink?: boolean
+  readOnly?: boolean
+  /** After "I bought this" or "I crafted this" was saved. */
+  onLogged?: () => void
+}) {
   const d = o.details
   const [form, setForm] = useState<'buy' | 'craft' | null>(null)
   const flags = d.flags ?? []
@@ -212,9 +223,9 @@ export function OpportunityPlan({ o, showItemLink = true, readOnly = false }: { 
           </Button>
         )}
       </div>
-      {form === 'buy' && <TradeDialog init={boughtInit(o)} onClose={() => setForm(null)} />}
+      {form === 'buy' && <TradeDialog init={boughtInit(o)} onClose={() => setForm(null)} onSaved={onLogged} />}
       {form === 'craft' && o.recipe_id != null && (
-        <CraftDialog recipeId={o.recipe_id} recipe={d.recipe ?? o.name ?? 'recipe'} house={o.buy_house} oppId={o.opp_id} onClose={() => setForm(null)} />
+        <CraftDialog recipeId={o.recipe_id} recipe={d.recipe ?? o.name ?? 'recipe'} house={o.buy_house} oppId={o.opp_id} onClose={() => setForm(null)} onSaved={onLogged} />
       )}
     </div>
   )

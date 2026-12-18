@@ -1147,3 +1147,15 @@ export interface FeedbackResponse {
   items: FeedbackItem[]
   open: number
 }
+
+/** `GET /api/sparks`: the 7-day price line of the rows on screen (P14). */
+export interface SparksResponse {
+  house_id: number
+  days: number
+  bucket_hours: number
+  from: string | null
+  to: string | null
+  /** Per sku id: `[bucket, copper]`, bucket 0 to `days * 24 / bucket_hours - 1`. */
+  series: Record<string, [number, number][]>
+  snapshot_ts: string | null
+}

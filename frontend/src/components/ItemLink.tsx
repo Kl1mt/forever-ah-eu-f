@@ -26,6 +26,31 @@ export function iconUrl(icon: string | null | undefined, status?: string | null)
   return icon && status !== 'missing' ? `/icons/${encodeURIComponent(icon)}.jpg` : PLACEHOLDER_ICON
 }
 
+/** The quality colour class of a Blizzard quality (a name or the numeric id). */
+export function qualityTone(quality?: string | number | null): string {
+  const q = typeof quality === 'number' ? (QUALITY_NAMES[quality] ?? 'Common') : (quality ?? 'COMMON')
+  return QUALITY_CLASS[q.toUpperCase()] ?? 'text-q-common'
+}
+
+/** An item's icon with the quality colour as its frame: 20 px, or the 38 px tile. */
+export function ItemIcon({ icon, quality, size = 'sm', className }: { icon?: string | null; quality?: string | number | null; size?: 'sm' | 'lg'; className?: string }) {
+  const px = size === 'lg' ? 38 : 20
+  return (
+    <img
+      src={iconUrl(icon)}
+      alt=""
+      width={px}
+      height={px}
+      loading="lazy"
+      // the quality colour frames the icon (currentColor of the quality class)
+      className={cn(qualityTone(quality), 'shrink-0 bg-surface-3 ring-[1.5px] ring-current/55', size === 'lg' ? 'size-[38px] rounded-md' : 'size-5 rounded-[5px]', className)}
+      onError={(e) => {
+        if (!e.currentTarget.src.endsWith(PLACEHOLDER_ICON)) e.currentTarget.src = PLACEHOLDER_ICON
+      }}
+    />
+  )
+}
+
 /** An item with icon and quality colour, linking to its page (P06). `icon` is the file
  * name stem in data/icons (served at /icons/{icon}.jpg); null, or a file that fails to load, shows
  * the placeholder. */
@@ -38,6 +63,7 @@ export function ItemLink({
   className,
   link: asLink = true,
   size = 'sm',
+  showIcon = true,
 }: {
   skuId: number
   name: string
@@ -50,25 +76,13 @@ export function ItemLink({
   link?: boolean
   /** `sm`: a 20 px icon in a table row. `lg`: the 38 px tile of an action row (spec 09 section 2a). */
   size?: 'sm' | 'lg'
+  /** False: the name alone (an action row draws the icon in its own column). */
+  showIcon?: boolean
 }) {
-  const q = typeof quality === 'number' ? (QUALITY_NAMES[quality] ?? 'Common') : (quality ?? 'COMMON')
-  const src = iconUrl(icon)
-  const tone = QUALITY_CLASS[q.toUpperCase()] ?? 'text-q-common'
-  const px = size === 'lg' ? 38 : 20
+  const tone = qualityTone(quality)
   const inner = (
     <>
-      <img
-        src={src}
-        alt=""
-        width={px}
-        height={px}
-        loading="lazy"
-        // the quality colour frames the icon (currentColor of the quality class)
-        className={cn(tone, 'shrink-0 bg-surface-3 ring-[1.5px] ring-current/55', size === 'lg' ? 'size-[38px] rounded-md' : 'size-5 rounded-[5px]')}
-        onError={(e) => {
-          if (!e.currentTarget.src.endsWith(PLACEHOLDER_ICON)) e.currentTarget.src = PLACEHOLDER_ICON
-        }}
-      />
+      {showIcon && <ItemIcon icon={icon} quality={quality} size={size} />}
       <span className={cn('truncate font-medium', tone)}>
         {name}
         {suffix ? ` ${suffix}` : ''}

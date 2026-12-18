@@ -41,7 +41,7 @@ const field = 'flex flex-col gap-1.5'
 
 /** Log or edit a trade (spec 09 section 3). Opened from Inventory, "I bought this", "sold"
  * on a position and the Item page. */
-export function TradeDialog({ init, onClose }: { init: TradeFormInit; onClose: () => void }) {
+export function TradeDialog({ init, onClose, onSaved }: { init: TradeFormInit; onClose: () => void; /** After the trade was saved, before the dialog closes. */ onSaved?: () => void }) {
   const settings = useSettings()
   const home = settings.data?.settings.home_house ?? 111
   const houses = settings.data?.options.home_house ?? [111, 114, 117]
@@ -78,7 +78,7 @@ export function TradeDialog({ init, onClose }: { init: TradeFormInit; onClose: (
     const r = tradeBody(f)
     if ('error' in r) return setError(r.error)
     setError(null)
-    save.mutate(f, { onSuccess: onClose, onError: (err) => setError(err.message) })
+    save.mutate(f, { onSuccess: () => { onSaved?.(); onClose() }, onError: (err) => setError(err.message) })
   }
   const sides: TradeSide[] = edit && !FORM_SIDES.includes(f.side) ? [f.side] : FORM_SIDES
   const money = needsMoney(f.side)
@@ -257,6 +257,7 @@ export function CraftDialog({
   yieldMin,
   oppId,
   onClose,
+  onSaved,
 }: {
   recipeId: number
   recipe: string
@@ -264,6 +265,7 @@ export function CraftDialog({
   yieldMin?: number
   oppId?: number | null
   onClose: () => void
+  onSaved?: () => void
 }) {
   const [crafts, setCrafts] = useState('1')
   const [product, setProduct] = useState('')
@@ -283,7 +285,7 @@ export function CraftDialog({
     if (when) body.ts = new Date(when).toISOString()
     if (oppId != null) body.opp_id = oppId
     setError(null)
-    save.mutate(body, { onSuccess: onClose, onError: (err) => setError(err.message) })
+    save.mutate(body, { onSuccess: () => { onSaved?.(); onClose() }, onError: (err) => setError(err.message) })
   }
   return (
     <Modal title={`Crafted: ${recipe}`} onClose={onClose}>

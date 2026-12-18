@@ -1,23 +1,22 @@
-import type { ColumnDef } from '@tanstack/react-table'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, ChevronDown } from 'lucide-react'
+import { useState } from 'react'
+import { Link } from 'react-router'
 import { DailyPlan } from '@/components/DailyPlan'
+import { GoldAmount } from '@/components/GoldAmount'
 import { GettingStarted } from '@/components/onboarding/GettingStarted'
 import { DataReadiness } from '@/components/Readiness'
-import { DataTable } from '@/components/DataTable'
-import { GoldAmount } from '@/components/GoldAmount'
-import { Button } from '@/components/ui/button'
-import { Link } from 'react-router'
-import { PageHeader } from '@/components/Layout'
 import { SnapshotAge } from '@/components/SnapshotAge'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { AreaLine } from '@/components/Sparkline'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { streamName, type StreamHealth } from '@/lib/api'
-import { ageMinutes, formatBytes, formatDuration, formatInt, formatPct, formatTime } from '@/lib/format'
+import { BUILTIN_LABEL } from '@/lib/alerts'
+import { streamName } from '@/lib/api'
+import { ageMinutes, formatDuration, formatInt, formatPct, formatTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
 import { daysBefore } from '@/lib/ledger'
-import { BUILTIN_LABEL } from '@/lib/alerts'
-import { useAlertEvents, useHealth, usePnl, usePositions, useSession, useSystem } from '@/lib/queries'
+import { useAlertEvents, useHealth, useNetworth, useOnboarding, usePnl, usePositions, useReadiness, useSession, useSystem } from '@/lib/queries'
+import { cn } from '@/lib/utils'
 import { EventList } from '@/pages/Alerts'
 
 function NextExpected({ ts }: { ts?: string }) {
@@ -25,34 +24,8 @@ function NextExpected({ ts }: { ts?: string }) {
   const m = ageMinutes(ts, now)
   if (m == null) return <span className="text-muted">–</span>
   // ageMinutes is negative while the snapshot is still in the future.
-  if (m < 0) return <span>{formatDuration(m)}</span>
+  if (m < 0) return <span>next {formatDuration(m)}</span>
   return <span className={m > 15 ? 'text-warn' : 'text-muted'}>due {formatDuration(m)} ago</span>
-}
-
-const streamColumns: ColumnDef<StreamHealth, unknown>[] = [
-  { id: 'stream', header: 'Stream', accessorFn: (s) => streamName(s.house_id, s.kind), enableHiding: false },
-  { id: 'latest', header: 'Latest snapshot', accessorFn: (s) => s.latest_ts, cell: ({ row }) => formatTime(row.original.latest_ts) },
-  { id: 'age', header: 'Age', accessorFn: (s) => s.age_minutes ?? null, cell: ({ row }) => <SnapshotAge ts={row.original.latest_ts} label="" /> },
-  { id: 'next', header: 'Next expected', accessorFn: (s) => s.next_expected_ts, cell: ({ row }) => <NextExpected ts={row.original.next_expected_ts} /> },
-  { id: 'rows', header: 'Rows', accessorFn: (s) => s.n_rows ?? null, cell: ({ getValue }) => formatInt(getValue() as number | null), meta: { numeric: true } },
-  { id: 'n24', header: 'Snapshots 24 h', accessorFn: (s) => s.snapshots_24h ?? 0, meta: { numeric: true } },
-  {
-    id: 'flows',
-    header: 'Flows',
-    accessorFn: (s) => s.flows_done,
-    cell: ({ row }) =>
-      row.original.latest_ts == null ? null : row.original.flows_done ? <Badge variant="ok">yes</Badge> : <Badge variant="outline">no</Badge>,
-  },
-]
-
-function Stat({ label, value, sub }: { label: string; value: React.ReactNode; sub?: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-xs text-muted">{label}</span>
-      <span className="tabular text-lg font-semibold">{value}</span>
-      {sub && <span className="text-xs text-muted">{sub}</span>}
-    </div>
-  )
 }
 
 /** The five newest alerts (P11). */
@@ -60,10 +33,10 @@ function RecentAlerts() {
   const events = useAlertEvents(5)
   return (
     <Card data-testid="dashboard-alerts">
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
+      <CardHeader className="flex-row items-center justify-between gap-2">
         <CardTitle>Recent alerts</CardTitle>
-        <Button size="sm" variant="ghost" asChild>
-          <Link to="/alerts">Alerts</Link>
+        <Button size="sm" variant="secondary" asChild>
+          <Link to="/alerts">All alerts</Link>
         </Button>
       </CardHeader>
       <CardContent>
@@ -79,182 +52,169 @@ function AlertBanner() {
   if (!d || (!d.stale && d.active.length === 0)) return null
   const kinds = [...new Set(d.active.map((a) => a.kind))]
   return (
-    <div role="alert" data-testid="alert-banner" className="flex flex-wrap items-center gap-2 rounded-lg border border-neg/50 bg-neg/10 px-3 py-2 text-sm">
-      <AlertTriangle className="size-4 text-neg" />
+    <div role="alert" data-testid="alert-banner" className="flex flex-wrap items-center gap-2.5 rounded-lg bg-neg/10 px-4 py-3 text-sm">
+      <AlertTriangle className="size-4 shrink-0 text-neg" />
       {kinds.length > 0 ? (
-        <span>
-          Active: {kinds.map((k) => BUILTIN_LABEL[k] ?? k).join('; ')}.
-        </span>
+        <span>Active: {kinds.map((k) => BUILTIN_LABEL[k] ?? k).join('; ')}.</span>
       ) : (
         <span>No new market data for over 100 minutes: prices and recommendations may be stale.</span>
       )}
       {kinds.length > 0 && (
-        <Link to="/alerts" className="ml-auto underline">
-          details
+        <Link to="/alerts" className="ml-auto font-medium text-neg hover:underline">
+          Details
         </Link>
       )}
     </div>
   )
 }
 
-/** Realized profit today, 7 and 30 days (realm days) and net worth (P10). */
+function Profit({ label, copper }: { label: string; copper: number | null | undefined }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="text-label font-medium text-muted">{label}</span>
+      <GoldAmount copper={copper} signed compact className="text-[19px] font-semibold tracking-[-0.02em] md:text-big" />
+    </div>
+  )
+}
+
+/** Realized profit today, 7 and 30 days (realm days) and net worth with its line (P10). */
 function ProfitCard() {
   const pnl = usePnl('day', null)
   const pos = usePositions()
+  const worth = useNetworth()
   const d = pnl.data
   const since = (n: number) => (d ? d.rows.filter((r) => String(r.key) >= daysBefore(d.to, n - 1)).reduce((a, r) => a + r.profit, 0) : null)
+  const line = (worth.data?.points ?? []).filter((p) => p.total != null).map((p, i) => [i, p.total as number] as const)
   return (
     <Card data-testid="dashboard-profit">
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
+      <CardHeader className="flex-row items-center justify-between gap-2">
         <CardTitle>Profit and net worth</CardTitle>
-        <Button size="sm" variant="ghost" asChild>
+        <Button size="sm" variant="secondary" asChild>
           <Link to="/inventory">Inventory</Link>
         </Button>
       </CardHeader>
-      <CardContent className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <Stat label="Realized today" value={<GoldAmount copper={since(1)} signed />} />
-        <Stat label="7 days" value={<GoldAmount copper={since(7)} signed />} />
-        <Stat label="30 days" value={<GoldAmount copper={d?.total} signed />} />
-        <Stat
-          label="Net worth"
-          value={<GoldAmount copper={pos.data?.net_worth} compact />}
-          sub={pos.data && !pos.data.wallet.set ? 'enter your wallet gold' : `${formatInt(pos.data?.items.length ?? 0)} positions`}
-        />
+      <CardContent className="flex flex-col gap-6">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
+          <Profit label="Realized today" copper={since(1)} />
+          <Profit label="7 days" copper={since(7)} />
+          <Profit label="30 days" copper={d?.total} />
+        </div>
+        <div>
+          <div className="flex flex-col gap-1">
+            <span className="text-label font-medium text-muted">
+              Net worth · {pos.data && !pos.data.wallet.set ? 'enter your wallet gold on the Inventory page' : `${formatInt(pos.data?.items.length ?? 0)} positions`}
+            </span>
+            <GoldAmount copper={pos.data?.net_worth} compact className="text-[19px] font-semibold tracking-[-0.02em] md:text-big" />
+          </div>
+          {line.length >= 2 && <AreaLine points={line} height={96} label={`Net worth over ${line.length} days`} className="mt-3" />}
+        </div>
       </CardContent>
     </Card>
   )
 }
 
-export function DashboardPage() {
+function Item({ children }: { children: React.ReactNode }) {
+  return <span className="whitespace-nowrap text-muted [&_b]:font-medium [&_b]:text-text">{children}</span>
+}
+
+/** System health in one line at the bottom: the collector for everyone, and for admins
+ * disk, jobs and item coverage (from the admin-only /api/system). It opens to the streams. */
+function SystemStrip() {
   const health = useHealth()
-  // Coverage, disk and jobs come from the admin-only /api/system (P09B).
   const isAdmin = useSession().data?.user.is_admin ?? false
   const system = useSystem(isAdmin)
+  const [open, setOpen] = useState(false)
   const h = health.data
   const s = system.data
-  const fresh = h?.streams.filter((x) => x.age_minutes != null && x.age_minutes < 75).length ?? 0
+  if (!h) return <Skeleton className="h-14" />
+  const fresh = h.streams.filter((x) => x.age_minutes != null && x.age_minutes < 75).length
   return (
-    <div className="flex flex-col gap-4">
-      <PageHeader title="Dashboard">
-        <SnapshotAge ts={h?.snapshot_ts} label="market data" />
-      </PageHeader>
-
-      <AlertBanner />
-
-      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-        <GettingStarted />
-        <DataReadiness />
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Collector</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {h ? (
-              <Stat
-                label={h.collector_stale ? `no new snapshot for ${h.stale_after_minutes} min` : 'collecting'}
-                value={h.collector_stale ? <Badge variant="bad">stale</Badge> : <Badge variant="ok">healthy</Badge>}
-                sub={`${fresh} of ${h.streams.length} streams under 75 min old`}
-              />
-            ) : (
-              <Skeleton className="h-12" />
-            )}
-          </CardContent>
-        </Card>
-        {isAdmin && (
+    <Card data-testid="dashboard-system" className="text-table">
+      <div className="flex flex-wrap items-center gap-x-7 gap-y-2 px-4 py-3.5 md:px-6">
+        <span className="font-semibold">{isAdmin ? 'System' : 'Market data'}</span>
+        <Item>
+          <span className={cn('mr-2 inline-block size-1.5 rounded-full align-middle', h.collector_stale ? 'bg-neg' : 'bg-pos')} />
+          Collector <b>{h.collector_stale ? `stale: no new snapshot for ${h.stale_after_minutes} min` : 'healthy'}</b>
+        </Item>
+        <Item>
+          <b>
+            {fresh} of {h.streams.length}
+          </b>{' '}
+          streams fresh
+        </Item>
+        {isAdmin && s && (
           <>
-            <Card>
-              <CardHeader>
-                <CardTitle>Item coverage</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {s ? (
-                  <Stat
-                    label={s.coverage.share_qty_named != null ? 'listed quantity with a name' : 'skus with a name'}
-                    value={formatPct(s.coverage.share_qty_named ?? s.coverage.share_skus_named, 2)}
-                    sub={`${formatInt(s.coverage.items.total)} items, ${formatInt(s.coverage.skus)} skus, ${formatPct(s.coverage.share_skus_named)} named`}
-                  />
-                ) : (
-                  <Skeleton className="h-12" />
-                )}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Disk</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {s ? (
-                  <Stat
-                    label={`${formatBytes(s.disk.free)} free of ${formatBytes(s.disk.total)}`}
-                    value={`${s.disk.used_pct ?? '–'}% used`}
-                    sub={`database ${formatBytes(s.database_bytes)}, archive ${formatBytes(s.archive_bytes.json + s.archive_bytes.norm)}`}
-                  />
-                ) : (
-                  <Skeleton className="h-12" />
-                )}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Jobs</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {s ? (
-                  <Stat
-                    label="failed runs in 24 h"
-                    value={s.jobs.reduce((n, j) => n + j.failed_24h, 0)}
-                    sub={`pipeline version ${s.pipeline_version}`}
-                  />
-                ) : (
-                  <Skeleton className="h-12" />
-                )}
-              </CardContent>
-            </Card>
+            <Item>
+              Disk <b>{s.disk.used_pct ?? '–'}%</b> used
+            </Item>
+            <Item>
+              <b>{formatInt(s.jobs.reduce((n, j) => n + j.failed_24h, 0))}</b> failed jobs in 24 h
+            </Item>
+            <Item>
+              <b>{formatPct(s.coverage.share_qty_named ?? s.coverage.share_skus_named, 1)}</b> of listings named
+            </Item>
           </>
         )}
-      </div>
-
-      <DailyPlan />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Data health per stream</CardTitle>
-          <CardDescription>Blizzard publishes each stream about hourly; times are in your browser's time zone.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {h ? (
-            <>
-              <ul className="flex flex-col divide-y rounded-lg border md:hidden">
-                {h.streams.map((x) => (
-                  <li key={`${x.house_id}-${x.kind}`} className="flex flex-col gap-1 px-3 py-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium">{streamName(x.house_id, x.kind)}</span>
-                      <SnapshotAge ts={x.latest_ts} label="" />
-                    </div>
-                    <div className="flex justify-between text-xs text-muted">
-                      <span>
-                        {formatTime(x.latest_ts)} · {formatInt(x.n_rows ?? null)} rows
-                      </span>
-                      <NextExpected ts={x.next_expected_ts} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              <DataTable className="hidden md:flex" columns={streamColumns} data={h.streams} showFilter={false} pageSize={10} />
-            </>
-          ) : (
-            <Skeleton className="h-48" />
+        <span className="ml-auto flex items-center gap-1">
+          <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            Streams <ChevronDown className={cn('transition-transform duration-150', open && 'rotate-180')} />
+          </Button>
+          {isAdmin && (
+            <Button size="sm" variant="ghost" asChild>
+              <Link to="/system" className="text-accent-ink!">
+                Open System
+              </Link>
+            </Button>
           )}
-        </CardContent>
-      </Card>
+        </span>
+      </div>
+      {open && (
+        <ul className="grid gap-x-10 px-4 pb-4 md:grid-cols-2 md:px-6" data-testid="streams">
+          {h.streams.map((x) => (
+            <li key={`${x.house_id}-${x.kind}`} className="flex items-center justify-between gap-3 border-t border-line py-2.5">
+              <span className="min-w-0">
+                <span className="block font-medium">{streamName(x.house_id, x.kind)}</span>
+                <span className="block text-label text-muted">
+                  {x.latest_ts ? `${formatTime(x.latest_ts)} · ${formatInt(x.n_rows ?? null)} rows · ` : ''}
+                  <NextExpected ts={x.next_expected_ts} />
+                </span>
+              </span>
+              <SnapshotAge ts={x.latest_ts} label="" />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  )
+}
 
-      <div className="grid gap-4 md:grid-cols-2">
+/** "Getting started" until it is done or hidden, and the price-history milestones while
+ * one is still ahead; once the history is complete that card has nothing left to say. */
+function Onboarding() {
+  const card = useOnboarding().data?.show_card ?? false
+  const readiness = useReadiness().data
+  const waiting = readiness != null && readiness.next != null
+  if (!card && !waiting) return null
+  return (
+    <div className={cn('grid gap-5', card && waiting && 'xl:grid-cols-[2fr_1fr]')}>
+      <GettingStarted />
+      {waiting && <DataReadiness />}
+    </div>
+  )
+}
+
+export function DashboardPage() {
+  return (
+    <div className="flex flex-col gap-5">
+      <DailyPlan>
+        <AlertBanner />
+        <Onboarding />
+      </DailyPlan>
+      <div className="grid gap-5 xl:grid-cols-2">
         <ProfitCard />
         <RecentAlerts />
       </div>
+      <SystemStrip />
     </div>
   )
 }

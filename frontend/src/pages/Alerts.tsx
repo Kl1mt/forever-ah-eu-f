@@ -8,7 +8,7 @@ import { AlertRuleDialog, type AlertRuleInit } from '@/components/AlertRuleDialo
 import { DataTable } from '@/components/DataTable'
 import { ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
-import { Badge } from '@/components/ui/badge'
+import { Badge, Chip } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -19,30 +19,32 @@ import { useAlertEvents, useAlerts, useAlertWrite, useSession, useSettings } fro
 
 function Delivery({ e }: { e: AlertEvent }) {
   if (e.delivered == null) return null
-  if (e.delivered) return <Badge variant="ok">Discord</Badge>
-  return <Badge variant="warn">Discord pending</Badge>
+  if (e.delivered) return <Chip variant="ok">Discord</Chip>
+  return <Chip variant="warn">Discord pending</Chip>
 }
 
 /** Events newest first: time, kind, the message, a link to the item. Shared with the Dashboard. */
 export function EventList({ events, empty }: { events: AlertEvent[]; empty: string }) {
   if (events.length === 0) return <p className="text-sm text-muted">{empty}</p>
   return (
-    <ul className="flex flex-col divide-y rounded-lg border" data-testid="alert-events">
+    <ul className="flex flex-col divide-y divide-line" data-testid="alert-events">
       {events.map((e) => {
         const link = eventLink(e)
         return (
-          <li key={e.event_id} className="flex flex-col gap-1 px-3 py-2">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-              <span className="tabular">{formatTime(e.fired_at)}</span>
-              <Badge variant={e.builtin ? 'bad' : 'outline'}>{EVENT_LABEL[e.kind] ?? e.kind}</Badge>
-              <Delivery e={e} />
-              {link && (
-                <Link to={link} className="ml-auto underline">
-                  item
-                </Link>
-              )}
+          <li key={e.event_id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0 md:grid-cols-[132px_minmax(0,1fr)_auto]">
+            <span className="tabular text-table whitespace-nowrap text-muted max-md:order-2 max-md:text-right">{formatTime(e.fired_at)}</span>
+            <div className="min-w-0 max-md:order-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Chip variant={e.builtin ? 'bad' : 'default'}>{EVENT_LABEL[e.kind] ?? e.kind}</Chip>
+                <Delivery e={e} />
+              </div>
+              <p className="mt-1 text-sm break-words whitespace-pre-line">{e.text}</p>
             </div>
-            <p className="text-sm break-words whitespace-pre-line">{e.text}</p>
+            {link && (
+              <Link to={link} className="self-start text-table font-medium text-accent-ink hover:underline max-md:order-3">
+                item
+              </Link>
+            )}
           </li>
         )
       })}
