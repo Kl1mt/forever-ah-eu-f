@@ -110,7 +110,11 @@ A day is a calendar day in `Europe/Paris`. For each house, sku and day with at l
 even count, the mean of the two middle values rounded half up);
 `low_min` is the lowest `min_price` and `close_min` (P10) the last non-NULL `min_price`; `avg_qty` the mean `qty`; flow columns are sums;
 `n_snapshots` counts rows with a non-NULL price. The job recomputes yesterday and today
-every hour (idempotent upsert) and any day touched by a replay.
+every hour (idempotent upsert) and any day touched by a replay. It also recomputes every
+older day that had a snapshot processed since its own last successful run (P15: after an
+outage the collector works through archived snapshots of earlier days); a `fah rollup`
+run by hand does not count as such a run, and before its first successful run it does
+not look back.
 
 A day is **covered** when `n_snapshots >= 12`. Statistics use covered days only.
 
@@ -118,4 +122,6 @@ A day is **covered** when `n_snapshots >= 12`. Statistics use covered days only.
 rows (a row whose hours are gone is deleted), except on days that started before the
 oldest remaining `sku_hour` partition once retention has dropped one: those are
 incomplete in `sku_hour` and are only filled when they have no rows. Hourly retention
-drops a partition only when every (house, realm day) it holds has `sku_day` rows.
+drops a partition only when every (house, realm day) it holds has `sku_day` rows, and
+oldest first only: a partition that may not be dropped keeps every newer one too (P15;
+otherwise a hole would open behind it that the rule above does not protect).

@@ -42,7 +42,9 @@ Updated by every session. Newest notes at the top of each section.
   the other pages, the phone layout, the after screenshots and the final measurement,
   tasks 10 to 12 (PR 45, branch `claude/ecstatic-ramanujan-kbuhvd`). The user's sign-off of the
   session 4 screenshots (`docs/plan/screens/P14/after/`) is the one open criterion
-- [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17)
+- [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17). Session 1
+  (areas A to C) done 2026-12-18; open: three answers from the user and the Resume note
+  under "Hand-off notes"; report `docs/plan/review-P15.md`
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
   backtest or older data, a review of the backtest, the open real-data checks)
@@ -478,6 +480,78 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-18, P15 session 1 (review of areas A, B, C): read and reported; five defects
+  fixed; three answers needed from the user.** Branch `claude/dreamy-johnson-zzieum`. The
+  model was checked (Fable, also every reviewing subagent). Report:
+  `docs/plan/review-P15.md` (plain-words summary at its top; every finding with file,
+  line, input and proposed fix). No dependency added, no migration, no user-visible
+  change, `PIPELINE_VERSION` still 2.
+  - **Fixed, each with a test that failed before** (`tests/test_review_p15.py`,
+    `tests/test_rollup.py`): A-1 a snapshot whose rows all lose their price is schema
+    drift (spec 01 section 4); A-2 `merge_rows` with an empty flows frame; B-7 the hourly
+    rollup also covers every day that had a snapshot processed since its own last
+    successful run (spec 03 section 6); C-1 `sku_latest` refresh with a sku in both
+    streams of a house; C-2 hourly retention stops at the first piece it may not drop
+    (spec 03 section 6). Spec lines corrected: spec 01 retries and the archive's default
+    retention, spec 02 "week pieces".
+  - **Needs the user (nothing below is done without the answer):**
+    1. **B-1, the `expirable` rule of spec 04 section 4.** As written
+       (`not (exp_lo > ts1 + EPS)`) a vanish at the snapshot at `exp_lo` is "expirable":
+       no full sale of a 2-hour auction is ever counted, and one snapshot of every longer
+       auction is blind. Proposed: `expirable = exp_lo <= ts1 - EPS`. Dev dataset: units
+       sold 2,511,361 → 3,886,168, ambiguous 2,575,308 → 1,200,501. It changes the spec
+       example "Bounds [15:00, 16:00], gone at 15:00: expirable" to "not expirable",
+       needs `PIPELINE_VERSION` 3 and `fah replay --all` on the VPS (10 to 20 minutes).
+       B-9 (rule c ignores "newest listing sells first at equal price") and B-10 (a lone
+       listing guards itself against the price rule) are measured first by the
+       continuation session, so one answer and one replay cover all.
+    2. **`RAW_RETENTION_DAYS`.** It is 14 on the VPS; the first archive day (2026-12-15)
+       is deleted by the maintenance run of **2026-12-30**. A replay after that no
+       longer reaches the first days, and it blanks one hour of flows per stream at its
+       start (B-8). P16 needs 21 days of the same archive on 2027-01-05 (spec 11 section
+       1). Proposal: set `RAW_RETENTION_DAYS=30` in `deploy/.env` before 2026-12-30
+       (78 MB a day, about 1.25 GB more) and restart the worker.
+    3. **The P04 gate (B-2)** was never run on the VPS. Wanted: the output of
+       `docker compose -f deploy/docker-compose.yml exec worker fah diagnostics --days 3`.
+  - **Three checks on the VPS** (read-only; each should print 0 or no row). Run with
+    `docker compose -f deploy/docker-compose.yml exec db psql -U fah -d fah -c "<query>"`:
+    - B-11, a duplicated auction id was ever seen:
+      `SELECT count(*) FROM diagnostic WHERE name = 'normalize_counters' AND (result->>'duplicate_ids')::int > 0`
+    - B-8, a replay ever started in the middle of the history:
+      `SELECT count(*) FROM snapshot WHERE lifecycle->>'state' = 'replay' AND lifecycle->>'mode' = 'first' AND prev_ts IS NOT NULL`
+    - A-20, a Wowhead recipe item took the crafted item's sell price:
+      `SELECT item_id, name, vendor_sell FROM item WHERE source = 'wowhead' AND tooltip LIKE '%/forever/item=%' AND position('whtt-sellprice' in tooltip) > position('/forever/item=' in tooltip)`
+    If the worker was ever down for more than a day since 2026-12-15, also run
+    `docker compose -f deploy/docker-compose.yml exec worker fah rollup --from 2026-12-15`
+    once (B-7 left such days partial before this fix; the command is idempotent).
+  - **Resume (start the next session with "Continue phase P15").** Done: areas A, B, C
+    read and reported; the five fixes above. Left, in this order:
+    1. Measure B-9 and B-10 on the dev dataset (how many units each moves), put B-1, B-9,
+       B-10 to the user with the numbers; on agreement change spec 04 (examples become
+       tests, B-6), bump `PIPELINE_VERSION`, give the replay command. **Replay by
+       2026-12-29 unless the retention was raised.** Fix B-8 before any replay that is
+       not `--all` on a complete archive.
+    2. Fix with a failing test first, by date: **A-21** (a Blizzard 404 at the 30-day
+       refresh overwrites a Blizzard item with Wowhead's; first wave about 2027-01-14),
+       **X-1** (one user's logged buy hides an opportunity from all users), A-22 (one bad
+       metadata response stops the whole job), A-3 (a failing recovery blocks a stream's
+       fetch), A-5 and A-6 (worker loop), B-11 (duplicate ids), **C-4** and C-3, C-5, C-9
+       (restore; C-4 before 2027-03-12), C-6 with C-7, C-8 (needs a retention figure
+       from the user), then the rest of the report's "recorded" rows (A-4, A-7, A-8,
+       A-10, A-11, A-23 to A-33, B-12, B-13, C-10, C-11).
+    3. Proposals that are new behaviour, to put to the user: A-12 (a floor on the row
+       count against the previous snapshot), C-8 (retention of `job_run`, `diagnostic`,
+       `alert_event`).
+    4. The "to check" items and the spec corrections listed per area in the report.
+    5. Session 2: areas D, E, F (takes X-2, X-5, B-3, B-10's downstream use, A-13).
+       Session 3: areas G to L (takes X-1 if not yet fixed, X-3, X-4, the test gaps
+       listed under A and B for area K).
+  - **For the next session.** The reviewers' reproduction scripts lived in the session's
+    scratch directory and are gone; the report gives the input of each finding. After a
+    container restart the local database is down: `scripts/dev-db.sh`, and
+    `scripts/seed-dev.sh` for the dev dataset (`fah`), tests use `fah_test`. No test
+    pins the direction of `EPS` (B-6): with the rule flipped the whole suite passes.
+    Full suite at the end: 573 passed; `ruff`, `ruff format --check`, `mypy` clean.
 - **2026-12-18, P14 session 4 (the other pages, phones): tasks 10, 11 and 12 done.** Branch
   `claude/ecstatic-ramanujan-kbuhvd`. No dependency added, no backend change, no formula,
   rounding or sufficiency rule changed. The session 3 Resume note is done.
@@ -980,7 +1054,9 @@ what the next session must know, open problems.
   renumbered phase references: two comments in `fah.ledger.core` and `fah.api.ledger`,
   the navigation's "Coming in P16" and two lines of the help page.
   - **Next session: "Execute phase P12".** It starts by asking the five decisions.
-  - **Dates that matter.** The normalized archive that `fah replay` reads is kept 30 days
+  - **Dates that matter.** (Corrected by P15 session 1: the archive is kept **14** days
+    since P13, so the date is **2026-12-30**, not 2027-01-14; see the P15 note.) The
+    normalized archive that `fah replay` reads is kept 30 days
     on the VPS (`RAW_RETENTION_DAYS`), and the collector started on 2026-12-15: a pipeline
     defect found after about **2027-01-14** can no longer be repaired for the first
     hours. P15's sessions 1 and 2 (backend) do not depend on the redesign and may run
@@ -1962,6 +2038,13 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P15 (session 1): a snapshot whose rows all lose their price is schema drift (spec 01
+  section 4 named only an empty list); the hourly rollup also recomputes older days that
+  had a snapshot processed since its own last successful run, and hourly retention drops
+  pieces oldest first only (spec 03 section 6); spec 01 section 2 now states the retries
+  as coded (four tries, waits 2, 5, 15 s, statuses 429/500/502/503/504, `Retry-After` up
+  to 300 s) and the archive's default retention as 14 days; the phase file's "Timing"
+  date corrected to 2026-12-30. Open spec questions (B-1, B-9, B-10) wait for the user.
 - P13 (second session): `sku_hour` in week pieces (migration 0016; spec 02 said monthly);
   `sku_day` out of the dump into per-day files, hourly files kept retention + 8 days
   (spec 10 said `sku_day` always in the dump and hourly files retention + 31 days);
