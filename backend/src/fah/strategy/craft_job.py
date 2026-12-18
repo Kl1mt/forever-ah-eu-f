@@ -328,10 +328,19 @@ def write(
     res: Result,
     recipes: dict[int, cr.RecipeDef],
     sku_of: dict[int, int],
+    fingerprint: tuple[Any, ...],
 ) -> None:
+    """Replace the owner's rows on the house by `res`, calculated with the settings of
+    `fingerprint`."""
     with conn.transaction(), conn.cursor() as cur:
         # The worker and a settings save (API) may both recalculate; one writer at a time.
         cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CRAFT_LOCK, house_id))
+        # Read again under the lock: when the owner's settings changed while this run
+        # calculated (or the owner left the house), that save's own run has the newer
+        # result and this one is not written.
+        cs = owners_of_house(conn, house_id).get(owner)
+        if cs is None or cs.fingerprint() != fingerprint:
+            return
         cur.execute(
             "DELETE FROM craft_calc WHERE house_id = %s AND user_id = %s", (house_id, owner)
         )
@@ -412,11 +421,15 @@ def write(
         )
 
 
-def cleanup(conn: psycopg.Connection, house_id: int, owners: list[int]) -> None:
+def cleanup(conn: psycopg.Connection, house_id: int, owners: list[int] | None = None) -> None:
     """Drop the rows of owners no longer calculated on the house (home house moved,
-    professions removed, account disabled)."""
+    professions removed, account disabled). `owners`: the ones to keep; by default the
+    house's owners as they are under the lock, not as the run read them before it
+    calculated (a user may have become an owner since, with rows of their own)."""
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CRAFT_LOCK, house_id))
+        if owners is None:
+            owners = sorted(owners_of_house(conn, house_id))
         conn.execute(
             "DELETE FROM craft_calc WHERE house_id = %s AND NOT user_id = ANY(%s)",
             (house_id, owners),
@@ -485,7 +498,7 @@ def run_house(
         res = calculate(recipes, inp, owners[ids[0]], settings)
         t_calc += time.perf_counter() - t
         for o in ids:
-            write(conn, house_id, o, snap, now, res, by_id, inp.sku_of)
+            write(conn, house_id, o, snap, now, res, by_id, inp.sku_of, owners[o].fingerprint())
         runs.append(
             {
                 "owners": ids,
@@ -495,7 +508,7 @@ def run_house(
             }
         )
     if only is None:
-        cleanup(conn, house_id, sorted(owners))
+        cleanup(conn, house_id)
     detail.update(
         {
             "recipes": len(recipes),

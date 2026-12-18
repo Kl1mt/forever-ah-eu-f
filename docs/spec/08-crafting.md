@@ -249,8 +249,11 @@ the user's profile, `exp_profit >= MIN_PROFIT` and `exp_profit / buy_cost >= MIN
 (from the integers): the same rule as above, so the result equals a calculation with the
 user's profile. Saving characters, sourcing switches or the home house recalculates that
 user's owner at once; the next full run of the house drops rows of owners no longer
-calculated there. A house that is no enabled user's home house any more has no next full
-run: the worker's next cycle drops its `craft_calc` rows and ends its craft opportunities.
+calculated there. Only one run at a time writes a house's rows, and it reads the owners
+and their settings again when it writes: an owner whose settings changed while the run
+calculated keeps the rows of the save's own run. A house that is no enabled user's home
+house any more has no next full run: the worker's next cycle drops its `craft_calc` rows
+and ends its craft opportunities.
 With no calculable recipe (none loaded yet, or a refresh left none) the worker calculates
 nothing and ends the house's craft opportunities.
 `max_buy_price` of a craft opportunity is the highest limit price of

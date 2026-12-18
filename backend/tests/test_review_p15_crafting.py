@@ -5,14 +5,17 @@ docs/plan/review-P15.md)."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from fah import worker
+from fah.db import users
 from fah.db.jobs import job
 from fah.db.migrate import migrate
 from fah.metadata import recipes as rl
@@ -129,3 +132,78 @@ def test_craft_opportunities_end_when_no_recipe_is_left(ctx: Ctx) -> None:
     craft_job.run_crafting(conn, 111, force=True)  # the worker, at the next snapshot
     assert craft_rows(conn, 111) == (0, 0)
     assert _get(c, "/api/opportunities?strategy=craft")["rows"] == []
+
+
+# ---------------------------------------------------------------- F-4
+
+SMITH = [{"name": "A", "house_id": 111, "professions": [{"id": 164, "skill": 300}]}]
+
+
+def save_during_the_calculation(
+    monkeypatch: pytest.MonkeyPatch, db: psycopg.Connection, save: Callable[[], int]
+) -> None:
+    """Run the worker's full run of house 111; while it calculates, `save()` stores a
+    setting of the user it returns and the API recalculates that user at once."""
+    real = craft_job.calculate
+    saved: list[int] = []
+
+    def calculate(*a: Any, **kw: Any) -> craft_job.Result:
+        res = real(*a, **kw)
+        if not saved:
+            saved.append(save())
+            monkeypatch.setattr(craft_job, "calculate", real)  # the API's own process
+            craft_job.run_user(db, saved[0])
+            monkeypatch.setattr(craft_job, "calculate", calculate)
+        return res
+
+    monkeypatch.setattr(craft_job, "calculate", calculate)
+    craft_job.run_house(db, 111, NOW)
+    assert saved
+
+
+def r1_source(db: psycopg.Connection, owner: int) -> str | None:
+    """How the owner's stored row of the example recipe gets its first reagent."""
+    row = db.execute(
+        "SELECT details->'reagents'->0->>'source' FROM craft_calc"
+        " WHERE house_id = 111 AND recipe_id = %s AND user_id = %s",
+        (RECIPE, owner),
+    ).fetchone()
+    return None if row is None else str(row[0])
+
+
+@pytest.mark.db
+def test_rows_of_a_user_who_becomes_an_owner_during_the_run_stay(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F-4: the worker read the owners, calculated for seconds, then cleaned up with that
+    list: a user who entered a first profession in between lost the rows the save had
+    just written, and the Crafting page was empty until the next snapshot."""
+    migrate(db)
+    seed_example(db, NOW)
+    users.create_user(db, "bob", "x")
+
+    def save() -> int:
+        setting(db, "characters", SMITH, user_id=2)
+        return 2
+
+    save_during_the_calculation(monkeypatch, db, save)
+    assert r1_source(db, 2) == "craft"  # bob smelts the ore himself
+
+
+@pytest.mark.db
+def test_a_newer_result_is_not_overwritten_by_the_workers_run(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F-4: the worker also wrote what it had calculated with the settings read at its
+    start over the result of a save made in between (here: sub-crafts switched off)."""
+    migrate(db)
+    seed_example(db, NOW)
+    setting(db, "characters", SMITH)
+
+    def save() -> int:
+        setting(db, "allow_subcraft", False)
+        return 1
+
+    save_during_the_calculation(monkeypatch, db, save)
+    assert r1_source(db, 1) == "ah"  # the save's result, not the run's older "craft"
+    assert r1_source(db, 0) == "ah"  # the shared run is written as before
