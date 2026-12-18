@@ -67,7 +67,8 @@ Everyday commands (from `/opt/fah`):
 ```bash
 docker compose -f deploy/docker-compose.yml exec worker fah status   # collector health
 docker compose -f deploy/docker-compose.yml logs -f --tail 50 worker # worker log
-git pull && docker compose -f deploy/docker-compose.yml up -d --build # update
+git pull && docker compose -f deploy/docker-compose.yml up -d --build # update (Tailscale mode)
+git pull && docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.public.yml up -d --build # update (public domain: always both files)
 docker compose -f deploy/docker-compose.yml exec worker fah diagnostics   # D1-D4, gate
 docker compose -f deploy/docker-compose.yml exec worker fah replay --all  # after a PIPELINE_VERSION bump
 bash deploy/publish-dev-data.sh                                         # dev dataset to branch dev-data
