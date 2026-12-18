@@ -6,14 +6,14 @@ The review of everything built in P01 to P14 against the specs and `FACTS.md`
 | Session | Date | Areas | State |
 |---|---|---|---|
 | 1 | 2026-12-18 | A collection and metadata, B lifecycle and sales, C database | read; 5 defects fixed; open findings below |
-| 1, continued | 2026-12-18 | the fixes of A, B, C; B-9 and B-10 measured | B-1 and B-9 coded; 32 more findings fixed, 3 in part; 1 answer needed (C-8) |
+| 1, continued | 2026-12-18 | the fixes of A, B, C; B-9 and B-10 measured | B-1 and B-9 coded; 32 more findings fixed, 3 in part; C-8 decided (90 days), to build in session 3 |
 | 2 | | D costs, E statistics, F strategies | not started |
 | 3 | | G ledger, H API, I frontend, J alerts, K tests, L operations | not started |
 
 ## Summary for the user (session 1, continued the same day)
 
-**One answer is still needed from you (C-8, point 2). B-9 is answered: yes
-(2026-12-18), and it is in the code.**
+**Both questions are answered (2026-12-18). B-9: yes, and it is in the code. C-8: 90
+days, to build in session 3.**
 
 1. **B-9: at the same price, the newest commodity listing sells first** (`FACTS.md` C4,
    measured in the game). The sales rule ignores it: when an older listing vanishes
@@ -31,8 +31,10 @@ The review of everything built in P01 to P14 against the specs and `FACTS.md`
    are kept for ever today (about 350 MB a year, and two pages get slower with them).
    No job of the tool reads more than 14 days back. **Proposal: 90 days**, always
    keeping the two newest finished runs of every job and the newest diagnostic of
-   every kind; the alert history on the Alerts page would then go back 90 days. Yes,
-   or another figure?
+   every kind; the alert history on the Alerts page would then go back 90 days. **You
+   said 90 days.** It is built in session 3, together with the review of the alert
+   and operations code that reads these tables; no row is 90 days old before
+   2027-03-15, so the wait loses nothing.
 
 **Done in this session, each with a test that failed before.**
 - **B-1 is in the code.** An auction "could have expired" only when its earliest
@@ -475,7 +477,7 @@ on a database filled to a synthetic year.
 | C-5 | robustness | `backup.py:358` | The dump is renamed into place before the day files and the side file are written: a failure in between leaves a dump without side file as "latest". | R | **fixed** (T): the dump gets its name last; a failed run removes its dump and side file |
 | C-6 | data | `rollup.py` retention guard | The guard checks that a house-day has *any* `sku_day` row, not that the day is complete (spec 02 s7: "verified complete"; spec 03 s6: "has rows"). With B-7 fixed the known way to a partial day is closed. Since C-2, one house-day without a row holds back every later drop until `fah rollup` is run; whether anything alerts on the refusal is to check. | R | **not fixed: the proposed fix was wrong.** Rolling a piece's days up right before the drop contradicts two existing tests and, on a restored database (daily rows present, hourly rows of old days absent by design), it deleted `sku_day` rows in a reproduction. Corrected proposal (about 35 lines): `rollup_range(..., keep=...)` that never deletes a day it has no hours for, called only for the days the guard finds missing; and a `diagnostic` row `hourly_retention` with `ok = not refused`, because a refusal alerts nobody today. Not urgent: the first drop is on 2027-03-12 |
 | C-7 | robustness | retention guard query | Scans all of `sku_day` once per candidate piece (660 ms at 2.4 M rows, grows for ever). | R | **fixed** (T): the pairs of the piece first, then one index probe each |
-| C-8 | robustness | `job_run`, `diagnostic`, `alert_event` | No retention (about 490,000 rows and an estimated 350 MB a year); on a synthetic year the `job_failed` window query takes 446 ms and the System page's `DISTINCT ON` 378 ms. Spec 02 s7 has no row for them. | R | **decision** (a figure). Readers: the longest automatic look back is 14 days (`job_run`) and 7 days (`diagnostic`). Proposal: 90 days, always keeping the two newest finished runs per job and the newest `diagnostic` per (name, house); a migration adds `alert_event (rule_id, fired_at DESC) WHERE rule_id IS NOT NULL` |
+| C-8 | robustness | `job_run`, `diagnostic`, `alert_event` | No retention (about 490,000 rows and an estimated 350 MB a year); on a synthetic year the `job_failed` window query takes 446 ms and the System page's `DISTINCT ON` 378 ms. Spec 02 s7 has no row for them. | R | **decided by the user 2026-12-18: 90 days**, always keeping the two newest finished runs per job and the newest `diagnostic` per (name, house). To build in session 3: the delete in the daily maintenance after a check of every reader of `alert_event`; a migration adds `alert_event (rule_id, fired_at DESC) WHERE rule_id IS NOT NULL`. Readers found so far: the longest automatic look back is 14 days (`job_run`) and 7 days (`diagnostic`) |
 | C-9 | data | `backup.py` restore `--replace` | The target database is dropped before the dump is known to be readable (a truncated dump leaves an empty database). | R | **fixed** (T): the whole dump is read first (`pg_restore --file=/dev/null`; `--list` reads only the table of contents and passes a dump cut short in its data) |
 | C-10 | robustness (low) | `db/migrate.py:57-65` | `schema_migrations` is created before the lock (two first runs at once: one errors); a new file with a lower number than an applied one is applied. | R | **fixed** (T): the lock comes first; a file numbered below an applied one is refused with the reason |
 | C-11 | robustness (low) | `ensure_sku_hour_partition` | Two creators at once: `DuplicateTable`; no `lock_timeout` on create or drop. | R | in part. Drop: **fixed** (T), it waits 10 s for its lock and otherwise leaves the piece for the next run. Create: needs a migration (the function gets `SET lock_timeout`, `CREATE TABLE IF NOT EXISTS` and a handler for `duplicate_table`); proposal for session 3 |

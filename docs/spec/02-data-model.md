@@ -337,7 +337,7 @@ planning estimate:
 | `book_level` | 180,000 rows, replaced hourly | latest only |
 | normalized raw archive | 2.9 MB per hour, 70 MB per day (VPS: 78) | `RAW_RETENTION_DAYS=14` (P13) |
 | raw JSON (zstd level 6) | 5.6 MB per hour, 134 MB per day | 3 days |
-| `job_run`, `diagnostic`, `alert_event` | not measured on the VPS; the P15 review estimates about 490,000 rows and 350 MB a year together | none: kept for ever (review P15 C-8, a figure is to be decided) |
+| `job_run`, `diagnostic`, `alert_event` | not measured on the VPS; the P15 review estimates about 490,000 rows and 350 MB a year together | none yet: kept for ever. Decided by the user on 2026-12-18 (review P15 C-8): 90 days, always keeping the two newest finished runs per job and the newest `diagnostic` per (name, house); the daily maintenance deletes older rows once this is built (P15 session 3) |
 
 P02 asks the user for the VPS disk size (`df -h`) and sets the two retention values so
 that projected use stays under 60% of the disk. A daily job checks free space (spec 10).
