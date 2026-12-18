@@ -217,4 +217,10 @@ def normalize(
         )
     stats.n_rows = frame.height
     stats.duplicate_ids = frame.height - frame["auction_id"].n_unique()
+    if stats.duplicate_ids:
+        # FACTS.md: ids are unique within a snapshot (measured). The lifecycle keys its
+        # state by id; a repeated id would double that auction's rows every hour.
+        raise SchemaDriftError(
+            f"{stats.duplicate_ids} auction ids appear more than once in the snapshot"
+        )
     return frame, stats

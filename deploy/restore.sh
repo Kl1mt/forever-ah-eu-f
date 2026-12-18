@@ -48,9 +48,23 @@ case "$mode" in
     read -r -p "Type 'restore' to go on: " answer
     [[ "$answer" == restore ]] || { echo "stopped, nothing changed"; exit 1; }
     dc stop worker api
+    # Whatever the restore does (a failed count check, an error, Ctrl-C), worker and api
+    # are started again: `set -e` alone would leave them stopped.
+    finish() {
+      rc=$?
+      trap - EXIT
+      dc up -d || echo "could not start the services; run: docker compose ${files[*]} up -d" >&2
+      if (( rc == 0 )); then
+        echo "restored; check: docker compose -f deploy/docker-compose.yml exec worker fah status"
+      else
+        echo "restore FAILED (exit $rc); worker and api were started again." >&2
+        echo "Read the lines above. A count MISMATCH: the database holds what the backup" >&2
+        echo "could give. An error: run the restore again with a good dump." >&2
+      fi
+      exit "$rc"
+    }
+    trap finish EXIT
     dc run --rm --no-deps worker fah restore "$dump" --into fah --replace --migrate
-    dc up -d
-    echo "restored; check: docker compose -f deploy/docker-compose.yml exec worker fah status"
     ;;
   *)
     sed -n '2,11p' "$0"

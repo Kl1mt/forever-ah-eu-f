@@ -130,9 +130,19 @@ bash deploy/restore.sh live fah-20261218T040012Z.dump   # asks first; stops work
 $DC exec worker fah status
 ```
 
-The worker then processes the snapshots still in the raw archive since the dump (up to
-3 days of raw JSON, 14 days of normalized files). Hours between the dump and the last
-archived snapshot come back; earlier gaps do not.
+The script starts worker and api again whatever happens. When the restore or its count
+check fails it prints `restore FAILED` and exits non-zero: read the lines above it. A
+dump that is missing or cut short is refused before the old database is touched.
+
+Restoring a dump that is not the newest gives the database as it was at that dump's
+last snapshot: day files of later days are left out and later hours are deleted. Hourly
+files of days that retention had already dropped are skipped. `fah restore` returns
+these as `after_dump_files`, `after_dump_rows` and `hourly_skipped`.
+
+The worker then processes the snapshots still in the archive since the dump (up to
+3 days of raw JSON; normalized files for `RAW_RETENTION_DAYS`, 30 on the VPS since
+2026-12-18). Hours between the dump and the last archived snapshot come back; earlier
+gaps do not.
 
 **Disaster, new VPS:** run `deploy/bootstrap.sh` (`deploy/README.md`), stop at the
 configuration step and put your saved `deploy/.env` in place, then copy your off-site

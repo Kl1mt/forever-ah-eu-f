@@ -53,7 +53,12 @@ class ApiResponse:
     headers: dict[str, str]
 
     def json(self) -> Any:
-        return orjson.loads(self.body)
+        try:
+            return orjson.loads(self.body)
+        except orjson.JSONDecodeError:
+            raise BlizzardError(
+                f"the body is not JSON ({len(self.body)} bytes)", self.status
+            ) from None
 
 
 def http_date(ts: datetime) -> str:
@@ -172,7 +177,15 @@ class BlizzardClient:
         with self._token_lock:
             remaining = self._token_expires_at - self._clock()
             if force or self._token is None or remaining < TOKEN_REFRESH_MARGIN_SECONDS:
-                self._fetch_token()
+                try:
+                    self._fetch_token()
+                except BlizzardError as exc:
+                    # An early refresh that fails is not the request's failure while
+                    # the cached token is still valid; the next request tries again.
+                    left = self._token_expires_at - self._clock()
+                    if force or self._token is None or left <= 0:
+                        raise
+                    log.warning("token refresh failed (%s); the token has %.0f s left", exc, left)
             assert self._token is not None
             return self._token
 
@@ -289,6 +302,11 @@ class BlizzardClient:
                 log.warning("%s: %s, retry in %.0f s", what, type(exc).__name__, wait)
                 self._sleep(wait)
                 continue
+            except httpx.DecodingError as exc:
+                # A body that cannot be decoded (damaged gzip). Not retried here.
+                raise BlizzardError(
+                    f"{what}: the body could not be decoded ({type(exc).__name__})"
+                ) from None
             if response.status_code in RETRY_STATUSES and not last_try:
                 retry_after = parse_retry_after(response.headers.get("Retry-After"))
                 wait = (

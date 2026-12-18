@@ -54,8 +54,8 @@ def parse_entries(text: str) -> list[Entry]:
             raise VendorListError(f"{e['name']}: unknown keys {sorted(unknown)}")
         price = e.get("price")
         if price is not None and (isinstance(price, bool) or not isinstance(price, int)
-                                  or price < 0):  # fmt: skip
-            raise VendorListError(f"{e['name']}: price must be a whole number of copper")
+                                  or price < 1):  # fmt: skip
+            raise VendorListError(f"{e['name']}: price must be a whole number of copper, 1 or more")
         if e["name"] in seen:
             raise VendorListError(f"{e['name']}: listed twice")
         seen.add(e["name"])
@@ -113,12 +113,20 @@ def blizzard_search(bz: BlizzardClient) -> Callable[[str], list[dict[str, Any]]]
                 },
             )
             if r.status != 200:
+                if page > 1:  # a part of the matches cannot show "exactly one item"
+                    raise VendorListError(f"{name}: search page {page} answered HTTP {r.status}")
                 break
             body = r.json()
             docs += [x["data"] for x in body.get("results", []) if "data" in x]
+            if body.get("resultCountCapped") is True:
+                # The API left matches out (fixture `search_item_class9.json`). Whether a
+                # name search is ever capped is not measured, so this is not an error yet.
+                log.warning("vendor search %r: result list capped by the API", name)
             if page >= int(body.get("pageCount") or 1):
-                break
+                return docs
             page += 1
+        if page > MAX_SEARCH_PAGES:
+            raise VendorListError(f"{name}: more than {MAX_SEARCH_PAGES} search pages")
         return docs
 
     return search

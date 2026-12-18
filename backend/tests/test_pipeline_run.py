@@ -209,7 +209,11 @@ def test_flows_between_two_snapshots(mdb: psycopg.Connection, root: Path) -> Non
         "first_time_left": {"LONG": 1}, "short_share": 0.0,
         "expired_lifetime_hours": {}, "expired_near_duration_share": None,
     }  # fmt: skip
-    assert s["D2"] == {"partial_fills": 1, "violations": 0, "violation_share": 0.0}
+    assert s["D2"] == {
+        "partial_fills": 1, "violations": 0, "violation_share": 0.0,
+        "same_price_fills": 0, "newest_first_violations": 0,
+        "newest_first_violation_share": None,
+    }  # fmt: skip
     assert s["D4"]["transitions"] == 1 and s["D4"]["over_75_min"] == 0
     assert s["classes"]["qty"] == {"sold_likely": 15, "cancelled": 7, "ambiguous": 0, "expired": 0}
     assert rep["gate"]["status"] == "pass" and not rep["gate"]["enough_data"]

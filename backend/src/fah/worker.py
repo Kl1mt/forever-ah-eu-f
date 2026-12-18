@@ -24,7 +24,7 @@ from fah.analytics import latest, rollup, stats_job
 from fah.blizzard import BlizzardClient
 from fah.collector import maintenance
 from fah.collector.poller import SLOW_INTERVAL, newest_snapshots, next_poll_at, poll_all
-from fah.config import Settings
+from fah.config import ConfigError, Settings
 from fah.db import backup, connect
 from fah.db.jobs import close_abandoned, job
 from fah.db.migrate import migrate
@@ -82,11 +82,33 @@ def run_metadata(
     budget = caps.budget(now, deadline - METADATA_MARGIN)
     if budget.blizzard <= 0:
         return
-    with job(conn, "metadata") as jr:
-        jr.detail = metadata.run(
-            conn, client, wowhead, http, settings.data_dir / "icons", budget, should_stop
-        )
+    left = (budget.blizzard, budget.wowhead)
+    try:
+        with job(conn, "metadata") as jr:
+            jr.detail = metadata.run(
+                conn, client, wowhead, http, settings.data_dir / "icons", budget, should_stop
+            )
+    except Exception:
+        # A failed run made its calls too, and has no result: charge what left the
+        # budget, or every failing cycle starts with the full hourly caps again.
+        spent = {
+            "blizzard_calls": left[0] - budget.blizzard,
+            "wowhead_calls": left[1] - budget.wowhead,
+        }
+        caps.spend(spent)
+        raise
     caps.spend(jr.detail)
+
+
+def check_houses(conn: psycopg.Connection, houses: tuple[int, ...]) -> None:
+    """Every configured house must be a row of `house`: a snapshot of any other can
+    never be stored (its insert fails on the foreign key), on every poll."""
+    known = {int(r[0]) for r in conn.execute("SELECT house_id FROM house").fetchall()}
+    unknown = sorted(set(houses) - known)
+    if unknown:
+        raise ConfigError(
+            f"FAH_HOUSES names {unknown}, but the house table only has {sorted(known)}"
+        )
 
 
 def heartbeat_path(settings: Settings) -> Path:
@@ -97,15 +119,27 @@ class Worker:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.stop = threading.Event()
+        self._daily_tried: datetime | None = None  # the daily slot last attempted
 
     def _on_signal(self, signum: int, _frame: FrameType | None) -> None:
         log.info("signal %d received: finishing the current snapshot, then exiting", signum)
         self.stop.set()
 
+    def _sleep(self, seconds: float) -> None:
+        """The Blizzard client's waits (backoff, `Retry-After` up to 300 s, the rate
+        limit). Unlike `time.sleep` they end at once when the worker is told to stop."""
+        self.stop.wait(seconds)
+
     def _beat(self) -> None:
-        p = heartbeat_path(self.settings)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(datetime.now(UTC).isoformat())
+        """Write the heartbeat file. A failure (a full disk) is logged and the cycle
+        goes on: the loop must still poll, and prune to free the disk. The container's
+        health check then reports the missing heartbeat."""
+        try:
+            p = heartbeat_path(self.settings)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(datetime.now(UTC).isoformat())
+        except OSError:
+            log.exception("heartbeat not written")
 
     def _load_vendors(self, client: BlizzardClient) -> None:
         """Load `vendor_items.yaml` at start; a bad list is logged, not fatal."""
@@ -129,6 +163,21 @@ class Worker:
         except Exception:  # recorded in job_run; the cycle goes on
             log.exception("recipe refresh failed")
 
+    def _daily(self, conn: psycopg.Connection, client: BlizzardClient) -> None:
+        """The daily job when due, then the weekly recipe refresh. One try per daily
+        slot: a failed run is in `job_run` with its error and is not repeated every
+        cycle; the next slot (or a restarted worker) tries again."""
+        now = datetime.now(UTC)
+        slot = maintenance.daily_slot(now)
+        if slot == self._daily_tried or not maintenance.daily_due(conn, now):
+            return
+        self._daily_tried = slot
+        try:
+            maintenance.run_daily(conn, self.settings)
+        except Exception:  # recorded in job_run; the cycle goes on
+            log.exception("daily maintenance failed")
+        self._refresh_recipes(conn, client)
+
     def run(self, *, once: bool = False) -> int:
         s = self.settings
         s.require_blizzard()
@@ -137,12 +186,13 @@ class Worker:
         with connect(s) as conn:
             applied = migrate(conn)
             close_abandoned(conn)
+            check_houses(conn, s.houses)
         if applied:
             log.info("applied migrations %s", applied)
         root = s.data_dir / "raw"
         caps = HourlyCaps()
         with (
-            BlizzardClient.from_settings(s) as client,
+            BlizzardClient.from_settings(s, sleep=self._sleep) as client,
             WowheadClient() as wowhead,
             httpx.Client(timeout=20.0, follow_redirects=True) as http,
         ):
@@ -168,7 +218,10 @@ class Worker:
                             except Exception:  # recorded in job_run; the cycle goes on
                                 log.exception("sales rates refresh failed")
                         if not self.stop.is_set() and rollup.rollup_due(conn, datetime.now(UTC)):
-                            rollup.run_rollup(conn)
+                            try:
+                                rollup.run_rollup(conn)
+                            except Exception:  # recorded in job_run; the cycle goes on
+                                log.exception("rollup failed")
                         if not self.stop.is_set():
                             try:
                                 stats_job.run_stats(conn, s.houses, s.data_dir / "state")
@@ -190,11 +243,8 @@ class Worker:
                                 alerts.after_snapshot(conn, s, datetime.now(UTC))
                             except Exception:  # recorded in job_run; the cycle goes on
                                 log.exception("alert evaluation failed")
-                        if not self.stop.is_set() and maintenance.daily_due(
-                            conn, datetime.now(UTC)
-                        ):
-                            maintenance.run_daily(conn, s)
-                            self._refresh_recipes(conn, client)
+                        if not self.stop.is_set():
+                            self._daily(conn, client)
                         if not self.stop.is_set() and backup.backup_due(
                             conn, datetime.now(UTC), maintenance.daily_slot(datetime.now(UTC))
                         ):

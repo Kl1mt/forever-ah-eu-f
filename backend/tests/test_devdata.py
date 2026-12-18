@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import orjson
+import polars as pl
 import psycopg
 import pytest
 
@@ -113,3 +114,31 @@ def test_export_has_no_user_data(db: psycopg.Connection, tmp_path: Path) -> None
     for p in out.rglob("*"):
         if p.is_file():
             assert marker.encode() not in p.read_bytes(), p
+
+
+def test_export_has_no_tooltip_html(db: psycopg.Connection, tmp_path: Path) -> None:
+    """P15: the export goes to a public branch; Wowhead's tooltip HTML stays out of it,
+    for a bonus suffix as for an item."""
+    migrate(db)
+    data = tmp_path / "data"
+    body = orjson.dumps({"auctions": COM["auctions"]})
+    run.ingest(db, data / "raw", house=111, kind="commodities", ts=TS, body=body, fetched_at=TS)
+    marker = "<table><tr><td>wowhead-tooltip-5c1e</td></tr></table>"
+    db.execute(
+        "INSERT INTO bonus_suffix (bonus_key, suffix_name, status, source, sample_item_id,"
+        " tooltip, tooltip_at) VALUES ('1707', 'of the Monkey', 'ok', 'wowhead', 1, %s, %s)",
+        (marker, TS),
+    )
+    devdata.export_dev(db, data, days=21, top=5, now=TS + timedelta(hours=1))
+    out = data / "export" / "dev"
+    assert pl.read_parquet(out / "bonus_suffix.parquet").columns == [
+        "bonus_key",
+        "suffix_name",
+        "status",
+        "source",
+        "sample_item_id",
+        "fetched_at",
+    ]
+    for p in out.rglob("*"):
+        if p.is_file():
+            assert b"wowhead-tooltip-5c1e" not in p.read_bytes(), p

@@ -50,6 +50,11 @@ def test_secret_never_printed(tmp_path: Path) -> None:
         ("BLIZZARD_REGION", "mars"),
         ("LOG_LEVEL", "LOUD"),
         ("FAH_HOUSES", "111,x"),
+        ("FAH_HOUSES", ","),  # P15 A-10: no house at all polled nothing, silently
+        ("FAH_HOUSES", " , "),
+        ("FAH_HOUSES", "111,111"),
+        ("FAH_HOUSES", "111,0"),
+        ("FAH_HOUSES", "-111"),
     ],
 )
 def test_bad_values(tmp_path: Path, key: str, value: str) -> None:

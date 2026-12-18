@@ -21,6 +21,9 @@ log = logging.getLogger(__name__)
 
 REALM_TZ = ZoneInfo("Europe/Paris")
 ROLLUP_EVERY = timedelta(hours=1)
+# Dropping a piece needs an exclusive lock on `sku_hour`; while the drop waits for it,
+# every other statement on the table waits behind the drop.
+DROP_LOCK_TIMEOUT = "10s"
 
 _DAY_COLUMNS = (
     "open_mkt, close_mkt, low_mkt, high_mkt, median_mkt, low_min, avg_qty, sold_qty,"
@@ -170,11 +173,14 @@ def partition_bounds(conn: psycopg.Connection) -> list[tuple[str, datetime, date
 
 
 def missing_rollup_days(conn: psycopg.Connection, partition: str) -> list[tuple[int, date]]:
-    """`(house, realm day)` pairs with hourly rows in `partition` and no `sku_day` row."""
+    """`(house, realm day)` pairs with hourly rows in `partition` and no `sku_day` row.
+    The pairs of the piece first (a few dozen), then one index probe each: joining every
+    hourly row made the planner hash all of `sku_day`, which grows for ever (P15)."""
     query = (  # partition name comes from pg_class, quoted as an identifier
-        "SELECT DISTINCT h.house_id, (h.ts AT TIME ZONE 'Europe/Paris')::date AS day"
-        " FROM {} h WHERE NOT EXISTS (SELECT 1 FROM sku_day d WHERE d.house_id = h.house_id"
-        " AND d.day = (h.ts AT TIME ZONE 'Europe/Paris')::date) ORDER BY 1, 2"
+        "SELECT p.house_id, p.day FROM (SELECT DISTINCT house_id,"
+        " (ts AT TIME ZONE 'Europe/Paris')::date AS day FROM {}) p"
+        " WHERE NOT EXISTS (SELECT 1 FROM sku_day d WHERE d.house_id = p.house_id"
+        " AND d.day = p.day) ORDER BY 1, 2"
     )
     from psycopg import sql
 
@@ -203,7 +209,18 @@ def apply_hourly_retention(
             # the days before the oldest remaining piece, so a hole behind a kept piece
             # would let a later rollup delete that week's `sku_day` rows (P15).
             break
-        conn.execute(sql.SQL("DROP TABLE {}").format(sql.Identifier(name)))
+        try:
+            with conn.transaction():
+                conn.execute(
+                    sql.SQL("SET LOCAL lock_timeout = {}").format(sql.Literal(DROP_LOCK_TIMEOUT))
+                )
+                conn.execute(sql.SQL("DROP TABLE {}").format(sql.Identifier(name)))
+        except psycopg.errors.LockNotAvailable:
+            # A session holds `sku_hour` (a dump, a transaction left open): the piece
+            # stays for the next run, and no newer one goes before it (P15).
+            refused[name] = [f"no lock within {DROP_LOCK_TIMEOUT}"]
+            log.warning("not dropping %s: no lock within %s", name, DROP_LOCK_TIMEOUT)
+            break
         dropped.append(name)
         log.info("dropped hourly partition %s (older than %d days)", name, retention_days)
     return {"dropped": dropped, "refused": refused, "cutoff": cutoff.isoformat()}

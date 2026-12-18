@@ -2,15 +2,23 @@
 
 The queue is the `item` table (migration 0003): an item is due when it was never
 fetched, when its `retry_at` has passed, or when its row is older than 30 days.
-Due items are taken in order of how many auctions list them now (`book_level`).
+Due items are taken in order of how many auctions list them now (`book_level`): never
+fetched items before refreshes and, in each of the two, items waiting for a retry last.
 
 Each run does, within a call budget and a deadline:
 1. items: Blizzard `item/{id}`; on 404 the Wowhead tooltip; both missing -> 'unknown',
-   retried after 7 days. A transport or server failure retries after an hour.
+   retried after 7 days. A transport or server failure retries after an hour. A row that
+   came from Blizzard is never replaced by Wowhead's: on a 404 it is kept and asked
+   again after 7 days.
 2. suffix names: one Wowhead tooltip with `?bonus=` per bonus key not yet named.
 3. tooltips: the Wowhead tooltip HTML of every named item that has none yet (P08).
 4. icons: Blizzard media for Blizzard items, the Wowhead icon name otherwise; each icon
-   file is downloaded once.
+   file is downloaded once. An icon the host does not have is 'missing'; a failure that
+   may pass (the media call, no answer, 429, a server error) leaves the icon to do, and
+   the next run tries it again.
+
+One bad document (not JSON, a wrong type, a value the table cannot hold) fails its own
+item only: it is logged and marked for a later try, and the run goes on.
 """
 
 from __future__ import annotations
@@ -46,6 +54,9 @@ UNKNOWN_RETRY = timedelta(days=7)
 FAILURE_RETRY = timedelta(hours=1)
 SUFFIX_RETRY = timedelta(days=7)
 BATCH = 100
+# Icon downloads that may fail in passing before the icon step ends for this run: an
+# icon host that is down is not asked for every waiting icon at every run.
+ICON_FAILURES_PER_RUN = 3
 
 ITEM_COLUMNS = [
     "name",
@@ -87,6 +98,7 @@ class Counters:
     items_blizzard: int = 0
     items_wowhead: int = 0
     items_unknown: int = 0
+    items_kept: int = 0
     items_failed: int = 0
     items_deferred: int = 0
     wowhead_failed: int = 0
@@ -114,13 +126,16 @@ _LISTED = """
 
 
 def due_items(conn: psycopg.Connection, limit: int) -> list[int]:
-    """Item ids due for a fetch, most listed first."""
+    """Item ids due for a fetch, most listed first. An item that waits for a retry (it
+    failed, or no Wowhead call was left) goes behind those not tried yet, so items that
+    keep failing cannot use up the budget before the others."""
     rows = conn.execute(
         f"WITH listed AS ({_LISTED})"  # noqa: S608 (constant SQL)
         " SELECT i.item_id FROM item i LEFT JOIN listed l USING (item_id)"
         " WHERE (i.retry_at IS NULL AND (i.status = 'pending' OR i.fetched_at < now() - %s))"
         "    OR i.retry_at <= now()"
-        " ORDER BY (i.status = 'pending') DESC, coalesce(l.n, 0) DESC, i.item_id"
+        " ORDER BY (i.status = 'pending') DESC, (i.retry_at IS NULL) DESC,"
+        "   coalesce(l.n, 0) DESC, i.item_id"
         " LIMIT %s",
         (REFRESH_AFTER, limit),
     ).fetchall()
@@ -171,6 +186,16 @@ def store_item(conn: psycopg.Connection, row: dict[str, Any], raw: Any) -> None:
         )
 
 
+def blizzard_rows(conn: psycopg.Connection, ids: list[int]) -> set[int]:
+    """Those of `ids` whose stored row came from Blizzard."""
+    rows = conn.execute(
+        "SELECT item_id FROM item WHERE item_id = ANY(%s) AND status = 'ok'"
+        " AND source = 'blizzard'",
+        (ids,),
+    ).fetchall()
+    return {int(r[0]) for r in rows}
+
+
 def mark(conn: psycopg.Connection, item_id: int, *, unknown: bool, retry: timedelta) -> None:
     """Both sources missing (`unknown`) or a failure: retry later; keep any old data."""
     if unknown:
@@ -184,6 +209,11 @@ def mark(conn: psycopg.Connection, item_id: int, *, unknown: bool, retry: timede
         conn.execute("UPDATE item SET retry_at = now() + %s WHERE item_id = %s", (retry, item_id))
 
 
+def _warn(what: str, key: object, exc: Exception) -> None:
+    """One bad document must not end the run: log it and go on with the next."""
+    log.warning("%s %s: %s: %s", what, key, type(exc).__name__, str(exc)[:200])
+
+
 # -- step 1: items ------------------------------------------------------------------
 
 
@@ -194,9 +224,12 @@ def fetch_item(
     c: Counters,
     *,
     wowhead_allowed: bool = True,
+    blizzard_row: bool = False,
 ) -> tuple[str, dict[str, Any] | None, Any]:
-    """`(outcome, row, raw)` where outcome is 'blizzard', 'wowhead', 'unknown', 'failed'
-    or 'deferred' (Blizzard does not know it and no Wowhead call is left). Network only."""
+    """`(outcome, row, raw)` where outcome is 'blizzard', 'wowhead', 'unknown', 'failed',
+    'deferred' (Blizzard does not know it and no Wowhead call is left) or 'kept'
+    (`blizzard_row`: the stored row came from Blizzard, which has no usable document
+    now; Wowhead is not asked). Network only."""
     try:
         c.blizzard_calls += 1
         r = bz.get(f"/data/wow/item/{item_id}", STATIC)
@@ -209,6 +242,10 @@ def fetch_item(
             return "blizzard", parse_blizzard_item(raw), raw
         except MetadataParseError as exc:
             log.warning("item %d: Blizzard document not parsed: %s", item_id, exc)
+    if blizzard_row:
+        # Wowhead has no class, level, skill or list price: its row would wipe them.
+        log.info("item %d: no Blizzard document now (HTTP %d); row kept", item_id, r.status)
+        return "kept", None, None
     if not wowhead_allowed:
         return "deferred", None, None
     try:
@@ -239,15 +276,29 @@ def run_items(
         ids = due_items(conn, BATCH)
         if not ids:
             return
+        from_blizzard = blizzard_rows(conn, ids)
         for item_id in ids:
             if budget.blizzard <= 0 or should_stop() or budget.out_of_time():
                 return
             b0, w0 = c.blizzard_calls, c.wowhead_calls
-            outcome, row, raw = fetch_item(bz, wh, item_id, c, wowhead_allowed=budget.wowhead > 0)
-            budget.blizzard -= c.blizzard_calls - b0
-            budget.wowhead -= c.wowhead_calls - w0
+            try:
+                outcome, row, raw = fetch_item(
+                    bz,
+                    wh,
+                    item_id,
+                    c,
+                    wowhead_allowed=budget.wowhead > 0 and not wh.paused(),
+                    blizzard_row=item_id in from_blizzard,
+                )
+                if row is not None:
+                    store_item(conn, row, raw)
+            except Exception as exc:
+                _warn("item", item_id, exc)
+                outcome, row = "failed", None
+            finally:
+                budget.blizzard -= c.blizzard_calls - b0
+                budget.wowhead -= c.wowhead_calls - w0
             if row is not None:
-                store_item(conn, row, raw)
                 if outcome == "blizzard":
                     c.items_blizzard += 1
                 else:
@@ -255,6 +306,9 @@ def run_items(
             elif outcome == "unknown":
                 mark(conn, item_id, unknown=True, retry=UNKNOWN_RETRY)
                 c.items_unknown += 1
+            elif outcome == "kept":  # the status stays 'ok', the old data stays
+                mark(conn, item_id, unknown=True, retry=UNKNOWN_RETRY)
+                c.items_kept += 1
             elif outcome == "deferred":  # Wowhead calls used up: next hour
                 mark(conn, item_id, unknown=False, retry=FAILURE_RETRY)
                 c.items_deferred += 1
@@ -268,24 +322,29 @@ def run_items(
 
 def due_bonus_keys(conn: psycopg.Connection, limit: int) -> list[tuple[str, int]]:
     """`(bonus_key, sample item id)` without a suffix name yet, most listed first; then
-    keys named before tooltips were stored (migration 0008), for their tooltip."""
+    keys without a stored tooltip (named before migration 0008, or its fetch failed),
+    a week after the last try. The sample is the smallest item id with the key; a key
+    that failed is tried with the next item (a 404 may be the item's, not the bonus's)."""
     rows = conn.execute(
         "WITH listed AS ("
         "  SELECT s.bonus_key, sum(b.n_auctions) AS n FROM book_level b"
         "  JOIN sku s USING (sku_id) WHERE s.bonus_key <> '' GROUP BY s.bonus_key),"
         " todo AS ("
-        "  SELECT s.bonus_key, min(s.item_id) AS item_id FROM sku s"
+        "  SELECT s.bonus_key, coalesce("
+        "    min(s.item_id) FILTER (WHERE bs.status = 'failed' AND s.item_id > bs.sample_item_id),"
+        "    min(s.item_id)) AS item_id FROM sku s"
         "  JOIN item i USING (item_id)"
         "  LEFT JOIN bonus_suffix bs USING (bonus_key)"
         "  WHERE s.bonus_key <> '' AND i.status = 'ok'"
         "    AND (bs.bonus_key IS NULL"
         "         OR (bs.status = 'failed' AND bs.fetched_at < now() - %s)"
-        "         OR (bs.tooltip_at IS NULL AND bs.source <> 'manual'))"
+        "         OR (bs.tooltip IS NULL AND bs.status <> 'failed' AND bs.source <> 'manual'"
+        "             AND (bs.tooltip_at IS NULL OR bs.tooltip_at < now() - %s)))"
         "  GROUP BY s.bonus_key)"
         " SELECT t.bonus_key, t.item_id FROM todo t LEFT JOIN listed l USING (bonus_key)"
         " LEFT JOIN bonus_suffix b2 USING (bonus_key)"
         " ORDER BY (b2.bonus_key IS NULL) DESC, coalesce(l.n, 0) DESC, t.bonus_key LIMIT %s",
-        (SUFFIX_RETRY, limit),
+        (SUFFIX_RETRY, SUFFIX_RETRY, limit),
     ).fetchall()
     return [(str(r[0]), int(r[1])) for r in rows]
 
@@ -312,7 +371,7 @@ def run_suffixes(
         if not todo:
             break
         for bonus_key, item_id in todo:
-            if budget.wowhead <= 0 or should_stop() or budget.out_of_time():
+            if budget.wowhead <= 0 or wh.paused() or should_stop() or budget.out_of_time():
                 apply_suffixes(conn)
                 return
             budget.wowhead -= 1
@@ -323,35 +382,49 @@ def run_suffixes(
                 log.warning("bonus %s: %s", bonus_key, exc)
                 doc, status, name = None, "failed", None
                 c.wowhead_failed += 1
-                c.suffixes_failed += 1
             else:
                 # A 404 says nothing about the bonus: try again later (maybe another item).
                 name = suffix_from_tooltip(str(doc.get("name") or ""), doc) if doc else None
                 status = "ok" if name else "none" if doc else "failed"
-                if name:
-                    c.suffixes_named += 1
-                elif doc:
-                    c.suffixes_none += 1
-                else:
-                    c.suffixes_failed += 1
             html = doc.get("tooltip") if doc else None
-            conn.execute(
-                "INSERT INTO bonus_suffix (bonus_key, suffix_name, status, source,"
+            # A re-fetch (for the tooltip) keeps what was found earlier when it fails, and
+            # when it shows no suffix where a name is stored (its tooltip is then not the
+            # suffixed one). A key that had failed takes the new try, sample item included.
+            keep = (
+                "bonus_suffix.status <> 'failed' AND (EXCLUDED.status = 'failed'"
+                " OR (EXCLUDED.status = 'none' AND bonus_suffix.status = 'ok'))"
+            )
+            sql = (
+                "INSERT INTO bonus_suffix (bonus_key, suffix_name, status, source,"  # noqa: S608
                 " sample_item_id, fetched_at, tooltip, tooltip_at)"
                 " VALUES (%s, %s, %s, 'wowhead', %s, now(), %s, now())"
                 " ON CONFLICT (bonus_key) DO UPDATE SET"
-                # a failed re-fetch (for the tooltip) keeps what was found earlier
-                " suffix_name = CASE WHEN EXCLUDED.status = 'failed'"
+                f" suffix_name = CASE WHEN {keep}"
                 "   THEN bonus_suffix.suffix_name ELSE EXCLUDED.suffix_name END,"
-                " status = CASE WHEN EXCLUDED.status = 'failed'"
+                f" status = CASE WHEN {keep}"
                 "   THEN bonus_suffix.status ELSE EXCLUDED.status END,"
-                " sample_item_id = CASE WHEN EXCLUDED.status = 'failed'"
+                f" sample_item_id = CASE WHEN {keep}"
                 "   THEN bonus_suffix.sample_item_id ELSE EXCLUDED.sample_item_id END,"
                 " fetched_at = now(),"
-                " tooltip = coalesce(EXCLUDED.tooltip, bonus_suffix.tooltip), tooltip_at = now()"
-                " WHERE bonus_suffix.source <> 'manual'",
-                (bonus_key, name, status, item_id, html if isinstance(html, str) else None),
+                f" tooltip = CASE WHEN {keep} THEN bonus_suffix.tooltip"
+                "   ELSE coalesce(EXCLUDED.tooltip, bonus_suffix.tooltip) END,"
+                # the time of the last try: a key without a tooltip is due a week after it
+                " tooltip_at = now()"
+                " WHERE bonus_suffix.source <> 'manual'"
             )
+            params = (bonus_key, name, status, item_id, html if isinstance(html, str) else None)
+            try:
+                conn.execute(sql, params)
+            except Exception as exc:  # e.g. a NUL in the HTML: a failed try
+                _warn("bonus", bonus_key, exc)
+                status = "failed"
+                conn.execute(sql, (bonus_key, None, status, item_id, None))
+            if status == "ok":
+                c.suffixes_named += 1
+            elif status == "none":
+                c.suffixes_none += 1
+            else:
+                c.suffixes_failed += 1
     apply_suffixes(conn)
 
 
@@ -387,7 +460,7 @@ def run_tooltips(
         if not todo:
             return
         for item_id in todo:
-            if budget.wowhead <= 0 or should_stop() or budget.out_of_time():
+            if budget.wowhead <= 0 or wh.paused() or should_stop() or budget.out_of_time():
                 return
             budget.wowhead -= 1
             c.wowhead_calls += 1
@@ -396,21 +469,27 @@ def run_tooltips(
             except WowheadError as exc:
                 log.warning("tooltip %s: %s", item_id, exc)
                 c.wowhead_failed += 1
-                c.tooltips_failed += 1
                 html, status = None, "failed"
             else:
                 raw = doc.get("tooltip") if doc else None
                 html = raw if isinstance(raw, str) and raw else None
                 status = "ok" if html else "none"
-                if html:
-                    c.tooltips_ok += 1
-                else:
-                    c.tooltips_none += 1
-            conn.execute(
+            sql = (
                 "UPDATE item SET tooltip = coalesce(%s, tooltip), tooltip_status = %s,"
-                " tooltip_at = now() WHERE item_id = %s",
-                (html, status, item_id),
+                " tooltip_at = now() WHERE item_id = %s"
             )
+            try:
+                conn.execute(sql, (html, status, item_id))
+            except Exception as exc:  # e.g. a NUL in the HTML: a failed try
+                _warn("tooltip", item_id, exc)
+                status = "failed"
+                conn.execute(sql, (None, status, item_id))
+            if status == "ok":
+                c.tooltips_ok += 1
+            elif status == "none":
+                c.tooltips_none += 1
+            else:
+                c.tooltips_failed += 1
 
 
 # -- step 4: icons --------------------------------------------------------------------
@@ -426,13 +505,15 @@ def run_icons(
     should_stop: Callable[[], bool],
 ) -> None:
     icons.ensure_placeholder(http, icons_dir)
+    later: list[int] = []  # tried in this run without a result: due again next run
+    failures = 0
     while True:
         rows = conn.execute(
             f"WITH listed AS ({_LISTED})"  # noqa: S608 (constant SQL)
             " SELECT i.item_id, i.source, i.icon FROM item i LEFT JOIN listed l USING (item_id)"
-            " WHERE i.status = 'ok' AND i.icon_status IS NULL"
+            " WHERE i.status = 'ok' AND i.icon_status IS NULL AND NOT (i.item_id = ANY(%s))"
             " ORDER BY coalesce(l.n, 0) DESC, i.item_id LIMIT %s",
-            (BATCH,),
+            (later, BATCH),
         ).fetchall()
         if not rows:
             return
@@ -440,25 +521,32 @@ def run_icons(
             if should_stop() or budget.out_of_time():
                 return
             url = None
-            if source == "blizzard" and icon is None:
-                if budget.blizzard <= 0:
-                    return
-                budget.blizzard -= 1
-                c.blizzard_calls += 1
-                try:
+            try:
+                if source == "blizzard" and icon is None:
+                    if budget.blizzard <= 0:
+                        return
+                    budget.blizzard -= 1
+                    c.blizzard_calls += 1
                     r = bz.get(f"/data/wow/media/item/{item_id}", STATIC)
-                except BlizzardError as exc:
-                    log.warning("media %d: %s", item_id, exc)
-                    return  # try again next run
-                found = parse_blizzard_media(r.json()) if r.status == 200 else None
-                if found:
-                    icon, url = found
-            ok = bool(icon) and icons.download(http, icons_dir, icon, url)
+                    found = parse_blizzard_media(r.json()) if r.status == 200 else None
+                    if found:
+                        icon, url = found
+                state = icons.fetch(http, icons_dir, icon, url) if icon else "missing"
+            except Exception as exc:  # the media call too: the icons behind it go on
+                _warn("icon of item", item_id, exc)
+                later.append(item_id)
+                continue
+            if state == "failed":
+                later.append(item_id)
+                failures += 1
+                if failures >= ICON_FAILURES_PER_RUN:
+                    return
+                continue
             conn.execute(
                 "UPDATE item SET icon = %s, icon_status = %s WHERE item_id = %s",
-                (icon, "ok" if ok else "missing", item_id),
+                (icon, state, item_id),
             )
-            if ok:
+            if state == "ok":
                 c.icons_ok += 1
             else:
                 c.icons_missing += 1

@@ -2,10 +2,12 @@
 "Tooltips"; P08 task 13).
 
 The HTML comes from a third party, so it is rebuilt from an allow list: the tags
-`table tbody tr td th b br span div a`, the attribute `class` only (tokens of letters,
-digits, `-` and `_`), text escaped, comments dropped. Anything else loses its tag but
-keeps its text, except elements whose content is code or embedded media, which are
-dropped whole. Links lose their `href` (they would point at Wowhead).
+`table tbody tr td th b br span div a`, the attribute `class` only and in it only the
+tokens Wowhead's tooltips use (`q`, `q0` to `q9`, `whtt-*`, `money*`, `toycolor`; any
+other token could be one of the app's own utility classes), text escaped, comments
+dropped. Anything else loses its tag but keeps its text, except elements whose content
+is code or embedded media, which are dropped whole. Links lose their `href` (they would
+point at Wowhead).
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ DROP = frozenset(
     {"script", "style", "iframe", "object", "embed", "noscript", "template", "svg", "math",
      "textarea", "select", "head", "title"}
 )  # fmt: skip
-_CLASS_TOKEN = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+_CLASS_TOKEN = re.compile(r"^(?:q\d?|whtt-[a-z0-9-]{1,30}|money[a-z]{1,20}|toycolor)$")
 MAX_LEN = 50_000
 
 

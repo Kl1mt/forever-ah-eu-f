@@ -4,7 +4,9 @@ PostgreSQL 17. Plain SQL migrations in `backend/src/fah/db/migrations/NNNN_name.
 applied in order by `fah migrate`, each in its own transaction, recorded in
 `schema_migrations(version, name, checksum, applied_at)`. A migration is never edited after
 it is merged; changes are new migrations. The runner refuses to continue if an applied
-migration's SHA-256 checksum no longer matches its file.
+migration's SHA-256 checksum no longer matches its file, or if a file that is not applied
+yet is numbered below an applied one (P15: it would run out of order; it needs the next
+free number). One run at a time: an advisory lock is taken before anything else.
 
 Conventions: money `BIGINT` copper; time `timestamptz` (UTC); quantities `INT` (sums
 `BIGINT`); ids `INT` unless noted. Each phase adds its own tables; this file lists them all
@@ -44,6 +46,12 @@ Migration 0008 (P08): `item.tooltip TEXT`, `tooltip_status TEXT` (NULL to fetch,
 `none` for a Wowhead 404, `failed`), `tooltip_at timestamptz`; `bonus_suffix.tooltip TEXT`,
 `tooltip_at timestamptz` (NULL: fetch again). The HTML is stored as Wowhead sent it and
 sanitised when served (spec 01 section 5, "Tooltips").
+Migration 0010 (P09): `item.skill_profession_id INT` and `skill_level SMALLINT`, the
+profession and skill a recipe item needs (Blizzard's `preview_item.requirements.skill`;
+NULL for every other item; partial index `item_recipe_skill` on `skill_profession_id`),
+and the view `recipe_skill(recipe_id, required_skill)`: per recipe the lowest
+`skill_level` of the class-9 items named `<prefix>: <recipe name>` that need the recipe's
+profession (spec 08 section 2b). A recipe taught only by a trainer has no row.
 
 A **sku** is the unit of trade: an item id plus its bonus key (spec 03). Every fact table
 is keyed by `sku_id`.
@@ -156,6 +164,9 @@ backtest_trade(run_id INT, strategy TEXT, sku_id INT, house_id SMALLINT, opened 
                closed timestamptz, qty INT, cost BIGINT, proceeds BIGINT, fees BIGINT)
 ```
 
+- `sold_per_day` and `gold_per_day` of `sku_stats` are `REAL` (0006): rate estimates
+  with 7 significant digits, so `gold_per_day` is exact only up to 16.7 million copper a
+  day (1,677 gold) and rounded above. `sku_latest` holds its rates as `DOUBLE PRECISION`.
 - `seas_buy_how` and `seas_sell_how` are hours of week (0 to 167) when `seas_kind` is
   `weekly` and hours of day (0 to 23) when it is `daily` (spec 06 section 4).
 - As built (migration `0006_analytics`, P07): `sku_stats` has one row per sku listed in
@@ -239,7 +250,8 @@ trade(trade_id BIGSERIAL PK, user_id INT FK app_user ON DELETE CASCADE, ts times
       note TEXT, source TEXT, created_at timestamptz)   -- index (user_id, ts, trade_id)
 wallet_log(user_id INT FK app_user ON DELETE CASCADE, ts timestamptz, copper BIGINT,
            PRIMARY KEY (user_id, ts))          -- P10: each wallet gold entry
-trade_advice(trade_id BIGINT PK FK trade ON DELETE CASCADE, user_id INT, opp_id BIGINT,
+trade_advice(trade_id BIGINT PK FK trade ON DELETE CASCADE,
+             user_id INT FK app_user ON DELETE CASCADE, opp_id BIGINT,
              strategy TEXT, profile TEXT, snapshot_ts timestamptz, qty INT,
              buy_cost BIGINT, sell_price BIGINT, exp_profit BIGINT, cons_profit BIGINT,
              days_to_sell REAL, created_at timestamptz)
@@ -250,8 +262,8 @@ alert_rule(rule_id SERIAL PK, user_id INT NULL FK app_user ON DELETE CASCADE, ki
            -- P11: user_id NULL = built in (four seeded rows, unique per kind)
 alert_state(rule_id INT FK alert_rule ON DELETE CASCADE, subject TEXT, since timestamptz,
             PRIMARY KEY (rule_id, subject))  -- P11: subjects whose condition holds
-alert_event(event_id BIGSERIAL PK, user_id INT NULL FK app_user, rule_id INT NULL
-            FK alert_rule ON DELETE SET NULL, kind TEXT, subject TEXT,
+alert_event(event_id BIGSERIAL PK, user_id INT NULL FK app_user ON DELETE CASCADE,
+            rule_id INT NULL FK alert_rule ON DELETE SET NULL, kind TEXT, subject TEXT,
             fired_at timestamptz, payload JSONB,
             delivered BOOL,        -- NULL in-app only, false waiting for Discord, true sent
             attempts SMALLINT, sent_at timestamptz)
@@ -298,12 +310,19 @@ rows go to user 1 when the admin has professions, else to 0) and `app_user.last_
 - `item`: trigram index on `name` for search (`pg_trgm`, GIN `item_name_trgm`, 0005). It
   serves both `ILIKE '%q%'` and the `%` similarity operator.
 - `sku_latest`: primary key, plus `(house_id, kind)` for the per-stream refresh.
-- `watchlist`: primary key `(sku_id, house_id)`.
+- `watchlist`: primary key `(user_id, sku_id, house_id)` (0011; `(sku_id, house_id)`
+  before users).
 - P06 measured every market endpoint on the VPS-sized synthetic house above without
   further indexes: market table 17 to 97 ms (sort by name with offset 20,000 the
   slowest), item search about 55 ms, sku detail 12 ms, history 5 to 9 ms, book and houses
   under 10 ms.
-- `opportunity`: `(active, buy_house, strategy, score DESC)`.
+- `opportunity`: partial indexes on the active rows, `(buy_house, sell_house)`,
+  `(sku_id)`, `(recipe_id)` where it is not NULL and `(profile)`, and `(generated_at)` on
+  all rows for the 90-day prune (0007, 0009, 0012). There is no index on score: a feed
+  reads the active rows of its houses and sorts them.
+- `alert_event`: `(user_id, fired_at DESC)`, `(event_id)` where `delivered = false`, and
+  the unique `(user_id, kind, subject)` for briefing and digest; none on `rule_id`.
+  `job_run`: `(job, started_at DESC)`. `diagnostic`: `(name, run_at DESC)`.
 
 ## 7. Volume and retention
 
@@ -313,11 +332,12 @@ planning estimate:
 
 | Data | Rate (measured) | Retention (config) |
 |---|---|---|
-| `sku_hour` | 65,600 rows per hour (house 111: 29,461 + 1,427; 114: 26,656 + 1,412; 117: 5,425 + 1,198); 9.8 MB per hour with indexes (7.0 heap + 2.8 index), about 235 MB per day, 7 GB per month, before P04's flow columns are filled | `HOURLY_RETENTION_DAYS=70` (P13; the weekly forecast recompute reads 68 days); week pieces wholly older are dropped after `sku_day` is verified complete, so up to 77 days are held |
+| `sku_hour` | 65,600 rows per hour (house 111: 29,461 + 1,427; 114: 26,656 + 1,412; 117: 5,425 + 1,198); 9.8 MB per hour with indexes (7.0 heap + 2.8 index), about 235 MB per day, 7 GB per month, before P04's flow columns are filled | `HOURLY_RETENTION_DAYS=70` (P13; the weekly forecast recompute reads 68 days); partitions wholly older are dropped, oldest first, once every (house, realm day) they hold has `sku_day` rows (spec 03 section 6), so a week piece makes it up to 77 days held. The December 2026 monthly partition (made before week pieces) goes only when the whole month is older, on 2027-03-12: up to 86 days until then |
 | `sku_day` | about 65,000 rows per day planned; the VPS measured about 100,000 (325,406 rows, 106 MB, after about three realm days, 2026-12-17), about 1 GB per month | forever (P17 decides on thinning old rows: about 13 GB a year) |
 | `book_level` | 180,000 rows, replaced hourly | latest only |
 | normalized raw archive | 2.9 MB per hour, 70 MB per day (VPS: 78) | `RAW_RETENTION_DAYS=14` (P13) |
 | raw JSON (zstd level 6) | 5.6 MB per hour, 134 MB per day | 3 days |
+| `job_run`, `diagnostic`, `alert_event` | not measured on the VPS; the P15 review estimates about 490,000 rows and 350 MB a year together | none yet: kept for ever. Decided by the user on 2026-12-18 (review P15 C-8): 90 days, always keeping the two newest finished runs per job and the newest `diagnostic` per (name, house); the daily maintenance deletes older rows once this is built (P15 session 3) |
 
 P02 asks the user for the VPS disk size (`df -h`) and sets the two retention values so
 that projected use stays under 60% of the disk. A daily job checks free space (spec 10).

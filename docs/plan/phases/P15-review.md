@@ -21,6 +21,8 @@ normalized archive still holds (spec 04 section 7), and that archive is kept
 paragraph said 30 until session 1 corrected it). The collector started on 2026-12-15, so
 the first hours leave the archive in the maintenance run of **2026-12-30**. A repair that
 needs a replay must run by 2026-12-29, or the user raises the retention first.
+(2026-12-18: the user raised it to **30 days**. The first hours now leave the archive
+about 2027-01-14; a replay reaches the whole history until about 2027-01-13.)
 
 **Prerequisites.** P14 merged. Sessions 1 and 2 review the backend only and do not depend on
 the redesign: if P14 takes long, they may run before it is finished (see "Timing").

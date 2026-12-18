@@ -63,7 +63,7 @@ class LifecycleParams:
     # [lo, hi) remaining minutes per time_left code (SHORT, MEDIUM, LONG, VERY_LONG)
     bucket_min: tuple[tuple[int, int], ...] = ((0, 30), (30, 120), (120, 720), (720, 1440))
     durations_min: tuple[int, ...] = (120, 480, 1440)
-    eps_min: int = 10
+    eps_min: int = 10  # expirable only when exp_lo is at least this long before the snapshot
     price_guard_bp: int = 30_000
     item_tol_bp: int = 500
     commodity_tol_bp: int = 0
@@ -253,6 +253,10 @@ def transition(
         pl.col("qty").cast(pl.Int32),
         pl.col("time_left").cast(pl.UInt8),
     )
+    if snap["auction_id"].n_unique() != snap.height:
+        # FACTS.md: ids are unique within a snapshot. A repeated id would double its
+        # state rows at every transition; the normalizer refuses such a snapshot.
+        raise ValueError("an auction id appears more than once in the snapshot")
     diag: dict[str, Any] = {"n_auctions": snap.height}
     if state is None or prev_ts is None:
         rows = _new_rows(snap, t_us, None, params)
@@ -268,7 +272,9 @@ def transition(
         "auction_id",
         "sku_id",
         "unit_price",
-        pl.col("qty").alias("qty_p"),
+        pl.col("sku_id").alias("sku_p"),
+        pl.col("unit_price").alias("price_p"),
+        pl.col("qty").cast(pl.Int64).alias("qty_p"),  # Int64: the per-sku sums must not wrap
         _epoch("first_seen_ts").alias("first_seen_ts"),
         "censored",
         _epoch("exp_lo").alias("exp_lo"),
@@ -290,6 +296,8 @@ def transition(
             hi_us=pl.when("reset").then("b_hi").otherwise("n_hi"),
             filled=pl.max_horizontal(pl.col("qty_p") - pl.col("qty"), 0),
             increased=pl.col("qty") > pl.col("qty_p"),
+            price_changed=pl.col("unit_price").ne_missing(pl.col("price_p")),
+            sku_changed=pl.col("sku_id") != pl.col("sku_p"),
         )
     )
     new = snap.join(p.select("auction_id"), on="auction_id", how="anti")
@@ -310,6 +318,10 @@ def transition(
         n_censored_new=0 if with_flows else new.height,
         qty_increase=int(surv["increased"].sum()),
         bounds_reset=int(surv["reset"].sum()),
+        # FACTS.md: an auction keeps its item and price for life. A survivor that
+        # differs is taken at its new values and counted here.
+        price_changed=int(surv["price_changed"].sum()),
+        sku_changed=int(surv["sku_changed"].sum()),
         no_feasible_duration=int(new_rows["anomaly"].sum()) if with_flows else 0,
     )
     if with_flows and gap_min <= params.d1_gap_min:
@@ -325,6 +337,14 @@ def transition(
         .group_by("sku_id")
         .agg(s_min=pl.col("unit_price").min())
     )
+    # Rule c, second half (commodities): at equal price the most recently posted listing
+    # sells first (FACTS.md, in-game check C4), so a listing cannot have been bought
+    # while one first seen later still has units at its price.
+    s_newest = (
+        surv.filter(pl.col("unit_price").is_not_null())
+        .group_by("sku_id", "unit_price")
+        .agg(s_newest=pl.col("first_seen_ts").max())
+    )
     mkt = market_prices(
         p.filter(pl.col("unit_price").is_not_null()).select(
             "sku_id", "unit_price", pl.col("qty_p").alias("qty")
@@ -336,9 +356,13 @@ def transition(
     gone = (
         p.join(snap.select("auction_id"), on="auction_id", how="anti")
         .join(s_min, on="sku_id", how="left")
+        .join(s_newest, on=["sku_id", "unit_price"], how="left")
         .join(mkt, on="sku_id", how="left")
         .with_columns(
-            expirable=~(pl.col("exp_lo") > t_us + eps_us),
+            # It was posted after the snapshot `exp_lo` is counted from, so it ends
+            # after `exp_lo`: gone at a snapshot taken at `exp_lo` it cannot have run
+            # out. EPS absorbs the jitter of snapshot times on the side of "not expired".
+            expirable=pl.col("exp_lo") <= t_us - eps_us,
             plausible=(
                 pl.col("unit_price").is_not_null()
                 & pl.col("mkt_price").is_not_null()
@@ -346,6 +370,11 @@ def transition(
                 & (
                     pl.col("s_min").is_null()
                     | (pl.col("unit_price") * _BP <= pl.col("s_min") * (_BP + tol_bp))
+                )
+                & (
+                    pl.lit(not commodity)
+                    | pl.col("s_newest").is_null()
+                    | (pl.col("s_newest") <= pl.col("first_seen_ts"))
                 )
             ).fill_null(False),
         )
@@ -365,16 +394,16 @@ def transition(
 
     gone_flows = gone.group_by("sku_id").agg(
         likely_qty=qty_if("sold_likely").sum(),
-        likely_value=(qty_if("sold_likely").cast(pl.Int64) * pl.col("unit_price")).sum(),
+        likely_value=(qty_if("sold_likely") * pl.col("unit_price")).sum(),
         ambiguous_qty=qty_if("ambiguous").sum(),
         cancelled_qty=qty_if("cancelled").sum(),
         expired_qty=qty_if("expired").sum(),
     )
     fill_flows = surv.group_by("sku_id").agg(
         sold_certain_qty=pl.col("filled").sum(),
-        certain_value=(pl.col("filled").cast(pl.Int64) * pl.col("unit_price")).sum(),
+        certain_value=(pl.col("filled") * pl.col("unit_price")).sum(),
     )
-    new_flows = new.group_by("sku_id").agg(new_qty=pl.col("qty").sum())
+    new_flows = new.group_by("sku_id").agg(new_qty=pl.col("qty").cast(pl.Int64).sum())
     skus = pl.concat([p.select("sku_id"), snap.select("sku_id")]).unique()
     flows = (
         skus.join(gone_flows, on="sku_id", how="left")
@@ -404,6 +433,18 @@ def transition(
     )
     fills = surv.filter(pl.col("filled") > 0).join(untouched_min, on="sku_id", how="left")
     d2_violations = int((fills["u_min"] < fills["unit_price"]).fill_null(False).sum())
+    # The same for C4: fills that had another survivor at their price, and those where a
+    # more recently posted one kept its full quantity.
+    same_price = surv.group_by("sku_id", "unit_price").agg(
+        n_same=pl.len(),
+        newest_untouched=pl.col("first_seen_ts").filter(pl.col("filled") == 0).max(),
+    )
+    same_fills = fills.join(same_price, on=["sku_id", "unit_price"], how="left").filter(
+        pl.col("n_same") > 1
+    )
+    newest_violations = (same_fills["newest_untouched"] > same_fills["first_seen_ts"]).fill_null(
+        False
+    )
     expired_life = gone.filter((pl.col("cls") == "expired") & ~pl.col("censored")).select(
         hours=(pl.lit(prev_us) - pl.col("first_seen_ts")) // (60 * _US_PER_MIN)
     )
@@ -416,6 +457,8 @@ def transition(
         partial_fills=fills.height,
         partial_fill_qty=int(fills["filled"].sum()),
         d2_violations=d2_violations,
+        same_price_fills=same_fills.height if commodity else 0,
+        newest_first_violations=int(newest_violations.sum()) if commodity else 0,
         expired_lifetime_hours=_hist(expired_life["hours"]),
     )
     return Transition(state_out, flows, diag)

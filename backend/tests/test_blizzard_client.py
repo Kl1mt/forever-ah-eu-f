@@ -45,10 +45,13 @@ class Server:
         self.api_responses: list[httpx.Response | Exception] = []
         self.requests: list[httpx.Request] = []
         self.expires_in = 86399
+        self.token_status: int | None = None  # set: the token endpoint answers this
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if request.url.host == "oauth.battle.net":
+            if self.token_status is not None:
+                return httpx.Response(self.token_status)
             self.token_count += 1
             return httpx.Response(
                 200,
@@ -132,6 +135,25 @@ def test_token_refreshed_when_under_ten_minutes_left(
     client.get("/x", "static-forever")
     assert server.token_count == 2
     assert server.api_requests()[-1].headers["Authorization"] == "Bearer tok2"
+
+
+def test_failed_refresh_inside_the_margin_keeps_the_valid_token(
+    client: BlizzardClient, server: Server, ft: FakeTime
+) -> None:
+    """P15 A-11: the token endpoint is down while the cached token has minutes left.
+    The request failed although its token was still good."""
+    server.expires_in = 3600
+    server.api_responses = [ok(), ok()]
+    client.get("/x", "static-forever")
+    ft.now += 3600 - 300  # 300 s left: inside the refresh margin, not expired
+    server.token_status = 503
+    assert client.get("/x", "static-forever").status == 200
+    assert server.api_requests()[-1].headers["Authorization"] == "Bearer tok1"
+    ft.now += 300  # expired: now the failed refresh is the request's failure
+    with pytest.raises(BlizzardError) as exc:
+        client.get("/x", "static-forever")
+    assert exc.value.status == 503
+    assert len(server.api_requests()) == 2
 
 
 def test_token_refreshed_on_401(client: BlizzardClient, server: Server) -> None:
@@ -287,3 +309,26 @@ def test_parse_retry_after() -> None:
     assert parse_retry_after(LAST_MODIFIED, now) == 12.0
     assert parse_retry_after(None) is None
     assert parse_retry_after("soon") is None
+
+
+def test_undecodable_body_is_a_blizzard_error(client: BlizzardClient, server: Server) -> None:
+    """P15 A-8: a damaged gzip stream raised `httpx.DecodingError`, which callers that
+    catch `BlizzardError` (the metadata job) did not see."""
+    server.api_responses = [
+        httpx.Response(
+            200, stream=httpx.ByteStream(b"not gzip"), headers={"Content-Encoding": "gzip"}
+        )
+    ]
+    with pytest.raises(BlizzardError, match="DecodingError"):
+        client.get("/data/wow/item/1", "static-forever")
+    assert len(server.api_requests()) == 1  # not retried: the caller's next run fetches again
+
+
+def test_body_that_is_not_json_is_a_blizzard_error(client: BlizzardClient, server: Server) -> None:
+    """P15 A-8: so did `orjson.JSONDecodeError` from a 200 with an HTML or empty body."""
+    server.api_responses = [httpx.Response(200, content=b"<html>busy</html>"), httpx.Response(200)]
+    with pytest.raises(BlizzardError, match="not JSON") as exc:
+        client.get_json("/data/wow/item/1", "static-forever")
+    assert "busy" not in str(exc.value)  # the message has the size, not the body
+    with pytest.raises(BlizzardError, match="not JSON"):
+        client.get("/data/wow/item/1", "static-forever").json()

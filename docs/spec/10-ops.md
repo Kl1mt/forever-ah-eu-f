@@ -31,7 +31,12 @@ PR description ends with those commands.
 - The worker is one process with one loop: poll every 3 minutes, and every 20 s
   around the expected hourly snapshot (spec 01 section 2); run the pipeline for
   each new snapshot one at a time; run hourly jobs after the pipeline; run daily jobs at
-  05:00 realm time. No job overlaps another. Each run is logged to `job_run`.
+  05:00 realm time. No job overlaps another. Each run is logged to `job_run`. A step
+  that fails is recorded there with its error and the cycle goes on with the next step
+  (P15: also the rollup and the daily maintenance; a heartbeat file that cannot be
+  written is logged and does not stop the loop). The daily maintenance is tried once
+  per 05:00 slot by a running worker, also when it fails; a restarted worker tries a
+  failed slot again.
 - Swap: the bootstrap script adds a 2 GB swap file if the VPS has none.
 
 ## 2. First install (`deploy/bootstrap.sh`, written in P02)
@@ -121,10 +126,11 @@ The move, in this order (commands in `deploy/README.md`):
 
 ## 4. Backups
 
-Daily job: `pg_dump` in custom format of everything except `book_level` and the oldest
-`sku_hour` partitions already rolled up, to `data/backups/`, keep 7 daily and 4 weekly.
-`sku_day`, user data (trades, settings, watchlist, alerts) and metadata are always in the
-dump. A restore script and a tested restore (into a scratch database) are part of P13.
+Daily job: `pg_dump` in custom format of everything except the rows of `book_level`,
+`sku_hour` and `sku_day`, to `data/backups/db/`, keep 7 daily and 4 weekly; `sku_hour`
+and `sku_day` are written beside it as one file per day. User data (trades, settings,
+watchlist, alerts) and metadata are always in the dump. A restore script and a tested
+restore (into a scratch database) are part of P13.
 Off-site copies are the user's choice; P13 documents `rclone` and `scp` variants.
 
 As built in P13 (`fah.db.backup`; job `backup` in the worker right after the daily
@@ -136,7 +142,11 @@ maintenance; retried an hour after a failure, never every cycle):
   of each of the 4 ISO weeks before them. Count-based, so a pause in backups never
   deletes the old ones.
 - `data/backups/db/fah-<UTC stamp>.json`: row counts of the key tables, taken in the
-  same exported snapshot (`pg_export_snapshot`) as the dump and the day files.
+  same exported snapshot (`pg_export_snapshot`) as the dump and the day files. The dump
+  is written as `.dump.tmp` and gets its name last, after the day files and this file
+  (P15): a run that fails on the way removes both, so `latest` always has its counts.
+  A run that was killed cannot do that: each run first removes the `.tmp` files older
+  than a day from the three backup folders.
 - `data/backups/hourly/sku_hour-<UTC day>.csv.zst`: `sku_hour` per UTC day (CSV with a
   header, zstd 6), so an off-site pull copies about one new file a day. A finished day
   is written once and again while it is among the last 3 days (`fah backup
@@ -151,12 +161,27 @@ maintenance; retried an hour after a failure, never every cycle):
 - The book is not backed up (the next snapshot rebuilds it), nor `data/state` (lost
   state costs one transition its flows), `data/icons` and the residual cache (refetched
   and recomputed). The raw archive is optional off-site (about 70 MB a day).
-- `fah restore DUMP|latest --into NAME [--replace] [--migrate] [--drop-after]` creates
-  the database, `pg_restore`s the dump, loads every hourly and daily file and compares the counts
+- `fah restore DUMP|latest --into NAME [--replace] [--migrate] [--drop-after]` first
+  reads the whole dump (`pg_restore --file=/dev/null`; P15: a dump that is missing or cut
+  short is refused before `--replace` drops anything; `--list` would read only the table
+  of contents), then creates
+  the database, `pg_restore`s the dump, loads every daily file and the hourly files from
+  the first day of the dump's oldest `sku_hour` partition on, and compares the counts
   with the side file (`restore OK` or `restore check FAILED`); `--migrate` then applies
-  this code's pending migrations to the copy (the upgrade test).
+  this code's pending migrations to the copy (the upgrade test). Older hourly files are
+  skipped (P15): they outlive their partition by up to 8 days, and loading them would
+  make the dropped partitions again and fail the count. Nothing after the dump's last
+  snapshot (`max(snapshot.ts)`) is loaded either (P15): the day files are those of the
+  newest backup, so for an older dump the files of later days are left out, `sku_hour`
+  rows after that snapshot are deleted and, when anything was left out or deleted, the
+  last two realm days of `sku_day` are rolled up again from the restored hours. For the
+  newest dump nothing is left out and nothing is rolled up. A dump without snapshots
+  gets no day file. A day file that cannot be read ends the restore with an error that
+  names it (the database then holds the dump and the files loaded before it).
   `deploy/restore.sh test` does that into `fah_restore` and drops it;
-  `deploy/restore.sh live DUMP` stops `worker` and `api`, replaces `fah`, starts them.
+  `deploy/restore.sh live DUMP` stops `worker` and `api`, replaces `fah`, and starts them
+  again whatever the result (P15); it exits non-zero and prints `restore FAILED` when
+  the restore or its count check failed.
   After a live restore the worker processes the snapshots still in the raw archive.
 - The backend image carries `postgresql-client-17` (Debian 13), the server's major.
 - Off-site (the user's choice, 2026-12-17): the user's own computer pulls
@@ -169,9 +194,9 @@ maintenance; retried an hour after a failure, never every cycle):
 - Built-in alerts (spec 09): `collector_stale`, `disk`, `schema_drift`, plus `job_failed`
   when an hourly or daily job fails twice in a row. The `api` service evaluates them on a
   five-minute timer, independent of the worker, so a dead worker cannot silence them.
-- The daily maintenance job creates next month's `sku_hour` partition, applies retention
-  (spec 02 section 7), prunes the raw archive, vacuums, records table sizes and disk use
-  in `diagnostic`.
+- The daily maintenance job creates the `sku_hour` partitions (week pieces) of the coming
+  eight days, applies retention (spec 02 section 7), prunes the raw archive, vacuums,
+  records table sizes and disk use in `diagnostic`.
 - If the Discord webhook is not configured, alerts appear only in the app; the System
   page shows a banner for any active built-in alert.
 - As built (P11): `fah.alerts.timer` runs as an asyncio task started by the api's

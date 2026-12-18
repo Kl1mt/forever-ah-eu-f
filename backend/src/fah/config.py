@@ -64,6 +64,20 @@ def parse_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def database_url_problem(url: str) -> str | None:
+    """Why libpq cannot parse `url`, or None when it can. Only the fixed text before
+    the first quote of libpq's message is returned: the quoted part is the piece of
+    the URL it could not read, often the password, and must not reach a log."""
+    from psycopg import ProgrammingError, conninfo
+
+    try:
+        conninfo.conninfo_to_dict(url)
+    except ProgrammingError as exc:
+        reason = str(exc).split('"', 1)[0].strip(" :\n").removesuffix(" in")
+        return reason or "not a connection string"
+    return None
+
+
 def _int(env: dict[str, str], key: str, default: int, minimum: int = 0) -> int:
     raw = env.get(key, "")
     if raw == "":
@@ -82,9 +96,12 @@ def _int_list(env: dict[str, str], key: str, default: tuple[int, ...]) -> tuple[
     if raw.strip() == "":
         return default
     try:
-        return tuple(int(part) for part in raw.split(",") if part.strip())
+        values = tuple(int(part) for part in raw.split(",") if part.strip())
     except ValueError as exc:
         raise ConfigError(f"{key} must be a comma-separated list of integers") from exc
+    if not values or min(values) < 1 or len(set(values)) != len(values):
+        raise ConfigError(f"{key} must name at least one id, each positive and once, got {raw!r}")
+    return values
 
 
 def _bool(env: dict[str, str], key: str, default: bool) -> bool:
@@ -126,6 +143,12 @@ class Settings:
     def require_database(self) -> None:
         if not self.database_url:
             raise ConfigError("DATABASE_URL must be set")
+        problem = database_url_problem(self.database_url.get())
+        if problem is not None:
+            raise ConfigError(
+                f"DATABASE_URL cannot be parsed: {problem}. The value is not shown;"
+                " percent-encode special characters in its password (% as %25, a space as %20)"
+            )
 
     def require_api(self) -> None:
         # APP_PASSWORD_HASH is optional since P09B: it only bootstraps the admin account.

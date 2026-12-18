@@ -100,7 +100,8 @@ Example: book 100x2, 105x3, 110x5. `buy_cost(4)` = 2x100 + 2x105 = 410, highest 
 7. Later phases hook in here: refresh statistics, opportunities, alerts.
 
 A snapshot is processed exactly once per `pipeline_version`. If step 5 fails, nothing is
-recorded and the next poll retries with the same body from the raw archive.
+recorded and the next poll retries from the archive: the normalized file when it exists,
+else the raw body (spec 01 section 3).
 
 ## 6. Daily rollup (`sku_day`)
 
@@ -124,4 +125,6 @@ oldest remaining `sku_hour` partition once retention has dropped one: those are
 incomplete in `sku_hour` and are only filled when they have no rows. Hourly retention
 drops a partition only when every (house, realm day) it holds has `sku_day` rows, and
 oldest first only: a partition that may not be dropped keeps every newer one too (P15;
-otherwise a hole would open behind it that the rule above does not protect).
+otherwise a hole would open behind it that the rule above does not protect). The drop
+waits at most 10 s for its lock on `sku_hour` (P15); without it the partition stays for
+the next daily run, like a refused one.

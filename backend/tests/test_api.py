@@ -20,6 +20,7 @@ from fah.api.common import ApiError, Page, to_json
 from fah.config import Secret, Settings
 from fah.db import users
 from fah.db.migrate import migrate
+from fah.pipeline.run import PIPELINE_VERSION
 
 PASSWORD = "correct horse battery staple"
 HASH = auth.hash_password(PASSWORD)
@@ -655,7 +656,7 @@ def test_jobs_and_system(api: TestClient, db: psycopg.Connection) -> None:
     assert body["items"][1]["duration_s"] == 60.0
 
     body = api.get("/api/system").json()
-    assert body["pipeline_version"] == 2
+    assert body["pipeline_version"] == PIPELINE_VERSION  # the seeded snapshots are at 2
     assert {"table", "bytes", "rows_estimate"} <= set(body["tables"][0])
     assert "sku_hour" in {t["table"] for t in body["tables"]}
     jobs = {j["job"]: j for j in body["jobs"]}

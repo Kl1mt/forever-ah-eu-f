@@ -18,8 +18,11 @@ The daily `backup` job writes into `data/backups/`:
   deleted (`sku_day` is kept forever). Out of the dump so that the dump stays small:
   `sku_day` grows by about 100,000 rows a day.
 
-Restore (`restore`): create the target database, `pg_restore` the dump, load every
-hourly and daily file, compare the row counts with the dump's side file.
+Restore (`restore`): create the target database, `pg_restore` the dump, load the daily
+files and the hourly files from the oldest `sku_hour` partition of the dump on (older
+hourly files hold rows that retention had already dropped), compare the row counts with
+the dump's side file. A dump that is not the newest gets nothing after its last snapshot:
+later files are left out, later hours deleted and its last two realm days rolled up again.
 """
 
 from __future__ import annotations
@@ -325,6 +328,16 @@ def _write_days(
     return written
 
 
+def _sweep_tmp(folders: tuple[Path, ...]) -> None:
+    """Remove the `.tmp` files of a run that was killed. A day old: no run still
+    writes them. A dump's `.tmp` has its own stamp, so no later run replaces it."""
+    cutoff = (datetime.now(UTC) - timedelta(days=1)).timestamp()
+    for folder in folders:
+        for path in folder.glob("*.tmp"):
+            if path.stat().st_mtime < cutoff:
+                path.unlink(missing_ok=True)
+
+
 def run_backup(
     conn: psycopg.Connection,
     settings: Settings,
@@ -341,47 +354,52 @@ def run_backup(
     pg_dump = _tool("pg_dump")
     url = settings.database_url.get()
     with job(conn, "backup") as jr:
+        _sweep_tmp((db_dir, hourly_dir, daily_dir))
         name = stamp_name(now)
         dump = db_dir / f"{name}.dump"
         tmp = db_dir / f"{name}.dump.tmp"
-        # One snapshot for the dump, the counts and the day files.
-        with psycopg.connect(url, autocommit=True) as snap:
-            snap.execute("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            snap_id = str(snap.execute("SELECT pg_export_snapshot()").fetchone()[0])  # type: ignore[index]
-            args = [pg_dump, "--format=custom", "--compress=zstd:3", f"--snapshot={snap_id}"]
-            args += [f"--exclude-table-data={t}" for t in EXCLUDE_DATA]
-            try:
+        side_path = db_dir / f"{name}.json"
+        try:
+            # One snapshot for the dump, the counts and the day files.
+            with psycopg.connect(url, autocommit=True) as snap:
+                snap.execute("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                snap_id = str(snap.execute("SELECT pg_export_snapshot()").fetchone()[0])  # type: ignore[index]
+                args = [pg_dump, "--format=custom", "--compress=zstd:3", f"--snapshot={snap_id}"]
+                args += [f"--exclude-table-data={t}" for t in EXCLUDE_DATA]
                 _run([*args, f"--file={tmp}"], pg_env(url))
-            except BaseException:
-                tmp.unlink(missing_ok=True)
-                raise
+                counts = row_counts(snap)
+                hour_days, oldest = _hourly_days(snap)
+                plan = hourly_plan(
+                    hour_days,
+                    [p.name for p in hourly_dir.iterdir()],
+                    now.astimezone(UTC).date(),
+                    settings.hourly_retention_days,
+                    rewrite_from=rewrite_from,
+                    oldest_partition=oldest,
+                )
+                realm_today = snap.execute(
+                    "SELECT (%s::timestamptz AT TIME ZONE %s)::date", (now, REALM_TZ)
+                ).fetchone()[0]  # type: ignore[index]
+                day_plan_ = day_plan(
+                    "sku_day",
+                    _realm_days(snap),
+                    [p.name for p in daily_dir.iterdir()],
+                    realm_today,
+                    None,
+                    rewrite_from=rewrite_from,
+                )
+                written = _write_days(snap, "sku_hour", hourly_dir, plan)
+                written_daily = _write_days(snap, "sku_day", daily_dir, day_plan_)
+                snap.execute("COMMIT")
+            side = {"created_at": now.isoformat(), "counts": counts, "excluded_data": EXCLUDE_DATA}
+            side_path.write_bytes(orjson.dumps(side, option=orjson.OPT_INDENT_2))
+            # The dump gets its name last: a dump in place has its day files and its
+            # counts, so `latest` is never a backup that failed half way (P15).
             tmp.replace(dump)
-            counts = row_counts(snap)
-            hour_days, oldest = _hourly_days(snap)
-            plan = hourly_plan(
-                hour_days,
-                [p.name for p in hourly_dir.iterdir()],
-                now.astimezone(UTC).date(),
-                settings.hourly_retention_days,
-                rewrite_from=rewrite_from,
-                oldest_partition=oldest,
-            )
-            realm_today = snap.execute(
-                "SELECT (%s::timestamptz AT TIME ZONE %s)::date", (now, REALM_TZ)
-            ).fetchone()[0]  # type: ignore[index]
-            day_plan_ = day_plan(
-                "sku_day",
-                _realm_days(snap),
-                [p.name for p in daily_dir.iterdir()],
-                realm_today,
-                None,
-                rewrite_from=rewrite_from,
-            )
-            written = _write_days(snap, "sku_hour", hourly_dir, plan)
-            written_daily = _write_days(snap, "sku_day", daily_dir, day_plan_)
-            snap.execute("COMMIT")
-        side = {"created_at": now.isoformat(), "counts": counts, "excluded_data": EXCLUDE_DATA}
-        (db_dir / f"{name}.json").write_bytes(orjson.dumps(side, option=orjson.OPT_INDENT_2))
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            side_path.unlink(missing_ok=True)
+            raise
         for f in plan.delete:
             (hourly_dir / f).unlink(missing_ok=True)
         for f in day_plan_.delete:
@@ -430,13 +448,18 @@ def day_files(folder: Path, table: str = "sku_hour") -> list[Path]:
     return [best[d] for d in sorted(best)]
 
 
+def _file_day(path: Path) -> date:
+    """The day in a day file's name."""
+    return date.fromisoformat(_FILE_RE.match(path.name).group(2))  # type: ignore[union-attr]
+
+
 def _load_day(conn: psycopg.Connection, table: str, path: Path) -> int:
     with open(path, "rb") as fh:
         reader = io.BufferedReader(zstandard.ZstdDecompressor().stream_reader(fh))
         header = reader.readline().decode().strip()
         if not header:
             return 0
-        day = date.fromisoformat(_FILE_RE.match(path.name).group(2))  # type: ignore[union-attr]
+        day = _file_day(path)
         if table == "sku_hour":
             conn.execute(
                 "SELECT ensure_sku_hour_partition(%s)", (datetime.combine(day, time(12), UTC),)
@@ -464,22 +487,29 @@ def restore(
     """Restore `dump` and the hourly files into database `into` and compare the row
     counts with the dump's side file. `replace` drops an existing `into` first;
     `apply_migrations` then applies this code's pending migrations to it."""
+    from fah.analytics.rollup import partition_bounds, realm_day, rollup_range
+
     if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", into):
         raise BackupError(f"bad database name {into!r}")
     url = settings.database_url.get()
     admin_url = conninfo.make_conninfo(url, dbname="postgres")
     target_url = conninfo.make_conninfo(url, dbname=into)
+    pg_restore = _tool("pg_restore")
     with psycopg.connect(admin_url, autocommit=True) as admin:
         exists = admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (into,)).fetchone()
         if exists and not replace:
             raise BackupError(f"database {into} exists (use --replace to drop it first)")
+        # Before anything is dropped the dump is read to its end, as a script written
+        # nowhere. `--list` would read the table of contents only: a dump cut short
+        # in its data passes that and fails after the target is gone (P15).
+        _run([pg_restore, f"--file={os.devnull}", str(dump)], pg_env(target_url))
         if exists:
             admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(into)))
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(into)))
     started = datetime.now(UTC)
     _run(
         [
-            _tool("pg_restore"),
+            pg_restore,
             "--no-owner",
             "--no-privileges",
             "--exit-on-error",
@@ -490,12 +520,42 @@ def restore(
         pg_env(target_url),
     )
     loaded: dict[str, dict[str, int]] = {"sku_hour": {}, "sku_day": {}}
+    skipped: list[str] = []
+    newer: list[str] = []
+    cut = 0
     base = backups_dir if backups_dir is not None else backup_root(settings)
     with psycopg.connect(target_url, autocommit=True) as conn:
+        # Hourly files outlive their partition by up to `HOURLY_FILES_EXTRA_DAYS`: the
+        # ones of days before the dump's oldest partition hold rows that retention had
+        # dropped. Loading them would make the dropped pieces again and fail the count.
+        bounds = partition_bounds(conn)
+        oldest = bounds[0][1].astimezone(UTC).date() if bounds else None
+        # The day files are those of the newest backup. Nothing after the dump's last
+        # snapshot is loaded: an older dump would get market rows its `snapshot` table
+        # does not know, under snapshot ids its sequence hands out again.
+        last: datetime | None = conn.execute("SELECT max(ts) FROM snapshot").fetchone()[0]  # type: ignore[index]
+        last_day = {
+            "sku_hour": None if last is None else last.astimezone(UTC).date(),
+            "sku_day": None if last is None else realm_day(last),
+        }
         for table, sub in DAY_TABLES:
             folder = base / sub
             for path in day_files(folder, table) if folder.is_dir() else []:
-                loaded[table][path.name] = _load_day(conn, table, path)
+                day, until = _file_day(path), last_day[table]
+                if table == "sku_hour" and oldest is not None and day < oldest:
+                    skipped.append(path.name)
+                elif until is None or day > until:
+                    newer.append(path.name)
+                else:
+                    try:
+                        loaded[table][path.name] = _load_day(conn, table, path)
+                    except (zstandard.ZstdError, psycopg.Error, OSError, ValueError) as exc:
+                        raise BackupError(f"day file {path.name} cannot be loaded: {exc}") from exc
+        if last is not None:
+            cut = conn.execute("DELETE FROM sku_hour WHERE ts > %s", (last,)).rowcount
+            if newer or cut:
+                # The last two realm days came from files that hold later hours too.
+                rollup_range(conn, realm_day(last) - timedelta(days=1), realm_day(last))
         conn.execute("ANALYZE")
         counts = row_counts(conn)
         # The upgrade test (P13 task 7): this code's migrations on a copy of production.
@@ -514,6 +574,9 @@ def restore(
         "seconds": round((datetime.now(UTC) - started).total_seconds(), 1),
         "hourly_files": len(loaded["sku_hour"]),
         "hourly_rows": sum(loaded["sku_hour"].values()),
+        "hourly_skipped": len(skipped),
+        "after_dump_files": len(newer),
+        "after_dump_rows": cut,
         "daily_files": len(loaded["sku_day"]),
         "daily_rows": sum(loaded["sku_day"].values()),
         "counts": check,

@@ -42,7 +42,9 @@ Returned when the auction sells, lost when it expires.
 The game does not report sales. The tool compares hourly snapshots: a listing that
 disappears before it could have expired, was not priced over {{price_guard}} times the
 market price, and had no cheaper identical listing left behind counts as a likely sale.
-Numbers built on this are marked "est.". Sales bought within the hour are missed, and a
+For stackable goods one more thing must hold: no listing at the same price that was
+posted later is still there untouched, because the game sells the newest of equal
+listings first. Numbers built on this are marked "est.". Sales bought within the hour are missed, and a
 cheapest listing that was cancelled counts as a sale. Sales per day need
 {{tier_min_hours}} hours of observation.
 

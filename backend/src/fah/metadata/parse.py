@@ -9,8 +9,11 @@
 from __future__ import annotations
 
 import html
+import logging
 import re
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 # Blizzard quality types to Wowhead's numbers (spec 01 section 5).
 QUALITY = {
@@ -112,6 +115,9 @@ def parse_blizzard_media(data: dict[str, Any]) -> tuple[str, str] | None:
 
 
 _SELL = re.compile(r'<div class="whtt-sellprice">(.*?)</div>', re.S)
+# Where the tooltip of another item starts inside this one: that item's name as a link
+# in a quality span (fixture 6271: the vest a pattern teaches, after the pattern's part).
+_EMBEDDED_ITEM = re.compile(r'<span class="q\d"><a href="[^"]*/item=\d')
 _COIN = re.compile(r'<span class="money(gold|silver|copper)">\s*([\d,]+)\s*</span>')
 _STACK = re.compile(r"Max Stack:\s*(\d+)")
 _COIN_VALUE = {"gold": 10_000, "silver": 100, "copper": 1}
@@ -119,15 +125,23 @@ _BOLD_NAME = re.compile(r"<!--nstart--><b[^>]*>(.*?)</b>", re.S)
 
 
 def wowhead_sell_price(tooltip: str) -> int | None:
-    """Copper from the first `whtt-sellprice` div; None when there is none.
-    The first div is the item's own: a recipe tooltip carries the crafted item's
-    tooltip, and its sell price, after it."""
-    m = _SELL.search(tooltip)
+    """Copper from the item's own `whtt-sellprice` div; None when it has none.
+    A recipe's tooltip carries the crafted item's tooltip, and its sell price, after
+    the recipe's own part: a div after the embedded item's name is not read, so a
+    recipe without a sell price does not get the crafted item's.
+
+    Also None (unknown) when the div is not understood in full: no coin, a coin twice,
+    or any other tag left beside the coins. A part of a price would be a wrong price,
+    and the rest of the item is still good."""
+    embedded = _EMBEDDED_ITEM.search(tooltip)
+    m = _SELL.search(tooltip, 0, embedded.start() if embedded else len(tooltip))
     if m is None:
         return None
     coins = _COIN.findall(m.group(1))
-    if not coins:
-        raise MetadataParseError("sell price div without coins")
+    units = {unit for unit, _ in coins}
+    if not coins or len(units) != len(coins) or "<" in _COIN.sub("", m.group(1)):
+        log.warning("sell price block not understood: %r", m.group(1)[:200])
+        return None
     return sum(int(n.replace(",", "")) * _COIN_VALUE[unit] for unit, n in coins)
 
 
