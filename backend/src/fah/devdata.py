@@ -36,6 +36,9 @@ _ITEM_COLS = (
     " required_level, inventory_type, vendor_sell, vendor_list_price, purchase_quantity,"
     " max_stack, is_stackable, icon, icon_status, source, retry_at"
 )
+# Not `tooltip`, `tooltip_at`: the export is public and the HTML is Wowhead's (P15). A
+# loaded row has `tooltip_at` NULL, so a worker with network access fetches it again.
+_SUFFIX_COLS = "bonus_key, suffix_name, status, source, sample_item_id, fetched_at"
 _SNAPSHOT_COLS = (
     "snapshot_id, house_id, kind, ts, prev_ts, fetched_at, n_rows, bytes, norm_path,"
     " processed_at, pipeline_version, flows_done, lifecycle::text AS lifecycle"
@@ -100,7 +103,7 @@ def export_dev(
                 conn,
                 "SELECT * FROM sku WHERE sku_id IN (SELECT sku_id FROM tmp_sel) ORDER BY sku_id",
             ),
-            "bonus_suffix": _frame(conn, "SELECT * FROM bonus_suffix ORDER BY 1"),
+            "bonus_suffix": _frame(conn, f"SELECT {_SUFFIX_COLS} FROM bonus_suffix ORDER BY 1"),  # noqa: S608
             "vendor_item": _frame(conn, "SELECT * FROM vendor_item ORDER BY 1"),
             "snapshot": _frame(
                 conn,

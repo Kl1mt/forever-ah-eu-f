@@ -12,8 +12,10 @@ Facts and their certainty are in `docs/plan/FACTS.md`. This spec says how the co
   secret.
 - Requests: `GET https://{region}.api.blizzard.com{path}?namespace={ns}-{region}` with
   header `Authorization: Bearer <token>`. Do not send a `locale` parameter: the response
-  then carries every locale and the code picks one (`en_US`, falling back to `en_GB`,
-  then any).
+  then carries every locale and the code picks one (`en_GB`, the EU region's English,
+  falling back to `en_US`; a document with neither has no name and is treated as one the
+  parser rejects, section 5. P15: this line said `en_US` first "then any"; the code has
+  read `en_GB` first since P02 and every stored name comes from it).
 - One shared `httpx.Client` with HTTP/2 off, gzip on, timeouts 10 s connect and 120 s read.
 - Retries: on connection errors, timeouts, 429, 500, 502, 503 and 504, up to 4 tries
   with waits of 2, 5 and 15 s between them; a `Retry-After` header replaces the wait, up
