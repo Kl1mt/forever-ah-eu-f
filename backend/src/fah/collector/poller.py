@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
+import orjson
 import psycopg
 from psycopg.types.json import Jsonb
 
@@ -93,6 +94,32 @@ def _process_logged(
     return result
 
 
+def _recover(
+    conn: psycopg.Connection, root: Path, house: int, kind: Kind, out: PollOutcome
+) -> str | None:
+    """Process the stream's archived backlog: a crash between archive and commit left
+    files the database does not have. Returns None when the backlog is done, else why
+    it is not (the error of a failed recovery)."""
+    try:
+        for res in run.recover(conn, root, house, kind):
+            out.results.append(res)
+            log.info("recovered %s/%s %s: %s", house, kind, res.ts, res.status)
+    except Exception as exc:
+        log.exception("recovery of %s/%s failed", house, kind)
+        return f"recovery failed: {type(exc).__name__}: {exc}"[:500]
+    return None
+
+
+def _archive_only(root: Path, house: int, kind: Kind, ts: datetime, body: bytes) -> None:
+    """Keep a new body for the next poll's recovery without processing it. As in
+    `run.ingest`, a body that is not JSON is not archived, so it is fetched again."""
+    try:
+        orjson.loads(body)
+    except orjson.JSONDecodeError as exc:
+        raise run.UnreadableBodyError(f"body is not valid JSON ({len(body)} bytes): {exc}") from exc
+    archive.write_raw_json(root, house, kind, ts, body)
+
+
 def poll_stream(
     conn: psycopg.Connection,
     client: Client,
@@ -103,29 +130,56 @@ def poll_stream(
     kind: Kind,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> PollOutcome:
+    """The archived backlog first, then the fetch. A backlog that cannot be processed
+    does not stop the fetch (Blizzard serves a snapshot for an hour only), but the new
+    body is then only archived: snapshots are processed in time order, and recovery
+    never goes back to one older than the newest processed."""
     out = PollOutcome(house=house, kind=kind, status="not_modified")
+    backlog = _recover(conn, root, house, kind, out)
+    _fetch(
+        conn, client, root, out,
+        ruleset_id=ruleset_id, house=house, kind=kind, now=now, archive_only=backlog is not None,
+    )  # fmt: skip
+    if backlog is not None:
+        out.error = backlog if out.error is None else f"{backlog}; then {out.error}"
+        out.status = "error"
+    return out
+
+
+def _fetch(
+    conn: psycopg.Connection,
+    client: Client,
+    root: Path,
+    out: PollOutcome,
+    *,
+    ruleset_id: int,
+    house: int,
+    kind: Kind,
+    now: Callable[[], datetime],
+    archive_only: bool,
+) -> None:
     try:
-        # A crash between archive and commit left files the database does not have.
-        for res in run.recover(conn, root, house, kind):
-            out.results.append(res)
-            log.info("recovered %s/%s %s: %s", house, kind, res.ts, res.status)
         known = last_known_ts(conn, root, house, kind)
         resp = client.get(stream_path(ruleset_id, house, kind), NAMESPACE, if_modified_since=known)
         fetched_at = now()
         if resp.status == 304:
-            return out
+            return
         if resp.status != 200:
             out.status, out.error = "error", f"HTTP {resp.status}"
-            return out
+            return
         ts = resp.last_modified
         if ts is None:
             out.status, out.error = "error", "200 without Last-Modified"
-            return out
+            return
         out.ts = ts
         if known is not None and ts <= known:
             out.status = "unchanged"
-            return out
+            return
         body = resp.body
+        if archive_only:
+            _archive_only(root, house, kind, ts, body)
+            out.status = "paused"  # it waits in the archive, like a snapshot under replay
+            return
         res = _process_logged(
             conn,
             lambda: run.ingest(
@@ -138,7 +192,6 @@ def poll_stream(
     except Exception as exc:
         log.exception("poll of %s/%s failed", house, kind)
         out.status, out.error = "error", f"{type(exc).__name__}: {exc}"[:500]
-    return out
 
 
 @dataclass(frozen=True)
