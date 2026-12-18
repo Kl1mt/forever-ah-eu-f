@@ -97,14 +97,31 @@ def empty_frame() -> pl.DataFrame:
     return pl.DataFrame(schema=NORM_SCHEMA)
 
 
+# A real market does not halve between two snapshots: a response with under half the
+# rows of the one before is a cut-off answer, and every listing missing from it would be
+# booked as sold, expired or cancelled (spec 01 section 4; P15 finding A-12). Measured on
+# the VPS, 2026-12-15 to 12-18, 77 transitions a stream: smallest ratio 0.856 within an
+# hour and 0.734 across the 179-minute maintenance gap.
+COLLAPSE_RATIO_PCT = 50
+
+
 def normalize(
-    payload: bytes | dict[str, Any], kind: Kind, *, prev_n_rows: int | None = None
+    payload: bytes | dict[str, Any],
+    kind: Kind,
+    *,
+    prev_n_rows: int | None = None,
+    prev_gap_min: int | None = None,
+    max_gap_min: int = 180,
 ) -> tuple[pl.DataFrame, NormalizeStats]:
     """Normalize one snapshot body.
 
     `prev_n_rows` is the row count of the stream's previous snapshot; an empty list
-    after a non-empty snapshot is drift, not an empty market. Returns the frame sorted
-    by `item_id, bonus_key, unit_price` (nulls last) and the counters.
+    after a non-empty snapshot is drift, not an empty market. `prev_gap_min` is how many
+    minutes ago that snapshot was taken: up to `max_gap_min` (the longest gap over which
+    flows are computed) a snapshot with under half its rows is drift too; after a longer
+    gap the low count is taken as real, and no flows are computed across it anyway.
+    Returns the frame sorted by `item_id, bonus_key, unit_price` (nulls last) and the
+    counters.
     """
     if kind not in KINDS:
         raise ValueError(f"unknown kind {kind!r}")
@@ -217,6 +234,16 @@ def normalize(
         )
     frame, stats.duplicate_ids = resolve_repeated_ids(frame)
     stats.n_rows = frame.height
+    if (
+        prev_n_rows
+        and prev_gap_min is not None
+        and prev_gap_min <= max_gap_min
+        and frame.height * 100 < prev_n_rows * COLLAPSE_RATIO_PCT
+    ):
+        raise SchemaDriftError(
+            f"{frame.height} rows, under {COLLAPSE_RATIO_PCT}% of the {prev_n_rows} rows of the"
+            f" snapshot {prev_gap_min} minutes before"
+        )
     return frame, stats
 
 

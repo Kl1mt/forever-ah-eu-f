@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
+import orjson
 import polars as pl
 import psycopg
 import pytest
@@ -13,7 +15,7 @@ from fah.db.migrate import migrate
 from fah.pipeline.lifecycle import FLOW_COLUMNS, STATE_SCHEMA, transition
 from fah.pipeline.metrics import METRIC_COLUMNS
 from fah.pipeline.normalize import SchemaDriftError, normalize
-from fah.pipeline.run import ROW_COLUMNS, merge_rows
+from fah.pipeline.run import ROW_COLUMNS, ingest, merge_rows
 
 
 def test_merge_rows_of_a_stream_that_stays_empty() -> None:
@@ -63,6 +65,71 @@ def test_a_snapshot_whose_rows_all_lose_their_price_is_drift() -> None:
         normalize(body, "auctions", prev_n_rows=300)
     frame, stats = normalize(body, "auctions", prev_n_rows=None)  # a first snapshot
     assert frame.height == 0 and stats.dropped_no_price == 2
+
+
+def _body(n: int) -> dict[str, list[dict[str, object]]]:
+    row = {"item": {"id": 2589}, "quantity": 5, "unit_price": 100, "time_left": "LONG"}
+    return {"auctions": [{**row, "id": i} for i in range(1, n + 1)]}
+
+
+@pytest.mark.parametrize(
+    ("n", "prev_n", "gap", "drift"),
+    [
+        (149, 300, 60, True),  # under half within the hour
+        (150, 300, 60, False),  # exactly half is not under half
+        (220, 300, 179, False),  # the maintenance gap: 0.734 was measured on the VPS
+        (1, 300, 180, True),  # the longest gap that still has flows
+        (1, 300, 181, False),  # no flows across a longer gap: the low count is taken as real
+        (1, 300, None, False),  # no gap known (a caller without a previous snapshot time)
+        (1, 0, 60, False),  # nothing to compare with
+    ],
+)
+def test_a_snapshot_with_under_half_the_rows_is_drift(
+    n: int, prev_n: int, gap: int | None, drift: bool
+) -> None:
+    """A-12 (decided 2026-12-18): a cut-off response was accepted, and every listing
+    missing from it was booked as sold, expired or cancelled. Spec 01 section 4."""
+    if drift:
+        with pytest.raises(SchemaDriftError, match="under 50% of the 300 rows"):
+            normalize(_body(n), "commodities", prev_n_rows=prev_n, prev_gap_min=gap)
+    else:
+        frame, _ = normalize(_body(n), "commodities", prev_n_rows=prev_n, prev_gap_min=gap)
+        assert frame.height == n
+
+
+@pytest.mark.db
+def test_a_cut_off_snapshot_is_refused_and_a_lasting_low_count_is_accepted(
+    db: psycopg.Connection, tmp_path: Path
+) -> None:
+    """A-12 through the pipeline: the cut-off snapshot is recorded as drift and books
+    nothing; the same low count more than three hours after the last good snapshot is
+    stored, without flows."""
+    migrate(db)
+    t0 = datetime(2026, 12, 15, 12, 3, tzinfo=UTC)
+    root = tmp_path / "raw"
+
+    def run(ts: datetime, n: int) -> str:
+        body = orjson.dumps(_body(n))
+        result = ingest(db, root, house=111, kind="commodities", ts=ts, body=body, fetched_at=ts)
+        return result.status
+
+    assert run(t0, 40) == "processed"
+    assert run(t0 + timedelta(hours=1), 3) == "drift"
+    assert run(t0 + timedelta(hours=2), 38) == "processed"
+    # Listings 39 and 40 (10 units) are gone after two hours; the 37 listings missing
+    # from the cut-off snapshot were never booked.
+    gone = db.execute(
+        "SELECT sum(coalesce(sold_qty, 0) + coalesce(ambiguous_qty, 0) + coalesce(expired_qty, 0)"
+        " + coalesce(cancelled_qty, 0)), count(*) FROM sku_hour"
+    ).fetchone()
+    assert gone == (10, 2)
+    assert run(t0 + timedelta(hours=3), 3) == "drift"
+    assert run(t0 + timedelta(hours=4), 3) == "drift"  # 120 minutes after the last good one
+    assert run(t0 + timedelta(hours=5, minutes=1), 3) == "processed"  # 181 minutes: taken as real
+    row = db.execute("SELECT qty, sold_qty FROM sku_hour ORDER BY ts DESC LIMIT 1").fetchone()
+    assert row == (15, None)
+    drifts = db.execute("SELECT count(*) FROM diagnostic WHERE name = 'schema_drift'").fetchone()
+    assert drifts == (3,)
 
 
 # -- lifecycle (B-11, B-12, B-13) ------------------------------------------------------

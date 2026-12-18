@@ -27,7 +27,13 @@ from fah.analytics.latest import refresh_stream
 from fah.collector import archive
 from fah.db.jobs import record_diagnostic
 from fah.pipeline import state as state_files
-from fah.pipeline.lifecycle import DEFAULT_PARAMS, FLOW_COLUMNS, LifecycleParams, transition
+from fah.pipeline.lifecycle import (
+    DEFAULT_PARAMS,
+    FLOW_COLUMNS,
+    LifecycleParams,
+    gap_minutes,
+    transition,
+)
 from fah.pipeline.metrics import METRIC_COLUMNS, book_levels, sku_metrics
 from fah.pipeline.normalize import (
     KINDS,
@@ -514,7 +520,13 @@ def ingest(
             # An archived body that cannot be read: recorded as drift, so recovery
             # skips it instead of failing on every poll.
             raise SchemaDriftError("archived body is not valid JSON")
-        frame, stats = normalize(doc, kind, prev_n_rows=prev[1] if prev else None)
+        frame, stats = normalize(
+            doc,
+            kind,
+            prev_n_rows=prev[1] if prev else None,
+            prev_gap_min=gap_minutes(prev[0], ts) if prev else None,
+            max_gap_min=DEFAULT_PARAMS.max_gap_min,
+        )
     except SchemaDriftError as exc:
         result.status, result.error = "drift", str(exc)
         record_diagnostic(

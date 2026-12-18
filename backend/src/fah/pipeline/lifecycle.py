@@ -92,9 +92,12 @@ def _us(ts: datetime) -> int:
     return (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
 
 
-def _minutes(a: datetime, b: datetime) -> int:
+def gap_minutes(a: datetime, b: datetime) -> int:
     """Whole minutes from `a` to `b`, rounded half up (snapshot times carry seconds)."""
     return (_us(b) - _us(a) + _US_PER_MIN // 2) // _US_PER_MIN
+
+
+_minutes = gap_minutes
 
 
 def _bucket(params: LifecycleParams) -> tuple[pl.Expr, pl.Expr]:
