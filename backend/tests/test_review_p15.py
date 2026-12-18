@@ -86,18 +86,42 @@ def _snap(rows: list[tuple[int, int, int, int]]) -> pl.DataFrame:
     return pl.DataFrame([(*r, 2) for r in rows], schema=_SNAP, orient="row")
 
 
-def test_duplicate_auction_ids_are_schema_drift() -> None:
-    """B-11. FACTS.md: auction ids are unique within a snapshot. A repeated id doubled
-    its state rows at every transition (8,192 units "sold" after 12 hours for one unit
-    bought), so such a snapshot is refused."""
+_BID = {"id": 7, "item": {"id": 6268}, "quantity": 1, "bid": 440, "time_left": "LONG"}
+
+
+def test_a_repeated_auction_id_is_kept_once() -> None:
+    """B-11, as measured on the VPS (FACTS.md): an auctions response now and then holds
+    one auction twice (5 of 231 snapshots, each time an auction with a bid, four of the
+    five pairs identical). One row is kept and the repeat is counted."""
+    row = {**_BID, "buyout": 13989}
+    frame, stats = normalize({"auctions": [row, dict(row)]}, "auctions")
+    assert frame["auction_id"].to_list() == [7]
+    assert (stats.n_rows, stats.duplicate_ids) == (1, 1)
+
+
+def test_a_repeated_id_whose_copies_differ_in_the_bid_keeps_the_higher_bid() -> None:
+    """The fifth pair on the VPS: bid 440 and 540, no buyout. Same auction, read twice
+    around a new bid. No number of the tool is computed from `bid`."""
+    other = {"id": 8, "item": {"id": 6268}, "quantity": 1, "buyout": 900, "time_left": "LONG"}
+    frame, stats = normalize({"auctions": [{**_BID, "bid": 540}, other, _BID]}, "auctions")
+    assert frame.sort("auction_id").select("auction_id", "unit_price", "bid").rows() == [
+        (7, None, 540),
+        (8, 900, None),
+    ]
+    assert (stats.n_rows, stats.duplicate_ids) == (2, 1)
+
+
+def test_a_repeated_id_with_different_rows_is_schema_drift() -> None:
+    """Never seen: copies that differ in price, quantity, item or time left. Which one
+    is the auction cannot be known, so the snapshot is refused."""
     row = {"id": 7, "item": {"id": 2589}, "quantity": 5, "unit_price": 100, "time_left": "LONG"}
-    with pytest.raises(SchemaDriftError, match="more than once"):
-        normalize({"auctions": [row, dict(row)]}, "commodities")
+    with pytest.raises(SchemaDriftError, match="more than once with different"):
+        normalize({"auctions": [row, {**row, "quantity": 4}]}, "commodities")
 
 
 def test_transition_refuses_a_snapshot_with_a_repeated_id() -> None:
-    """B-11, second line of defence: a replay reads normalized files written before the
-    normalizer refused them."""
+    """B-11: `transition` keys its state by id and cannot take a repeated one. Its
+    callers hand it frames from `normalize` or `run.read_norm`, which leave none."""
     with pytest.raises(ValueError, match="more than once"):
         transition(_state([(7, 1, 100, 5)]), _snap([(7, 1, 100, 5), (7, 1, 100, 5)]),
                    _T0, _T0 + timedelta(hours=1), commodity=True)  # fmt: skip

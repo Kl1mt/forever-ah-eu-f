@@ -29,7 +29,14 @@ from fah.db.jobs import record_diagnostic
 from fah.pipeline import state as state_files
 from fah.pipeline.lifecycle import DEFAULT_PARAMS, FLOW_COLUMNS, LifecycleParams, transition
 from fah.pipeline.metrics import METRIC_COLUMNS, book_levels, sku_metrics
-from fah.pipeline.normalize import KINDS, Kind, NormalizeStats, SchemaDriftError, normalize
+from fah.pipeline.normalize import (
+    KINDS,
+    Kind,
+    NormalizeStats,
+    SchemaDriftError,
+    normalize,
+    resolve_repeated_ids,
+)
 
 log = logging.getLogger(__name__)
 
@@ -539,6 +546,12 @@ def ingest(
     )
 
 
+def read_norm(path: Path) -> pl.DataFrame:
+    """A normalized file with one row per auction id: files written before P15 can hold
+    an auction twice (spec 01 section 4)."""
+    return resolve_repeated_ids(archive.read_norm(path))[0]
+
+
 def _record_normalize_counters(
     conn: psycopg.Connection, house: int, kind: str, ts: datetime, stats: NormalizeStats
 ) -> None:
@@ -583,7 +596,7 @@ def recover(conn: psycopg.Connection, root: Path, house: int, kind: Kind) -> lis
                     house=house,
                     kind=kind,
                     ts=ts,
-                    frame=archive.read_norm(norms[ts].path),
+                    frame=read_norm(norms[ts].path),
                     fetched_at=fetched_at,
                     n_bytes=archive.raw_json_size(raw.path) if raw else None,
                     norm_path=norms[ts].path,

@@ -505,22 +505,42 @@ Each session adds a dated entry: what was built, what deviates from the specs an
 what the next session must know, open problems.
 
 - **2026-12-18, after the deploy of PR 47: `fah replay --all` stopped on the VPS with
-  "an auction id appears more than once in the snapshot". OPEN, the fix is in work.**
-  - The archive on the VPS holds at least one snapshot with a repeated auction id. The
-    dev dataset has none (72 snapshots), and the fix of finding B-11 was built on that:
-    the normalizer refuses such a snapshot as `schema_drift` and `transition` raises.
-    `FACTS.md` never had a row "ids are unique within a snapshot"; the report and spec
-    01 section 4 wrongly called it a measured fact. It was an observation on the sample.
-  - Effect on the VPS since the deploy: (1) the replay cannot pass that snapshot (the
-    streams before it are at version 3, the rest at 2; nothing is damaged, the mix was
-    there before); (2) **the live collector refuses every new snapshot that repeats an
-    id**. A refused snapshot has a raw body in the archive (kept 3 days) and no
-    normalized file, and the backlog is not read behind a newer processed snapshot, so
-    its hour is lost unless the fix also rebuilds it from the raw body in time.
-  - Asked of the user: a read-only scan of the archive (how often, in which streams,
-    whether the copies are identical or differ and in which columns) and the list of
-    refused snapshots. The rule for repeated ids is decided from that output, not
-    guessed. Until then: no second replay.
+  "an auction id appears more than once in the snapshot". Fixed the same day; the
+  replay is still to run.**
+  - **What happened.** The fix of finding B-11 in PR 47 refused a snapshot with a
+    repeated auction id as `schema_drift`, and `transition` raised on one. It rested on
+    the dev dataset (no repeat in 72 snapshots), which the report and spec 01 called a
+    measured fact; `FACTS.md` never had such a row. The replay stopped at
+    111/auctions 2026-12-15 22:04, the first archived file with a repeat.
+  - **Measured on the VPS** (a read-only scan of the 462 normalized files, output pasted
+    by the user; now a row in `FACTS.md`): 5 of 231 house-auction snapshots repeat one
+    auction id, never the same id in the next snapshot; 0 of 231 commodity snapshots.
+    All five auctions carry a bid. Four pairs are identical, one differs in `bid` only
+    (440 and 540). **No snapshot was refused** between the deploy and the scan
+    (`schema_drift` empty); the last processed hour was 2026-12-18 19:03 UTC. After the
+    stopped replay: 111/auctions has 9 snapshots at version 3, all others are at 2.
+  - **The rule now** (spec 01 section 4): one row per id. Copies that are identical or
+    differ in `bid` only become one row with the higher bid (no number is computed
+    from `bid`); the dropped rows are counted in `duplicate_ids`. Copies that differ in
+    anything else (never seen) stay `schema_drift`. The same is done when a normalized
+    file is read back (`run.read_norm`: recovery and replay), because the files written
+    before keep both rows. `transition` still raises on a repeated id; nothing hands
+    it one. Checked: the dev archive with three planted repeats (as on the VPS, one
+    with a different bid) replays to exactly the figures of the clean archive.
+  - **Left as it is:** under version 2 the five auctions were in the state twice, so
+    their end was counted twice (one unit each); the replay corrects that. Their
+    price rows keep one listing too many for that hour (`qty`, `n_auctions`) unless
+    the replay runs with `--metrics`; five rows, each off by one listing.
+  - **If a snapshot is ever refused as drift:** its raw body stays 3 days, it has no
+    normalized file, and the backlog is not read behind a newer processed snapshot,
+    so its hour can only come back by hand. A way to rebuild a refused hour from the
+    raw body is a proposal for session 3 (area L).
+  - **For the user on the VPS, after this pull request is merged:** the same three
+    commands as in the note below (deploy, `fah replay --all`, the check file).
+    Query 1 of the check file now reports the five snapshots; that is expected.
+  - **Lesson for the next sessions of this phase:** a count of zero on the 12-hour
+    sample is not a fact. Before a fix turns such an observation into a refusal, ask
+    for the same count on the VPS.
 - **2026-12-18, P15 session 1 continued (the fixes of areas A, B, C; B-9 and B-10
   measured): B-1 and B-9 coded, 32 more findings fixed, 3 in part; C-8 decided (90
   days, to build); the replay on the VPS is the user's next step.** Branch `claude/wonderful-galileo-0fgimr`, PR 47. The
@@ -543,7 +563,8 @@ what the next session must know, open problems.
     - `fah replay` of a range is safe now (B-8): it reads the 30 hours before the range
       to seed the state and rewrites only snapshots that have a state before them (or
       the stream's first ever). The output names how many were "read for the state only".
-    - A snapshot with a repeated auction id is refused as `schema_drift` (B-11).
+    - A snapshot with a repeated auction id was refused as `schema_drift` (B-11);
+      corrected after the deploy, see the note above: such an auction is kept once.
     - A stream whose recovery fails shows `recovery failed: ...` as its `poll` error on
       every cycle; new snapshots are still fetched and archived as raw JSON, and are
       processed in order once the damaged archive file is repaired or removed (A-3).
@@ -2189,6 +2210,11 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P15 (after the deploy of PR 47): spec 01 section 4 on a repeated auction id says "one
+  row per id is kept" (was "raises `schema_drift`", written in PR 47 on the evidence of
+  the dev dataset alone and contradicted by the VPS archive); `FACTS.md` has the
+  measurement. Two tests of PR 47 that pinned the refusal were rewritten to the
+  measured rule.
 - P15 (session 1, continued): spec 04 section 4 `expirable` is `exp_lo <= ts - EPS`
   (was `not (exp_lo > ts + EPS)`; agreed by the user, finding B-1), with five examples
   and a worked example for short auctions; the bracketed words of the section 6 example

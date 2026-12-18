@@ -31,6 +31,7 @@ from fah.collector import archive
 from fah.pipeline import run
 from fah.pipeline import state as state_files
 from fah.pipeline.metrics import METRIC_COLUMNS
+from fah.pipeline.normalize import SchemaDriftError
 
 log = logging.getLogger(__name__)
 
@@ -152,7 +153,14 @@ def replay_stream(
                     result.n_missing += 1
                 state, prev_ts = None, None
                 continue
-            frame = archive.read_norm(path)
+            try:
+                frame = run.read_norm(path)
+            except SchemaDriftError as exc:
+                # Never seen. With the file moved away the replay treats the snapshot
+                # as missing and goes on.
+                raise SchemaDriftError(
+                    f"replay {house}/{kind} {ts.isoformat()}: {path}: {exc}"
+                ) from exc
             mapping, _, _ = run.assign_skus(conn, frame, ts)
             fresh = state is None
             tr = run.lifecycle_step(state, frame, mapping, prev_ts, ts, kind)
