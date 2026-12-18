@@ -43,7 +43,7 @@ Updated by every session. Newest notes at the top of each section.
   tasks 10 to 12 (PR 45, branch `claude/ecstatic-ramanujan-kbuhvd`). The user's sign-off of the
   session 4 screenshots (`docs/plan/screens/P14/after/`) is the one open criterion
 - [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17). Session 1
-  (areas A to C) done 2026-12-18; open: three answers from the user and the Resume note
+  (areas A to C) done 2026-12-18; the user's three answers and the Resume note are
   under "Hand-off notes"; report `docs/plan/review-P15.md`
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
@@ -122,6 +122,10 @@ Finished phases kept their numbers, P09B included.
   yet (session 2 asks before adding any). **Direction: modern fintech** (chosen
   2026-12-18 from the three mockups, no mix asked for).
 
+- **P15 session 1 (2026-12-18):** the `expirable` rule of spec 04 section 4 changes as
+  proposed in finding B-1 (**yes**; to be coded in the continuation session, with a
+  replay). `RAW_RETENTION_DAYS`: recommended back to 30 until P16 is done, command given;
+  not yet confirmed as run. The three-day lifecycle gate was run and passed.
 - **P13 retention (2026-12-17, session 2), option A of three:** `HOURLY_RETENTION_DAYS=70`
   (the weekly forecast recompute reads 68 days), `RAW_RETENTION_DAYS=14`, Docker build
   cache 1 GB. Projection under "Data collection". `sku_day` thinning or a bigger disk is
@@ -216,8 +220,8 @@ Finished phases kept their numbers, P09B included.
 
 | Item | State | Numbers |
 |---|---|---|
-| D1 time-left buckets and durations | first live transition only (cloud session, 20:04 to 21:04 UTC 2026-12-15, all six streams): 0 anomalies, no new auction first seen as SHORT. The gate needs three days of VPS data (task 11) | 0 of 201,107 new auctions without a feasible duration; first time_left LONG 59%, MEDIUM 24%, VERY_LONG 17% |
-| D2 cheapest first | C1 passed in game; first live transition: no violation. Gate on VPS data pending | 0 of 1,096 commodity partial fills behind a cheaper untouched survivor |
+| D1 time-left buckets and durations | **Gate PASS** on the VPS (2026-12-15 14:37 to 2026-12-18 14:37 UTC, 70 snapshots a stream, output pasted by the user in P15 session 1): 0.00% anomalies. Earlier: first live transition, 0 of 201,107 | 0 of 8,615,501 new auctions without a feasible duration; first time_left only LONG, MEDIUM, VERY_LONG (no SHORT); expired lifetimes near a duration 95.8% to 96.4%; `qty_increase` 0; `bounds_reset` 0.06% to 0.29% of new auctions (to look at, P15) |
+| D2 cheapest first | **Gate PASS** on the VPS (same three days): 0.02% violations (limit 5%). C1 passed in game | 13 of 70,699 commodity partial fills behind a cheaper untouched survivor (111: 6 of 29,729; 114: 4 of 28,224; 117: 3 of 12,746). So `COMMODITY_TOL` stays 0 |
 | D3 commodity or not | none in both streams (P03, 18:04 UTC 2026-12-15, all houses); runs daily in maintenance (`diagnostic` name `D3`) | 0 of 7,805 item ids |
 | D4 snapshot cadence | hourly at :03 for five hours (11:03 to 15:03 UTC 2026-12-15); a 20-s poll of all six streams from 13:51 to 15:51 saw nothing between rebuilds, and new snapshots were downloadable 2 to 25 s after `Last-Modified`. The minute drifts: after the 2026-12-16 maintenance gap it moved from :03-:04 to :02:30. Weekly maintenance skips snapshots (gap 01:03 to 04:02 UTC on Wednesday 2026-12-16, FACTS.md section 2) | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
 
@@ -494,25 +498,34 @@ what the next session must know, open problems.
     streams of a house; C-2 hourly retention stops at the first piece it may not drop
     (spec 03 section 6). Spec lines corrected: spec 01 retries and the archive's default
     retention, spec 02 "week pieces".
-  - **Needs the user (nothing below is done without the answer):**
-    1. **B-1, the `expirable` rule of spec 04 section 4.** As written
-       (`not (exp_lo > ts1 + EPS)`) a vanish at the snapshot at `exp_lo` is "expirable":
-       no full sale of a 2-hour auction is ever counted, and one snapshot of every longer
-       auction is blind. Proposed: `expirable = exp_lo <= ts1 - EPS`. Dev dataset: units
-       sold 2,511,361 → 3,886,168, ambiguous 2,575,308 → 1,200,501. It changes the spec
-       example "Bounds [15:00, 16:00], gone at 15:00: expirable" to "not expirable",
-       needs `PIPELINE_VERSION` 3 and `fah replay --all` on the VPS (10 to 20 minutes).
-       B-9 (rule c ignores "newest listing sells first at equal price") and B-10 (a lone
-       listing guards itself against the price rule) are measured first by the
-       continuation session, so one answer and one replay cover all.
-    2. **`RAW_RETENTION_DAYS`.** It is 14 on the VPS; the first archive day (2026-12-15)
-       is deleted by the maintenance run of **2026-12-30**. A replay after that no
-       longer reaches the first days, and it blanks one hour of flows per stream at its
-       start (B-8). P16 needs 21 days of the same archive on 2027-01-05 (spec 11 section
-       1). Proposal: set `RAW_RETENTION_DAYS=30` in `deploy/.env` before 2026-12-30
-       (78 MB a day, about 1.25 GB more) and restart the worker.
-    3. **The P04 gate (B-2)** was never run on the VPS. Wanted: the output of
-       `docker compose -f deploy/docker-compose.yml exec worker fah diagnostics --days 3`.
+  - **The user's answers (2026-12-18, same session):**
+    1. **B-1: yes.** The `expirable` rule of spec 04 section 4 changes from
+       `not (exp_lo > ts1 + EPS)` to `exp_lo <= ts1 - EPS`. Not yet coded: the
+       continuation session measures B-9 (rule c ignores "newest listing sells first at
+       equal price") and B-10 (a lone listing guards itself against the price rule)
+       first, asks about those two, then changes spec 04 (the example "Bounds [15:00,
+       16:00], gone at 15:00" becomes "not expirable"; both examples become tests, B-6),
+       bumps `PIPELINE_VERSION` to 3 and gives the user `fah replay --all`. Dev dataset:
+       units sold 2,511,361 → 3,886,168, ambiguous 2,575,308 → 1,200,501.
+    2. **`RAW_RETENTION_DAYS`: the user asked whether to go back from 14; answer: yes,
+       30, and the command was given** (`sed` on `deploy/.env`, then `docker compose ...
+       up -d`). **Ask at the start of the next session whether it was run.** Reasons:
+       spec 11 section 1 takes the backtest's books from this archive and P16 wants 21
+       days on 2027-01-05, which 14 cannot give; the first day is deleted on
+       **2026-12-30**; a replay after that no longer reaches the first days and blanks
+       one hour of flows per stream at its start (B-8). Cost 1.25 GB (projection of
+       option A: 69% of the disk at 3 months, 85% at 12 instead of 67% and 83%). It can
+       go back to 14 after P16.
+    3. **The P04 gate (B-2): PASS** on 2.96 days of VPS data, numbers under
+       "Assumptions and diagnostics"; `FACTS.md` bucket meaning is now MEASURED. Read
+       from the same output: (a) the ambiguous share is 29% to 60% of vanished quantity
+       after three days; the P04 note expected it to fall once tracked auctions replace
+       censored ones, and B-1 is why it did not; (b) the Wednesday maintenance gap was
+       178.8 minutes, so flows were computed across it, 1.2 minutes under the
+       180-minute limit (B-3); (c) `bounds_reset` 0.06% to 0.29% of new auctions, to
+       look at. The lifetime histogram cannot show B-1 directly: hours are floored and
+       the snapshot minute drifts, so "0 hours" mixes auctions seen once with auctions
+       seen twice (B-4).
   - **Three checks on the VPS** (read-only; each should print 0 or no row). Run with
     `docker compose -f deploy/docker-compose.yml exec db psql -U fah -d fah -c "<query>"`:
     - B-11, a duplicated auction id was ever seen:
@@ -526,9 +539,9 @@ what the next session must know, open problems.
     once (B-7 left such days partial before this fix; the command is idempotent).
   - **Resume (start the next session with "Continue phase P15").** Done: areas A, B, C
     read and reported; the five fixes above. Left, in this order:
-    1. Measure B-9 and B-10 on the dev dataset (how many units each moves), put B-1, B-9,
-       B-10 to the user with the numbers; on agreement change spec 04 (examples become
-       tests, B-6), bump `PIPELINE_VERSION`, give the replay command. **Replay by
+    1. Measure B-9 and B-10 on the dev dataset (how many units each moves) and put those
+       two to the user with the numbers; B-1 is agreed. Then change spec 04 (examples
+       become tests, B-6), bump `PIPELINE_VERSION`, give the replay command. **Replay by
        2026-12-29 unless the retention was raised.** Fix B-8 before any replay that is
        not `--all` on a complete archive.
     2. Fix with a failing test first, by date: **A-21** (a Blizzard 404 at the 30-day

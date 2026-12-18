@@ -76,9 +76,13 @@ parameters; every per-user table filtered by user; partition bounds and pruning;
 `FACTS.md` entries the lifecycle depends on, measured on 738,554 auction pairs of the
 sample (no price change, no quantity increase, no `time_left` increase, no id reuse).
 
-**Three things I need from you** are at the end of the session's hand-off note in
-`STATUS.md` and in the chat: the answer on B-1, the retention value, and the output of
-`fah diagnostics --days 3` from the VPS (the P04 gate that was never run, B-2).
+**Your answers (2026-12-18).** B-1: yes, the rule changes as proposed; it is coded in
+the continuation session together with the replay. Retention: recommended back to 30
+days until the backtest is done. The P04 gate (B-2) was run on the VPS and **passed**
+(0 of 8.6 million new auctions without a feasible duration; 13 of 70,699 partial fills
+behind a cheaper listing). The same output fits B-1: after three days 29% to 60% of
+the vanished quantity is still "ambiguous", where the P04 notes expected that share to
+fall after the first hours.
 
 ## Method and words
 
@@ -192,9 +196,9 @@ tests. Measurements on the dev dataset (72 snapshots, 12 hours, six streams).
 
 | Id | Severity | Where | What happens | Conf. | State |
 |---|---|---|---|---|---|
-| B-1 | numbers, in stored history | spec 04 s4; `lifecycle.py` (`expirable`) | See below. | T (scratch) and measured | **decision** |
-| B-2 | (gate) | `STATUS.md` P04 hand-off | The three-day D1/D2 gate (`fah diagnostics --days 3` on the VPS) was never run; `FACTS.md` entries the lifecycle uses are still marked from the 12-hour sample. On the sample itself they hold (738,554 surviving pairs: 0 item or bonus changes, 0 price changes, 0 quantity increases, 3,036 decreases, 0 `time_left` increases, 0 duplicate ids; no id ever reappears). | measured | open: needs the VPS output |
-| B-3 | clarity | spec 04 s5, `max_gap` 180 min | The weekly maintenance gap is 179 minutes (01:03 to 04:02), so flows across it switch on or off by a minute of jitter. When on, three hours of flows land in one `sku_hour` row. | read | to check in session 2: every hour-binned statistic must divide by `gap_minutes` |
+| B-1 | numbers, in stored history | spec 04 s4; `lifecycle.py` (`expirable`) | See below. | T (scratch) and measured | **agreed by the user 2026-12-18**; to code with a replay |
+| B-2 | (gate) | `STATUS.md` P04 hand-off | The three-day D1/D2 gate (`fah diagnostics --days 3` on the VPS) was never run; `FACTS.md` entries the lifecycle uses are still marked from the 12-hour sample. On the sample itself they hold (738,554 surviving pairs: 0 item or bonus changes, 0 price changes, 0 quantity increases, 3,036 decreases, 0 `time_left` increases, 0 duplicate ids; no id ever reappears). | measured | **closed 2026-12-18: gate PASS** on 2.96 days of VPS data (D1 0 of 8,615,501; D2 13 of 70,699, 0.02%); `FACTS.md` bucket meaning now MEASURED. `bounds_reset` 0.06% to 0.29% of new auctions is to check |
+| B-3 | clarity | spec 04 s5, `max_gap` 180 min | The weekly maintenance gap is 179 minutes (01:03 to 04:02), so flows across it switch on or off by a minute of jitter. When on, three hours of flows land in one `sku_hour` row. Seen on the VPS: the gap of 2026-12-16 was 178.8 minutes, flows on. | read, VPS | to check in session 2: every hour-binned statistic must divide by `gap_minutes` |
 | B-4 | clarity | `lifecycle.py:408` | Lifetime hours of expired auctions use floor; snapshot jitter (59 min 58 s) splits them between D−1 and D−2. `_near_duration` already absorbs both. | read | no action |
 | B-5 | numbers (low) | `sales_rates`, "since first row" | The first row is `min(sku_hour.ts)`; after hourly retention (70 days) a sku absent for 63 days and then relisted looks new, so its covered hours shrink. | read | recorded (marginal; revisit with P16) |
 | B-6 | test gap | spec 04 s4 | No test pins the direction of the `EPS` rule or the two `expirable` examples: with the rule flipped, all 54 tests of lifecycle, replay, pipeline, sales rates, rollup, dev data and drills pass. "Every example is a unit test" is not met here. | T | recorded: the tests come with the answer to B-1 |
@@ -282,8 +286,13 @@ Share of the true sales by class, spec rule → proposed rule:
 (24 h was simulated with the spec rule only.) With the proposed rule 5 of about 2,985
 true expiries were counted as sold.
 
-**Proposed rule.** `expirable = exp_lo <= ts1 − EPS`: an auction could have expired only
-if its earliest end lies at least 10 minutes before the snapshot. `EPS` stays, on the
+**On the VPS** (`fah diagnostics --days 3`, 2026-12-18): ambiguous is 29% to 60% of
+the vanished quantity per stream after three days, where the P04 hand-off expected the
+share to fall after the first transition. (The lifetime histogram of that output cannot
+separate the blind snapshot: hours are floored and the snapshot minute drifts, B-4.)
+
+**Agreed by the user on 2026-12-18.** `expirable = exp_lo <= ts1 − EPS`: an auction
+could have expired only if its earliest end lies at least 10 minutes before the snapshot. `EPS` stays, on the
 other side: it now absorbs snapshot jitter in favour of "not expired". Cost: an auction
 that really ends inside the jitter window (seconds to a few minutes out of 60) and is
 plausibly priced is counted as sold.
