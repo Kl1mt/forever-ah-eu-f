@@ -322,24 +322,29 @@ def run_items(
 
 def due_bonus_keys(conn: psycopg.Connection, limit: int) -> list[tuple[str, int]]:
     """`(bonus_key, sample item id)` without a suffix name yet, most listed first; then
-    keys named before tooltips were stored (migration 0008), for their tooltip."""
+    keys without a stored tooltip (named before migration 0008, or its fetch failed),
+    a week after the last try. The sample is the smallest item id with the key; a key
+    that failed is tried with the next item (a 404 may be the item's, not the bonus's)."""
     rows = conn.execute(
         "WITH listed AS ("
         "  SELECT s.bonus_key, sum(b.n_auctions) AS n FROM book_level b"
         "  JOIN sku s USING (sku_id) WHERE s.bonus_key <> '' GROUP BY s.bonus_key),"
         " todo AS ("
-        "  SELECT s.bonus_key, min(s.item_id) AS item_id FROM sku s"
+        "  SELECT s.bonus_key, coalesce("
+        "    min(s.item_id) FILTER (WHERE bs.status = 'failed' AND s.item_id > bs.sample_item_id),"
+        "    min(s.item_id)) AS item_id FROM sku s"
         "  JOIN item i USING (item_id)"
         "  LEFT JOIN bonus_suffix bs USING (bonus_key)"
         "  WHERE s.bonus_key <> '' AND i.status = 'ok'"
         "    AND (bs.bonus_key IS NULL"
         "         OR (bs.status = 'failed' AND bs.fetched_at < now() - %s)"
-        "         OR (bs.tooltip_at IS NULL AND bs.source <> 'manual'))"
+        "         OR (bs.tooltip IS NULL AND bs.status <> 'failed' AND bs.source <> 'manual'"
+        "             AND (bs.tooltip_at IS NULL OR bs.tooltip_at < now() - %s)))"
         "  GROUP BY s.bonus_key)"
         " SELECT t.bonus_key, t.item_id FROM todo t LEFT JOIN listed l USING (bonus_key)"
         " LEFT JOIN bonus_suffix b2 USING (bonus_key)"
         " ORDER BY (b2.bonus_key IS NULL) DESC, coalesce(l.n, 0) DESC, t.bonus_key LIMIT %s",
-        (SUFFIX_RETRY, limit),
+        (SUFFIX_RETRY, SUFFIX_RETRY, limit),
     ).fetchall()
     return [(str(r[0]), int(r[1])) for r in rows]
 
@@ -382,20 +387,29 @@ def run_suffixes(
                 name = suffix_from_tooltip(str(doc.get("name") or ""), doc) if doc else None
                 status = "ok" if name else "none" if doc else "failed"
             html = doc.get("tooltip") if doc else None
+            # A re-fetch (for the tooltip) keeps what was found earlier when it fails, and
+            # when it shows no suffix where a name is stored (its tooltip is then not the
+            # suffixed one). A key that had failed takes the new try, sample item included.
+            keep = (
+                "bonus_suffix.status <> 'failed' AND (EXCLUDED.status = 'failed'"
+                " OR (EXCLUDED.status = 'none' AND bonus_suffix.status = 'ok'))"
+            )
             sql = (
-                "INSERT INTO bonus_suffix (bonus_key, suffix_name, status, source,"
+                "INSERT INTO bonus_suffix (bonus_key, suffix_name, status, source,"  # noqa: S608
                 " sample_item_id, fetched_at, tooltip, tooltip_at)"
                 " VALUES (%s, %s, %s, 'wowhead', %s, now(), %s, now())"
                 " ON CONFLICT (bonus_key) DO UPDATE SET"
-                # a failed re-fetch (for the tooltip) keeps what was found earlier
-                " suffix_name = CASE WHEN EXCLUDED.status = 'failed'"
+                f" suffix_name = CASE WHEN {keep}"
                 "   THEN bonus_suffix.suffix_name ELSE EXCLUDED.suffix_name END,"
-                " status = CASE WHEN EXCLUDED.status = 'failed'"
+                f" status = CASE WHEN {keep}"
                 "   THEN bonus_suffix.status ELSE EXCLUDED.status END,"
-                " sample_item_id = CASE WHEN EXCLUDED.status = 'failed'"
+                f" sample_item_id = CASE WHEN {keep}"
                 "   THEN bonus_suffix.sample_item_id ELSE EXCLUDED.sample_item_id END,"
                 " fetched_at = now(),"
-                " tooltip = coalesce(EXCLUDED.tooltip, bonus_suffix.tooltip), tooltip_at = now()"
+                f" tooltip = CASE WHEN {keep} THEN bonus_suffix.tooltip"
+                "   ELSE coalesce(EXCLUDED.tooltip, bonus_suffix.tooltip) END,"
+                # the time of the last try: a key without a tooltip is due a week after it
+                " tooltip_at = now()"
                 " WHERE bonus_suffix.source <> 'manual'"
             )
             params = (bonus_key, name, status, item_id, html if isinstance(html, str) else None)

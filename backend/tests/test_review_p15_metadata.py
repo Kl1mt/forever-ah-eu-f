@@ -378,3 +378,88 @@ def test_two_downloads_of_one_icon_do_not_share_a_temporary_file(
         (tmp_path / "inv_fabric_linen_01.jpg").unlink()
     assert len(renamed) == 2 and renamed[0] != renamed[1]
     assert list(tmp_path.iterdir()) == []  # no temporary file is left behind
+
+
+# ---------------------------------------------------------------- A-29
+
+_AGE = "UPDATE bonus_suffix SET fetched_at = fetched_at - interval '8 days'," \
+       " tooltip_at = tooltip_at - interval '8 days'"  # fmt: skip
+
+
+def _named_key_without_tooltip(mdb: psycopg.Connection, net: Net, clients: Any, tmp: Path) -> None:
+    """Key 12742 on item 14176, named, its tooltip not stored (as before migration 0008)."""
+    seed(mdb, {14176: 3}, bonus={14176: "12742"})
+    net.blizzard["/data/wow/item/14176"] = {**fixture("item_3010.json"), "id": 14176}
+    run(mdb, clients, tmp)
+    mdb.execute("UPDATE bonus_suffix SET tooltip = NULL, tooltip_at = NULL")
+    assert metadata.due_bonus_keys(mdb, 10) == [("12742", 14176)]
+
+
+@pytest.mark.db
+def test_a_failed_bonus_tooltip_refetch_is_tried_again_after_a_week(
+    mdb: psycopg.Connection, net: Net, clients: Any, tmp_path: Path
+) -> None:
+    """A-29: the failed re-fetch set `tooltip_at`, and a named key with `tooltip_at` set
+    was never due again, so its tooltip was never stored."""
+    _named_key_without_tooltip(mdb, net, clients, tmp_path)
+    net.wowhead_status = 503
+    run(mdb, clients, tmp_path)
+    assert metadata.due_bonus_keys(mdb, 10) == []  # not at once
+    mdb.execute(_AGE)
+    assert metadata.due_bonus_keys(mdb, 10) == [("12742", 14176)]
+    net.wowhead_status = None
+    run(mdb, clients, tmp_path)
+    row = mdb.execute("SELECT suffix_name, status, tooltip FROM bonus_suffix").fetchone()
+    assert row is not None and row[:2] == ("of Frost Protection", "ok")
+    assert "Watcher's Boots of Frost Protection" in row[2]
+    assert metadata.due_bonus_keys(mdb, 10) == []
+
+
+@pytest.mark.db
+def test_a_refetch_that_shows_no_suffix_keeps_the_name(
+    mdb: psycopg.Connection, net: Net, clients: Any, tmp_path: Path
+) -> None:
+    """A-29: a re-fetch whose tooltip shows no suffix replaced a stored name by 'none'."""
+    _named_key_without_tooltip(mdb, net, clients, tmp_path)
+    doc = fixture("wowhead_14176_bonus_12742.json")
+    plain = doc["tooltip"].replace("Watcher's Boots of Frost Protection", "Watcher's Boots")
+    net.wowhead["14176?bonus=12742"] = {**doc, "tooltip": plain}
+    detail = run(mdb, clients, tmp_path)
+    assert detail["suffixes_none"] == 1
+    row = mdb.execute(
+        "SELECT suffix_name, status, sample_item_id, tooltip FROM bonus_suffix"
+    ).fetchone()
+    assert row == ("of Frost Protection", "ok", 14176, None)  # not the plain tooltip either
+    names = mdb.execute("SELECT suffix_name FROM sku WHERE bonus_key <> ''").fetchall()
+    assert names == [("of Frost Protection",)]
+    assert metadata.due_bonus_keys(mdb, 10) == []
+
+
+@pytest.mark.db
+def test_a_failed_bonus_key_is_tried_with_the_next_item(
+    mdb: psycopg.Connection, net: Net, clients: Any, tmp_path: Path
+) -> None:
+    """A-29: the sample was always the smallest item id, so a key whose first item has
+    no `?bonus=` tooltip (404) failed every week although another item names it."""
+    seed(mdb, {6560: 2, 14176: 3}, bonus={6560: "12742", 14176: "12742"})
+    net.blizzard["/data/wow/item/14176"] = {**fixture("item_3010.json"), "id": 14176}
+    net.blizzard["/data/wow/item/6560"] = {**fixture("item_3010.json"), "id": 6560}
+    run(mdb, clients, tmp_path)  # 6560?bonus=12742 is a 404
+    assert mdb.execute("SELECT status, sample_item_id FROM bonus_suffix").fetchall() == [
+        ("failed", 6560)
+    ]
+    assert metadata.due_bonus_keys(mdb, 10) == []
+    mdb.execute(_AGE)
+    assert metadata.due_bonus_keys(mdb, 10) == [("12742", 14176)]
+    del net.wowhead["14176?bonus=12742"]  # this one fails too: back to the first item
+    run(mdb, clients, tmp_path)
+    mdb.execute(_AGE)
+    assert metadata.due_bonus_keys(mdb, 10) == [("12742", 6560)]
+    run(mdb, clients, tmp_path)
+    mdb.execute(_AGE)
+    net.wowhead["14176?bonus=12742"] = fixture("wowhead_14176_bonus_12742.json")
+    detail = run(mdb, clients, tmp_path)
+    assert detail["suffixes_named"] == 1
+    assert mdb.execute("SELECT status, sample_item_id FROM bonus_suffix").fetchall() == [
+        ("ok", 14176)
+    ]
