@@ -10,6 +10,7 @@ import psycopg
 import pytest
 
 from fah.analytics import rollup
+from fah.db.jobs import job
 from fah.db.migrate import migrate
 
 pytestmark = pytest.mark.db
@@ -208,3 +209,18 @@ def test_retention_never_drops_a_piece_behind_a_refused_one(db: psycopg.Connecti
     res = rollup.apply_hourly_retention(db, 60, datetime(2026, 12, 15, 13, tzinfo=UTC))
     assert res["dropped"] == [] and list(res["refused"]) == ["sku_hour_20260810"]
     assert db.execute("SELECT to_regclass('sku_hour_20260817')").fetchone() != (None,)
+
+
+def test_a_manual_rollup_does_not_hide_a_recovered_day(db: psycopg.Connection) -> None:
+    """P15: `fah rollup` logs under the same job name. The hourly job's look-back must
+    start at its own last run, or a ranged rollup run by hand in between hides the day."""
+    migrate(db)
+    _processed(db, utc(14, 5))
+    _hour(db, utc(14, 5), 100, 10, 1)
+    rollup.run_rollup(db, now=utc(14, 8))
+    _processed(db, utc(14, 12))  # processed late, by recovery
+    _hour(db, utc(14, 12), 300, 10, 2)
+    with job(db, "rollup") as jr:  # what `fah rollup --from 2026-12-01 --to 2026-12-05` logs
+        jr.detail = {"rows": 0, "from": "2026-12-01", "to": "2026-12-05"}
+    rollup.run_rollup(db, now=utc(17, 10))
+    assert [(r[2], r[10], r[15]) for r in _days(db)] == [(date(2026, 12, 14), 3, 2)]

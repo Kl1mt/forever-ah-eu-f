@@ -124,10 +124,12 @@ def rollup_recent(conn: psycopg.Connection, now: datetime | None = None) -> int:
     today = realm_day(now or datetime.now(UTC))
     first = today - timedelta(days=1)
     # No look-back before the first successful run: imports and replays roll up
-    # their own days.
+    # their own days. Only this job's own runs count: `fah rollup` logs under the same
+    # name with its range in `detail`.
     row = conn.execute(
         "SELECT min(ts) FROM snapshot WHERE processed_at >="
-        " (SELECT max(started_at) FROM job_run WHERE job = 'rollup' AND status = 'ok')"
+        " (SELECT max(started_at) FROM job_run WHERE job = 'rollup' AND status = 'ok'"
+        "   AND NOT coalesce(detail ? 'from', false))"
     ).fetchone()
     if row is not None and row[0] is not None:
         first = min(first, realm_day(row[0]))
