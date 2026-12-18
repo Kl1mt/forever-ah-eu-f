@@ -16,9 +16,20 @@ import pytest
 
 from fah.blizzard import BlizzardClient
 from fah.config import Secret
+from fah.metadata import icons
 from fah.metadata import job as metadata
 from fah.metadata.wowhead import MAX_PAUSE_S, PAUSE_S, WowheadClient, WowheadError
-from tests.test_metadata_job import Net, clients, fixture, item, mdb, net, run, seed  # noqa: F401 - fixtures
+from tests.test_metadata_job import (  # noqa: F401 - fixtures
+    JPEG,
+    Net,
+    clients,
+    fixture,
+    item,
+    mdb,
+    net,
+    run,
+    seed,
+)
 
 Clients = tuple[BlizzardClient, WowheadClient, httpx.Client]
 
@@ -341,3 +352,29 @@ def test_a_paused_wowhead_client_is_not_asked_by_the_job(
     assert mdb.execute("SELECT count(*) FROM bonus_suffix").fetchone() == (0,)  # not 'failed'
     assert item(mdb, 14176)["tooltip_status"] is None
     assert (detail["suffixes_failed"], detail["tooltips_failed"]) == (0, 0)
+
+
+# ---------------------------------------------------------------- A-28
+
+
+def test_two_downloads_of_one_icon_do_not_share_a_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A-28: the worker and `fah items backfill` can download the same icon at the same
+    time. Both wrote `{icon}.tmp`: one could rename the file the other had just emptied,
+    which left a 0-byte icon that then counted as downloaded."""
+    renamed: list[Path] = []
+    replace = Path.replace
+
+    def spy(self: Path, target: Path) -> Path:
+        renamed.append(self)
+        return replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", spy)
+    http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=JPEG)))
+    for _ in range(2):  # two runs, each sure that the icon is not there yet
+        assert icons.fetch(http, tmp_path, "inv_fabric_linen_01") == "ok"
+        assert (tmp_path / "inv_fabric_linen_01.jpg").read_bytes() == JPEG
+        (tmp_path / "inv_fabric_linen_01.jpg").unlink()
+    assert len(renamed) == 2 and renamed[0] != renamed[1]
+    assert list(tmp_path.iterdir()) == []  # no temporary file is left behind

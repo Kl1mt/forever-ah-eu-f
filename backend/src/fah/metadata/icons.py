@@ -9,7 +9,9 @@ in for items without an icon.
 from __future__ import annotations
 
 import logging
+import os
 import re
+import secrets
 import shutil
 from pathlib import Path
 
@@ -54,9 +56,14 @@ def fetch(http: httpx.Client, icons_dir: Path, icon: str, url: str | None = None
         log.info("icon %s: HTTP %d from %s", icon, r.status_code, url)
         return "missing"
     icons_dir.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(r.content)
-    tmp.replace(path)
+    # A name of its own: the worker and `fah items backfill` may fetch the same icon at
+    # the same time, and a shared name let one rename the file the other was writing.
+    tmp = path.with_name(f"{icon}.{os.getpid()}-{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_bytes(r.content)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
     return "ok"
 
 
