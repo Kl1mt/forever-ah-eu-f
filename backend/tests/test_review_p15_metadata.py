@@ -497,3 +497,54 @@ def test_a_vendor_price_of_zero_is_refused() -> None:
         vendor.parse_entries("items:\n  - name: Salt\n    price: 0\n")
     assert vendor.parse_entries("items:\n  - name: Salt\n    price: 1\n")[0].price == 1
     assert vendor.parse_entries(vendor.DEFAULT_PATH.read_text())  # the shipped list still loads
+
+
+# ---------------------------------------------------------------- A-32
+
+
+def _search(net: Net, pages: dict[str, Any]) -> Any:
+    """Blizzard's item search answering `pages` by page number (a missing page: 404)."""
+
+    def special(request: httpx.Request) -> httpx.Response | None:
+        if request.url.path != "/data/wow/search/item":
+            return None
+        body = pages.get(request.url.params["_page"])
+        return httpx.Response(404) if body is None else httpx.Response(200, json=body)
+
+    return vendor.blizzard_search(clients_with(net, special)[0])
+
+
+def test_a_search_page_that_fails_is_a_load_error(
+    net: Net, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A-32: a 404 on a later page ended the listing quietly, so a name could resolve to
+    "exactly one item" from half of the results."""
+    vial = {"id": 3371, "name": {"en_US": "Empty Vial"}}
+    search = _search(net, {"1": {"pageCount": 2, "results": [{"data": vial}]}})
+    with pytest.raises(vendor.VendorListError, match="Empty Vial: search page 2"):
+        search("Empty Vial")
+    with pytest.raises(vendor.VendorListError, match="search page 2"):
+        vendor.resolve([vendor.Entry("Empty Vial")], search)
+    # every page answered: as before
+    other = {"id": 5, "name": {"en_US": "Empty Mana Gem"}}
+    pages = {"1": {"pageCount": 2, "results": [{"data": vial}]},
+             "2": {"pageCount": 2, "results": [{"data": other}]}}  # fmt: skip
+    assert [d["id"] for d in _search(net, pages)("Empty Vial")] == [3371, 5]
+    monkeypatch.setattr(vendor, "MAX_SEARCH_PAGES", 1)  # more pages than the loader reads
+    with pytest.raises(vendor.VendorListError, match="more than 1 search pages"):
+        _search(net, pages)("Empty Vial")
+
+
+def test_a_capped_search_is_reported(net: Net, caplog: pytest.LogCaptureFixture) -> None:
+    """A-32: `resultCountCapped` (fixture `search_item_class9.json`: the API returned a
+    part of the matches only) was not read."""
+    capped = fixture("search_item_class9.json")
+    assert capped["resultCountCapped"] is True and capped["pageCount"] == 1
+    with caplog.at_level("WARNING", logger="fah.metadata.vendor"):
+        docs = _search(net, {"1": capped})("Pattern")
+    assert len(docs) == len(capped["results"])
+    assert "Pattern" in caplog.text and "capped" in caplog.text
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="fah.metadata.vendor"):
+        _search(net, {"1": {**capped, "resultCountCapped": False}})("Pattern")
+    assert caplog.text == ""
