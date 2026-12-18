@@ -123,3 +123,33 @@ SELECT CASE WHEN price < 10000 THEN '1: under 1 g' WHEN price < 100000 THEN '2: 
        count(*) FILTER (WHERE lone AND rel = 'none') AS none,
        round(coalesce(sum(sold_value) FILTER (WHERE lone AND rel = 'none'), 0) / 1e4) AS none_gold
 FROM b GROUP BY 1 ORDER BY 1;
+
+-- Added in session 3 (2026-12-18). Query 10 is new; it alone is enough to run again:
+--   sed -n '/^-- Added in session 3/,$p' scripts/p15-checks.sql | docker compose -f deploy/docker-compose.yml exec -T db psql -U fah -d fah
+
+\echo '10. C4: where the newest-first violations of query 7 fall'
+\echo '    a) by the time between the two snapshots'
+SELECT CASE WHEN (lifecycle->>'gap_minutes')::numeric <= 75 THEN '1: up to 75 min'
+            WHEN (lifecycle->>'gap_minutes')::numeric <= 135 THEN '2: 75 to 135 min'
+            ELSE '3: over 135 min' END AS gap,
+       count(*) AS snapshots,
+       count(*) FILTER (WHERE (lifecycle->>'newest_first_violations')::bigint > 0) AS with_violations,
+       sum((lifecycle->>'same_price_fills')::bigint) AS same_price_fills,
+       sum((lifecycle->>'newest_first_violations')::bigint) AS violations
+FROM snapshot WHERE kind = 'commodities' AND lifecycle ? 'same_price_fills'
+GROUP BY 1 ORDER BY 1;
+
+\echo '    b) by realm hour of the day (Europe/Paris)'
+SELECT extract(hour FROM ts AT TIME ZONE 'Europe/Paris')::int AS realm_hour,
+       sum((lifecycle->>'same_price_fills')::bigint) AS same_price_fills,
+       sum((lifecycle->>'newest_first_violations')::bigint) AS violations
+FROM snapshot WHERE kind = 'commodities' AND lifecycle ? 'same_price_fills'
+GROUP BY 1 ORDER BY 1;
+
+\echo '    c) the ten snapshots with the most'
+SELECT house_id, ts, round((lifecycle->>'gap_minutes')::numeric) AS gap_min,
+       (lifecycle->>'partial_fills')::bigint AS partial_fills,
+       (lifecycle->>'same_price_fills')::bigint AS same_price_fills,
+       (lifecycle->>'newest_first_violations')::bigint AS violations
+FROM snapshot WHERE kind = 'commodities' AND lifecycle ? 'same_price_fills'
+ORDER BY 6 DESC, ts LIMIT 10;
