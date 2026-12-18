@@ -504,6 +504,23 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-18, after the deploy of PR 47: `fah replay --all` stopped on the VPS with
+  "an auction id appears more than once in the snapshot". OPEN, the fix is in work.**
+  - The archive on the VPS holds at least one snapshot with a repeated auction id. The
+    dev dataset has none (72 snapshots), and the fix of finding B-11 was built on that:
+    the normalizer refuses such a snapshot as `schema_drift` and `transition` raises.
+    `FACTS.md` never had a row "ids are unique within a snapshot"; the report and spec
+    01 section 4 wrongly called it a measured fact. It was an observation on the sample.
+  - Effect on the VPS since the deploy: (1) the replay cannot pass that snapshot (the
+    streams before it are at version 3, the rest at 2; nothing is damaged, the mix was
+    there before); (2) **the live collector refuses every new snapshot that repeats an
+    id**. A refused snapshot has a raw body in the archive (kept 3 days) and no
+    normalized file, and the backlog is not read behind a newer processed snapshot, so
+    its hour is lost unless the fix also rebuilds it from the raw body in time.
+  - Asked of the user: a read-only scan of the archive (how often, in which streams,
+    whether the copies are identical or differ and in which columns) and the list of
+    refused snapshots. The rule for repeated ids is decided from that output, not
+    guessed. Until then: no second replay.
 - **2026-12-18, P15 session 1 continued (the fixes of areas A, B, C; B-9 and B-10
   measured): B-1 and B-9 coded, 32 more findings fixed, 3 in part; C-8 decided (90
   days, to build); the replay on the VPS is the user's next step.** Branch `claude/wonderful-galileo-0fgimr`, PR 47. The
