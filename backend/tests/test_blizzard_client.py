@@ -45,10 +45,13 @@ class Server:
         self.api_responses: list[httpx.Response | Exception] = []
         self.requests: list[httpx.Request] = []
         self.expires_in = 86399
+        self.token_status: int | None = None  # set: the token endpoint answers this
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if request.url.host == "oauth.battle.net":
+            if self.token_status is not None:
+                return httpx.Response(self.token_status)
             self.token_count += 1
             return httpx.Response(
                 200,
@@ -132,6 +135,25 @@ def test_token_refreshed_when_under_ten_minutes_left(
     client.get("/x", "static-forever")
     assert server.token_count == 2
     assert server.api_requests()[-1].headers["Authorization"] == "Bearer tok2"
+
+
+def test_failed_refresh_inside_the_margin_keeps_the_valid_token(
+    client: BlizzardClient, server: Server, ft: FakeTime
+) -> None:
+    """P15 A-11: the token endpoint is down while the cached token has minutes left.
+    The request failed although its token was still good."""
+    server.expires_in = 3600
+    server.api_responses = [ok(), ok()]
+    client.get("/x", "static-forever")
+    ft.now += 3600 - 300  # 300 s left: inside the refresh margin, not expired
+    server.token_status = 503
+    assert client.get("/x", "static-forever").status == 200
+    assert server.api_requests()[-1].headers["Authorization"] == "Bearer tok1"
+    ft.now += 300  # expired: now the failed refresh is the request's failure
+    with pytest.raises(BlizzardError) as exc:
+        client.get("/x", "static-forever")
+    assert exc.value.status == 503
+    assert len(server.api_requests()) == 2
 
 
 def test_token_refreshed_on_401(client: BlizzardClient, server: Server) -> None:

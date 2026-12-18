@@ -177,7 +177,15 @@ class BlizzardClient:
         with self._token_lock:
             remaining = self._token_expires_at - self._clock()
             if force or self._token is None or remaining < TOKEN_REFRESH_MARGIN_SECONDS:
-                self._fetch_token()
+                try:
+                    self._fetch_token()
+                except BlizzardError as exc:
+                    # An early refresh that fails is not the request's failure while
+                    # the cached token is still valid; the next request tries again.
+                    left = self._token_expires_at - self._clock()
+                    if force or self._token is None or left <= 0:
+                        raise
+                    log.warning("token refresh failed (%s); the token has %.0f s left", exc, left)
             assert self._token is not None
             return self._token
 
