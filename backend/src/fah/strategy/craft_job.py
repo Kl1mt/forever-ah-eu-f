@@ -25,6 +25,7 @@ from fah.db import users
 from fah.db.jobs import job
 from fah.strategy import crafting as cr
 from fah.strategy.generate import (
+    home_houses,
     load_houses,
     load_settings,
     load_stats,
@@ -425,6 +426,29 @@ def cleanup(conn: psycopg.Connection, house_id: int, owners: list[int]) -> None:
             " AND buy_house = %s AND NOT user_id = ANY(%s)",
             (house_id, owners),
         )
+
+
+def drop_unused_houses(conn: psycopg.Connection) -> None:
+    """Drop the rows of the houses that are no enabled user's home house any more. The
+    worker calculates only the home houses in use, so such a house has no next full run
+    to clean up after it (spec 08 section 4)."""
+    homes = home_houses(conn)
+    for (house_id,) in conn.execute(
+        "SELECT house_id FROM craft_calc WHERE NOT house_id = ANY(%s)"
+        " UNION SELECT buy_house FROM opportunity"
+        " WHERE active AND strategy = 'craft' AND NOT buy_house = ANY(%s)",
+        (homes, homes),
+    ).fetchall():
+        with conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CRAFT_LOCK, house_id))
+            if house_id in home_houses(conn):  # a save has just moved a user here
+                continue
+            conn.execute("DELETE FROM craft_calc WHERE house_id = %s", (house_id,))
+            conn.execute(
+                "UPDATE opportunity SET active = false WHERE active AND strategy = 'craft'"
+                " AND buy_house = %s",
+                (house_id,),
+            )
 
 
 def run_house(

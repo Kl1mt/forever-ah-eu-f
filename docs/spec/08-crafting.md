@@ -246,7 +246,9 @@ the user's profile, `exp_profit >= MIN_PROFIT` and `exp_profit / buy_cost >= MIN
 (from the integers): the same rule as above, so the result equals a calculation with the
 user's profile. Saving characters, sourcing switches or the home house recalculates that
 user's owner at once; the next full run of the house drops rows of owners no longer
-calculated there. `max_buy_price` of a craft opportunity is the highest limit price of
+calculated there. A house that is no enabled user's home house any more has no next full
+run: the worker's next cycle drops its `craft_calc` rows and ends its craft opportunities.
+`max_buy_price` of a craft opportunity is the highest limit price of
 its shopping list; `details` carries the shopping list. Confidence as in spec 07 section 3 using the
 product's statistics, times 0.9 for each reagent sourced from the auction house whose
 book holds less than twice the needed quantity. Score as in spec 07, with

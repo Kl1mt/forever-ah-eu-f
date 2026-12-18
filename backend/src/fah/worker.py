@@ -236,6 +236,7 @@ class Worker:
                             try:
                                 for home in generate.home_houses(conn):
                                     craft_job.run_crafting(conn, home)
+                                craft_job.drop_unused_houses(conn)
                             except Exception:  # recorded in job_run; the cycle goes on
                                 log.exception("crafting calculation failed")
                         if not self.stop.is_set():
