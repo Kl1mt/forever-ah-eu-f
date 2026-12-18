@@ -17,7 +17,7 @@ import pytest
 from fah.blizzard import BlizzardClient
 from fah.config import Secret
 from fah.metadata import job as metadata
-from fah.metadata.wowhead import WowheadClient
+from fah.metadata.wowhead import MAX_PAUSE_S, PAUSE_S, WowheadClient, WowheadError
 from tests.test_metadata_job import Net, clients, fixture, item, mdb, net, run, seed  # noqa: F401 - fixtures
 
 Clients = tuple[BlizzardClient, WowheadClient, httpx.Client]
@@ -281,3 +281,63 @@ def test_a_retried_item_goes_behind_the_items_not_yet_tried(
     mdb.execute("UPDATE item SET retry_at = now() - interval '1 minute' WHERE item_id = 3010")
     mdb.execute("UPDATE item SET retry_at = now() - interval '1 minute' WHERE item_id = 7537")
     assert metadata.due_items(mdb, 10) == [7537, 3041, 3010]  # a never fetched item is first
+
+
+# ---------------------------------------------------------------- A-27
+
+
+def _wowhead(answers: list[httpx.Response]) -> tuple[WowheadClient, list[float], list[str]]:
+    """A client on a clock that stands still; `answers` first, then 200."""
+    t = [0.0]
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return answers.pop(0) if answers else httpx.Response(200, json={"name": "x"})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    return WowheadClient(http, clock=lambda: t[0], sleep=lambda s: None), t, asked
+
+
+@pytest.mark.parametrize(
+    ("answer", "pause"),
+    [
+        (httpx.Response(429, headers={"Retry-After": "120"}), 120.0),
+        (httpx.Response(429), PAUSE_S),
+        (httpx.Response(403), PAUSE_S),
+        (httpx.Response(503, headers={"Retry-After": "30"}), 30.0),
+        (httpx.Response(429, headers={"Retry-After": "86400"}), MAX_PAUSE_S),
+    ],
+)
+def test_wowhead_refusal_is_one_request_and_a_pause(answer: httpx.Response, pause: float) -> None:
+    """A-27: a 429 was asked three times within one budgeted call, `Retry-After` was not
+    read, and after a 403 the next item was asked a second later."""
+    wh, t, asked = _wowhead([answer])
+    with pytest.raises(WowheadError, match=f"HTTP {answer.status_code}"):
+        wh.tooltip(1)
+    assert len(asked) == 1 and wh.paused()
+    t[0] = pause - 1
+    with pytest.raises(WowheadError, match="paused"):
+        wh.tooltip(2)
+    assert len(asked) == 1  # nothing is sent during the pause
+    t[0] = pause + 1
+    assert not wh.paused() and wh.tooltip(3) == {"name": "x"}
+
+
+@pytest.mark.db
+def test_a_paused_wowhead_client_is_not_asked_by_the_job(
+    mdb: psycopg.Connection, net: Net, clients: Any, tmp_path: Path
+) -> None:
+    """A-27: once Wowhead refuses, the run leaves the rest of its Wowhead work for later
+    instead of spending a request, or a failed mark, on each item."""
+    seed(mdb, {2589: 9, 7537: 5, 14176: 3}, bonus={14176: "12742"})
+    net.blizzard["/data/wow/item/14176"] = {**fixture("item_3010.json"), "id": 14176}
+    net.wowhead_status = 403
+
+    detail = run(mdb, clients, tmp_path)
+
+    assert len([c for c in net.calls if c.startswith("nether")]) == 1
+    assert (detail["items_failed"], detail["items_deferred"]) == (1, 1)
+    assert mdb.execute("SELECT count(*) FROM bonus_suffix").fetchone() == (0,)  # not 'failed'
+    assert item(mdb, 14176)["tooltip_status"] is None
+    assert (detail["suffixes_failed"], detail["tooltips_failed"]) == (0, 0)

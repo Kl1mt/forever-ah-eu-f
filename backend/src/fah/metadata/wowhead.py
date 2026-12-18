@@ -2,6 +2,10 @@
 
 One request per second, a plain generic User-Agent, at most two retries. Only the
 tooltip host and the icon CDN are used.
+
+A refusal (403), a rate limit (429) or a server error that names a `Retry-After` is not
+retried: the client pauses, and until the pause is over `tooltip` raises without sending
+anything. The metadata job leaves its Wowhead work for a later run while `paused()`.
 """
 
 from __future__ import annotations
@@ -14,6 +18,8 @@ from typing import Any
 import httpx
 import orjson
 
+from fah.blizzard.client import parse_retry_after
+
 log = logging.getLogger(__name__)
 
 TOOLTIP_URL = "https://nether.wowhead.com/forever/tooltip/item/{id}"
@@ -21,7 +27,10 @@ ICON_URL = "https://wow.zamimg.com/images/wow/icons/medium/{icon}.jpg"
 USER_AGENT = "Mozilla/5.0 (compatible; item-tooltip-client)"
 MIN_INTERVAL_S = 1.0
 RETRIES = 2
-RETRY_STATUSES = {429, 500, 502, 503, 504}
+RETRY_STATUSES = {500, 502, 503, 504}
+PAUSE_STATUSES = {403, 429}
+PAUSE_S = 600.0  # the pause when the answer names no `Retry-After`
+MAX_PAUSE_S = 3600.0  # the longest `Retry-After` that is followed in one go
 
 
 class WowheadError(Exception):
@@ -45,6 +54,7 @@ class WowheadClient:
         self._clock = clock
         self._sleep = sleep
         self._last: float | None = None
+        self._paused_until: float | None = None
         self.calls = 0
 
     def close(self) -> None:
@@ -64,8 +74,14 @@ class WowheadClient:
                 self._sleep(gap)
         self._last = self._clock()
 
+    def paused(self) -> bool:
+        """Wowhead refused or rate limited a request and the wait is not over."""
+        return self._paused_until is not None and self._clock() < self._paused_until
+
     def tooltip(self, item_id: int, *, bonus: str | None = None) -> dict[str, Any] | None:
         """The tooltip document, or None when Wowhead does not know the item (404)."""
+        if self.paused():
+            raise WowheadError(f"item {item_id}: paused after a refusal or rate limit")
         url = TOOLTIP_URL.format(id=item_id)
         params = {"bonus": bonus} if bonus else None
         for attempt in range(RETRIES + 1):
@@ -89,6 +105,14 @@ class WowheadClient:
                 if not isinstance(data, dict):
                     raise WowheadError(f"item {item_id}: body is not an object")
                 return data
+            retry_after = parse_retry_after(r.headers.get("Retry-After"))
+            if r.status_code in PAUSE_STATUSES or (
+                r.status_code in RETRY_STATUSES and retry_after is not None
+            ):
+                pause = min(PAUSE_S if retry_after is None else retry_after, MAX_PAUSE_S)
+                self._paused_until = self._clock() + pause
+                log.warning("wowhead: HTTP %d, paused for %.0f s", r.status_code, pause)
+                raise WowheadError(f"item {item_id}: HTTP {r.status_code}")
             if r.status_code not in RETRY_STATUSES or attempt == RETRIES:
                 raise WowheadError(f"item {item_id}: HTTP {r.status_code}")
             self._sleep(2.0 * (attempt + 1))

@@ -287,7 +287,7 @@ def run_items(
                     wh,
                     item_id,
                     c,
-                    wowhead_allowed=budget.wowhead > 0,
+                    wowhead_allowed=budget.wowhead > 0 and not wh.paused(),
                     blizzard_row=item_id in from_blizzard,
                 )
                 if row is not None:
@@ -366,7 +366,7 @@ def run_suffixes(
         if not todo:
             break
         for bonus_key, item_id in todo:
-            if budget.wowhead <= 0 or should_stop() or budget.out_of_time():
+            if budget.wowhead <= 0 or wh.paused() or should_stop() or budget.out_of_time():
                 apply_suffixes(conn)
                 return
             budget.wowhead -= 1
@@ -446,7 +446,7 @@ def run_tooltips(
         if not todo:
             return
         for item_id in todo:
-            if budget.wowhead <= 0 or should_stop() or budget.out_of_time():
+            if budget.wowhead <= 0 or wh.paused() or should_stop() or budget.out_of_time():
                 return
             budget.wowhead -= 1
             c.wowhead_calls += 1
