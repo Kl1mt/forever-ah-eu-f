@@ -95,7 +95,8 @@ The normalizer validates every snapshot:
 
 - Top-level key `auctions` exists and is a list (an empty or missing list on a house that
   had rows an hour before is an error, not an empty market: keep the body, skip processing,
-  raise `schema_drift`).
+  raise `schema_drift`). The same holds when the list has rows but none survives
+  normalizing (P15: `buyout` is optional, so a renamed key would drop every row).
 - Each row has the required keys for its kind. Unknown extra keys are counted per key and
   stored in the row's `extra` column, never dropped silently.
 - Unknown `time_left` values or negative numbers raise `schema_drift`.

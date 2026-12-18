@@ -12,6 +12,7 @@ from fah.analytics.latest import refresh_all
 from fah.db.migrate import migrate
 from fah.pipeline.lifecycle import FLOW_COLUMNS
 from fah.pipeline.metrics import METRIC_COLUMNS
+from fah.pipeline.normalize import SchemaDriftError, normalize
 from fah.pipeline.run import ROW_COLUMNS, merge_rows
 
 
@@ -50,3 +51,15 @@ def test_sku_latest_when_a_sku_is_in_both_streams(db: psycopg.Connection) -> Non
     refresh_all(db)
     rows = db.execute("SELECT sku_id, kind FROM sku_latest ORDER BY 1").fetchall()
     assert rows == [(1, "auctions"), (2, "commodities")]
+
+
+def test_a_snapshot_whose_rows_all_lose_their_price_is_drift() -> None:
+    """Spec 01 section 4: `buyout` is optional, so a renamed key dropped every auction
+    row and the stream was stored as an empty market (order book wiped, every listing
+    booked as vanished) without a `schema_drift`."""
+    row = {"id": 1, "item": {"id": 2589}, "buyout_price": 500, "quantity": 1, "time_left": "LONG"}
+    body = {"auctions": [row, {**row, "id": 2}]}
+    with pytest.raises(SchemaDriftError, match="dropped for lack of a price"):
+        normalize(body, "auctions", prev_n_rows=300)
+    frame, stats = normalize(body, "auctions", prev_n_rows=None)  # a first snapshot
+    assert frame.height == 0 and stats.dropped_no_price == 2
