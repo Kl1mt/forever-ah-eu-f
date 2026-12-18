@@ -17,7 +17,7 @@ from fah.analytics import latest, rollup, stats_job
 from fah.blizzard.client import ApiResponse
 from fah.collector import archive, maintenance, poller
 from fah.collector.maintenance import daily_due as real_daily_due
-from fah.config import Secret, Settings
+from fah.config import ConfigError, Secret, Settings
 from fah.db import backup
 from fah.db.migrate import migrate
 from fah.pipeline import run
@@ -316,3 +316,32 @@ def test_a23_failed_metadata_run_is_charged_to_the_hourly_caps(
         worker.run_metadata(conn, None, None, None, settings, caps, deadline, lambda: False)  # type: ignore[arg-type]
     assert caps.used == [6, 2]
     assert _job_runs(url, "metadata") == [("failed", "RuntimeError: bad response")]
+
+
+# ---------------------------------------------------------------- A-7
+
+
+@pytest.mark.parametrize("password", ["pa%ss", "pa ss", 'p"a%zz', "se%cret word"])
+def test_a7_malformed_database_url_is_not_printed(password: str) -> None:
+    """libpq quotes the part of the URL it cannot parse, here the password, and the
+    error went to the log as it was (also from the api's connection pool)."""
+    from fah.db import connect
+
+    settings = Settings(database_url=Secret(f"postgresql://fah:{password}@127.0.0.1:1/fah"))
+    with pytest.raises(Exception) as err:
+        connect(settings)
+    assert password not in str(err.value)
+    assert isinstance(err.value, ConfigError)
+    assert str(err.value).startswith("DATABASE_URL cannot be parsed: ")
+    assert err.value.__cause__ is None and err.value.__context__ is None  # no libpq text
+    with pytest.raises(ConfigError):
+        settings.require_database()  # what the api's pool checks first
+
+
+def test_a7_well_formed_database_urls_pass() -> None:
+    for url in (
+        "postgresql://fah:p%40ss%20word@db:5432/fah",
+        "postgresql://fah@127.0.0.1/fah?sslmode=disable",
+        "host=db dbname=fah user=fah password='pa ss'",
+    ):
+        Settings(database_url=Secret(url)).require_database()
