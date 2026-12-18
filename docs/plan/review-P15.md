@@ -28,9 +28,10 @@ The review of everything built in P01 to P14 against the specs and `FACTS.md`
    I recommend yes. Answer before the replay, so that one replay covers both rules.
 2. **C-8: how long to keep the job log, the diagnostics and the alert history.** They
    are kept for ever today (about 350 MB a year, and two pages get slower with them).
-   Nothing in the tool reads more than 14 days back. **Proposal: 90 days**, always
+   No job of the tool reads more than 14 days back. **Proposal: 90 days**, always
    keeping the two newest finished runs of every job and the newest diagnostic of
-   every kind. Yes, or another figure?
+   every kind; the alert history on the Alerts page would then go back 90 days. Yes,
+   or another figure?
 
 **Done in this session, each with a test that failed before.**
 - **B-1 is in the code.** An auction "could have expired" only when its earliest
@@ -61,7 +62,8 @@ The review of everything built in P01 to P14 against the specs and `FACTS.md`
   the services again; a backup that fails half way is never "latest"; a damaged dump is
   refused before the old database is dropped.
 - Also: the public dev-data export no longer carries Wowhead's tooltip HTML (it would
-  have at the next export), and about 40 spec lines now say what the code does.
+  have at the next export), and specs 01, 02, 03, 04, 07, 09 and 10 are corrected
+  where they said something else than the code does.
 
 Tests: 573 → 661, `ruff` and `mypy` clean; frontend lint, types, tests and build pass.
 
@@ -79,7 +81,7 @@ Tests: 573 → 661, `ruff` and `mypy` clean; frontend lint, types, tests and bui
   2 proposes the rule once the VPS figures are in (they are part of the check file).
 - **A-12** (a snapshot with a fraction of the usual rows is accepted) needs a threshold.
   The sample's smallest hour-to-hour ratio is 0.947; the check file measures the VPS.
-- Eight smaller ones with a proposal each (table rows marked "proposal").
+- About a dozen smaller ones, each with a proposal in the tables below, for session 3.
 
 **What you run on the VPS, after your answer to B-9** (the commands are in `STATUS.md`,
 hand-off note of this session): deploy, `fah replay --all` (about 5 minutes for the
