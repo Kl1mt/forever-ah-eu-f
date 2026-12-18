@@ -4,7 +4,8 @@ import { ItemLink } from '@/components/ItemLink'
 import { ItemSearch } from '@/components/ItemSearch'
 import { Modal, type FormItem } from '@/components/TradeForm'
 import { Button } from '@/components/ui/button'
-import { Input, Label, NativeSelect } from '@/components/ui/input'
+import { Checkbox, Input, Label } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { api, HOUSE_NAMES, type AlertKind, type AlertParams, type AlertRule, type Strategy } from '@/lib/api'
 import { FIELD_LABEL, ITEM_KINDS, KIND_LABEL, ruleForm, ruleParams, type RuleForm } from '@/lib/alerts'
 import { STRATEGY_LABEL } from '@/lib/opportunities'
@@ -83,10 +84,10 @@ function RuleDialogForm({
           })
         }}
       >
-        {init.context && <p className="text-xs text-muted-foreground">{init.context}</p>}
+        {init.context && <p className="text-xs text-muted">{init.context}</p>}
         <div className={field}>
           <Label htmlFor="alert-kind">Alert when</Label>
-          <NativeSelect id="alert-kind" value={form.kind} disabled={!!rule} onChange={(e) => {
+          <Select id="alert-kind" value={form.kind} disabled={!!rule} onChange={(e) => {
               const kind = e.target.value as AlertKind
               // Keep the item and house; start the kind's own fields from the page's preset.
               const keep = form.sku_id != null ? { house_id: form.house_id, sku_id: form.sku_id } : { house_id: form.house_id }
@@ -97,7 +98,7 @@ function RuleDialogForm({
                 {KIND_LABEL[k]}
               </option>
             ))}
-          </NativeSelect>
+          </Select>
         </div>
 
         {(needsItem || form.kind === 'position') && (
@@ -113,7 +114,7 @@ function RuleDialogForm({
             ) : (
               <>
                 <ItemSearch onPick={(it) => pick({ sku_id: it.sku_id, name: it.name, quality: it.quality, icon: it.icon })} placeholder="Find an item…" />
-                {form.kind === 'position' && <span className="text-xs text-muted-foreground">No item: the rule watches every open position.</span>}
+                {form.kind === 'position' && <span className="text-xs text-muted">No item: the rule watches every open position.</span>}
               </>
             )}
           </div>
@@ -121,13 +122,13 @@ function RuleDialogForm({
         {(needsItem || (form.kind === 'position' && item)) && (
           <div className={field}>
             <Label htmlFor="alert-house">House</Label>
-            <NativeSelect id="alert-house" value={form.house_id} onChange={(e) => set({ house_id: Number(e.target.value) })}>
+            <Select id="alert-house" value={form.house_id} onChange={(e) => set({ house_id: Number(e.target.value) })}>
               {houses.map((h) => (
                 <option key={h} value={h}>
                   {HOUSE_NAMES[h] ?? h}
                 </option>
               ))}
-            </NativeSelect>
+            </Select>
           </div>
         )}
 
@@ -135,13 +136,13 @@ function RuleDialogForm({
           <div className="grid grid-cols-2 gap-3">
             <div className={field}>
               <Label htmlFor="alert-field">Price</Label>
-              <NativeSelect id="alert-field" value={form.field} onChange={(e) => set({ field: e.target.value as RuleForm['field'] })}>
+              <Select id="alert-field" value={form.field} onChange={(e) => set({ field: e.target.value as RuleForm['field'] })}>
                 {(['min', 'market'] as const).map((f) => (
                   <option key={f} value={f}>
                     {FIELD_LABEL[f]}
                   </option>
                 ))}
-              </NativeSelect>
+              </Select>
             </div>
             <div className={field}>
               <Label htmlFor="alert-price">{form.kind === 'price_below' ? 'At or below' : 'At or above'}</Label>
@@ -153,7 +154,7 @@ function RuleDialogForm({
           <div className={field}>
             <Label htmlFor="alert-z">z under</Label>
             <Input id="alert-z" inputMode="decimal" value={form.z} onChange={(e) => set({ z: e.target.value })} />
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-muted">
               How many typical deviations the market price sits below its fair value. -2 is unusually cheap. Items without enough history never
               fire.
             </span>
@@ -173,15 +174,15 @@ function RuleDialogForm({
             </div>
             <div className={field}>
               <Label htmlFor="alert-strategy">Strategy</Label>
-              <NativeSelect id="alert-strategy" value={form.strategy} onChange={(e) => set({ strategy: e.target.value as RuleForm['strategy'] })}>
+              <Select id="alert-strategy" value={form.strategy} onChange={(e) => set({ strategy: e.target.value as RuleForm['strategy'] })}>
                 <option value="">any</option>
                 {strategies.map((s) => (
                   <option key={s} value={s}>
                     {STRATEGY_LABEL[s]}
                   </option>
                 ))}
-              </NativeSelect>
-              <span className="text-xs text-muted-foreground">Fires once per new opportunity in your own sized plan.</span>
+              </Select>
+              <span className="text-xs text-muted">Fires once per new opportunity in your own sized plan.</span>
             </div>
           </>
         )}
@@ -198,10 +199,10 @@ function RuleDialogForm({
               </div>
             </div>
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={form.falling} onChange={(e) => set({ falling: e.target.checked })} />
+              <Checkbox checked={form.falling} onChange={(e) => set({ falling: e.target.checked })} />
               Trend turns falling
             </label>
-            <span className="text-xs text-muted-foreground">Gain and loss compare the liquidation value (selling now, after the cut) with your cost.</span>
+            <span className="text-xs text-muted">Gain and loss compare the liquidation value (selling now, after the cut) with your cost.</span>
           </>
         )}
 
@@ -209,7 +210,7 @@ function RuleDialogForm({
           <Label htmlFor="alert-note">Note (optional)</Label>
           <Input id="alert-note" maxLength={200} value={form.note} onChange={(e) => set({ note: e.target.value })} />
         </div>
-        {'error' in parsed && <p className="text-xs text-muted-foreground">{parsed.error}</p>}
+        {'error' in parsed && <p className="text-xs text-muted">{parsed.error}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel

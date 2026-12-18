@@ -9,7 +9,8 @@ import { PageHeader } from '@/components/Layout'
 import { PasswordForm } from '@/components/PasswordForm'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input, Label, NativeSelect } from '@/components/ui/input'
+import { Checkbox, Input, Label } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, HOUSE_NAMES, type RiskProfile, type SettingsResponse, type UserSettings } from '@/lib/api'
 import { formatGold, parseGold } from '@/lib/format'
@@ -68,14 +69,12 @@ function AlertSettings({
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={form.discord} onChange={(e) => setForm({ ...form, discord: e.target.checked })} />
+          <Checkbox checked={form.discord} onChange={(e) => setForm({ ...form, discord: e.target.checked })} />
           Send my alerts, daily plan and digest to the shared Discord channel
         </label>
         <div className="flex flex-col gap-2">
           <label className="flex items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={quiet != null}
+            <Checkbox checked={quiet != null}
               onChange={(e) => setForm({ ...form, quiet_hours: e.target.checked ? { start: '23:00', end: '08:00' } : null })}
             />
             Quiet hours
@@ -87,7 +86,7 @@ function AlertSettings({
               <Input type="time" aria-label="Quiet until" className="w-32" value={quiet.end} onChange={(e) => setForm({ ...form, quiet_hours: { ...quiet, end: e.target.value } })} />
             </div>
           )}
-          <span className="text-xs text-muted-foreground">
+          <span className="text-xs text-muted">
             Your alerts wait during quiet hours; one whose condition still holds when they end fires then. System alerts are never held.
           </span>
         </div>
@@ -114,23 +113,23 @@ function AlertSettings({
               </Button>
             )}
           </div>
-          <span className="text-xs text-muted-foreground">
+          <span className="text-xs text-muted">
             Top buys, crafts and sells with limit prices, and yesterday’s realized profit. {form.briefing_times.length === 0 ? 'No time: no daily plan message.' : ''}
           </span>
         </div>
         <div className="flex flex-col gap-2">
           <label className="flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" checked={form.digest} onChange={(e) => setForm({ ...form, digest: e.target.checked })} />
+            <Checkbox checked={form.digest} onChange={(e) => setForm({ ...form, digest: e.target.checked })} />
             New-snapshot digest
           </label>
-          <span className="text-xs text-muted-foreground">After each snapshot of your home house, one message with up to ten opportunities not listed before.</span>
+          <span className="text-xs text-muted">After each snapshot of your home house, one message with up to ten opportunities not listed before.</span>
           {form.digest && (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
                 <Label htmlFor="digest_min_profit">Conservative profit at least</Label>
                 <Input id="digest_min_profit" inputMode="decimal" value={digestText} onChange={(e) => setDigestText(e.target.value)} aria-invalid={digestProfit == null} />
                 {digestProfit != null && (
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs text-muted">
                     = <GoldAmount copper={digestProfit} />
                   </span>
                 )}
@@ -151,7 +150,7 @@ function AlertSettings({
           )}
         </div>
         {errors.length > 0 && (
-          <ul className="text-xs text-destructive">
+          <ul className="text-xs text-neg">
             {errors.map((e) => (
               <li key={e}>{e}</li>
             ))}
@@ -210,31 +209,31 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2">
             <Label htmlFor="home_house">Home auction house</Label>
-            <NativeSelect id="home_house" value={form.home_house} onChange={(e) => setForm({ ...form, home_house: Number(e.target.value) })}>
+            <Select id="home_house" value={form.home_house} onChange={(e) => setForm({ ...form, home_house: Number(e.target.value) })}>
               {data.options.home_house.map((h) => (
                 <option key={h} value={h}>
                   {HOUSE_NAMES[h] ?? h} ({h})
                 </option>
               ))}
-            </NativeSelect>
+            </Select>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="budget">Budget</Label>
             <Input id="budget" inputMode="decimal" value={budgetText} onChange={(e) => setBudgetText(e.target.value)} aria-invalid={budget == null} />
-            <span className={budget == null ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+            <span className={budget == null ? 'text-xs text-neg' : 'text-xs text-muted'}>
               {budget == null ? 'Enter gold, e.g. 1500 or 12g 34s 56c' : <>= <GoldAmount copper={budget} /></>}
             </span>
           </div>
           <div className="flex flex-col gap-2 sm:col-span-2">
             <Label htmlFor="risk_profile">Risk profile</Label>
-            <NativeSelect id="risk_profile" value={form.risk_profile} onChange={(e) => setForm({ ...form, risk_profile: e.target.value as RiskProfile })}>
+            <Select id="risk_profile" value={form.risk_profile} onChange={(e) => setForm({ ...form, risk_profile: e.target.value as RiskProfile })}>
               {data.options.risk_profile.map((r) => (
                 <option key={r} value={r}>
                   {r}
                 </option>
               ))}
-            </NativeSelect>
-            <span className="text-xs text-muted-foreground">{RISK_TEXT[form.risk_profile]}</span>
+            </Select>
+            <span className="text-xs text-muted">{RISK_TEXT[form.risk_profile]}</span>
           </div>
         </CardContent>
       </Card>
@@ -246,13 +245,13 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
         <CardContent>
           <div className="flex max-w-sm flex-col gap-2">
             <Label htmlFor="time_zone">Time zone</Label>
-            <NativeSelect id="time_zone" value={form.time_zone} onChange={(e) => setForm({ ...form, time_zone: e.target.value })}>
+            <Select id="time_zone" value={form.time_zone} onChange={(e) => setForm({ ...form, time_zone: e.target.value })}>
               {zones(form.time_zone).map((z) => (
                 <option key={z} value={z}>
                   {z}
                 </option>
               ))}
-            </NativeSelect>
+            </Select>
           </div>
         </CardContent>
       </Card>
@@ -272,23 +271,23 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
             professions={data.options.professions}
           />
           {data.options.professions.length === 0 && (
-            <p className="text-xs text-muted-foreground">No professions loaded yet: run `fah recipes load` on the server.</p>
+            <p className="text-xs text-muted">No professions loaded yet: run `fah recipes load` on the server.</p>
           )}
           {errors.length > 0 && (
-            <ul className="text-xs text-destructive">
+            <ul className="text-xs text-neg">
               {errors.map((e) => (
                 <li key={e}>{e}</li>
               ))}
             </ul>
           )}
-          <p className="text-xs text-muted-foreground" data-testid="professions-union">
+          <p className="text-xs text-muted" data-testid="professions-union">
             Used for crafting:{' '}
             {data.professions.length
               ? data.professions.map((p) => `${profName.get(p.id) ?? p.id}${p.skill != null ? ` ${p.skill}` : ''}`).join(', ')
               : 'none (every profession counts until you add one)'}
             {dirty ? ' (before your unsaved changes)' : ''}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted">
             Whether reagents are crafted rather than bought, and whether your cooldowns are up, is set on the{' '}
             <Link to="/crafting" className="underline">
               Crafting page
@@ -342,7 +341,7 @@ export function SettingsPage() {
   return (
     <div>
       <PageHeader title="Settings">
-        <Link to="/welcome" className="text-sm text-muted-foreground underline">
+        <Link to="/welcome" className="text-sm text-muted underline">
           Open the setup wizard
         </Link>
       </PageHeader>

@@ -4,8 +4,8 @@ import { useNow } from '@/lib/hooks'
 
 export const FRESH_MINUTES = 75
 
-/** Age of the market data a view is based on: green under 75 minutes, amber at 75 or
- * more (spec 09 section 2); grey when there is no snapshot. */
+/** Age of the market data a view is based on: a pill with a dot, `pos` under 75 minutes and
+ * `warn` from 75 (spec 09 sections 2 and 2a); muted when there is no snapshot. */
 export function SnapshotAge({ ts, label = 'data' }: { ts: string | null | undefined; label?: string }) {
   const now = useNow()
   const age = ageMinutes(ts, now)
@@ -13,7 +13,7 @@ export function SnapshotAge({ ts, label = 'data' }: { ts: string | null | undefi
   const fresh = age < FRESH_MINUTES
   return (
     <Badge variant={fresh ? 'ok' : 'warn'} title={`snapshot ${formatTime(ts)}`}>
-      <span className={fresh ? 'size-1.5 rounded-full bg-ok' : 'size-1.5 rounded-full bg-warn'} />
+      <span className="size-1.5 rounded-full bg-current shadow-[0_0_0_3px_color-mix(in_srgb,currentColor_18%,transparent)]" />
       {label ? `${label} ` : ''}
       {formatDuration(age)} old
     </Badge>

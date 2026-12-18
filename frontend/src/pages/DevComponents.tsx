@@ -6,10 +6,18 @@ import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
 import { SnapshotAge } from '@/components/SnapshotAge'
-import { Badge } from '@/components/ui/badge'
+import { Tick } from '@/components/Motion'
+import { Badge, Chip } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
+import { Dialog } from '@/components/ui/dialog'
+import { Checkbox, Input, Label } from '@/components/ui/input'
+import { InfoPopover } from '@/components/ui/popover'
+import { Select } from '@/components/ui/select'
+import { Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useFlash } from '@/lib/motion'
+import { areaFade, tok } from '@/lib/theme'
+import { useState } from 'react'
 
 // Hidden page (/dev/components, not in the navigation): every shared component with
 // sample values, so later phases can see what exists before writing their own.
@@ -54,8 +62,8 @@ const chartOption = {
     { type: 'value' as const, name: 'qty', splitLine: { show: false } },
   ],
   series: [
-    { name: 'market price', type: 'line' as const, smooth: true, showSymbol: false, data: hours.map((h) => 12 + Math.sin(h / 4) * 2) },
-    { name: 'listed', type: 'bar' as const, yAxisIndex: 1, data: hours.map((h) => 300 + ((h * 37) % 120)) },
+    { name: 'market price', type: 'line' as const, showSymbol: false, areaStyle: { color: areaFade('chart-area') }, data: hours.map((h) => 12 + Math.sin(h / 4) * 2) },
+    { name: 'listed', type: 'bar' as const, yAxisIndex: 1, itemStyle: { color: tok('chart-sold'), borderRadius: 2 }, data: hours.map((h) => 300 + ((h * 37) % 120)) },
   ],
 }
 
@@ -67,6 +75,94 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-4">{children}</CardContent>
     </Card>
+  )
+}
+
+/** The real controls (select, tabs, dialog, popover) and the motion helpers. */
+function Controls() {
+  const [house, setHouse] = useState('111')
+  const [range, setRange] = useState<'24h' | '7d' | '30d'>('7d')
+  const [open, setOpen] = useState(false)
+  const [done, setDone] = useState(false)
+  const [price, setPrice] = useState(1_234_567)
+  const flash = useFlash(price)
+  return (
+    <>
+      <Section title="Select, tabs, dialog, popover, tick box, chips">
+        <div className="flex w-44 flex-col gap-1.5">
+          <Label htmlFor="dev-house">House</Label>
+          <Select id="dev-house" value={house} onChange={(e) => setHouse(e.target.value)}>
+            <option value="">Any</option>
+            <option value="111">Alliance</option>
+            <option value="114">Horde</option>
+            <option value="117">Blackwater</option>
+          </Select>
+        </div>
+        <Segmented
+          label="Range"
+          value={range}
+          onChange={setRange}
+          options={[
+            { value: '24h', label: '24 h' },
+            { value: '7d', label: '7 d' },
+            { value: '30d', label: '30 d' },
+          ]}
+        />
+        <Tabs defaultValue="a">
+          <TabsList>
+            <TabsTrigger value="a">Flips</TabsTrigger>
+            <TabsTrigger value="b">Crafts</TabsTrigger>
+          </TabsList>
+          <TabsContent value="a" className="pt-2 text-label text-muted">
+            panel of the first tab
+          </TabsContent>
+          <TabsContent value="b" className="pt-2 text-label text-muted">
+            panel of the second tab
+          </TabsContent>
+        </Tabs>
+        <Button variant="secondary" onClick={() => setOpen(true)}>
+          Open dialog
+        </Button>
+        {open && (
+          <Dialog title="A dialog" description="Escape, the X or a click outside closes it." onClose={() => setOpen(false)}>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={() => setOpen(false)}>Save</Button>
+            </div>
+          </Dialog>
+        )}
+        <span className="inline-flex items-center gap-1.5 text-label font-medium text-muted">
+          Fair value
+          <InfoPopover label="About fair value" to="/help/glossary#fair-value">
+            <p>
+              What the item <b>usually</b> sells for: the explanation lives here, not in a paragraph under the title.
+            </p>
+          </InfoPopover>
+        </span>
+        <label className="inline-flex items-center gap-2 text-sm">
+          <Checkbox checked={done} onChange={(e) => setDone(e.target.checked)} /> done
+        </label>
+        <Chip variant="accent">Dip flip</Chip>
+        <Chip>Tier B</Chip>
+        <Chip variant="ok">z -1.8</Chip>
+        <Chip variant="warn">thin market</Chip>
+        <Chip variant="bad">falling</Chip>
+      </Section>
+      <Section title="Motion (a number ticks and its row flashes once when it changes)">
+        <div className={`flex items-center gap-4 rounded-lg px-3 py-2 ${flash}`} data-testid="dev-flash">
+          <span className="text-big">
+            <Tick value={price}>
+              <GoldAmount copper={price} />
+            </Tick>
+          </span>
+          <Button variant="secondary" size="sm" onClick={() => setPrice((p) => p + 12_345)}>
+            New snapshot
+          </Button>
+        </div>
+      </Section>
+    </>
   )
 }
 
@@ -89,7 +185,7 @@ export function DevComponentsPage() {
         ))}
         <ItemLink skuId={9} name="Bracers" suffix="of the Monkey" quality="UNCOMMON" />
       </Section>
-      <Section title="SnapshotAge (green under 75 min, amber at 75 or more)">
+      <Section title="SnapshotAge (fresh under 75 min, stale from 75)">
         <SnapshotAge ts={minutesAgo(12)} />
         <SnapshotAge ts={minutesAgo(74)} />
         <SnapshotAge ts={minutesAgo(75)} />
@@ -120,6 +216,7 @@ export function DevComponentsPage() {
         <Button variant="destructive">Delete</Button>
         <Input className="w-48" placeholder="Input" />
       </Section>
+      <Controls />
       <Card>
         <CardHeader>
           <CardTitle>DataTable (sort, filter, paging, column visibility)</CardTitle>

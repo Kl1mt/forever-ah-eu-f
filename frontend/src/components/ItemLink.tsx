@@ -2,6 +2,7 @@ import { HoverCard } from 'radix-ui'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { QUALITY_NAMES } from '@/lib/api'
+import { overlayClass } from '@/components/ui/popover'
 import { useTooltip } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
@@ -36,6 +37,7 @@ export function ItemLink({
   suffix,
   className,
   link: asLink = true,
+  size = 'sm',
 }: {
   skuId: number
   name: string
@@ -46,29 +48,34 @@ export function ItemLink({
   className?: string
   /** False: the same look without the link (a picker's option). */
   link?: boolean
+  /** `sm`: a 20 px icon in a table row. `lg`: the 38 px tile of an action row (spec 09 section 2a). */
+  size?: 'sm' | 'lg'
 }) {
   const q = typeof quality === 'number' ? (QUALITY_NAMES[quality] ?? 'Common') : (quality ?? 'COMMON')
   const src = iconUrl(icon)
+  const tone = QUALITY_CLASS[q.toUpperCase()] ?? 'text-q-common'
+  const px = size === 'lg' ? 38 : 20
   const inner = (
     <>
       <img
         src={src}
         alt=""
-        width={20}
-        height={20}
+        width={px}
+        height={px}
         loading="lazy"
-        className="size-5 shrink-0 rounded-sm border border-black/60 bg-muted"
+        // the quality colour frames the icon (currentColor of the quality class)
+        className={cn(tone, 'shrink-0 bg-surface-3 ring-[1.5px] ring-current/55', size === 'lg' ? 'size-[38px] rounded-md' : 'size-5 rounded-[5px]')}
         onError={(e) => {
           if (!e.currentTarget.src.endsWith(PLACEHOLDER_ICON)) e.currentTarget.src = PLACEHOLDER_ICON
         }}
       />
-      <span className={cn('truncate', QUALITY_CLASS[q.toUpperCase()] ?? 'text-q-common')}>
+      <span className={cn('truncate font-medium', tone)}>
         {name}
         {suffix ? ` ${suffix}` : ''}
       </span>
     </>
   )
-  const cls = cn('inline-flex max-w-full items-center gap-2', asLink && 'hover:underline', className)
+  const cls = cn('inline-flex max-w-full items-center', size === 'lg' ? 'gap-3' : 'gap-2', asLink && 'hover:underline', className)
   const link = asLink ? (
     <Link to={`/item/${skuId}`} className={cls}>
       {inner}
@@ -103,13 +110,13 @@ function ItemTooltip({ skuId }: { skuId: number }) {
         align="start"
         sideOffset={8}
         collisionPadding={8}
-        className="z-50 max-w-80 rounded-md border border-[#5b5b5b] bg-[#070c21]/95 px-2.5 py-2 shadow-xl"
+        className={cn(overlayClass, 'max-w-80 px-3 py-2.5')}
         data-testid="item-tooltip"
       >
         {/* HTML sanitised by the API to an allow list (fah.metadata.tooltip) */}
         <div className="wh-tooltip" dangerouslySetInnerHTML={{ __html: html }} />
         {tip.data?.suffix && (
-          <p className="mt-1 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-[11px] text-muted">
             Random suffix {tip.data.suffix}: its stats are not shown.
           </p>
         )}

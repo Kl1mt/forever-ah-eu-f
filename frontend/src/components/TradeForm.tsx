@@ -1,40 +1,22 @@
-import { X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ItemLink } from '@/components/ItemLink'
 import { ItemSearch } from '@/components/ItemSearch'
 import { Button } from '@/components/ui/button'
-import { Input, Label, NativeSelect } from '@/components/ui/input'
+import { Dialog } from '@/components/ui/dialog'
+import { Checkbox, Input, Label } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { api, FORM_SIDES, HOUSE_NAMES, SIDE_LABEL, type Strategy, type TradeSide } from '@/lib/api'
 import { formatGold } from '@/lib/format'
 import { needsMoney, tradeBody, type TradeFormState } from '@/lib/ledger'
 import { STRATEGY_LABEL, STRATEGY_TABS } from '@/lib/opportunities'
 import { useLedgerWrite, useSettings } from '@/lib/queries'
 
-/** A centred dialog over a dimmed page; Escape or the X closes it. */
+/** A centred dialog over a dimmed page; Escape, the X or a click outside closes it. */
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    document.addEventListener('keydown', esc)
-    return () => document.removeEventListener('keydown', esc)
-  }, [onClose])
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/60 p-4 sm:items-center" onMouseDown={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="w-full max-w-lg rounded-lg border bg-card p-4 shadow-xl"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-semibold">{title}</h2>
-          <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close">
-            <X className="size-4" />
-          </Button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <Dialog title={title} onClose={onClose}>
+      {children}
+    </Dialog>
   )
 }
 
@@ -103,7 +85,7 @@ export function TradeDialog({ init, onClose }: { init: TradeFormInit; onClose: (
 
   return (
     <Modal title={edit ? 'Edit trade' : f.opp_id != null ? 'I bought this' : 'Log a trade'} onClose={onClose}>
-      {init.context && <p className="mb-3 text-sm text-muted-foreground">{init.context}</p>}
+      {init.context && <p className="mb-3 text-sm text-muted">{init.context}</p>}
       <form className="grid grid-cols-2 gap-3" onSubmit={submit} data-testid="trade-form">
         <div className={`${field} col-span-2`}>
           <Label>Item</Label>
@@ -129,28 +111,28 @@ export function TradeDialog({ init, onClose }: { init: TradeFormInit; onClose: (
         </div>
         <div className={field}>
           <Label htmlFor="tf-side">Type</Label>
-          <NativeSelect id="tf-side" value={f.side} disabled={edit || f.opp_id != null} onChange={(e) => set({ side: e.target.value as TradeSide })}>
+          <Select id="tf-side" value={f.side} disabled={edit || f.opp_id != null} onChange={(e) => set({ side: e.target.value as TradeSide })}>
             {sides.map((s) => (
               <option key={s} value={s}>
                 {SIDE_LABEL[s]}
               </option>
             ))}
-          </NativeSelect>
+          </Select>
         </div>
         <div className={field}>
           <Label htmlFor="tf-house">{f.side === 'move' ? 'From house' : 'House'}</Label>
-          <NativeSelect id="tf-house" value={f.house_id} onChange={(e) => set({ house_id: Number(e.target.value) })}>
+          <Select id="tf-house" value={f.house_id} onChange={(e) => set({ house_id: Number(e.target.value) })}>
             {houses.map((h) => (
               <option key={h} value={h}>
                 {HOUSE_NAMES[h] ?? h}
               </option>
             ))}
-          </NativeSelect>
+          </Select>
         </div>
         {f.side === 'move' && (
           <div className={`${field} col-span-2`}>
             <Label htmlFor="tf-to">To house</Label>
-            <NativeSelect id="tf-to" value={f.to_house ?? ''} onChange={(e) => set({ to_house: e.target.value ? Number(e.target.value) : null })}>
+            <Select id="tf-to" value={f.to_house ?? ''} onChange={(e) => set({ to_house: e.target.value ? Number(e.target.value) : null })}>
               <option value="">Pick…</option>
               {houses
                 .filter((h) => h !== f.house_id)
@@ -159,7 +141,7 @@ export function TradeDialog({ init, onClose }: { init: TradeFormInit; onClose: (
                     {HOUSE_NAMES[h] ?? h}
                   </option>
                 ))}
-            </NativeSelect>
+            </Select>
           </div>
         )}
         <div className={field}>
@@ -175,7 +157,7 @@ export function TradeDialog({ init, onClose }: { init: TradeFormInit; onClose: (
                   <button
                     key={m}
                     type="button"
-                    className={f.price_mode === m ? 'text-foreground underline' : 'text-muted-foreground'}
+                    className={f.price_mode === m ? 'text-text underline' : 'text-muted'}
                     onClick={() => set({ price_mode: m })}
                   >
                     {m === 'unit' ? 'each' : 'total'}
@@ -198,18 +180,18 @@ export function TradeDialog({ init, onClose }: { init: TradeFormInit; onClose: (
         </div>
         <div className={field}>
           <Label htmlFor="tf-strategy">Strategy</Label>
-          <NativeSelect id="tf-strategy" value={f.strategy} disabled={f.opp_id != null} onChange={(e) => set({ strategy: e.target.value as Strategy | '' })}>
+          <Select id="tf-strategy" value={f.strategy} disabled={f.opp_id != null} onChange={(e) => set({ strategy: e.target.value as Strategy | '' })}>
             <option value="">None</option>
             {STRATEGY_TABS.map((s) => (
               <option key={s} value={s}>
                 {STRATEGY_LABEL[s]}
               </option>
             ))}
-          </NativeSelect>
+          </Select>
         </div>
         {f.move_to != null && f.side === 'buy' && (
           <label className="col-span-2 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked onChange={() => set({ move_to: null })} />
+            <Checkbox checked onChange={() => set({ move_to: null })} />
             Then carry the units to {HOUSE_NAMES[f.move_to] ?? f.move_to} to sell them there (a move at cost)
           </label>
         )}
@@ -218,7 +200,7 @@ export function TradeDialog({ init, onClose }: { init: TradeFormInit; onClose: (
           <Input id="tf-note" value={f.note} maxLength={200} onChange={(e) => set({ note: e.target.value })} />
         </div>
         {error && (
-          <p className="col-span-2 text-sm text-destructive" role="alert">
+          <p className="col-span-2 text-sm text-neg" role="alert">
             {error}
           </p>
         )}
@@ -305,7 +287,7 @@ export function CraftDialog({
   }
   return (
     <Modal title={`Crafted: ${recipe}`} onClose={onClose}>
-      <p className="mb-3 text-sm text-muted-foreground">
+      <p className="mb-3 text-sm text-muted">
         Uses the reagents you hold on {HOUSE_NAMES[house] ?? house} (first in, first out) and books the product at their cost. Log the
         reagents you bought first; vendor reagents you do not hold are bought at the vendor price.
       </p>
@@ -323,7 +305,7 @@ export function CraftDialog({
           <Input id="cf-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
         </div>
         {error && (
-          <p className="col-span-2 text-sm text-destructive" role="alert">
+          <p className="col-span-2 text-sm text-neg" role="alert">
             {error}
           </p>
         )}

@@ -6,7 +6,8 @@ import { CharactersEditor, characterErrors } from '@/components/CharactersEditor
 import { GoldAmount } from '@/components/GoldAmount'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input, Label, NativeSelect } from '@/components/ui/input'
+import { Checkbox, Input, Label } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   api,
@@ -49,7 +50,7 @@ function Footer({ onSkip, busy, ready = true, label = 'Save and continue', error
   return (
     <div className="flex flex-col gap-2 pt-2">
       {error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-xs text-neg">
           Not saved: {error}
         </p>
       )}
@@ -81,30 +82,30 @@ function HouseStep({ settings, onboarding, state, next }: StepProps) {
         save.mutate({ home_house: house, time_zone: tz, onboarding: confirm(state, 'house') }, { onSuccess: next })
       }}
     >
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-muted">
         Prices, plans and alerts are for this auction house unless you pick another one on a page. Times are shown in your time zone; we chose the
         one your browser reports.
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-2">
           <Label htmlFor="wz-house">Home auction house</Label>
-          <NativeSelect id="wz-house" value={house} onChange={(e) => setHouse(Number(e.target.value))}>
+          <Select id="wz-house" value={house} onChange={(e) => setHouse(Number(e.target.value))}>
             {settings.options.home_house.map((h) => (
               <option key={h} value={h}>
                 {HOUSE_NAMES[h] ?? h} ({h})
               </option>
             ))}
-          </NativeSelect>
+          </Select>
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="wz-tz">Time zone</Label>
-          <NativeSelect id="wz-tz" value={tz} onChange={(e) => setTz(e.target.value)}>
+          <Select id="wz-tz" value={tz} onChange={(e) => setTz(e.target.value)}>
             {zones(tz).map((z) => (
               <option key={z} value={z}>
                 {z}
               </option>
             ))}
-          </NativeSelect>
+          </Select>
         </div>
       </div>
       <Footer busy={save.isPending} error={save.error?.message} />
@@ -132,7 +133,7 @@ function BudgetStep({ settings, onboarding, state, next }: StepProps) {
       <div className="flex flex-col gap-2">
         <Label htmlFor="wz-budget">Budget</Label>
         <Input id="wz-budget" inputMode="decimal" placeholder="e.g. 300 or 300g" value={text} onChange={(e) => setText(e.target.value)} aria-invalid={budget == null} className="max-w-xs" />
-        <span className={budget == null ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+        <span className={budget == null ? 'text-xs text-neg' : 'text-xs text-muted'}>
           {budget == null ? (
             'Enter gold, e.g. 1500 or 12g 34s 56c'
           ) : budget === 0 ? (
@@ -143,7 +144,7 @@ function BudgetStep({ settings, onboarding, state, next }: StepProps) {
             </>
           )}
         </span>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted">
           The gold you are willing to tie up in auctions at once. The daily plan never spends more than this, and the risk profile limits how much of
           it goes into one item. You can change it any time in Settings.
         </p>
@@ -153,18 +154,18 @@ function BudgetStep({ settings, onboarding, state, next }: StepProps) {
         {settings.options.risk_profile.map((r) => (
           <label
             key={r}
-            className={cn('flex cursor-pointer gap-3 rounded-md border p-3 text-sm', profile === r ? 'border-primary bg-primary/5' : 'hover:bg-accent')}
+            className={cn('flex cursor-pointer gap-3 rounded-md border p-3 text-sm', profile === r ? 'border-accent bg-accent/5' : 'hover:bg-surface-2')}
           >
             <input type="radio" name="risk_profile" value={r} checked={profile === r} onChange={() => setProfile(r)} className="mt-1" />
             <span className="flex flex-col gap-1">
               <span className="font-medium">
-                <span className="capitalize">{r}</span> <span className="font-normal text-muted-foreground">{PROFILE_WORDS[r]}</span>
+                <span className="capitalize">{r}</span> <span className="font-normal text-muted">{PROFILE_WORDS[r]}</span>
               </span>
-              {settings.options.profiles?.[r] && <span className="text-xs text-muted-foreground">{profileSummary(settings.options.profiles[r], budget ?? 0)}</span>}
+              {settings.options.profiles?.[r] && <span className="text-xs text-muted">{profileSummary(settings.options.profiles[r], budget ?? 0)}</span>}
             </span>
           </label>
         ))}
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted">
           Conservative is chosen for you until the tool has checked its advice against past prices. What tiers mean:{' '}
           <Link to="/help/glossary#tier" className="underline">
             glossary
@@ -190,12 +191,12 @@ function CharactersStep({ settings, next }: StepProps) {
         save.mutate({ characters: chars.map((c) => ({ ...c, name: c.name.trim() })) }, { onSuccess: next })
       }}
     >
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-muted">
         Crafting suggestions use the professions of all your characters. Add each character that has a profession; the skill is optional.
       </p>
       <CharactersEditor value={chars} onChange={setChars} houses={settings.options.home_house} professions={settings.options.professions} />
       {errors.length > 0 && (
-        <ul className="text-xs text-destructive">
+        <ul className="text-xs text-neg">
           {errors.map((e) => (
             <li key={e}>{e}</li>
           ))}
@@ -239,21 +240,21 @@ function ExtrasStep({ settings, state, next }: StepProps) {
           .finally(() => setBusy(false))
       }}
     >
-      <p className="text-sm text-muted-foreground">All optional. You can change each of these later in Settings and Inventory.</p>
+      <p className="text-sm text-muted">All optional. You can change each of these later in Settings and Inventory.</p>
       <div className="flex flex-col gap-2">
         <Label htmlFor="wz-wallet">Gold on your characters now</Label>
         <Input id="wz-wallet" inputMode="decimal" placeholder="e.g. 250" value={wallet} onChange={(e) => setWallet(e.target.value)} aria-invalid={walletBad} className="max-w-xs" />
-        <span className={walletBad ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+        <span className={walletBad ? 'text-xs text-neg' : 'text-xs text-muted'}>
           {walletBad ? 'Enter gold, e.g. 1500 or 12g 34s 56c' : 'With it, Inventory shows your net worth, not only the items you hold.'}
         </span>
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor="wz-time">Daily plan message at</Label>
         <Input id="wz-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} className="max-w-[10rem]" aria-invalid={timeBad} />
-        <span className="text-xs text-muted-foreground">In your time zone. Empty: no daily message.</span>
+        <span className="text-xs text-muted">In your time zone. Empty: no daily message.</span>
       </div>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={discord} onChange={(e) => setDiscord(e.target.checked)} />
+        <Checkbox checked={discord} onChange={(e) => setDiscord(e.target.checked)} />
         Send my alerts and the daily plan to the shared Discord channel too
       </label>
       <Footer busy={busy} ready={!walletBad && !timeBad} error={error} onSkip={next} />
@@ -320,7 +321,7 @@ export function WizardPage() {
     <div className="mx-auto flex min-h-screen max-w-2xl flex-col gap-4 p-4 sm:py-10">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="grid size-8 place-items-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">F</div>
+          <div className="grid size-8 place-items-center rounded-lg bg-accent text-sm font-bold text-bg">F</div>
           <span className="text-sm font-semibold">Set up Forever AH Trader</span>
         </div>
         <Button variant="ghost" size="sm" onClick={finish} disabled={!state || save.isPending}>
@@ -336,7 +337,7 @@ export function WizardPage() {
               aria-current={s === step ? 'step' : undefined}
               className={cn(
                 'flex w-full flex-col gap-1 border-t-2 pt-2 text-left text-xs',
-                i < index ? 'border-primary text-muted-foreground' : s === step ? 'border-primary font-medium' : 'border-border text-muted-foreground',
+                i < index ? 'border-accent text-muted' : s === step ? 'border-accent font-medium' : 'border-line text-muted',
               )}
             >
               <span className="flex items-center gap-1">

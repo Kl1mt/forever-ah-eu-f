@@ -1,3 +1,4 @@
+import { tok } from '@/lib/theme'
 import type { EChartsOption } from 'echarts'
 import { AlertTriangle, Check, ClipboardList, Clock } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
@@ -22,7 +23,7 @@ import { useRecipe } from '@/lib/queries'
 function Fact({ label, children, title }: { label: string; children: React.ReactNode; title?: string }) {
   return (
     <div className="flex flex-col gap-0.5" title={title}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-muted">{label}</dt>
       <dd className="tabular">{children}</dd>
     </div>
   )
@@ -40,7 +41,7 @@ function PartRows({ part, d, perCraft, depth = 0 }: { part: CraftPart; d: Recipe
   const sub = part.source === 'craft' ? (part.parts ?? []) : []
   return (
     <>
-      <tr className="border-t border-border/50 align-top">
+      <tr className="border-t border-line/50 align-top">
         <td className="py-1.5 pr-3" style={{ paddingLeft: depth * 20 }}>
           <Item item={item} id={part.item_id} className="max-w-60" />
           {depth === 0 &&
@@ -49,7 +50,7 @@ function PartRows({ part, d, perCraft, depth = 0 }: { part: CraftPart; d: Recipe
               ?.made_by.filter((m) => m.recipe_id !== d.recipe.recipe_id)
               .slice(0, 3)
               .map((m) => (
-                <div key={m.recipe_id} className="text-xs text-muted-foreground">
+                <div key={m.recipe_id} className="text-xs text-muted">
                   made by{' '}
                   <Link to={`/crafting/${m.recipe_id}?house=${d.house}`} className="underline">
                     {m.name}
@@ -64,10 +65,10 @@ function PartRows({ part, d, perCraft, depth = 0 }: { part: CraftPart; d: Recipe
           {part.source ? (
             <>
               {SOURCE_LABEL[part.source]}
-              {part.source === 'craft' && part.crafts ? <span className="text-muted-foreground"> ({formatInt(part.crafts)}×)</span> : null}
+              {part.source === 'craft' && part.crafts ? <span className="text-muted"> ({formatInt(part.crafts)}×)</span> : null}
             </>
           ) : (
-            <span className="text-destructive">none</span>
+            <span className="text-neg">none</span>
           )}
         </td>
         <td className="py-1.5 pr-3 text-right">
@@ -81,14 +82,14 @@ function PartRows({ part, d, perCraft, depth = 0 }: { part: CraftPart; d: Recipe
           {mob.options.length > 1 ? (
             <span className="flex flex-col">
               {mob.options.map((o, i) => (
-                <span key={o.source} className={i === 0 ? 'text-ok' : 'text-muted-foreground'}>
+                <span key={o.source} className={i === 0 ? 'text-pos' : 'text-muted'}>
                   {SOURCE_LABEL[o.source]} <GoldAmount copper={o.cost} />
                 </span>
               ))}
-              <span className="text-muted-foreground">saves {formatGold(mob.saving ?? 0)}</span>
+              <span className="text-muted">saves {formatGold(mob.saving ?? 0)}</span>
             </span>
           ) : (
-            <span className="text-muted-foreground">{part.source ? 'only source' : 'not enough listed'}</span>
+            <span className="text-muted">{part.source ? 'only source' : 'not enough listed'}</span>
           )}
         </td>
       </tr>
@@ -124,7 +125,7 @@ function curveOption(curve: [number, number | null, number | null, number | null
       series('Profit', 3, {
         lineStyle: { width: 3 },
         markLine: best
-          ? { symbol: 'none', label: { formatter: `best ${best}`, position: 'end', color: '#9aa3b2' }, lineStyle: { type: 'dashed', color: '#9aa3b2' }, data: [{ xAxis: best }] }
+          ? { symbol: 'none', label: { formatter: `best ${best}`, position: 'end', color: tok('muted') }, lineStyle: { type: 'dashed', color: tok('muted') }, data: [{ xAxis: best }] }
           : undefined,
       }),
     ],
@@ -166,8 +167,8 @@ export function RecipePage() {
     })
   }, [q.data])
 
-  if (q.isPending) return <div className="p-4 text-sm text-muted-foreground">Loading…</div>
-  if (q.isError) return <p className="text-sm text-destructive">Could not load the recipe: {String(q.error.message)}</p>
+  if (q.isPending) return <div className="p-4 text-sm text-muted">Loading…</div>
+  if (q.isError) return <p className="text-sm text-neg">Could not load the recipe: {String(q.error.message)}</p>
   const d = q.data
   const r = d.recipe
   const c = d.calc
@@ -200,14 +201,14 @@ export function RecipePage() {
       )}
       <div className="-mt-2 flex flex-wrap items-center gap-2 text-sm">
         <Badge variant="outline">{r.profession}</Badge>
-        {r.category && <span className="text-muted-foreground">{r.category}</span>}
-        {d.mine ? <Badge>your profession</Badge> : <span className="text-xs text-muted-foreground">not one of your professions</span>}
+        {r.category && <span className="text-muted">{r.category}</span>}
+        {d.mine ? <Badge>your profession</Badge> : <span className="text-xs text-muted">not one of your professions</span>}
         {r.required_skill != null && (
-          <Badge variant="outline" className={d.able === false ? 'text-destructive' : undefined} title="From the recipe item's “Requires” line">
+          <Badge variant="outline" className={d.able === false ? 'text-neg' : undefined} title="From the recipe item's “Requires” line">
             {skillText(r.required_skill, d.able)}
           </Badge>
         )}
-        <span className="text-muted-foreground">yield {formatYield(r.yield_min, r.yield_max)} per craft</span>
+        <span className="text-muted">yield {formatYield(r.yield_min, r.yield_max)} per craft</span>
         {r.cooldown_s ? (
           <Badge variant="outline" className="text-warn" title="One craft per cooldown">
             <Clock className="size-3" /> cooldown {formatCooldown(r.cooldown_s)}
@@ -219,7 +220,7 @@ export function RecipePage() {
       </div>
 
       {!c || !det ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted">
           This recipe has not been calculated on {houseName(d.house)} (status {r.status}). Only the home house is calculated, after each snapshot.
         </p>
       ) : (
@@ -300,19 +301,19 @@ export function RecipePage() {
                   <p data-testid="today-estimate">
                     At today’s lowest listing, <GoldAmount copper={det.today.price} /> each: revenue{' '}
                     <GoldAmount copper={det.today.revenue_one} />, profit <GoldAmount copper={det.today.profit_one} signed /> per craft.{' '}
-                    <span className="text-xs text-muted-foreground">An estimate without history: not a recommendation.</span>
+                    <span className="text-xs text-muted">An estimate without history: not a recommendation.</span>
                   </p>
                 ) : (
-                  <p className="text-xs text-muted-foreground">The product is not listed on this house today.</p>
+                  <p className="text-xs text-muted">The product is not listed on this house today.</p>
                 )}
                 {det.stop && (
-                  <p className="text-muted-foreground">
+                  <p className="text-muted">
                     {best > 0 ? `Stops at ${formatInt(best)} crafts: ` : 'No craft recommended: '}
                     {STOP_LABEL[det.stop]}.
                   </p>
                 )}
                 {d.opportunity ? (
-                  <div className="rounded-md border border-ok/40 bg-ok/10 px-3 py-2">
+                  <div className="rounded-md border border-pos/40 bg-pos/10 px-3 py-2">
                     In today’s recommendations: craft {formatInt(d.opportunity.qty)}, expected <GoldAmount copper={d.opportunity.exp_profit} signed />,
                     conservative <GoldAmount copper={d.opportunity.cons_profit} signed /> ({formatPct(d.opportunity.roi)} return).{' '}
                     <span className="inline-flex items-center gap-1">
@@ -321,7 +322,7 @@ export function RecipePage() {
                   </div>
                 ) : (
                   best > 0 && (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-muted">
                       Not in today’s recommendations: it misses a rule of your risk profile (minimum profit or return, the product’s tier or
                       history), or the conservative case loses money.
                     </p>
@@ -355,7 +356,7 @@ export function RecipePage() {
             </CardHeader>
             <CardContent className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-sm" data-testid="reagents">
-                <thead className="text-xs text-muted-foreground">
+                <thead className="text-xs text-muted">
                   <tr>
                     <th className="py-1 pr-3 text-left font-normal">Reagent</th>
                     <th className="py-1 pr-3 text-right font-normal">Per craft</th>
@@ -387,9 +388,9 @@ export function RecipePage() {
                 {det.curve.filter((x) => x[1] != null).length >= 2 ? (
                   <Chart option={curveOption(det.curve, best)} height={260} />
                 ) : (
-                  <p className="text-sm text-muted-foreground">Fewer than two crafts can be priced, so there is no curve to draw.</p>
+                  <p className="text-sm text-muted">Fewer than two crafts can be priced, so there is no curve to draw.</p>
                 )}
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-xs text-muted">
                   Each extra craft buys dearer reagents and lists more units against the same buyers; the best quantity is the last craft that still adds
                   profit.
                 </p>
@@ -401,8 +402,8 @@ export function RecipePage() {
                 <CopyButton text={shoppingText(shopping)} />
               </CardHeader>
               <CardContent className="text-sm">
-                {shopping.length ? <ShoppingTable lines={shopping} heading={false} /> : <p className="text-muted-foreground">Nothing to buy.</p>}
-                <p className="mt-2 text-xs text-muted-foreground">
+                {shopping.length ? <ShoppingTable lines={shopping} heading={false} /> : <p className="text-muted">Nothing to buy.</p>}
+                <p className="mt-2 text-xs text-muted">
                   Limit = the highest price paid for that reagent in today’s books. Buy at or below it; the book may have moved since the snapshot.
                 </p>
               </CardContent>

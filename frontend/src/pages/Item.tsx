@@ -1,3 +1,4 @@
+import { tok } from '@/lib/theme'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { EChartsOption } from 'echarts'
 import { Bell, Eye, EyeOff } from 'lucide-react'
@@ -20,7 +21,7 @@ import { SnapshotAge } from '@/components/SnapshotAge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { NativeSelect } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api, HOUSE_NAMES, QUALITY_NAMES, type PositionRow, type BookLevel, type HistoryPoint, type OpportunitiesResponse, type SkuDetail, type SkuStats } from '@/lib/api'
@@ -60,14 +61,14 @@ export function ItemPage() {
   const opps = useOpportunities(`sku=${sku}`, Number.isInteger(sku) && sku > 0)
   const positions = usePositions()
 
-  if (!Number.isInteger(sku) || sku <= 0) return <p className="text-sm text-destructive">Not an item id: {skuId}</p>
+  if (!Number.isInteger(sku) || sku <= 0) return <p className="text-sm text-neg">Not an item id: {skuId}</p>
   if (detail.isError)
     return (
       <>
         <PageHeader title="Item">
           <ItemSearch />
         </PageHeader>
-        <p className="text-sm text-destructive">{detail.error.message}</p>
+        <p className="text-sm text-neg">{detail.error.message}</p>
       </>
     )
   if (!detail.data) return <Skeleton className="h-96 w-full" />
@@ -145,7 +146,7 @@ function Header({
                 alt=""
                 width={48}
                 height={48}
-                className="size-12 shrink-0 rounded-md border border-black/60 bg-muted"
+                className="size-12 shrink-0 rounded-lg bg-surface-3"
                 onError={(e) => {
                   if (!e.currentTarget.src.endsWith(PLACEHOLDER_ICON)) e.currentTarget.src = PLACEHOLDER_ICON
                 }}
@@ -172,20 +173,20 @@ function Header({
               </div>
             </div>
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              <NativeSelect aria-label="House" value={house} onChange={(e) => onHouse(e.target.value)} className="h-8 w-auto">
+              <Select aria-label="House" value={house} onChange={(e) => onHouse(e.target.value)} className="h-8 w-auto">
                 {houseOptions.map((h) => (
                   <option key={h} value={h}>
                     {HOUSE_NAMES[h] ?? h}
                   </option>
                 ))}
-              </NativeSelect>
+              </Select>
               <SnapshotAge ts={d.snapshot_ts} />
               <WatchButton sku={it.sku_id} house={house} watched={d.watched} />
               <AlertMeButton d={d} house={house} />
             </div>
           </div>
           {l == null ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-muted">
               Not listed on {d.house.name} in the newest snapshot.
               {d.last_seen ? (
                 <>
@@ -249,7 +250,7 @@ function Header({
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-muted">{label}</dt>
       <dd className="mt-0.5 text-sm font-medium tabular">{value}</dd>
     </div>
   )
@@ -314,7 +315,7 @@ function Variants({ d }: { d: SkuDetail }) {
     <Card>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle>Variants ({d.variants.length})</CardTitle>
-        <NativeSelect
+        <Select
           aria-label="Variant"
           value={d.sku.sku_id}
           onChange={(e) => navigate(`/item/${e.target.value}${qs ? `?${qs}` : ''}`)}
@@ -325,7 +326,7 @@ function Variants({ d }: { d: SkuDetail }) {
               {label(v)}
             </option>
           ))}
-        </NativeSelect>
+        </Select>
       </CardHeader>
       <CardContent className="overflow-x-auto">
         <Table>
@@ -340,7 +341,7 @@ function Variants({ d }: { d: SkuDetail }) {
           </TableHeader>
           <TableBody>
             {d.variants.map((v) => (
-              <TableRow key={v.sku_id} className={v.sku_id === d.sku.sku_id ? 'bg-accent/50' : undefined}>
+              <TableRow key={v.sku_id} className={v.sku_id === d.sku.sku_id ? 'bg-surface-2/50' : undefined}>
                 <TableCell>
                   <Link to={`/item/${v.sku_id}${qs ? `?${qs}` : ''}`} className={cn('hover:underline', qualityClass(d.sku.quality))}>
                     {label(v)}
@@ -388,24 +389,24 @@ function goldAxis(v: number): string {
  * drawn across the chart on the market price series. */
 function fvMarks(fv: number | null, fvCons: number | null, avgCost: number | null = null) {
   if (fv == null && avgCost == null) return {}
-  const label = (name: string) => ({ show: true, position: 'insideEndTop' as const, formatter: name, color: '#c0c6cf', fontSize: 11 })
+  const label = (name: string) => ({ show: true, position: 'insideEndTop' as const, formatter: name, color: tok('muted'), fontSize: 11 })
   const lines = []
   if (fv != null) lines.push({ yAxis: fv, label: label('fair value') })
   // P10: the average cost of the units you hold on this house
   if (avgCost != null)
-    lines.push({ yAxis: avgCost, label: { ...label('your avg cost'), position: 'insideStartTop' as const }, lineStyle: { color: '#f2c94c', type: 'dashed' as const, width: 1.5 } })
+    lines.push({ yAxis: avgCost, label: { ...label('your avg cost'), position: 'insideStartTop' as const }, lineStyle: { color: tok('muted'), type: 'dotted' as const, width: 1.5 } })
   return {
     markLine: {
       symbol: 'none',
       silent: true,
-      lineStyle: { color: '#3fb950', type: 'solid' as const, width: 1.5 },
+      lineStyle: { color: tok('pos'), type: 'solid' as const, width: 1.5 },
       data: lines,
     },
     ...(fv != null && fvCons != null
       ? {
           markArea: {
             silent: true,
-            itemStyle: { color: 'rgba(63,185,80,0.10)' },
+            itemStyle: { color: tok('pos', 0.1) },
             data: [[{ yAxis: fvCons }, { yAxis: fv }]] as [{ yAxis: number }, { yAxis: number }][],
           },
         }
@@ -466,7 +467,7 @@ export function historyOption(
         type: 'bar',
         yAxisIndex: 1,
         barMaxWidth: res === 'day' ? 18 : 8,
-        itemStyle: { color: '#3fb950' },
+        itemStyle: { color: tok('pos') },
         data: t.map((x, i) => [x, points[i].sold_qty]),
       },
       {
@@ -476,7 +477,7 @@ export function historyOption(
         barMaxWidth: res === 'day' ? 18 : 8,
         barGap: '-100%',
         z: 1,
-        itemStyle: { color: 'rgba(79,157,222,0.25)' },
+        itemStyle: { color: tok('chart-sold') },
         data: t.map((x, i) => [x, points[i].qty]),
       },
     ],
@@ -594,8 +595,8 @@ function OrderBook({ sku, house, limit }: { sku: number; house: number; limit: n
   const levels = data?.items ?? NO_LEVELS
   const option = useMemo(() => {
     const marks: DepthMark[] = []
-    if (data?.break_even != null) marks.push({ price: data.break_even, label: 'break-even', colour: '#f59e0b' })
-    if (limit != null) marks.push({ price: limit, label: 'buy at or below', colour: '#22c55e' })
+    if (data?.break_even != null) marks.push({ price: data.break_even, label: 'break-even', colour: tok('sell') })
+    if (limit != null) marks.push({ price: limit, label: 'buy at or below', colour: tok('buy') })
     return depthOption(data?.items ?? NO_LEVELS, marks)
   }, [data, limit])
   return (
@@ -618,7 +619,7 @@ function OrderBook({ sku, house, limit }: { sku: number; house: number; limit: n
         {book.isPending ? (
           <Skeleton className="h-48 w-full" />
         ) : levels.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing listed in the newest snapshot.</p>
+          <p className="text-sm text-muted">Nothing listed in the newest snapshot.</p>
         ) : (
           <>
             {levels.length > 1 && <Chart option={option} height={200} />}
@@ -651,7 +652,7 @@ function OrderBook({ sku, house, limit }: { sku: number; house: number; limit: n
               </Table>
             </div>
             {book.data && book.data.total > BOOK_ROWS && (
-              <p className="text-xs text-muted-foreground">First {BOOK_ROWS} of {formatInt(book.data.total)} levels.</p>
+              <p className="text-xs text-muted">First {BOOK_ROWS} of {formatInt(book.data.total)} levels.</p>
             )}
           </>
         )}
@@ -687,7 +688,7 @@ function ItemOpportunities({ data, pending }: { data: OpportunitiesResponse | un
           <Skeleton className="h-16" />
         ) : rows.length === 0 ? (
           <>
-            <p className="text-sm text-muted-foreground">No opportunity for this item right now.</p>
+            <p className="text-sm text-muted">No opportunity for this item right now.</p>
             <ReadinessNote className="text-xs" />
           </>
         ) : (
@@ -695,7 +696,7 @@ function ItemOpportunities({ data, pending }: { data: OpportunitiesResponse | un
             <div key={o.opp_id} className="rounded-md border">
               <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
                 <StrategyBadge o={o} />
-                <span className="text-xs text-muted-foreground">score {o.score.toFixed(3)}</span>
+                <span className="text-xs text-muted">score {o.score.toFixed(3)}</span>
               </div>
               <OpportunityPlan o={o} showItemLink={false} />
             </div>
@@ -734,13 +735,13 @@ function Houses({ sku, current }: { sku: number; current: number }) {
             </TableHeader>
             <TableBody>
               {houses.data?.items.map((h) => (
-                <TableRow key={h.house_id} className={h.house_id === current ? 'bg-accent/50' : undefined}>
+                <TableRow key={h.house_id} className={h.house_id === current ? 'bg-surface-2/50' : undefined}>
                   <TableCell>
                     {h.name}
-                    <span className="ml-1 text-xs text-muted-foreground">{h.cut_bps / 100}%</span>
+                    <span className="ml-1 text-xs text-muted">{h.cut_bps / 100}%</span>
                   </TableCell>
                   {h.mkt_price == null && h.min_price == null ? (
-                    <TableCell colSpan={6} className="text-right text-muted-foreground">
+                    <TableCell colSpan={6} className="text-right text-muted">
                       not listed
                     </TableCell>
                   ) : (
@@ -822,7 +823,7 @@ function RawStats({ d }: { d: SkuDetail }) {
             <TableBody>
               {rows.map((r) => (
                 <TableRow key={r.label}>
-                  <TableCell className="text-muted-foreground">
+                  <TableCell className="text-muted">
                     {r.label}
                     {r.est && <Estimated />}
                   </TableCell>
@@ -861,7 +862,7 @@ function MyPosition({ d, rows }: { d: SkuDetail; rows: PositionRow[] }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">You hold none of this item.</p>
+          <p className="text-sm text-muted">You hold none of this item.</p>
         ) : (
           <PositionsTable rows={rows} onSold={(p) => setForm(soldInit(p))} />
         )}

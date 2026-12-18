@@ -23,10 +23,10 @@ import { EventList } from '@/pages/Alerts'
 function NextExpected({ ts }: { ts?: string }) {
   const now = useNow()
   const m = ageMinutes(ts, now)
-  if (m == null) return <span className="text-muted-foreground">–</span>
+  if (m == null) return <span className="text-muted">–</span>
   // ageMinutes is negative while the snapshot is still in the future.
   if (m < 0) return <span>{formatDuration(m)}</span>
-  return <span className={m > 15 ? 'text-warn' : 'text-muted-foreground'}>due {formatDuration(m)} ago</span>
+  return <span className={m > 15 ? 'text-warn' : 'text-muted'}>due {formatDuration(m)} ago</span>
 }
 
 const streamColumns: ColumnDef<StreamHealth, unknown>[] = [
@@ -48,9 +48,9 @@ const streamColumns: ColumnDef<StreamHealth, unknown>[] = [
 function Stat({ label, value, sub }: { label: string; value: React.ReactNode; sub?: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="text-xs text-muted">{label}</span>
       <span className="tabular text-lg font-semibold">{value}</span>
-      {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
+      {sub && <span className="text-xs text-muted">{sub}</span>}
     </div>
   )
 }
@@ -79,8 +79,8 @@ function AlertBanner() {
   if (!d || (!d.stale && d.active.length === 0)) return null
   const kinds = [...new Set(d.active.map((a) => a.kind))]
   return (
-    <div role="alert" data-testid="alert-banner" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
-      <AlertTriangle className="size-4 text-destructive" />
+    <div role="alert" data-testid="alert-banner" className="flex flex-wrap items-center gap-2 rounded-lg border border-neg/50 bg-neg/10 px-3 py-2 text-sm">
+      <AlertTriangle className="size-4 text-neg" />
       {kinds.length > 0 ? (
         <span>
           Active: {kinds.map((k) => BUILTIN_LABEL[k] ?? k).join('; ')}.
@@ -234,7 +234,7 @@ export function DashboardPage() {
                       <span className="text-sm font-medium">{streamName(x.house_id, x.kind)}</span>
                       <SnapshotAge ts={x.latest_ts} label="" />
                     </div>
-                    <div className="flex justify-between text-xs text-muted-foreground">
+                    <div className="flex justify-between text-xs text-muted">
                       <span>
                         {formatTime(x.latest_ts)} · {formatInt(x.n_rows ?? null)} rows
                       </span>

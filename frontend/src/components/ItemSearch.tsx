@@ -50,7 +50,7 @@ export function ItemSearch({
 
   return (
     <div ref={box} className={cn('relative w-full sm:w-72', className)}>
-      <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+      <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted" />
       <Input
         value={text}
         onChange={(e) => {
@@ -67,22 +67,22 @@ export function ItemSearch({
         className="h-9 pl-8"
       />
       {open && q.length >= 2 && (
-        <div className="absolute right-0 left-0 z-40 mt-1 max-h-80 overflow-auto rounded-md border bg-card p-1 shadow-lg" role="listbox">
+        <div className="absolute right-0 left-0 z-40 mt-1 max-h-80 overflow-auto rounded-md border bg-surface p-1 shadow-lg" role="listbox">
           {results.isPending ? (
-            <div className="px-2 py-1.5 text-sm text-muted-foreground">Searching…</div>
+            <div className="px-2 py-1.5 text-sm text-muted">Searching…</div>
           ) : items.length === 0 ? (
-            <div className="px-2 py-1.5 text-sm text-muted-foreground">No item matches “{q}”.</div>
+            <div className="px-2 py-1.5 text-sm text-muted">No item matches “{q}”.</div>
           ) : (
             items.map((it) => (
               <div
                 key={it.item_id}
                 role="option"
                 aria-selected={false}
-                className="flex items-center justify-between gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent"
+                className="flex items-center justify-between gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2"
                 onClick={() => (onPick ? go(it.sku_id) : setOpen(false))}
               >
                 <ItemLink skuId={it.sku_id} name={it.name} quality={it.quality} icon={it.icon} link={!onPick} />
-                <span className="shrink-0 text-xs text-muted-foreground">
+                <span className="shrink-0 text-xs text-muted">
                   {it.n_skus > 1 ? `${it.n_skus} variants` : it.is_commodity ? 'commodity' : ''}
                 </span>
               </div>

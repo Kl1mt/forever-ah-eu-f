@@ -11,7 +11,8 @@ import { ReadinessNote } from '@/components/Readiness'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { SourcingSwitches } from '@/components/SourcingSwitches'
 import { Badge } from '@/components/ui/badge'
-import { Input, Label, NativeSelect } from '@/components/ui/input'
+import { Checkbox, Input, Label } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import type { CraftingRow } from '@/lib/api'
 import { formatCooldown, skillText } from '@/lib/crafting'
 import { formatRate } from '@/lib/format'
@@ -66,7 +67,7 @@ function columns(house: string): ColumnDef<CraftingRow, unknown>[] {
         return (
           <div className="flex flex-col">
             <span>{r.profession}</span>
-            {skill && <span className={r.able === false ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{skill}</span>}
+            {skill && <span className={r.able === false ? 'text-xs text-neg' : 'text-xs text-muted'}>{skill}</span>}
           </div>
         )
       },
@@ -209,8 +210,8 @@ export function CraftingPage() {
   return (
     <div>
       <PageHeader title="Crafting">{d && <SnapshotAge ts={d.snapshot} label={houseName(d.house)} />}</PageHeader>
-      <p className="mb-3 text-sm text-muted-foreground">
-        Every recipe priced from the current books and vendor prices of {d ? <b className="text-foreground">{houseName(d.house)}</b> : 'your home house'}:
+      <p className="mb-3 text-sm text-muted">
+        Every recipe priced from the current books and vendor prices of {d ? <b className="text-text">{houseName(d.house)}</b> : 'your home house'}:
         what one craft costs, what the product sells for after the cut, deposit and expected unsold listings, and how many crafts still add profit
         without flooding the market. Recalculated after each snapshot.
       </p>
@@ -233,41 +234,41 @@ export function CraftingPage() {
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
           <Label htmlFor="craft-basis">Prices from</Label>
-          <NativeSelect id="craft-basis" value={today ? 'today' : ''} onChange={(e) => update({ basis: e.target.value })}>
+          <Select id="craft-basis" value={today ? 'today' : ''} onChange={(e) => update({ basis: e.target.value })}>
             <option value="">History (fair value)</option>
             <option value="today">Today’s lowest listing</option>
-          </NativeSelect>
+          </Select>
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="craft-prof">Profession</Label>
-          <NativeSelect id="craft-prof" value={profession} onChange={(e) => update({ profession: e.target.value })}>
+          <Select id="craft-prof" value={profession} onChange={(e) => update({ profession: e.target.value })}>
             <option value="">All</option>
             {professions.map((p) => (
               <option key={p.profession_id} value={p.profession_id}>
                 {p.name} ({p.recipes})
               </option>
             ))}
-          </NativeSelect>
+          </Select>
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="craft-min-sold">Sold per day</Label>
-          <NativeSelect id="craft-min-sold" value={minSold} onChange={(e) => update({ min_sold: e.target.value })}>
+          <Select id="craft-min-sold" value={minSold} onChange={(e) => update({ min_sold: e.target.value })}>
             <option value="">Any</option>
             <option value="1">1 or more</option>
             <option value="5">5 or more</option>
             <option value="20">20 or more</option>
-          </NativeSelect>
+          </Select>
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="craft-q">Search</Label>
           <Input id="craft-q" value={q} onChange={(e) => update({ q: e.target.value })} placeholder="Recipe or product…" className="h-9 w-52" />
         </div>
         <label className="flex h-9 items-center gap-2 text-sm">
-          <input type="checkbox" checked={mine} onChange={(e) => update({ mine: e.target.checked ? 'true' : '' })} />
+          <Checkbox checked={mine} onChange={(e) => update({ mine: e.target.checked ? 'true' : '' })} />
           <span title="Recipes of your characters' professions that one of them has the skill for (when the recipe item names a skill)">I can craft</span>
         </label>
         <label className="flex h-9 items-center gap-2 text-sm">
-          <input type="checkbox" checked={profitable} onChange={(e) => update({ profitable: e.target.checked ? 'true' : '' })} />
+          <Checkbox checked={profitable} onChange={(e) => update({ profitable: e.target.checked ? 'true' : '' })} />
           Profitable only
         </label>
       </div>
@@ -281,7 +282,7 @@ export function CraftingPage() {
         </p>
       )}
       {data.isError ? (
-        <p className="text-sm text-destructive">Could not load recipes: {String(data.error.message)}</p>
+        <p className="text-sm text-neg">Could not load recipes: {String(data.error.message)}</p>
       ) : (
         <DataTable
           key={today ? 'today' : 'fair'}
@@ -300,7 +301,7 @@ export function CraftingPage() {
           }
         />
       )}
-      <p className="mt-2 text-xs text-muted-foreground">
+      <p className="mt-2 text-xs text-muted">
         {today
           ? 'Sorted by profit per craft at today’s lowest listing. '
           : 'Sorted by total profit. Profit per craft is the long-run average of one craft; total profit is for the number of crafts shown, with every reagent bought at today’s prices. '}

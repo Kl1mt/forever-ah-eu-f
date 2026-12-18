@@ -45,7 +45,7 @@ function UnauthorizedRedirect() {
 
 function RequireSession() {
   const session = useSession()
-  if (session.isPending) return <div className="p-8 text-sm text-muted-foreground">Loading…</div>
+  if (session.isPending) return <div className="p-8 text-sm text-muted">Loading…</div>
   if (session.isError) return <Navigate to="/login" replace />
   if (session.data.user.must_change_password) return <PasswordRequiredPage username={session.data.user.username} />
   return <WizardGate />
@@ -57,7 +57,7 @@ function WizardGate() {
   const location = useLocation()
   // Wait for the first answer, so a page does not flash before the redirect; an error
   // (an older API) lets the app through.
-  if (onboarding.isPending) return <div className="p-8 text-sm text-muted-foreground">Loading…</div>
+  if (onboarding.isPending) return <div className="p-8 text-sm text-muted">Loading…</div>
   if (onboarding.data?.show_wizard && location.pathname !== '/welcome') return <Navigate to="/welcome" replace />
   return <Outlet />
 }

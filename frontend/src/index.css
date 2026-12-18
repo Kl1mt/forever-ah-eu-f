@@ -1,64 +1,182 @@
 @import 'tailwindcss';
 
-/* Dark theme only (spec 09 section 2). Tokens follow shadcn/ui naming. */
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--foreground);
-  --color-popover: var(--card);
-  --color-popover-foreground: var(--foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--foreground);
-  --color-destructive: var(--destructive);
-  --color-ok: var(--ok);
-  --color-warn: var(--warn);
-  --color-gold: var(--gold);
-  --color-silver: var(--silver);
-  --color-copper: var(--copper);
-  --color-q-poor: #9d9d9d;
-  --color-q-common: #ffffff;
-  --color-q-uncommon: #1eff00;
-  --color-q-rare: #0070dd;
-  --color-q-epic: #a335ee;
-  --color-q-legendary: #ff8000;
-  --color-q-artifact: #e6cc80;
-  --color-q-heirloom: #00ccff;
-  --radius-sm: 0.25rem;
-  --radius-md: 0.375rem;
-  --radius-lg: 0.5rem;
-  --font-sans: ui-sans-serif, system-ui, sans-serif;
+/* The design system (spec 09 section 2a, "modern fintech", dark only). This file is the
+   only place a colour is written: components, chart options and inline styles use these
+   tokens (src/lib/no-hard-colours.test.ts checks it). */
+
+@font-face {
+  font-family: 'Geist';
+  src: url('./assets/fonts/geist-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('./assets/fonts/geist-mono-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
 }
 
 :root {
   color-scheme: dark;
-  --background: #0f1115;
-  --foreground: #e6e8eb;
-  --card: #171a21;
-  --muted: #1e222b;
-  --muted-foreground: #9aa3b2;
-  --border: #2a2f3a;
-  --input: #2a2f3a;
-  --ring: #c9a227;
-  --primary: #c9a227;
-  --primary-foreground: #14120a;
-  --secondary: #232833;
-  --accent: #262c38;
-  --destructive: #e5484d;
-  --ok: #3fb950;
-  --warn: #e3a008;
-  --gold: #f2c94c;
-  --silver: #c0c6cf;
-  --copper: #d08a4f;
+  --bg: #0a0b0f;
+  --surface: #12141a;
+  --surface-2: #191c24;
+  --surface-3: #222631;
+  --line: rgb(255 255 255 / 0.06);
+  --text: #eeeff3;
+  --muted: #9299a8;
+  --faint: #7c8393;
+  --accent: #8f7dff;
+  --accent-hover: #a394ff;
+  --accent-ink: #b9adff;
+  --accent-soft: rgb(143 125 255 / 0.14);
+  --pos: #45dba0;
+  --neg: #ff8792;
+  --warn: #f3b453;
+  --gold: #f2c14e;
+  --silver: #c5cad6;
+  --copper: #d9905f;
+  --buy: #5cb2ff;
+  --sell: #f5a45d;
+  --q-poor: #9d9d9d;
+  --q-common: #eceef2;
+  --q-uncommon: #4fe07a;
+  --q-rare: #5aa2ff;
+  --q-epic: #c07cf5;
+  --q-legendary: #ff8000;
+  --q-artifact: #e6cc80;
+  --q-heirloom: #5cd2ff;
+  /* Charts (read by components/Chart.tsx). */
+  --chart-line: #a596ff;
+  --chart-area: #8f7dff;
+  --chart-grid: rgb(255 255 255 / 0.05);
+  --chart-axis: #8a91a3;
+  --chart-sold: #343a4a;
+  --chart-listed: #8a91a3;
+  --scrim: rgb(4 5 8 / 0.66);
+  --shadow-overlay: 0 16px 48px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.06);
+  --glow: radial-gradient(520px 260px at 22% 40%, rgb(143 125 255 / 0.2), transparent 70%),
+    radial-gradient(420px 220px at 70% 20%, rgb(69 219 160 / 0.07), transparent 70%);
+  --brand: linear-gradient(135deg, #f6d77c, #e3a43a);
+  --wh-level: #ffd100;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-pos: var(--pos);
+  --color-neg: var(--neg);
+  --color-warn: var(--warn);
+  --color-gold: var(--gold);
+  --color-silver: var(--silver);
+  --color-copper: var(--copper);
+  --color-buy: var(--buy);
+  --color-sell: var(--sell);
+  --color-scrim: var(--scrim);
+  --color-q-poor: var(--q-poor);
+  --color-q-common: var(--q-common);
+  --color-q-uncommon: var(--q-uncommon);
+  --color-q-rare: var(--q-rare);
+  --color-q-epic: var(--q-epic);
+  --color-q-legendary: var(--q-legendary);
+  --color-q-artifact: var(--q-artifact);
+  --color-q-heirloom: var(--q-heirloom);
+
+  /* Radius: chip 7, control 10, row and overlay 12, card 16. */
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --shadow-overlay: var(--shadow-overlay);
+
+  --font-sans: 'Geist', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+
+  /* Type scale (px): display 46, h1 30, big number 22, plan sentence 19, h2 17, body 14
+     (text-sm), table 13.5, label 12.5, column head 11.5. */
+  --text-display: 2.875rem;
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.035em;
+  --text-display--font-weight: 600;
+  --text-h1: 1.875rem;
+  --text-h1--line-height: 1.15;
+  --text-h1--letter-spacing: -0.03em;
+  --text-h1--font-weight: 600;
+  --text-big: 1.375rem;
+  --text-big--line-height: 1.25;
+  --text-big--letter-spacing: -0.02em;
+  --text-big--font-weight: 600;
+  --text-say: 1.1875rem;
+  --text-say--line-height: 1.45;
+  --text-say--letter-spacing: -0.015em;
+  --text-h2: 1.0625rem;
+  --text-h2--line-height: 1.35;
+  --text-h2--letter-spacing: -0.015em;
+  --text-h2--font-weight: 600;
+  --text-table: 0.84375rem;
+  --text-table--line-height: 1.45;
+  --text-label: 0.78125rem;
+  --text-label--line-height: 1.4;
+  --text-head: 0.71875rem;
+  --text-head--line-height: 1.4;
+
+  --breakpoint-md: 761px; /* phone: up to 760 px */
+  --breakpoint-xl: 1181px; /* laptop: up to 1180 px */
+
+  --animate-rise: rise 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-tick: tick 0.25s ease-out;
+  --animate-flash: flash 0.9s ease-out;
+  /* the -b twins restart the animation on the next change without remounting the element */
+  --animate-tick-b: tick-b 0.25s ease-out;
+  --animate-flash-b: flash-b 0.9s ease-out;
+  --animate-pop: pop 0.15s ease-out;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes tick {
+  from {
+    opacity: 0.3;
+    transform: translateY(-3px);
+  }
+}
+@keyframes flash {
+  from {
+    background-color: var(--accent-soft);
+  }
+}
+@keyframes tick-b {
+  from {
+    opacity: 0.3;
+    transform: translateY(-3px);
+  }
+}
+@keyframes flash-b {
+  from {
+    background-color: var(--accent-soft);
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(2px) scale(0.98);
+  }
 }
 
 html,
@@ -67,19 +185,89 @@ body,
   min-height: 100%;
 }
 
+html {
+  background: var(--bg);
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--bg);
+  color: var(--text);
   font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  letter-spacing: -0.005em;
+  font-variant-numeric: tabular-nums lining-nums;
   -webkit-font-smoothing: antialiased;
 }
 
 * {
-  border-color: var(--border);
+  border-color: var(--line);
+}
+
+/* Visible keyboard focus on every control. */
+:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+
+a,
+button,
+[role='option'],
+[role='tab'],
+[role='menuitem'],
+input,
+select,
+textarea {
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    box-shadow 0.15s,
+    opacity 0.15s;
 }
 
 .tabular {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Hero: the faint accent glow behind the one hero of a page. */
+.hero-glow {
+  position: relative;
+  isolation: isolate;
+}
+.hero-glow::before {
+  content: '';
+  position: absolute;
+  inset: -90px -40px auto -40px;
+  height: 360px;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--glow);
+}
+
+/* "Not enough history": a hatched muted pill in place of a number. */
+.hatched {
+  background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, transparent 6px 12px);
+}
+
+/* Motion (spec 2a): this is the one switch. lib/motion.ts reads the same media query for
+   what CSS cannot reach (the chart's draw-in). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.2s;
 }
 
 /* Wowhead tooltip HTML (P08 task 13), sanitised by the API; our own styles, never
@@ -88,7 +276,7 @@ body {
 .wh-tooltip {
   font-size: 12px;
   line-height: 1.35;
-  color: #fff;
+  color: var(--text);
 }
 .wh-tooltip table { border-collapse: collapse; }
 .wh-tooltip table table { width: 100%; }
@@ -96,13 +284,13 @@ body {
 .wh-tooltip th { text-align: right; padding-left: 1.5em; }
 .wh-tooltip b { font-size: 14px; font-weight: 600; }
 .wh-tooltip a { color: inherit; text-decoration: none; }
-.wh-tooltip .q { color: #ffd100; }
-.wh-tooltip .q0 { color: var(--color-q-poor); }
-.wh-tooltip .q1 { color: var(--color-q-common); }
-.wh-tooltip .q2 { color: var(--color-q-uncommon); }
-.wh-tooltip .q3 { color: var(--color-q-rare); }
-.wh-tooltip .q4 { color: var(--color-q-epic); }
-.wh-tooltip .q5 { color: var(--color-q-legendary); }
+.wh-tooltip .q { color: var(--wh-level); }
+.wh-tooltip .q0 { color: var(--q-poor); }
+.wh-tooltip .q1 { color: var(--q-common); }
+.wh-tooltip .q2 { color: var(--q-uncommon); }
+.wh-tooltip .q3 { color: var(--q-rare); }
+.wh-tooltip .q4 { color: var(--q-epic); }
+.wh-tooltip .q5 { color: var(--q-legendary); }
 .wh-tooltip .whtt-sellprice { margin-top: 2px; }
 .wh-tooltip .moneygold::after { content: 'g'; color: var(--gold); font-size: 0.85em; margin-left: 1px; }
 .wh-tooltip .moneysilver::after { content: 's'; color: var(--silver); font-size: 0.85em; margin-left: 1px; }
@@ -111,14 +299,14 @@ body {
 /* P12: help articles (Markdown) */
 .help-prose { font-size: 0.875rem; line-height: 1.65; max-width: 46rem; }
 .help-prose > * + * { margin-top: 0.75rem; }
-.help-prose h2 { margin-top: 1.75rem; font-size: 1.05rem; font-weight: 600; letter-spacing: -0.01em; }
+.help-prose h2 { margin-top: 1.75rem; font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.015em; }
 .help-prose h3 { margin-top: 1.25rem; font-size: 0.95rem; font-weight: 600; }
 .help-prose ul, .help-prose ol { padding-left: 1.25rem; }
 .help-prose ul { list-style: disc; }
 .help-prose ol { list-style: decimal; }
 .help-prose li + li { margin-top: 0.35rem; }
-.help-prose a { text-decoration: underline; text-underline-offset: 2px; }
-.help-prose a:hover { color: var(--color-foreground); }
-.help-prose code { font-size: 0.8rem; padding: 0.05rem 0.3rem; border-radius: 0.25rem; background: var(--color-muted); }
-.help-prose blockquote { border-left: 2px solid var(--color-border); padding-left: 0.75rem; color: var(--color-muted-foreground); }
-.help-prose h2:target, .help-prose h3:target, .help-prose .help-target { color: var(--color-primary); }
+.help-prose a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.help-prose a:hover { color: var(--text); }
+.help-prose code { font-family: var(--font-mono); font-size: 0.8rem; padding: 0.05rem 0.3rem; border-radius: 6px; background: var(--surface-3); }
+.help-prose blockquote { border-left: 2px solid var(--surface-3); padding-left: 0.75rem; color: var(--muted); }
+.help-prose h2:target, .help-prose h3:target, .help-prose .help-target { color: var(--accent-ink); }

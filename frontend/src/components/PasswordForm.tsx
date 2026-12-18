@@ -70,7 +70,7 @@ export function PasswordForm({
         <Input id="pw-repeat" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
       </div>
       {(problem || error) && (
-        <p role="alert" className={cn('text-xs text-destructive', columns && 'sm:col-span-3')}>
+        <p role="alert" className={cn('text-xs text-neg', columns && 'sm:col-span-3')}>
           {problem ?? `Not changed: ${error}`}
         </p>
       )}
