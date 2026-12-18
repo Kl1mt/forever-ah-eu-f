@@ -500,7 +500,7 @@ what the next session must know, open problems.
 
 - **2026-12-18, P15 session 1 continued (the fixes of areas A, B, C; B-9 and B-10
   measured): B-1 coded, 32 more findings fixed, 3 in part; two answers needed from the
-  user (B-9, C-8), then the replay.** Branch `claude/wonderful-galileo-0fgimr`. The
+  user (B-9, C-8), then the replay.** Branch `claude/wonderful-galileo-0fgimr`, PR 47. The
   model was checked (Fable, also the three fixing subagents). Report:
   `docs/plan/review-P15.md` (a new plain-words summary at its top; the state of every
   finding in its tables; a new section "B-9 and B-10, measured"). No dependency added,
