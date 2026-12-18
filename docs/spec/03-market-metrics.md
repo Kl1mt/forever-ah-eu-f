@@ -125,4 +125,6 @@ oldest remaining `sku_hour` partition once retention has dropped one: those are
 incomplete in `sku_hour` and are only filled when they have no rows. Hourly retention
 drops a partition only when every (house, realm day) it holds has `sku_day` rows, and
 oldest first only: a partition that may not be dropped keeps every newer one too (P15;
-otherwise a hole would open behind it that the rule above does not protect).
+otherwise a hole would open behind it that the rule above does not protect). The drop
+waits at most 10 s for its lock on `sku_hour` (P15); without it the partition stays for
+the next daily run, like a refused one.

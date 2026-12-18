@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -323,3 +324,40 @@ def test_the_retention_guard_does_not_read_all_of_sku_day(db: psycopg.Connection
     assert plan is not None
     # 2 houses x 8 realm days in the piece: one index probe each, not 299,500 rows
     assert _rows_read(plan[0][0]["Plan"], "sku_day") <= 16
+
+
+# ---------------------------------------------------------------- C-11
+
+
+@pytest.mark.db
+def test_retention_does_not_wait_without_limit_for_the_lock_to_drop_a_piece(
+    db: psycopg.Connection, db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`DROP TABLE` of a piece needs an exclusive lock on `sku_hour`. Behind a session
+    that keeps a transaction open it waited for ever, and every reader behind it."""
+    migrate(db)
+    db.execute("SELECT ensure_sku_hour_partition('2026-08-10 12:03+00')")
+    db.execute(
+        "INSERT INTO sku_hour (house_id, sku_id, ts, snapshot_id, qty, n_auctions, n_bid_only,"
+        " qty_5pct, qty_10pct, qty_25pct)"
+        " VALUES (111, 1, '2026-08-10 12:03+00', 1, 1, 1, 0, 0, 0, 0)"
+    )
+    rollup.rollup_range(db, date(2026, 8, 10), date(2026, 8, 10))
+    now = datetime(2026, 12, 15, 13, tzinfo=UTC)
+    monkeypatch.setattr(rollup, "DROP_LOCK_TIMEOUT", "300ms", raising=False)
+    results: list[dict[str, Any]] = []
+    with psycopg.connect(db_url) as reader:  # a transaction that stays open
+        reader.execute("SELECT count(*) FROM sku_hour")
+        run = threading.Thread(
+            target=lambda: results.append(rollup.apply_hourly_retention(db, 60, now))
+        )
+        run.start()
+        run.join(10)
+        waited = run.is_alive()
+        reader.rollback()
+        run.join(30)
+    assert not waited
+    assert results[0]["dropped"] == []
+    assert results[0]["refused"] == {"sku_hour_20260810": ["no lock within 300ms"]}
+    # the piece is still there and goes with the next run
+    assert rollup.apply_hourly_retention(db, 60, now)["dropped"] == ["sku_hour_20260810"]

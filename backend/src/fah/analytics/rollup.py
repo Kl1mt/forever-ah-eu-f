@@ -21,6 +21,9 @@ log = logging.getLogger(__name__)
 
 REALM_TZ = ZoneInfo("Europe/Paris")
 ROLLUP_EVERY = timedelta(hours=1)
+# Dropping a piece needs an exclusive lock on `sku_hour`; while the drop waits for it,
+# every other statement on the table waits behind the drop.
+DROP_LOCK_TIMEOUT = "10s"
 
 _DAY_COLUMNS = (
     "open_mkt, close_mkt, low_mkt, high_mkt, median_mkt, low_min, avg_qty, sold_qty,"
@@ -206,7 +209,18 @@ def apply_hourly_retention(
             # the days before the oldest remaining piece, so a hole behind a kept piece
             # would let a later rollup delete that week's `sku_day` rows (P15).
             break
-        conn.execute(sql.SQL("DROP TABLE {}").format(sql.Identifier(name)))
+        try:
+            with conn.transaction():
+                conn.execute(
+                    sql.SQL("SET LOCAL lock_timeout = {}").format(sql.Literal(DROP_LOCK_TIMEOUT))
+                )
+                conn.execute(sql.SQL("DROP TABLE {}").format(sql.Identifier(name)))
+        except psycopg.errors.LockNotAvailable:
+            # A session holds `sku_hour` (a dump, a transaction left open): the piece
+            # stays for the next run, and no newer one goes before it (P15).
+            refused[name] = [f"no lock within {DROP_LOCK_TIMEOUT}"]
+            log.warning("not dropping %s: no lock within %s", name, DROP_LOCK_TIMEOUT)
+            break
         dropped.append(name)
         log.info("dropped hourly partition %s (older than %d days)", name, retention_days)
     return {"dropped": dropped, "refused": refused, "cutoff": cutoff.isoformat()}
