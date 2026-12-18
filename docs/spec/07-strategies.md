@@ -243,6 +243,16 @@ generation caps `n` at the largest count whose cost fits the cap, and when the u
 cost already fits, the cap does not change `n`. Tests: the section 2 example for every
 profile and budgets from 50,000 to 1,000,000 (`tests/test_personal.py`).
 
+The reverse does not hold (P15 review, finding D2-3): only plans that pass section 2
+step 8 at their full size are stored, so a plan that fails it at full size and would
+pass it at the size the user's cap allows is not offered. Example: book 500 x 30,
+820 x 45, 1,000 x 200, `fv` 1,000, `vol` 0.30, tier A, 400 sold a day, balanced. Without
+a budget: 75 units with `cons_profit` -133, not stored. With a budget of 75,000 (cap
+15,000) generation would emit 30 units for 15,000 with `cons_profit` 5,674; the user is
+shown nothing. A row is missing, never wrong. 25 of 60,000 random books in the review;
+the rate on live books is not measured. Open for P17 (store such plans as hidden
+candidates for sizing).
+
 Why not one run with the most permissive profile, filtered per user (the first design):
 the limit price `proceeds(s_fair) * 10000 // (10000 + roi_bps)` depends on `MIN_ROI`, so
 the aggressive run buys units a stricter user must not. Example: book 600x10, 700x15,
