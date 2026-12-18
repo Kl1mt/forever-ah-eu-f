@@ -2,6 +2,10 @@
 
 Which recipes make money, and how many to craft.
 
+The "i" above the table says how the columns are calculated.
+
+On a phone the table is a list of cards, one per row. "Filters" opens the filters in a sheet; the list beside "Columns" chooses the sort order, and "Columns" adds figures to the cards.
+
 ## The recipe table
 
 Each recipe with its profession, the cost of one craft, what the product sells for, the

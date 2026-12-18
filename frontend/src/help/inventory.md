@@ -2,6 +2,8 @@
 
 Your goods, your profit, and when to sell.
 
+The bar under the title jumps to a section (totals, positions, net worth, profit, advice, ledger). The "i" beside a card's title explains its numbers. On a phone each position and each trade is a card.
+
 ## Logging a trade {#log}
 
 The tool cannot see your trades: log them, or the positions and profit are wrong. "Log

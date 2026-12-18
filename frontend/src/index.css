@@ -268,6 +268,63 @@ textarea {
   background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, transparent 6px 12px);
 }
 
+/* Phone card lists (spec 2a): under 761 px a `table.cards` shows each row as a card. The
+   `data-lead` cell is the title; the others sit in two columns under their label (`data-label`,
+   the column head); `data-wide` and spanning cells take the full width. */
+@media (max-width: 760px) {
+  table.cards,
+  table.cards > tbody {
+    display: block;
+  }
+  table.cards > thead {
+    display: none;
+  }
+  table.cards > tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    align-items: start;
+    margin-bottom: 8px;
+    padding: 12px 14px;
+    border: 0;
+    border-radius: var(--radius-lg);
+    background: var(--surface-2);
+  }
+  table.cards > tbody > tr:last-child {
+    margin-bottom: 0;
+  }
+  table.cards > tbody > tr > td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  table.cards > tbody > tr > td[data-lead],
+  table.cards > tbody > tr > td[data-wide],
+  table.cards > tbody > tr > td[colspan] {
+    grid-column: 1 / -1;
+  }
+  table.cards > tbody > tr > td[data-lead] {
+    order: -1;
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  table.cards > tbody > tr > td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-size: var(--text-head);
+    font-weight: 500;
+    color: var(--muted);
+  }
+  table.cards > tbody > tr > td.max-md\:hidden,
+  table.cards > tbody > tr > td:empty {
+    display: none;
+  }
+}
+
 /* Motion (spec 2a): this is the one switch. lib/motion.ts reads the same media query for
    what CSS cannot reach (the chart's draw-in). */
 @media (prefers-reduced-motion: reduce) {

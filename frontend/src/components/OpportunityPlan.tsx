@@ -1,3 +1,4 @@
+import { Table } from '@/components/ui/table'
 import { boughtInit, CraftDialog, TradeDialog } from '@/components/TradeForm'
 import { AlertTriangle, ArrowRight, Check, ClipboardList, Plane, Users } from 'lucide-react'
 import { useState } from 'react'
@@ -242,7 +243,7 @@ export function ShoppingTable({ lines, heading = true }: { lines: ShoppingLine[]
   return (
     <div className="overflow-x-auto">
       {heading && <h4 className="mb-1 text-label font-medium text-muted">Shopping list</h4>}
-      <table className="w-full max-w-2xl text-sm" data-testid="shopping-list">
+      <Table cards className="w-full max-w-2xl text-sm" data-testid="shopping-list">
         <thead className="text-xs text-muted">
           <tr>
             <th className="py-1 pr-3 text-left font-normal">Reagent</th>
@@ -271,7 +272,7 @@ export function ShoppingTable({ lines, heading = true }: { lines: ShoppingLine[]
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
     </div>
   )
 }

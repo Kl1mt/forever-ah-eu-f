@@ -2,6 +2,8 @@
 
 The System and Users pages, and problem reports. Only admins see them.
 
+On a phone the tables of both pages are lists of cards.
+
 ## Users {#users}
 
 [Users](/admin) lists the accounts with their budget, risk profile, home house, number of

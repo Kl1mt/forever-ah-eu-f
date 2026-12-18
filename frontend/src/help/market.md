@@ -2,6 +2,8 @@
 
 How to find items, and how to read the charts.
 
+On a phone the table is a list of cards, one per row. "Filters" opens the filters in a sheet; the list beside "Columns" chooses the sort order, and "Columns" adds figures to the cards.
+
 ## Market
 
 A table of every item listed on the chosen house. Filter by name, commodities or gear,

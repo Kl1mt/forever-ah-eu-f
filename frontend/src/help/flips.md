@@ -2,6 +2,10 @@
 
 Buy-and-resell plans, sorted by score.
 
+The "i" beside your profile's name at the top lists the rules your plans must pass (tiers, minimum return and profit, budget).
+
+On a phone the table is a list of cards, one per row. "Filters" opens the filters in a sheet; the list beside "Columns" chooses the sort order, and "Columns" adds figures to the cards.
+
 ## Strategies
 
 - **Dip buy**: bought below [fair value](/help/glossary#fair-value) and resold on the same

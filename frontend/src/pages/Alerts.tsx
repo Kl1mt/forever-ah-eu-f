@@ -10,7 +10,7 @@ import { ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
 import { Badge, Chip } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, streamName, type AlertEvent, type Kind, type AlertRule, type AlertsResponse } from '@/lib/api'
 import { BUILTIN_LABEL, describeRule, EVENT_LABEL, eventLink } from '@/lib/alerts'
@@ -71,6 +71,7 @@ function RulesTable({ rules, onEdit }: { rules: AlertRule[]; onEdit: (init: Aler
       {
         id: 'when',
         header: 'Fires when',
+        meta: { wide: true },
         accessorFn: (r) => describeRule(r),
         cell: ({ row: { original: r } }) => (
           <div className="flex min-w-56 flex-col whitespace-normal">
@@ -148,10 +149,26 @@ function ChannelCard({ d }: { d: AlertsResponse }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Channels</CardTitle>
-        <CardDescription>
-          Every alert shows up in the history below. {d.discord ? 'Discord is configured: a channel shared by all users, your messages are prefixed with your name.' : 'Discord is not configured on the server (DISCORD_WEBHOOK_URL).'}
-        </CardDescription>
+        <CardTitle
+          infoTo="/help/alerts"
+          info={
+            <>
+              <p>Every alert shows up in the history below. Discord, when the server has it configured, is a channel shared by all users.</p>
+              <p>
+                Quiet hours, the daily plan times, the new-snapshot digest and whether your alerts go to Discord are on the{' '}
+                <Link to="/settings" className="underline">
+                  Settings page
+                </Link>
+                .
+              </p>
+            </>
+          }
+        >
+          Channels
+        </CardTitle>
+        <p className="text-label text-muted">
+          {d.discord ? 'Discord is configured: a channel shared by all users, your messages are prefixed with your name.' : 'Discord is not configured on the server (DISCORD_WEBHOOK_URL).'}
+        </p>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -166,13 +183,6 @@ function ChannelCard({ d }: { d: AlertsResponse }) {
             {result}
           </p>
         )}
-        <p className="text-xs text-muted">
-          Quiet hours, the daily plan times, the new-snapshot digest and whether your alerts go to Discord are on the{' '}
-          <Link to="/settings" className="underline">
-            Settings page
-          </Link>
-          .
-        </p>
       </CardContent>
     </Card>
   )
@@ -190,8 +200,9 @@ function BuiltinCard({ d }: { d: AlertsResponse }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Built-in alerts</CardTitle>
-        <CardDescription>Admins only. Checked by the API every five minutes, so a stopped worker is still reported.</CardDescription>
+        <CardTitle infoTo="/help/alerts" info="Admins only. Checked by the API every five minutes, so a stopped worker is still reported.">
+          Built-in alerts
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <ul className="flex flex-col gap-1.5 text-sm" data-testid="builtin-rules">
@@ -226,10 +237,9 @@ function History() {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <div>
-          <CardTitle>History</CardTitle>
-          <CardDescription>Newest first, in your browser’s time zone.</CardDescription>
-        </div>
+        <CardTitle infoTo="/help/alerts" info="Newest first, in your browser’s time zone.">
+          History
+        </CardTitle>
         <div className="flex gap-1">
           <Button size="sm" variant="outline" disabled={stack.length === 1} onClick={() => setStack((s) => s.slice(0, -1))}>
             Newer
@@ -260,11 +270,12 @@ export function AlertsPage() {
         <>
           <Card>
             <CardHeader>
-              <CardTitle>My alerts</CardTitle>
-              <CardDescription>
-                Checked after each new snapshot. An alert fires once, then again only after its condition has cleared. Prices are limit levels: the
-                snapshot can be up to an hour old.
-              </CardDescription>
+              <CardTitle
+                infoTo="/help/alerts"
+                info="Checked after each new snapshot. An alert fires once, then again only after its condition has cleared. Prices are limit levels: the snapshot can be up to an hour old."
+              >
+                My alerts
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <RulesTable rules={d.rules} onEdit={setDialog} />

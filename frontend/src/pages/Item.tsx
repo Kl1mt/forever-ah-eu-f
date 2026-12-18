@@ -385,7 +385,7 @@ function Variants({ d }: { d: SkuDetail }) {
         </Select>
       </CardHeader>
       <CardContent className="overflow-x-auto pt-2">
-        <Table>
+        <Table cards>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Variant</TableHead>
@@ -539,7 +539,7 @@ function OrderBook({ sku, house, limit }: { sku: number; house: number; limit: n
           <>
             {levels.length > 1 && <Chart option={option} height={220} />}
             <div className="overflow-x-auto">
-              <Table>
+              <Table className="max-md:[&_td:nth-child(3)]:hidden max-md:[&_td:nth-child(4)]:hidden max-md:[&_th:nth-child(3)]:hidden max-md:[&_th:nth-child(4)]:hidden">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="text-right">Unit price</TableHead>
@@ -639,7 +639,7 @@ function Houses({ sku, current }: { sku: number; current: number }) {
         {houses.isPending ? (
           <Skeleton className="h-28 w-full" />
         ) : (
-          <Table>
+          <Table cards>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>House</TableHead>

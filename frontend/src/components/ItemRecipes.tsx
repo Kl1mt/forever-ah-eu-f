@@ -1,7 +1,8 @@
+import { Table } from '@/components/ui/table'
 import { Link } from 'react-router'
 import { GoldAmount } from '@/components/GoldAmount'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { ItemRecipeRow } from '@/lib/api'
 import { paybackText } from '@/lib/crafting'
@@ -11,7 +12,7 @@ import { useItemRecipes } from '@/lib/queries'
 function RecipeTable({ rows, house, qty }: { rows: ItemRecipeRow[]; house: number; qty: boolean }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <Table cards className="w-full text-sm">
         <thead className="text-xs text-muted">
           <tr>
             <th className="py-1 pr-3 text-left font-normal">Recipe</th>
@@ -49,7 +50,7 @@ function RecipeTable({ rows, house, qty }: { rows: ItemRecipeRow[]; house: numbe
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
     </div>
   )
 }
@@ -69,8 +70,9 @@ export function ItemRecipes({ itemId, house }: { itemId: number; house: number }
   return (
     <Card data-testid="item-recipes">
       <CardHeader>
-        <CardTitle>Crafting</CardTitle>
-        <CardDescription>Per-craft numbers on this house at today’s prices.</CardDescription>
+        <CardTitle infoTo="/help/crafting" info="Per-craft numbers on this house at today’s prices.">
+          Crafting
+        </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {teaches.map((t) => (

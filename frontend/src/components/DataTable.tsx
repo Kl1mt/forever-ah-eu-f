@@ -18,6 +18,7 @@ import { Checkbox, Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatInt } from '@/lib/format'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Select } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 
 export interface ColumnMeta {
@@ -25,6 +26,12 @@ export interface ColumnMeta {
   numeric?: boolean
   /** Label in the column chooser when the header is not a string. */
   label?: string
+  /** In a phone card: the full width instead of one of two columns. */
+  wide?: boolean
+  /** The phone card's title, when it is not the first column. */
+  lead?: boolean
+  /** Not shown in a phone card (a row's chevron). */
+  desktopOnly?: boolean
 }
 
 interface ServerSide {
@@ -77,7 +84,10 @@ export function DataTable<T>({
   onHiddenChange?: (hidden: string[]) => void
 }) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting)
-  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize })
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize,
+  })
   // `initialHidden` lists columns to hide (true = hidden); TanStack's visibility state is
   // the opposite (false = hidden).
   const [ownVisibility, setOwnVisibility] = useState<VisibilityState>(() =>
@@ -120,6 +130,15 @@ export function DataTable<T>({
 
   const total = server ? server.rowCount : table.getFilteredRowModel().rows.length
   const { pageIndex, pageSize: size } = table.getState().pagination
+  const labelOf = (def: ColumnDef<T, unknown>, id: string) =>
+    (def.meta as ColumnMeta | undefined)?.label ?? (typeof def.header === 'string' ? def.header : id)
+  // A phone card has no column heads to click: the sort is a select there.
+  const sortable = table.getVisibleLeafColumns().filter((c) => c.getCanSort())
+  const sort = table.getState().sorting[0]
+  // the card's title: the first column a phone shows
+  const metaOf = (c: { columnDef: ColumnDef<T, unknown> }) => c.columnDef.meta as ColumnMeta | undefined
+  const shown = table.getVisibleLeafColumns()
+  const leadId = (shown.find((c) => metaOf(c)?.lead) ?? shown.find((c) => !metaOf(c)?.desktopOnly))?.id
   const from = total === 0 ? 0 : pageIndex * size + 1
   const to = Math.min(total, (pageIndex + 1) * size)
 
@@ -136,6 +155,44 @@ export function DataTable<T>({
           />
         )}
         {toolbar}
+        {sortable.length > 1 && (
+          <div className="flex items-center gap-1 md:hidden" data-testid="phone-sort">
+            <Select
+              aria-label="Sort by"
+              className="h-8 w-36"
+              value={sort?.id ?? ''}
+              onChange={(e) =>
+                table.setSorting(
+                  e.target.value
+                    ? [
+                        {
+                          id: e.target.value,
+                          desc: sort?.id === e.target.value ? sort.desc : true,
+                        },
+                      ]
+                    : [],
+                )
+              }
+            >
+              <option value="">Default order</option>
+              {sortable.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {labelOf(c.columnDef, c.id)}
+                </option>
+              ))}
+            </Select>
+            {sort && (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={sort.desc ? 'Sorted high to low; switch to low to high' : 'Sorted low to high; switch to high to low'}
+                onClick={() => table.setSorting([{ id: sort.id, desc: !sort.desc }])}
+              >
+                {sort.desc ? <ArrowDown /> : <ArrowUp />}
+              </Button>
+            )}
+          </div>
+        )}
         <Popover>
           <PopoverTrigger asChild>
             <Button variant="outline" size="sm" className="ml-auto">
@@ -149,15 +206,14 @@ export function DataTable<T>({
               .map((c) => (
                 <label key={c.id} className="flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2 py-1.5 text-table hover:bg-accent-soft">
                   <Checkbox className="size-4" checked={c.getIsVisible()} onChange={c.getToggleVisibilityHandler()} />
-                  {(c.columnDef.meta as ColumnMeta | undefined)?.label ??
-                    (typeof c.columnDef.header === 'string' ? c.columnDef.header : c.id)}
+                  {labelOf(c.columnDef, c.id)}
                 </label>
               ))}
           </PopoverContent>
         </Popover>
       </div>
       <div>
-        <Table>
+        <Table cards>
           <TableHeader>
             {table.getHeaderGroups().map((hg) => (
               <TableRow key={hg.id} className="hover:bg-transparent">
@@ -206,14 +262,21 @@ export function DataTable<T>({
                         : undefined
                     }
                   >
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell
-                        key={cell.id}
-                        className={(cell.column.columnDef.meta as ColumnMeta | undefined)?.numeric ? 'text-right tabular' : undefined}
-                      >
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </TableCell>
-                    ))}
+                    {row.getVisibleCells().map((cell) => {
+                      const meta = cell.column.columnDef.meta as ColumnMeta | undefined
+                      const lead = cell.column.id === leadId
+                      return (
+                        <TableCell
+                          key={cell.id}
+                          lead={lead}
+                          label={lead ? undefined : labelOf(cell.column.columnDef, cell.column.id)}
+                          wide={meta?.wide}
+                          className={cn(meta?.numeric && 'text-right tabular', meta?.desktopOnly && 'max-md:hidden')}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </TableCell>
+                      )
+                    })}
                   </TableRow>
                   {renderExpanded && expanded[row.id] && (
                     <TableRow className="bg-surface-2/40 hover:bg-surface-2/40">

@@ -8,7 +8,7 @@ import { GoldAmount } from '@/components/GoldAmount'
 import { PageHeader } from '@/components/Layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox, Input, Label } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -51,10 +51,10 @@ function CreateUser() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>New account</CardTitle>
-        <CardDescription>
-          Give the person their username and first password; they change it under Settings. Usernames: letters, digits, “.”, “_”, “-”.
-        </CardDescription>
+        <CardTitle infoTo="/help/admin#users" info="Give the person their username and first password; they change it under Settings.">
+          New account
+        </CardTitle>
+        <p className="text-label text-muted">Usernames: letters, digits, “.”, “_”, “-”.</p>
       </CardHeader>
       <CardContent>
         <form
@@ -199,15 +199,16 @@ export function AdminPage() {
       </PageHeader>
       <Card>
         <CardHeader>
-          <CardTitle>Accounts</CardTitle>
-          <CardDescription>Users see only their own settings, characters and plans. Open a name for a read-only view.</CardDescription>
+          <CardTitle infoTo="/help/admin#users" info="Users see only their own settings, characters and plans. Open a name for a read-only view.">
+            Accounts
+          </CardTitle>
         </CardHeader>
         <CardContent>
           {!list.data ? (
             <Skeleton className="h-32" />
           ) : (
             <div className="overflow-x-auto">
-              <Table>
+              <Table cards>
                 <TableHeader>
                   <TableRow>
                     <TableHead>User</TableHead>
@@ -264,7 +265,7 @@ export function AdminUserPage() {
           <Card data-testid="admin-user-settings">
             <CardHeader>
               <CardTitle>Settings</CardTitle>
-              <CardDescription>Read-only. {v.user.disabled ? 'This account is disabled.' : ''}</CardDescription>
+              <p className="text-label text-muted">Read-only. {v.user.disabled ? 'This account is disabled.' : ''}</p>
             </CardHeader>
             <CardContent className="grid gap-3 text-sm sm:grid-cols-4">
               <div>

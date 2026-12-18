@@ -1,6 +1,6 @@
 import { CheckCircle2, Circle } from 'lucide-react'
 import { Link } from 'react-router'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { HOUSE_NAMES } from '@/lib/api'
 import { useReadiness } from '@/lib/queries'
@@ -17,14 +17,20 @@ export function DataReadiness() {
   return (
     <Card data-testid="readiness">
       <CardHeader>
-        <CardTitle>Price history</CardTitle>
-        <CardDescription>
-          {houseName(r.house)} has {formatHistoryDays(r.days)} of history. Statistics need days of it; each item needs its own (a day counts when
-          the item was priced in at least {r.covered_min} hourly snapshots), so a rarely listed item takes longer.{' '}
-          <Link to="/help/faq#history" className="underline">
-            Why?
-          </Link>
-        </CardDescription>
+        <CardTitle
+          infoTo="/help/faq#history"
+          info={
+            <p>
+              Statistics need days of history; each item needs its own (a day counts when the item was priced in at least {r.covered_min} hourly
+              snapshots), so a rarely listed item takes longer.
+            </p>
+          }
+        >
+          Price history
+        </CardTitle>
+        <p className="text-label text-muted">
+          {houseName(r.house)} has {formatHistoryDays(r.days)} of history.
+        </p>
       </CardHeader>
       <CardContent>
         <ul className="flex flex-col gap-1.5">

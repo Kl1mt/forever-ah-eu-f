@@ -5,7 +5,7 @@ import { Chart } from '@/components/Chart'
 import { DataTable } from '@/components/DataTable'
 import { PageHeader } from '@/components/Layout'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, HOUSE_NAMES, type Diagnostic, type JobRun, type Paged, type SystemInfo } from '@/lib/api'
@@ -96,10 +96,9 @@ function JobRuns() {
   return (
     <Card>
       <CardHeader className="flex-row flex-wrap items-center justify-between">
-        <div>
-          <CardTitle>Job runs</CardTitle>
-          <CardDescription>Every poll, pipeline run and daily job.</CardDescription>
-        </div>
+        <CardTitle infoTo="/help/admin#system" info="Every poll, pipeline run and daily job.">
+          Job runs
+        </CardTitle>
         <Select
           className="h-8 w-36"
           aria-label="Status filter"
@@ -134,7 +133,7 @@ function Storage({ s }: { s: SystemInfo }) {
     () => ({
       grid: { left: 8, right: 24, top: 8, bottom: 8 },
       tooltip: { trigger: 'item' as const, valueFormatter: (v: unknown) => formatBytes(Number(v)) },
-      xAxis: { type: 'value' as const, axisLabel: { formatter: (v: number) => formatBytes(v) } },
+      xAxis: { type: 'value' as const, axisLabel: { formatter: (v: number) => formatBytes(v), hideOverlap: true }, splitNumber: 3 },
       yAxis: { type: 'category' as const, inverse: true, data: top.map((t) => t.table) },
       series: [{ type: 'bar' as const, data: top.map((t) => t.bytes), barMaxWidth: 18 }],
     }),
@@ -144,10 +143,10 @@ function Storage({ s }: { s: SystemInfo }) {
     <Card>
       <CardHeader>
         <CardTitle>Storage</CardTitle>
-        <CardDescription>
+        <p className="text-label text-muted">
           Database {formatBytes(s.database_bytes)} · raw archive {formatBytes(s.archive_bytes.json)} · normalized {formatBytes(s.archive_bytes.norm)} · disk{' '}
           {s.disk.used_pct}% used ({formatBytes(s.disk.free)} free) · retention {s.retention.hourly_days} d hourly, {s.retention.raw_days} d raw
-        </CardDescription>
+        </p>
       </CardHeader>
       <CardContent className="grid gap-4 lg:grid-cols-2">
         <Chart option={option} height={Math.max(160, top.length * 30)} />
@@ -170,8 +169,12 @@ function Performance({ s }: { s: SystemInfo }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Performance</CardTitle>
-        <CardDescription>Slowest API routes by their 95th percentile since the api started (last 500 calls each), and job durations over 7 days.</CardDescription>
+        <CardTitle
+          infoTo="/help/admin#system"
+          info="Slowest API routes by their 95th percentile since the api started (last 500 calls each), and job durations over 7 days."
+        >
+          Performance
+        </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-4 lg:grid-cols-2">
         <DataTable
@@ -221,8 +224,9 @@ export function SystemPage() {
       </PageHeader>
       <Card>
         <CardHeader>
-          <CardTitle>Diagnostics</CardTitle>
-          <CardDescription>Newest result per diagnostic and house (FACTS.md D1 to D4, lifecycle gate, coverage).</CardDescription>
+          <CardTitle infoTo="/help/admin#system" info="Newest result per diagnostic and house (FACTS.md D1 to D4, lifecycle gate, coverage).">
+            Diagnostics
+          </CardTitle>
         </CardHeader>
         <CardContent>
           {diags.data ? <DataTable columns={diagColumns} data={diags.data.items} pageSize={10} empty="No diagnostics recorded yet." /> : <Skeleton className="h-40" />}
