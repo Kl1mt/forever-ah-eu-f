@@ -6,7 +6,9 @@ Due items are taken in order of how many auctions list them now (`book_level`).
 
 Each run does, within a call budget and a deadline:
 1. items: Blizzard `item/{id}`; on 404 the Wowhead tooltip; both missing -> 'unknown',
-   retried after 7 days. A transport or server failure retries after an hour.
+   retried after 7 days. A transport or server failure retries after an hour. A row that
+   came from Blizzard is never replaced by Wowhead's: on a 404 it is kept and asked
+   again after 7 days.
 2. suffix names: one Wowhead tooltip with `?bonus=` per bonus key not yet named.
 3. tooltips: the Wowhead tooltip HTML of every named item that has none yet (P08).
 4. icons: Blizzard media for Blizzard items, the Wowhead icon name otherwise; each icon
@@ -87,6 +89,7 @@ class Counters:
     items_blizzard: int = 0
     items_wowhead: int = 0
     items_unknown: int = 0
+    items_kept: int = 0
     items_failed: int = 0
     items_deferred: int = 0
     wowhead_failed: int = 0
@@ -171,6 +174,16 @@ def store_item(conn: psycopg.Connection, row: dict[str, Any], raw: Any) -> None:
         )
 
 
+def blizzard_rows(conn: psycopg.Connection, ids: list[int]) -> set[int]:
+    """Those of `ids` whose stored row came from Blizzard."""
+    rows = conn.execute(
+        "SELECT item_id FROM item WHERE item_id = ANY(%s) AND status = 'ok'"
+        " AND source = 'blizzard'",
+        (ids,),
+    ).fetchall()
+    return {int(r[0]) for r in rows}
+
+
 def mark(conn: psycopg.Connection, item_id: int, *, unknown: bool, retry: timedelta) -> None:
     """Both sources missing (`unknown`) or a failure: retry later; keep any old data."""
     if unknown:
@@ -194,9 +207,12 @@ def fetch_item(
     c: Counters,
     *,
     wowhead_allowed: bool = True,
+    blizzard_row: bool = False,
 ) -> tuple[str, dict[str, Any] | None, Any]:
-    """`(outcome, row, raw)` where outcome is 'blizzard', 'wowhead', 'unknown', 'failed'
-    or 'deferred' (Blizzard does not know it and no Wowhead call is left). Network only."""
+    """`(outcome, row, raw)` where outcome is 'blizzard', 'wowhead', 'unknown', 'failed',
+    'deferred' (Blizzard does not know it and no Wowhead call is left) or 'kept'
+    (`blizzard_row`: the stored row came from Blizzard, which has no usable document
+    now; Wowhead is not asked). Network only."""
     try:
         c.blizzard_calls += 1
         r = bz.get(f"/data/wow/item/{item_id}", STATIC)
@@ -209,6 +225,10 @@ def fetch_item(
             return "blizzard", parse_blizzard_item(raw), raw
         except MetadataParseError as exc:
             log.warning("item %d: Blizzard document not parsed: %s", item_id, exc)
+    if blizzard_row:
+        # Wowhead has no class, level, skill or list price: its row would wipe them.
+        log.info("item %d: no Blizzard document now (HTTP %d); row kept", item_id, r.status)
+        return "kept", None, None
     if not wowhead_allowed:
         return "deferred", None, None
     try:
@@ -239,11 +259,19 @@ def run_items(
         ids = due_items(conn, BATCH)
         if not ids:
             return
+        from_blizzard = blizzard_rows(conn, ids)
         for item_id in ids:
             if budget.blizzard <= 0 or should_stop() or budget.out_of_time():
                 return
             b0, w0 = c.blizzard_calls, c.wowhead_calls
-            outcome, row, raw = fetch_item(bz, wh, item_id, c, wowhead_allowed=budget.wowhead > 0)
+            outcome, row, raw = fetch_item(
+                bz,
+                wh,
+                item_id,
+                c,
+                wowhead_allowed=budget.wowhead > 0,
+                blizzard_row=item_id in from_blizzard,
+            )
             budget.blizzard -= c.blizzard_calls - b0
             budget.wowhead -= c.wowhead_calls - w0
             if row is not None:
@@ -255,6 +283,9 @@ def run_items(
             elif outcome == "unknown":
                 mark(conn, item_id, unknown=True, retry=UNKNOWN_RETRY)
                 c.items_unknown += 1
+            elif outcome == "kept":  # the status stays 'ok', the old data stays
+                mark(conn, item_id, unknown=True, retry=UNKNOWN_RETRY)
+                c.items_kept += 1
             elif outcome == "deferred":  # Wowhead calls used up: next hour
                 mark(conn, item_id, unknown=False, retry=FAILURE_RETRY)
                 c.items_deferred += 1
