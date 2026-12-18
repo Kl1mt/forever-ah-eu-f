@@ -189,6 +189,9 @@ def normalize(
         if kind == "commodities":
             unit = _int(raw_unit, "unit_price", i)
             bid = None
+            if unit == 0:  # not a price (P15, A-13): dropped and counted, never stored as 0
+                stats.dropped_no_price += 1
+                continue
         else:
             buyout = row.get("buyout")
             buyout = None if buyout is None else _int(buyout, "buyout", i)
@@ -199,7 +202,7 @@ def normalize(
             else:
                 if qty > 1:
                     stats.qty_gt1_auctions += 1
-                unit = buyout // qty
+                unit = buyout // qty or None  # under one copper a unit: no unit price
             if unit is None and not bid:
                 stats.dropped_no_price += 1
                 continue

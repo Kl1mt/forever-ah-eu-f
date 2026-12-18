@@ -24,6 +24,10 @@ One row per auction, both kinds in the same shape:
 - If an auctions row ever has `quantity > 1`, `unit_price = buyout // quantity` and the
   event is counted in the `qty_gt1_auctions` diagnostic (FACTS says it does not happen).
 - A row with neither buyout nor bid is dropped and counted.
+- A price of 0 is no price (P15, finding A-13; never seen up to 2026-12-18): a commodity
+  row with `unit_price` 0 is dropped and counted like a row without a price, and an
+  auctions row whose `buyout // quantity` is 0 has no `unit_price` (it is kept only for
+  its bid). A stored price is always at least 1 copper.
 - `sku_id` is assigned after normalization by looking up or creating `(item_id, bonus_key)`.
 
 ## 2. Price levels (the order book)

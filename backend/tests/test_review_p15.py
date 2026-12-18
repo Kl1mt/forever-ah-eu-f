@@ -133,6 +133,26 @@ def test_a_cut_off_snapshot_is_refused_and_a_lasting_low_count_is_accepted(
     assert drifts == (3,)
 
 
+def test_a_price_of_zero_is_no_price() -> None:
+    """A-13: a commodity `unit_price` of 0 passed as a real price (an auction `buyout` of
+    0 already meant "no buyout"). Never seen so far; a market price of 0 would give a
+    z-score of minus infinity and, at a quantile boundary, fail a house's whole
+    statistics run (E-6). The row is dropped and counted, like an auction without a
+    price. Spec 03 section 1."""
+    row = {"item": {"id": 2589}, "quantity": 5, "time_left": "LONG"}
+    body = {"auctions": [{**row, "id": 1, "unit_price": 0}, {**row, "id": 2, "unit_price": 7}]}
+    frame, stats = normalize(body, "commodities")
+    assert frame["auction_id"].to_list() == [2]
+    assert frame["unit_price"].to_list() == [7]
+    assert stats.dropped_no_price == 1
+    # an auction whose buyout is less than one copper a unit has no unit price either
+    lot = {"id": 3, "item": {"id": 6268}, "quantity": 3, "buyout": 2, "time_left": "LONG"}
+    frame, stats = normalize({"auctions": [lot, {**lot, "id": 4, "bid": 1}]}, "auctions")
+    assert frame["auction_id"].to_list() == [4]  # kept for its bid, without a price
+    assert frame["unit_price"].to_list() == [None]
+    assert stats.dropped_no_price == 1
+
+
 # -- lifecycle (B-11, B-12, B-13) ------------------------------------------------------
 
 _T0 = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
