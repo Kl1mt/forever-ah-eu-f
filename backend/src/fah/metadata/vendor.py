@@ -54,8 +54,8 @@ def parse_entries(text: str) -> list[Entry]:
             raise VendorListError(f"{e['name']}: unknown keys {sorted(unknown)}")
         price = e.get("price")
         if price is not None and (isinstance(price, bool) or not isinstance(price, int)
-                                  or price < 0):  # fmt: skip
-            raise VendorListError(f"{e['name']}: price must be a whole number of copper")
+                                  or price < 1):  # fmt: skip
+            raise VendorListError(f"{e['name']}: price must be a whole number of copper, 1 or more")
         if e["name"] in seen:
             raise VendorListError(f"{e['name']}: listed twice")
         seen.add(e["name"])

@@ -18,7 +18,7 @@ import pytest
 
 from fah.blizzard import BlizzardClient
 from fah.config import Secret
-from fah.metadata import icons
+from fah.metadata import icons, vendor
 from fah.metadata import job as metadata
 from fah.metadata.tooltip import sanitize
 from fah.metadata.wowhead import MAX_PAUSE_S, PAUSE_S, WowheadClient, WowheadError
@@ -485,3 +485,15 @@ def test_the_sanitiser_keeps_tooltip_classes_only() -> None:
         html = orjson.loads(path.read_bytes()).get("tooltip") or ""
         classes = re.findall(r'class="([^"]*)"', html)
         assert re.findall(r'class="([^"]*)"', sanitize(html) or "") == classes, path.name
+
+
+# ---------------------------------------------------------------- A-31
+
+
+def test_a_vendor_price_of_zero_is_refused() -> None:
+    """A-31: `price: 0` was accepted, and a reagent that costs nothing makes every craft
+    that uses it look cheaper than it is."""
+    with pytest.raises(vendor.VendorListError, match="Salt: price must be"):
+        vendor.parse_entries("items:\n  - name: Salt\n    price: 0\n")
+    assert vendor.parse_entries("items:\n  - name: Salt\n    price: 1\n")[0].price == 1
+    assert vendor.parse_entries(vendor.DEFAULT_PATH.read_text())  # the shipped list still loads
