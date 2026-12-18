@@ -163,6 +163,12 @@ Modules: `fah.analytics.series` (hour grid, medians), `stats` (sections 1 to 3),
 `seasonality` (4), `forecast` (5), `quality` (skill and calibration), `stats_job` (the
 runs; `fah stats`, `fah model-quality`). Decisions the sections above left open:
 
+- **When a run is due.** A house's run is due when the newest processed snapshot of
+  either of its streams is one the last run did not read. The last run's snapshot ids
+  are in the `setting` row `stats_job:<house>` (key `snapshots`), written when the run
+  has stored `sku_stats`. The two streams of a house carry the same snapshot time and
+  can be processed a poll cycle apart: the second then gets a run of its own in the
+  same hour slot, which replaces the forecasts issued at that slot.
 - **Hour slots.** A snapshot belongs to the clock hour (UTC) it was published in; "the
   last 24 hours" are the 24 slots ending with the slot of `as_of`, a missed snapshot is
   an empty slot. If two snapshots fall in one hour, the later one wins.

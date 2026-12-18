@@ -108,8 +108,12 @@ sku_latest(house_id SMALLINT, sku_id INT, kind TEXT, ts timestamptz, snapshot_id
   - **Rates**: `sales_rates(house, as_of, 7)` (spec 04 section 6) with `as_of` the
     house's newest snapshot, written into every row of the house by `refresh_rates`. It
     scans the house's last seven days of `sku_hour`, so it runs once per house after a
-    poll that brought a newer snapshot (worker job `rates`), not per stream; a stream
-    refresh carries each sku's previous rates (and `rates_as_of`) over. Measured on a
+    poll that brought a new snapshot of either stream (worker job `rates`), not per
+    stream; a stream refresh carries each sku's previous rates over, with a
+    `rates_as_of` no later than the `ts` of the row they were computed for. (The two
+    streams of a house carry the same snapshot time; when the second is processed a
+    poll cycle after the first, its rows are older than the house's newest time and the
+    rates run again.) Measured on a
     synthetic VPS-sized house (45,000 skus, 7 days, 7.56 M `sku_hour` rows, cloud
     session): stream refresh 1.2 s (35,000 skus) and 0.3 s (10,000), rates 4.1 s.
   - `fah latest`, `fah replay` and `fah import-dev` rebuild it for every stream.

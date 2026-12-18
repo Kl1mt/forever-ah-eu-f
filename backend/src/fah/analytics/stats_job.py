@@ -134,6 +134,35 @@ def profile_matrix(profile: pl.DataFrame, ids: np.ndarray) -> np.ndarray:
     return eff
 
 
+# ---------------------------------------------------------------- what a run has read
+
+
+def _marks(conn: psycopg.Connection, house_id: int) -> dict[str, Any]:
+    """What the house's runs have finished: the `setting` row `stats_job:<house>`."""
+    row = conn.execute(
+        "SELECT value FROM setting WHERE key = %s", (f"stats_job:{house_id}",)
+    ).fetchone()
+    return dict(row[0]) if row else {}
+
+
+def _mark(conn: psycopg.Connection, house_id: int, **done: Any) -> None:
+    conn.execute(
+        "INSERT INTO setting (key, value, updated_at) VALUES (%s, %s, now())"
+        " ON CONFLICT (key) DO UPDATE SET value = setting.value || EXCLUDED.value,"
+        " updated_at = now()",
+        (f"stats_job:{house_id}", Jsonb(done)),
+    )
+
+
+def newest_snapshots(conn: psycopg.Connection, house_id: int) -> list[tuple[str, int, datetime]]:
+    """`kind, snapshot_id, ts` of the newest processed snapshot of each stream."""
+    return conn.execute(
+        "SELECT DISTINCT ON (kind) kind, snapshot_id, ts FROM snapshot"
+        " WHERE house_id = %s AND processed_at IS NOT NULL ORDER BY kind, ts DESC",
+        (house_id,),
+    ).fetchall()
+
+
 # ---------------------------------------------------------------- seasonality (daily)
 
 
@@ -408,11 +437,7 @@ def run_house(
     if row is None:
         raise ValueError(f"unknown house {house_id}")
     cut = row[0] / 10000
-    streams = conn.execute(
-        "SELECT DISTINCT ON (kind) kind, snapshot_id, ts FROM snapshot"
-        " WHERE house_id = %s AND processed_at IS NOT NULL ORDER BY kind, ts DESC",
-        (house_id,),
-    ).fetchall()
+    streams = newest_snapshots(conn, house_id)
     if not streams:
         return {"skipped": "no snapshot"}
     # PostgreSQL returns timestamptz in the session's zone (the Docker image: 'Etc/UTC'),
@@ -553,6 +578,7 @@ def run_house(
     )
     assert (table["sku_id"].to_numpy() == ids).all()
     write_stats(conn, house_id, as_of, table, fcast, skill)
+    _mark(conn, house_id, snapshots=sorted(s[1] for s in streams))
     lap("write")
     timing["total"] = round(time.monotonic() - t0, 2)
     detail["seconds"] = timing
@@ -599,14 +625,11 @@ def write_stats(
 
 
 def stats_due(conn: psycopg.Connection, house_id: int) -> bool:
-    """A newer processed snapshot than the house's statistics."""
-    row = conn.execute(
-        "SELECT (SELECT max(ts) FROM snapshot WHERE house_id = %(h)s"
-        " AND processed_at IS NOT NULL) > coalesce((SELECT max(as_of) FROM sku_stats"
-        " WHERE house_id = %(h)s), '-infinity')",
-        {"h": house_id},
-    ).fetchone()
-    return bool(row and row[0])
+    """A stream of the house has a processed snapshot the last run did not read. Told by
+    the snapshots, not by their time: a house's two streams carry the same time, and the
+    second may be processed a poll cycle after the first (P15)."""
+    newest = sorted(s[1] for s in newest_snapshots(conn, house_id))
+    return bool(newest) and newest != _marks(conn, house_id).get("snapshots")
 
 
 def run_stats(
