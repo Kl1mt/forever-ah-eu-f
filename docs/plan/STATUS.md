@@ -457,6 +457,17 @@ username `admin` for 15 minutes; restart the API (`dev-stack.sh`) to clear the l
 
 On the VPS (from `/opt/fah`): `docker compose -f deploy/docker-compose.yml exec worker fah status`
 (or `... exec worker fah items coverage`).
+
+**Deploy command (the VPS is on the public domain since 2026-12-17): always both compose
+files.** Give the user exactly this at the end of a session, nothing shorter:
+
+```bash
+cd /opt/fah && git pull && docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.public.yml up -d --build
+```
+
+An `up` with the main file alone restarts Caddy on `127.0.0.1:8080` only and the public
+address refuses connections (it happened after P14 session 3; the same command with both
+files puts it back). `exec`, `logs`, `ps` and `run` work with the main file alone.
 Deploy files and first install: `deploy/README.md`.
 CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQL 17.
 
@@ -503,6 +514,11 @@ what the next session must know, open problems.
     with a plan and position, Item with a weekly cycle, Item with little history, Market,
     the views menu, Flips; 1440 and 390; seed `tests.seed_alerts`). In full-page phone
     shots the fixed tab bar is drawn mid-page; on a real phone it sits at the bottom.
+  - **Deploy mistake, 2026-12-18.** PR 43 and the session's summary gave the update
+    command with the main compose file only; the user ran it and the public address
+    refused connections until `up` was run again with both files. No data was touched.
+    "How to run" now states the command; older hand-off notes that say "standard update"
+    with one file predate the public domain.
   - **Resume: "Continue phase P14" = session 4.** Tasks left: **10** Crafting, Recipe,
     Inventory, Alerts, Settings, Help, Login, wizard, admin pages in the new system (they
     already use the new tokens and components; what is left is layout: page heads, cards
