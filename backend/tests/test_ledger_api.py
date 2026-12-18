@@ -273,3 +273,38 @@ def test_units_others_bought_leave_the_book_for_everyone(pair: Two) -> None:
     _post(a, "/api/trades", _trade("buy", rest, 1, opp_id=opp[0]))
     gone = {r["sku_id"]: r for r in _get(b, "/api/opportunities?strategy=dip")["rows"]}
     assert 1 not in gone
+
+
+def test_a_buy_logged_against_another_deal_does_not_touch_it(pair: Two) -> None:
+    """X-1 of the P15 review. Units other users bought were matched by the trade's
+    opportunity id alone: a buy of another item, or on another house, logged with the id
+    of this deal took its units out of every other user's plan."""
+    a, b, db = pair
+    opp = db.execute(
+        "SELECT opp_id, qty FROM opportunity WHERE active AND sku_id = 1"
+        " AND strategy = 'dip' AND profile = 'balanced'"
+    ).fetchone()
+    assert opp is not None
+    other = db.execute(
+        "INSERT INTO sku (sku_id, item_id, bonus_key, first_seen)"
+        " SELECT max(sku_id) + 1, 1, '77', now() FROM sku RETURNING sku_id"
+    ).fetchone()
+    assert other is not None
+
+    def bobs_dip() -> dict[str, Any]:
+        rows = _get(b, "/api/opportunities?strategy=dip")["rows"]
+        return {r["sku_id"]: r for r in rows}[1]
+
+    # the API refuses a buy that is not the deal's item on the deal's buy house
+    wrong_sku = _trade("buy", 500, 600, opp_id=opp[0], sku_id=other[0])
+    assert "opportunity" in _post(a, "/api/trades", wrong_sku, status=400)["error"]
+    wrong_house = _trade("buy", 500, 600, opp_id=opp[0], house_id=117)
+    assert "opportunity" in _post(a, "/api/trades", wrong_house, status=400)["error"]
+    # and a trade that names the deal after an edit to another item is not counted
+    tid = _post(a, "/api/trades", _trade("buy", 500, 600, opp_id=opp[0]))["trade_ids"][0]
+    rows = _get(b, "/api/opportunities?strategy=dip")["rows"]
+    assert 1 not in {r["sku_id"] for r in rows}  # a real buy of all of it: gone for bob
+    r = a.put(f"/api/trades/{tid}", json=wrong_sku)
+    assert r.status_code == 200, r.text
+    dip = bobs_dip()
+    assert dip["qty"] == opp[1] and "taken" not in dip

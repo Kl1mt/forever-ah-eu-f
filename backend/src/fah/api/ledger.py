@@ -288,6 +288,16 @@ async def create_trade(request: Request, conn: Conn) -> Response:
         advice = _advice_for(conn, uid, t.opp_id)
         if advice is None:
             raise ApiError(400, f"unknown opportunity {t.opp_id}")
+        if advice["strategy"] != "craft" and (
+            t.sku_id != advice["sku_id"]
+            or (t.side == "buy" and t.house_id != advice["buy_house"])
+        ):
+            # The link feeds advice scoring and the units other users no longer see.
+            raise ApiError(
+                400,
+                f"opportunity {t.opp_id} is for another item or house;"
+                " log this trade without it",
+            )
         if t.strategy is None:
             t = replace(t, strategy=advice["strategy"])
     adds = [store.NewTrade(t, advice)]

@@ -185,12 +185,15 @@ def taken_by_others(
     """Units other users logged as bought ("I bought this") from a flip of these
     snapshots, per (buy house, sku, snapshot): they are gone from that book for everyone
     until the next snapshot shows it (P10; P09B decision). Any flip strategy counts, since
-    the units leave the same book; craft purchases are not tracked per reagent."""
+    the units leave the same book; craft purchases are not tracked per reagent. Only a
+    buy of the deal's own sku on its buy house counts: the trade row can be edited after
+    it was linked, and one user's log must not reach into another deal (P15, X-1)."""
     if not snapshots:
         return {}
     rows = conn.execute(
         "SELECT o.buy_house, o.sku_id, o.snapshot_ts, sum(t.qty) FROM trade t"
         " JOIN trade_advice ad USING (trade_id) JOIN opportunity o ON o.opp_id = ad.opp_id"
+        " AND o.sku_id = t.sku_id AND o.buy_house = t.house_id"
         " WHERE t.user_id <> %s AND t.side = 'buy' AND o.strategy <> 'craft'"
         " AND o.snapshot_ts = ANY(%s) GROUP BY 1, 2, 3",
         (uid, sorted(snapshots)),
