@@ -30,29 +30,39 @@ def icon_path(icons_dir: Path, icon: str) -> Path:
     return icons_dir / f"{icon}.jpg"
 
 
-def download(http: httpx.Client, icons_dir: Path, icon: str, url: str | None = None) -> bool:
-    """Download `icon` unless it is already there. True when the file exists after."""
+def fetch(http: httpx.Client, icons_dir: Path, icon: str, url: str | None = None) -> str:
+    """Download `icon` unless it is already there. 'ok': the file exists. 'missing': the
+    host has no such icon (or the name is unsafe). 'failed': no answer, 429 or a server
+    error, which may pass, so the icon is worth another try."""
     try:
         path = icon_path(icons_dir, icon)
     except ValueError as exc:  # a name from a third party that can never be a file
         log.warning("icon: %s", exc)
-        return False
+        return "missing"
     if path.exists():
-        return True
+        return "ok"
     url = url or ICON_URL.format(icon=icon)
     try:
         r = http.get(url, headers={"User-Agent": USER_AGENT})
     except (httpx.TransportError, httpx.TimeoutException) as exc:
         log.warning("icon %s: %s", icon, type(exc).__name__)
-        return False
+        return "failed"
+    if r.status_code == 429 or r.status_code >= 500:
+        log.warning("icon %s: HTTP %d from %s", icon, r.status_code, url)
+        return "failed"
     if r.status_code != 200 or not r.content.startswith(b"\xff\xd8"):
         log.info("icon %s: HTTP %d from %s", icon, r.status_code, url)
-        return False
+        return "missing"
     icons_dir.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(r.content)
     tmp.replace(path)
-    return True
+    return "ok"
+
+
+def download(http: httpx.Client, icons_dir: Path, icon: str, url: str | None = None) -> bool:
+    """`fetch`, as True when the file exists after."""
+    return fetch(http, icons_dir, icon, url) == "ok"
 
 
 def ensure_placeholder(http: httpx.Client, icons_dir: Path) -> bool:

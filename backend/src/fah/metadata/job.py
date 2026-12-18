@@ -12,7 +12,9 @@ Each run does, within a call budget and a deadline:
 2. suffix names: one Wowhead tooltip with `?bonus=` per bonus key not yet named.
 3. tooltips: the Wowhead tooltip HTML of every named item that has none yet (P08).
 4. icons: Blizzard media for Blizzard items, the Wowhead icon name otherwise; each icon
-   file is downloaded once.
+   file is downloaded once. An icon the host does not have is 'missing'; a failure that
+   may pass (the media call, no answer, 429, a server error) leaves the icon to do, and
+   the next run tries it again.
 
 One bad document (not JSON, a wrong type, a value the table cannot hold) fails its own
 item only: it is logged and marked for a later try, and the run goes on.
@@ -51,6 +53,9 @@ UNKNOWN_RETRY = timedelta(days=7)
 FAILURE_RETRY = timedelta(hours=1)
 SUFFIX_RETRY = timedelta(days=7)
 BATCH = 100
+# Icon downloads that may fail in passing before the icon step ends for this run: an
+# icon host that is down is not asked for every waiting icon at every run.
+ICON_FAILURES_PER_RUN = 3
 
 ITEM_COLUMNS = [
     "name",
@@ -483,6 +488,7 @@ def run_icons(
 ) -> None:
     icons.ensure_placeholder(http, icons_dir)
     later: list[int] = []  # tried in this run without a result: due again next run
+    failures = 0
     while True:
         rows = conn.execute(
             f"WITH listed AS ({_LISTED})"  # noqa: S608 (constant SQL)
@@ -507,19 +513,22 @@ def run_icons(
                     found = parse_blizzard_media(r.json()) if r.status == 200 else None
                     if found:
                         icon, url = found
-                ok = bool(icon) and icons.download(http, icons_dir, icon, url)
-            except BlizzardError as exc:
-                log.warning("media %d: %s", item_id, exc)
-                return  # try again next run
-            except Exception as exc:
+                state = icons.fetch(http, icons_dir, icon, url) if icon else "missing"
+            except Exception as exc:  # the media call too: the icons behind it go on
                 _warn("icon of item", item_id, exc)
                 later.append(item_id)
                 continue
+            if state == "failed":
+                later.append(item_id)
+                failures += 1
+                if failures >= ICON_FAILURES_PER_RUN:
+                    return
+                continue
             conn.execute(
                 "UPDATE item SET icon = %s, icon_status = %s WHERE item_id = %s",
-                (icon, "ok" if ok else "missing", item_id),
+                (icon, state, item_id),
             )
-            if ok:
+            if state == "ok":
                 c.icons_ok += 1
             else:
                 c.icons_missing += 1

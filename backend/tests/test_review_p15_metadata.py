@@ -158,3 +158,94 @@ def test_a_bad_icon_does_not_stop_the_icon_step(
     assert (hearth["icon"], hearth["icon_status"]) == ("inv_misc_rune_01", "ok")
     assert (detail["icons_ok"], detail["icons_missing"]) == (1, 1)
     assert not list(tmp_path.rglob("passwd*"))
+
+
+# ---------------------------------------------------------------- A-24, A-25
+
+ICON_HOSTS = ("wow.zamimg.com", "render.worldofwarcraft.com")
+
+
+def _icon_host(answer: list[Any]) -> Callable[[httpx.Request], httpx.Response | None]:
+    """Icon requests get `answer[0]`: a status, an exception to raise, or None (healthy)."""
+
+    def special(request: httpx.Request) -> httpx.Response | None:
+        if request.url.host not in ICON_HOSTS or answer[0] is None:
+            return None
+        if isinstance(answer[0], int):
+            return httpx.Response(answer[0])
+        raise answer[0]
+
+    return special
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("failure", [503, 429, httpx.ConnectError("down")])
+def test_a_passing_icon_failure_is_tried_again(
+    mdb: psycopg.Connection, net: Net, tmp_path: Path, failure: Any
+) -> None:
+    """A-24: one failed download (no answer, 429, a server error) stored the icon as
+    'missing', which nothing ever tries again."""
+    seed(mdb, {2589: 5, 3041: 1})
+    answer = [failure]
+    cl = clients_with(net, _icon_host(answer))
+
+    detail = run(mdb, cl, tmp_path)
+    assert item(mdb, 2589)["icon_status"] is None and item(mdb, 3041)["icon_status"] is None
+    assert (detail["icons_ok"], detail["icons_missing"]) == (0, 0)
+
+    answer[0] = None  # the host is back
+    detail = run(mdb, cl, tmp_path)
+    assert item(mdb, 2589)["icon_status"] == "ok" and item(mdb, 3041)["icon_status"] == "ok"
+    assert detail["icons_ok"] == 2
+
+
+@pytest.mark.db
+def test_an_icon_the_host_does_not_have_is_missing(
+    mdb: psycopg.Connection, net: Net, tmp_path: Path
+) -> None:
+    seed(mdb, {2589: 5})
+    detail = run(mdb, clients_with(net, _icon_host([404])), tmp_path)
+    assert item(mdb, 2589)["icon_status"] == "missing" and detail["icons_missing"] == 1
+
+
+@pytest.mark.db
+def test_icon_downloads_stop_for_the_run_when_the_host_keeps_failing(
+    mdb: psycopg.Connection, net: Net, tmp_path: Path
+) -> None:
+    """A-24: an icon that stays to do must not be asked for by every run of an outage
+    without a limit: after a few passing failures the step waits for the next run."""
+    ids = range(90001, 90011)
+    seed(mdb, dict.fromkeys(ids, 1))
+    for i in ids:
+        net.wowhead[str(i)] = {**fixture("wowhead_2589.json"), "icon": f"icon_{i}"}
+    asked: list[str] = []
+
+    def special(request: httpx.Request) -> httpx.Response | None:
+        if request.url.host not in ICON_HOSTS:
+            return None
+        asked.append(request.url.path)
+        return httpx.Response(503)
+
+    run(mdb, clients_with(net, special), tmp_path)
+    assert len(asked) == 1 + metadata.ICON_FAILURES_PER_RUN  # the placeholder, then the limit
+    left = mdb.execute("SELECT count(*) FROM item WHERE icon_status IS NULL").fetchone()
+    assert left == (10,)
+
+
+@pytest.mark.db
+def test_a_media_document_that_always_fails_does_not_block_the_icons_behind_it(
+    mdb: psycopg.Connection, net: Net, tmp_path: Path
+) -> None:
+    """A-25: the icon step returned at the first media failure, and the item with the
+    failing document is first again at every run."""
+    seed(mdb, {3041: 10, 2589: 1})
+
+    def special(request: httpx.Request) -> httpx.Response | None:
+        return httpx.Response(500) if request.url.path == "/data/wow/media/item/3041" else None
+
+    cl = clients_with(net, special)
+    for _ in range(2):
+        detail = run(mdb, cl, tmp_path)
+        assert item(mdb, 3041)["icon_status"] is None  # again next run
+    assert item(mdb, 2589)["icon_status"] == "ok"
+    assert detail["icons_missing"] == 0
