@@ -162,7 +162,13 @@ maintenance; retried an hour after a failure, never every cycle):
   with the side file (`restore OK` or `restore check FAILED`); `--migrate` then applies
   this code's pending migrations to the copy (the upgrade test). Older hourly files are
   skipped (P15): they outlive their partition by up to 8 days, and loading them would
-  make the dropped partitions again and fail the count.
+  make the dropped partitions again and fail the count. Nothing after the dump's last
+  snapshot (`max(snapshot.ts)`) is loaded either (P15): the day files are those of the
+  newest backup, so for an older dump the files of later days are left out, `sku_hour`
+  rows after that snapshot are deleted and, when anything was left out or deleted, the
+  last two realm days of `sku_day` are rolled up again from the restored hours. For the
+  newest dump nothing is left out and nothing is rolled up. A dump without snapshots
+  gets no day file.
   `deploy/restore.sh test` does that into `fah_restore` and drops it;
   `deploy/restore.sh live DUMP` stops `worker` and `api`, replaces `fah`, and starts them
   again whatever the result (P15); it exits non-zero and prints `restore FAILED` when

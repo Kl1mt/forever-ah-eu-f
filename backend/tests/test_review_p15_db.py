@@ -87,6 +87,74 @@ def test_restore_skips_hourly_files_older_than_the_oldest_piece(
         backup.drop_database(settings, scratch)
 
 
+# ---------------------------------------------------------------- C-3
+
+_MD5_HOUR = "SELECT md5(string_agg(t::text, '|' ORDER BY house_id, sku_id, ts)) FROM sku_hour t"
+_MD5_DAY = "SELECT md5(string_agg(t::text, '|' ORDER BY house_id, sku_id, day)) FROM sku_day t"
+_ORPHANS = (
+    "SELECT count(*) FROM sku_hour h WHERE NOT EXISTS"
+    " (SELECT 1 FROM snapshot s WHERE s.snapshot_id = h.snapshot_id)"
+)
+
+
+@pytest.mark.db
+def test_restoring_an_older_dump_loads_nothing_newer_than_it(
+    db: psycopg.Connection, db_url: str, tmp_path: Path
+) -> None:
+    """The day files are rewritten by every backup. Restoring a dump that is not the
+    newest loaded all of them: `sku_hour` and `sku_day` ran past the dump's `snapshot`
+    table, with snapshot ids the restored sequence hands out again."""
+    migrate(db)
+    settings = Settings(database_url=Secret(db_url), data_dir=tmp_path, hourly_retention_days=30)
+    skus = [SkuSpec(1, 60, 1000.0, sold_per_hour=2), SkuSpec(2, 60, 50.0)]
+    # Hourly snapshots from 10 February 2031 00:03 to the 16th 03:03, then the first dump.
+    last_a = datetime(2031, 2, 16, 3, 3, tzinfo=UTC)
+    seed(db, last_a, 6 * 24 + 4, skus)
+    rollup.rollup_range(db, date(2031, 2, 9), date(2031, 2, 16))
+    backup.run_backup(db, settings, datetime(2031, 2, 16, 4, 0, tzinfo=UTC))
+    dump_a = backup.latest_dump(settings)
+    then = (_one(db, _MD5_HOUR), _one(db, _MD5_DAY), _one(db, "SELECT count(*) FROM sku_day"))
+
+    # Two more days, with a sku first seen after the first dump, and the second dump.
+    seed(db, datetime(2031, 2, 18, 3, 3, tzinfo=UTC), 48, [*skus, SkuSpec(3, 60, 7.0)])
+    rollup.rollup_range(db, date(2031, 2, 15), date(2031, 2, 18))
+    # A value no rollup would write: the newest dump's restore must bring it back as it is.
+    db.execute("UPDATE sku_day SET close_mkt = 1 WHERE day = '2031-02-18' AND sku_id = 1")
+    backup.run_backup(db, settings, datetime(2031, 2, 18, 4, 0, tzinfo=UTC))
+    assert backup.latest_dump(settings) != dump_a
+
+    scratch = _scratch(db_url)
+    try:
+        result = backup.restore(settings, dump_a, scratch, replace=True)
+        with psycopg.connect(conninfo.make_conninfo(db_url, dbname=scratch)) as other:
+            assert _one(other, "SELECT max(ts) FROM snapshot") == last_a
+            assert _one(other, "SELECT max(ts) FROM sku_hour") == last_a
+            assert _one(other, _ORPHANS) == 0
+            # realm days after the dump's last snapshot are not loaded, and the last two
+            # days hold what their hours up to that snapshot give: the state of the dump
+            assert _one(other, "SELECT max(day) FROM sku_day") == date(2031, 2, 16)
+            assert _one(other, "SELECT count(*) FROM sku_day WHERE sku_id = 3") == 0
+            now = (
+                _one(other, _MD5_HOUR),
+                _one(other, _MD5_DAY),
+                _one(other, "SELECT count(*) FROM sku_day"),
+            )
+            assert now == then
+        assert result["ok"], _mismatch(result)
+        assert result["after_dump_files"] == 4  # hourly 17 and 18, daily 17 and 18 February
+        assert result["after_dump_rows"] == 20 * 3  # the 16th from 04:03 on, three skus
+
+        # The newest dump: every file, no row cut, no rollup.
+        result = backup.restore(settings, backup.latest_dump(settings), scratch, replace=True)
+        assert result["ok"], _mismatch(result)
+        assert (result["after_dump_files"], result["after_dump_rows"]) == (0, 0)
+        with psycopg.connect(conninfo.make_conninfo(db_url, dbname=scratch)) as other:
+            assert _one(other, _MD5_HOUR) == _one(db, _MD5_HOUR)
+            assert _one(other, _MD5_DAY) == _one(db, _MD5_DAY)
+    finally:
+        backup.drop_database(settings, scratch)
+
+
 def _run_restore_sh(tmp_path: Path, restore_exit: int) -> tuple[int, str, list[str]]:
     """Run `deploy/restore.sh live` in a copy of the layout with a stand-in `docker`
     that logs its arguments and exits `restore_exit` for `docker compose ... run`."""

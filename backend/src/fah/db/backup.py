@@ -21,7 +21,8 @@ The daily `backup` job writes into `data/backups/`:
 Restore (`restore`): create the target database, `pg_restore` the dump, load the daily
 files and the hourly files from the oldest `sku_hour` partition of the dump on (older
 hourly files hold rows that retention had already dropped), compare the row counts with
-the dump's side file.
+the dump's side file. A dump that is not the newest gets nothing after its last snapshot:
+later files are left out, later hours deleted and its last two realm days rolled up again.
 """
 
 from __future__ import annotations
@@ -471,7 +472,7 @@ def restore(
     """Restore `dump` and the hourly files into database `into` and compare the row
     counts with the dump's side file. `replace` drops an existing `into` first;
     `apply_migrations` then applies this code's pending migrations to it."""
-    from fah.analytics.rollup import partition_bounds
+    from fah.analytics.rollup import partition_bounds, realm_day, rollup_range
 
     if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", into):
         raise BackupError(f"bad database name {into!r}")
@@ -500,6 +501,8 @@ def restore(
     )
     loaded: dict[str, dict[str, int]] = {"sku_hour": {}, "sku_day": {}}
     skipped: list[str] = []
+    newer: list[str] = []
+    cut = 0
     base = backups_dir if backups_dir is not None else backup_root(settings)
     with psycopg.connect(target_url, autocommit=True) as conn:
         # Hourly files outlive their partition by up to `HOURLY_FILES_EXTRA_DAYS`: the
@@ -507,13 +510,29 @@ def restore(
         # dropped. Loading them would make the dropped pieces again and fail the count.
         bounds = partition_bounds(conn)
         oldest = bounds[0][1].astimezone(UTC).date() if bounds else None
+        # The day files are those of the newest backup. Nothing after the dump's last
+        # snapshot is loaded: an older dump would get market rows its `snapshot` table
+        # does not know, under snapshot ids its sequence hands out again.
+        last: datetime | None = conn.execute("SELECT max(ts) FROM snapshot").fetchone()[0]  # type: ignore[index]
+        last_day = {
+            "sku_hour": None if last is None else last.astimezone(UTC).date(),
+            "sku_day": None if last is None else realm_day(last),
+        }
         for table, sub in DAY_TABLES:
             folder = base / sub
             for path in day_files(folder, table) if folder.is_dir() else []:
-                if table == "sku_hour" and oldest is not None and _file_day(path) < oldest:
+                day, until = _file_day(path), last_day[table]
+                if table == "sku_hour" and oldest is not None and day < oldest:
                     skipped.append(path.name)
-                    continue
-                loaded[table][path.name] = _load_day(conn, table, path)
+                elif until is None or day > until:
+                    newer.append(path.name)
+                else:
+                    loaded[table][path.name] = _load_day(conn, table, path)
+        if last is not None:
+            cut = conn.execute("DELETE FROM sku_hour WHERE ts > %s", (last,)).rowcount
+            if newer or cut:
+                # The last two realm days came from files that hold later hours too.
+                rollup_range(conn, realm_day(last) - timedelta(days=1), realm_day(last))
         conn.execute("ANALYZE")
         counts = row_counts(conn)
         # The upgrade test (P13 task 7): this code's migrations on a copy of production.
@@ -533,6 +552,8 @@ def restore(
         "hourly_files": len(loaded["sku_hour"]),
         "hourly_rows": sum(loaded["sku_hour"].values()),
         "hourly_skipped": len(skipped),
+        "after_dump_files": len(newer),
+        "after_dump_rows": cut,
         "daily_files": len(loaded["sku_day"]),
         "daily_rows": sum(loaded["sku_day"].values()),
         "counts": check,
