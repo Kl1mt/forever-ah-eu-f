@@ -65,7 +65,7 @@ sku_hour(house_id SMALLINT, sku_id INT, ts timestamptz, snapshot_id BIGINT,
          -- flows since the previous snapshot of the same stream (P04; NULL before)
          sold_qty INT, sold_value BIGINT, sold_certain_qty INT, ambiguous_qty INT,
          cancelled_qty INT, expired_qty INT, new_qty INT, gap_minutes SMALLINT,
-         PRIMARY KEY (house_id, sku_id, ts)) PARTITION BY RANGE (ts)   -- monthly
+         PRIMARY KEY (house_id, sku_id, ts)) PARTITION BY RANGE (ts)   -- week pieces
 
 book_level(house_id SMALLINT, kind TEXT, sku_id INT, unit_price BIGINT, qty BIGINT,
            n_auctions INT, PRIMARY KEY (house_id, sku_id, unit_price)) -- UNLOGGED

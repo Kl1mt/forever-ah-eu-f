@@ -17,9 +17,10 @@ reviewed logic and not on a bug. It needs no new data, so it fits the wait for h
 **Timing.** A defect in the pipeline (normalising, lifecycle, sales inference) has been
 written into the stored history. `fah replay` repairs it only for the hours the
 normalized archive still holds (spec 04 section 7), and that archive is kept
-`RAW_RETENTION_DAYS`: 30 days on the VPS (STATUS "Data collection"). The collector started
-on 2026-12-15, so the first hours leave the archive on about 2027-01-14. If session 1
-(areas A to C) cannot finish before that date, ask the user to raise the retention first.
+`RAW_RETENTION_DAYS`: **14 days** on the VPS since P13 (STATUS "Data collection"; this
+paragraph said 30 until session 1 corrected it). The collector started on 2026-12-15, so
+the first hours leave the archive in the maintenance run of **2026-12-30**. A repair that
+needs a replay must run by 2026-12-29, or the user raises the retention first.
 
 **Prerequisites.** P14 merged. Sessions 1 and 2 review the backend only and do not depend on
 the redesign: if P14 takes long, they may run before it is finished (see "Timing").

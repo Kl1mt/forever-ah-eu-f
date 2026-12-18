@@ -51,6 +51,7 @@ LEFT JOIN LATERAL (
 LEFT JOIN old_rates o ON o.sku_id = h.sku_id
 WHERE h.house_id = %(house)s AND h.ts = %(ts)s AND h.snapshot_id = %(snapshot_id)s
   AND h.qty > 0
+ON CONFLICT (house_id, sku_id) DO NOTHING
 """
 
 

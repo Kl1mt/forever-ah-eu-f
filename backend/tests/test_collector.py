@@ -142,7 +142,7 @@ def test_maintenance_and_status(mdb: psycopg.Connection, tmp_path: Path) -> None
 
     later = maintenance.run_daily(mdb, settings, now + timedelta(days=3))
     assert later["prune_json"] == {"files": 2, "dirs": 2}  # both streams' 12-15 directories
-    assert later["prune_norm"] == {"files": 0, "dirs": 0}  # kept 60 days
+    assert later["prune_norm"] == {"files": 0, "dirs": 0}  # kept 14 days
 
     text = render(gather(mdb, settings))
     assert "111/auctions" in text and "collector_stale:" in text

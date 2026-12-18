@@ -209,6 +209,12 @@ def normalize(
         },
         schema=NORM_SCHEMA,
     ).sort(["item_id", "bonus_key", "unit_price", "auction_id"], nulls_last=True)
+    if frame.is_empty() and prev_n_rows:
+        # Every row lost its price (for example `buyout` renamed): not an empty market.
+        raise SchemaDriftError(
+            f"all {len(rows)} rows were dropped for lack of a price but the previous"
+            f" snapshot had {prev_n_rows} rows"
+        )
     stats.n_rows = frame.height
     stats.duplicate_ids = frame.height - frame["auction_id"].n_unique()
     return frame, stats

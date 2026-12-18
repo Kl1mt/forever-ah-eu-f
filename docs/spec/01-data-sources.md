@@ -13,8 +13,9 @@ Facts and their certainty are in `docs/plan/FACTS.md`. This spec says how the co
   then carries every locale and the code picks one (`en_US`, falling back to `en_GB`,
   then any).
 - One shared `httpx.Client` with HTTP/2 off, gzip on, timeouts 10 s connect and 120 s read.
-- Retries: on connection errors, timeouts, 429 and 5xx, up to 4 tries with backoff 2, 5,
-  15, 30 s; honour `Retry-After`. A 404 with a valid token is a real "not found".
+- Retries: on connection errors, timeouts, 429, 500, 502, 503 and 504, up to 4 tries
+  with waits of 2, 5 and 15 s between them; a `Retry-After` header replaces the wait, up
+  to 300 s. A 404 with a valid token is a real "not found".
 - A global limiter keeps the client under 20 requests per second.
 
 Endpoints used:
@@ -79,7 +80,7 @@ Every accepted snapshot is written before any processing:
   Kept 3 days (schema-drift debugging).
 - `data/raw/norm/{house}/{kind}/{YYYY-MM-DD}/{HHMMSS}.parquet` — normalized rows
   (spec 03 section 1), zstd level 9, sorted by `item_id, bonus_key, unit_price`.
-  Kept `RAW_RETENTION_DAYS` (default 60; measured in P02: 2.9 MB per hour, 70 MB per day
+  Kept `RAW_RETENTION_DAYS` (default 14 since P13; measured in P02: 2.9 MB per hour, 70 MB per day
   for six streams). The raw JSON is zstd level 6, 5.6 MB per hour. Paths use the UTC date
   and time of `Last-Modified`.
 
@@ -95,7 +96,8 @@ The normalizer validates every snapshot:
 
 - Top-level key `auctions` exists and is a list (an empty or missing list on a house that
   had rows an hour before is an error, not an empty market: keep the body, skip processing,
-  raise `schema_drift`).
+  raise `schema_drift`). The same holds when the list has rows but none survives
+  normalizing (P15: `buyout` is optional, so a renamed key would drop every row).
 - Each row has the required keys for its kind. Unknown extra keys are counted per key and
   stored in the row's `extra` column, never dropped silently.
 - Unknown `time_left` values or negative numbers raise `schema_drift`.

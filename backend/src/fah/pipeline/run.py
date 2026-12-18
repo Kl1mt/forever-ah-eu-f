@@ -211,7 +211,9 @@ def merge_rows(metrics: pl.DataFrame, flows: pl.DataFrame | None) -> pl.DataFram
             [listed.select("sku_id", *ROW_COLUMNS), gone_rows.select("sku_id", *ROW_COLUMNS)],
             how="vertical_relaxed",
         )
-        .with_columns(pl.col("gap_minutes").fill_null(flows["gap_minutes"].max()))
+        # A stream with no listing in two snapshots running has no flow rows at all
+        # (and nothing to fill); `max()` of an empty column is None.
+        .with_columns(pl.col("gap_minutes").fill_null(pl.lit(flows["gap_minutes"].max())))
         .sort("sku_id")
     )
 

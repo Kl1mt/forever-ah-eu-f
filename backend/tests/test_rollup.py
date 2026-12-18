@@ -10,6 +10,7 @@ import psycopg
 import pytest
 
 from fah.analytics import rollup
+from fah.db.jobs import job
 from fah.db.migrate import migrate
 
 pytestmark = pytest.mark.db
@@ -148,3 +149,78 @@ def test_retention_job_on_week_pieces(db: psycopg.Connection, tmp_path: Path) ->
     assert days == 56  # the daily rows of dropped hours stay
     assert detail["prune_norm"]["files"] == 1
     assert [s.ts for s in archive.list_snapshots(root, "norm", 111, "auctions")] == [hours[-1]]
+
+
+def _processed(conn: psycopg.Connection, ts: datetime) -> None:
+    conn.execute(
+        "INSERT INTO snapshot (house_id, kind, ts, processed_at)"
+        " VALUES (111, 'commodities', %s, now())",
+        (ts,),
+    )
+
+
+def test_hourly_rollup_covers_days_recovered_from_the_archive(db: psycopg.Connection) -> None:
+    """P15: after an outage the poller's recovery processes archived snapshots of days
+    older than yesterday. The hourly job must roll those days up too, or `sku_day`
+    keeps a partial day (or none) that hourly retention later makes permanent."""
+    migrate(db)
+    for h in (5, 6, 7):  # the 14th, processed live
+        _processed(db, utc(14, h))
+        _hour(db, utc(14, h), 100, 10, 1)
+    assert rollup.run_rollup(db, now=utc(14, 8)) == 1
+    assert [(r[2], r[15]) for r in _days(db)] == [(date(2026, 12, 14), 3)]
+
+    # Processing stops; three days later recovery works through the archive.
+    for d, h in ((14, 12), (14, 13), (15, 9), (15, 10), (16, 9), (17, 9)):
+        _processed(db, utc(d, h))
+        _hour(db, utc(d, h), 300, 10, 2)
+    rollup.run_rollup(db, now=utc(17, 10))
+    got = {r[2]: (r[4], r[10], r[15]) for r in _days(db)}  # close_mkt, sold_qty, n_snapshots
+    assert got == {
+        date(2026, 12, 14): (300, 7, 5),
+        date(2026, 12, 15): (300, 4, 2),
+        date(2026, 12, 16): (300, 2, 1),
+        date(2026, 12, 17): (300, 2, 1),
+    }
+
+    # The next hourly run is back to yesterday and today: nothing older was processed.
+    db.execute("DELETE FROM sku_day WHERE day = %s", (date(2026, 12, 14),))
+    rollup.run_rollup(db, now=utc(17, 11))
+    assert date(2026, 12, 14) not in {r[2] for r in _days(db)}
+
+
+def test_first_hourly_rollup_does_not_reach_back(db: psycopg.Connection) -> None:
+    migrate(db)
+    _processed(db, utc(10, 5))
+    _hour(db, utc(10, 5), 100, 10, 1)
+    rollup.run_rollup(db, now=utc(17, 10))  # no earlier run: yesterday and today only
+    assert _days(db) == []
+
+
+def test_retention_never_drops_a_piece_behind_a_refused_one(db: psycopg.Connection) -> None:
+    """P15: dropping a newer piece while an older one is kept left a hole that
+    `_protected_days` does not guard; a later rollup deleted that week's `sku_day`."""
+    migrate(db)
+    older = datetime(2026, 8, 10, 12, 3, tzinfo=UTC)  # piece sku_hour_20260810
+    newer = datetime(2026, 8, 18, 12, 3, tzinfo=UTC)  # piece sku_hour_20260817
+    for ts in (older, newer):
+        _hour(db, ts, 100, 1, 1)
+    rollup.rollup_range(db, date(2026, 8, 18), date(2026, 8, 18))  # only the newer one
+    res = rollup.apply_hourly_retention(db, 60, datetime(2026, 12, 15, 13, tzinfo=UTC))
+    assert res["dropped"] == [] and list(res["refused"]) == ["sku_hour_20260810"]
+    assert db.execute("SELECT to_regclass('sku_hour_20260817')").fetchone() != (None,)
+
+
+def test_a_manual_rollup_does_not_hide_a_recovered_day(db: psycopg.Connection) -> None:
+    """P15: `fah rollup` logs under the same job name. The hourly job's look-back must
+    start at its own last run, or a ranged rollup run by hand in between hides the day."""
+    migrate(db)
+    _processed(db, utc(14, 5))
+    _hour(db, utc(14, 5), 100, 10, 1)
+    rollup.run_rollup(db, now=utc(14, 8))
+    _processed(db, utc(14, 12))  # processed late, by recovery
+    _hour(db, utc(14, 12), 300, 10, 2)
+    with job(db, "rollup") as jr:  # what `fah rollup --from 2026-12-01 --to 2026-12-05` logs
+        jr.detail = {"rows": 0, "from": "2026-12-01", "to": "2026-12-05"}
+    rollup.run_rollup(db, now=utc(17, 10))
+    assert [(r[2], r[10], r[15]) for r in _days(db)] == [(date(2026, 12, 14), 3, 2)]
