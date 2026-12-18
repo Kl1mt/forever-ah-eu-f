@@ -79,3 +79,47 @@ SELECT h.house_id, i.name, k.bonus_key, h.ts, h.sold_qty, round(h.sold_value / 1
 FROM h JOIN sku k USING (sku_id) LEFT JOIN item i USING (item_id)
 WHERE h.prev_n = 1 AND h.sold_qty > h.sold_certain_qty
 ORDER BY h.sold_value DESC LIMIT 10;
+
+-- Added in session 2 (2026-12-18). Queries 7 to 9 are new; run the whole file again.
+
+\echo '7. C4 on live data: at equal price the newest commodity listing sells first (expected: violations 0 or a handful)'
+SELECT house_id, sum((lifecycle->>'partial_fills')::bigint) AS partial_fills,
+       sum((lifecycle->>'same_price_fills')::bigint) AS same_price_fills,
+       sum((lifecycle->>'newest_first_violations')::bigint) AS newest_first_violations
+FROM snapshot WHERE kind = 'commodities' AND lifecycle ? 'same_price_fills'
+GROUP BY 1 ORDER BY 1;
+
+\echo '8. A-13: prices of zero ever stored (expected 0 and 0)'
+SELECT (SELECT count(*) FROM sku_hour WHERE min_price = 0 OR mkt_price = 0) AS sku_hour_rows,
+       (SELECT count(*) FROM book_level WHERE unit_price = 0) AS book_levels;
+
+\echo '9. B-10 by price: likely sales of single-item auctions, all against lone listings (whole history)'
+\echo '   below / equal / above = a new listing of the item stood below, at or above the price in the same'
+\echo '   snapshot; none = no new listing. Counts are listings, gold is their value.'
+WITH h AS (
+  SELECT x.sold_qty, x.sold_value, x.sold_certain_qty, x.new_qty, x.min_price,
+         lag(x.n_auctions) OVER w AS prev_n, lag(x.min_price) OVER w AS prev_min
+  FROM sku_hour x JOIN snapshot s USING (snapshot_id)
+  WHERE s.kind = 'auctions'
+  WINDOW w AS (PARTITION BY x.house_id, x.sku_id ORDER BY x.ts)
+), b AS (
+  SELECT *, sold_value / sold_qty AS price, prev_n = 1 AS lone,
+         CASE WHEN new_qty = 0 OR min_price IS NULL THEN 'none'
+              WHEN min_price < prev_min THEN 'below'
+              WHEN min_price = prev_min THEN 'equal' ELSE 'above' END AS rel
+  FROM h WHERE sold_qty > sold_certain_qty AND sold_qty > 0
+)
+SELECT CASE WHEN price < 10000 THEN '1: under 1 g' WHEN price < 100000 THEN '2: 1 to 10 g'
+            WHEN price < 1000000 THEN '3: 10 to 100 g' WHEN price < 10000000 THEN '4: 100 to 1,000 g'
+            ELSE '5: 1,000 g and more' END AS price_band,
+       sum(sold_qty) AS all_sold, round(sum(sold_value) / 1e4) AS all_gold,
+       count(*) FILTER (WHERE lone) AS lone, round(coalesce(sum(sold_value) FILTER (WHERE lone), 0) / 1e4) AS lone_gold,
+       count(*) FILTER (WHERE lone AND rel = 'below') AS below,
+       round(coalesce(sum(sold_value) FILTER (WHERE lone AND rel = 'below'), 0) / 1e4) AS below_gold,
+       count(*) FILTER (WHERE lone AND rel = 'equal') AS equal,
+       round(coalesce(sum(sold_value) FILTER (WHERE lone AND rel = 'equal'), 0) / 1e4) AS equal_gold,
+       count(*) FILTER (WHERE lone AND rel = 'above') AS above,
+       round(coalesce(sum(sold_value) FILTER (WHERE lone AND rel = 'above'), 0) / 1e4) AS above_gold,
+       count(*) FILTER (WHERE lone AND rel = 'none') AS none,
+       round(coalesce(sum(sold_value) FILTER (WHERE lone AND rel = 'none'), 0) / 1e4) AS none_gold
+FROM b GROUP BY 1 ORDER BY 1;
