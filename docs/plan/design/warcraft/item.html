@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heavy Leather · Forever AH (mockup: Warcraft-flavoured)</title>
+<link rel="stylesheet" href="../shared/base.css"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="dashboard.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2l10 10-10 10L2 12z"/><path d="M12 7l5 5-5 5-5-5z" fill="currentColor" fill-opacity=".35"/></svg>Forever AH</a>
+  <nav class="nav" aria-label="Main">
+    <a href="dashboard.html">Today</a><a href="#" aria-current="page">Market</a><a href="#">Flips</a><a href="#">Crafting</a><a href="#">Inventory</a><a href="#">Alerts</a><a href="#">Help</a>
+    <span class="sep"></span><a href="#">System</a><a href="#">Users</a><a href="#">Settings</a>
+  </nav>
+  <button class="search" aria-label="Search items and pages"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Search<em> items, pages</em></span><kbd>Ctrl K</kbd></button>
+  <span class="who">Signed in as <b>admin</b></span>
+</div></header>
+
+<main class="wrap">
+  <div class="ihead">
+    <span class="ico lg q-common"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M7 4l3 2h4l3-2 2 4-2 3 2 5-3 4-3-2h-2l-3 2-3-4 2-5-2-3z"/></svg></span>
+    <div class="ttl"><h1 class="q-common">Heavy Leather</h1>
+      <div class="meta"><span>Trade Goods · Leather</span><span class="chip">commodity</span><span class="faint n">id 4234</span></div></div>
+    <div class="tools"><span class="age">Alliance 12 min old</span><button class="select" aria-label="House">Alliance</button>
+      <button class="btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Watch</button></div>
+  </div>
+
+  <div class="keys">
+    <div class="price"><small>Market price <button class="info" aria-label="About the market price">i</button></small><b data-gold="21716"></b>
+      <div class="ch"><span class="neg n">−12.0% <span class="faint">24 h</span></span><span class="neg n">−14.7% <span class="faint">7 d</span></span></div></div>
+    <div class="kv">
+      <div><small>Fair value (7 d)</small><b data-gold="25095"></b></div>
+      <div><small>Conservative value</small><b data-gold="24835"></b></div>
+      <div><small>Lowest listed</small><b data-gold="21716"></b></div>
+      <div><small>Sold per day</small><b>192<sup class="est">est.</sup></b></div>
+      <div><small>Listed</small><b>100 <span class="faint" style="font-weight:400">in 5 auctions</span></b></div>
+      <div><small>Days of supply</small><b>13 h<sup class="est">est.</sup></b></div>
+      <div><small>Median (7 d)</small><b data-gold="25549"></b></div>
+      <div><small>Hourly volatility</small><b>2.1%</b></div>
+      <div><small>Vendor sells for</small><b data-gold="1000"></b></div>
+      <div><small>30-day cycle</small><span class="chip none">not enough history</span></div>
+    </div>
+  </div>
+  <div class="chips"><span class="chip gold-c">Tier A</span><span class="chip good">z −6.95 · cheap</span><span class="chip">→ flat · +0.1%/day</span><span class="chip">Tradable cycle: none</span></div>
+
+  <nav class="secbar" aria-label="Sections"><a href="#chart" aria-current="true">Chart</a><a href="#plan">Plan</a><a href="#pattern">Pattern</a><a href="#houses">Houses</a><a href="#forecast">Forecast</a><a href="#book">Order book</a><a href="#stats">Statistics</a><a href="#mine">My position</a></nav>
+
+  <section class="hero chart-hero" id="chart" aria-label="Price history">
+    <div class="chart-top">
+      <div class="legend"><span><i></i>Market price</span><span><i class="band"></i>Fair value band</span><span><i class="buy"></i>Buy limit</span><span><i class="sell"></i>List price</span><span><i class="tri"></i>Your trades</span><span><i class="bar"></i>Sold <sup class="est">est.</sup></span><span><i class="lst"></i>Listed</span></div>
+      <div class="tabs" role="group" aria-label="Range"><button>24 h</button><button aria-pressed="true">7 d</button><button>30 d</button><button>All</button></div>
+    </div>
+    <div data-chart="price"></div>
+  </section>
+
+  <section class="block" id="plan"><h2>The plan <button class="info" aria-label="How plans are made">i</button></h2>
+    <div class="plan">
+      <p class="say"><span class="chip gold-c" style="vertical-align:3px;margin-right:6px">Dip buy</span>Buy up to <b>76</b> at or below <b data-gold="22075"></b> each on <b>Alliance</b>, then list at <b data-gold="25095"></b> each for <b>24 h</b>.</p>
+      <div class="row">
+        <div class="stat"><small>Expected profit</small><b><span data-gold="295673" data-sign></span> <span class="muted" style="font-size:15px;font-weight:400">21.0%</span></b></div>
+        <div class="stat"><small>Conservative</small><b data-gold="131306" data-sign></b></div>
+        <div class="stat"><small>Days to sell</small><b>2.8 d<sup class="est">est.</sup></b></div>
+        <div class="stat"><small>Sale chance per listing</small><b>30.1%</b></div>
+        <div class="stat"><small>Confidence</small><b style="padding:9px 0 8px"><span class="conf" style="justify-content:flex-start"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><em>72%</em></span></b></div>
+        <button class="btn primary">I bought this</button>
+      </div>
+      <ul class="why"><li>Fair value <span data-gold="25095"></span>, z −6.95: cheap against the last 7 days</li><li>395 units listed at or below the limit, sized down to 76</li><li>319 units listed below your price, ahead of you</li><li>About 192 sold per day<sup class="est">est.</sup></li><li>Deposit <span data-gold="45600"></span> per listing round</li></ul>
+    </div>
+  </section>
+
+  <div class="cols">
+    <div>
+    <section class="block" id="pattern"><h2>Weekly pattern <button class="info" aria-label="About the weekly pattern">i</button></h2>
+      <div class="facts"><span><small>Buy from</small><b style="color:var(--buy)">Sat 03:00</b></span><span><small>Sell from</small><b style="color:var(--sell)">Sat 21:00</b></span><span><small>Swing</small><b class="n">2.5%</b></span><span><small>Consistency</small><b class="n">0%</b></span><span class="chip none">not tradable</span></div>
+      <div data-chart="heat"></div>
+      <p class="note"><span class="faint">cheaper</span><span style="width:120px;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--c-heat-lo),#2a2119,var(--c-heat-hi))"></span><span class="faint">dearer · ±2.1% · hours in your time</span></p>
+    </section>
+    <section class="block" id="houses"><h2>On all three houses <button class="info" aria-label="About the houses and their cut">i</button></h2>
+        <table class="t cards"><thead><tr><th>House</th><th class="num">Lowest</th><th class="num">Market</th><th class="num">Net of cut</th><th class="num">Listed</th><th class="num">Sold / day</th></tr></thead>
+          <tbody><tr class="hl"><td class="full"><b>Alliance</b> <span class="faint n">5% cut</span></td><td class="num" data-l="Lowest"><span data-gold="21716"></span></td><td class="num" data-l="Market"><span data-gold="21716"></span></td><td class="num" data-l="Net of cut"><span data-gold="20631"></span></td><td class="num" data-l="Listed">100</td><td class="num" data-l="Sold / day">192<sup class="est">est.</sup></td></tr>
+          <tr><td class="full"><b>Horde</b> <span class="faint n">5% cut</span></td><td class="num full muted" colspan="5">not listed</td></tr>
+          <tr><td class="full"><b>Blackwater</b> <span class="faint n">15% cut</span></td><td class="num full muted" colspan="5">not listed</td></tr></tbody></table>
+    </section>
+    </div>
+    <section class="block" id="forecast"><h2>Forecast <button class="info" aria-label="About the forecast">i</button></h2>
+      <div data-chart="fan"></div>
+      <p class="note"><span class="chip none">no forecast skill yet</span>The band is the "price stays where it is" range; use the fair value.</p>
+      <table class="t mt"><thead><tr><th>In</th><th class="num">10%</th><th class="num">Median</th><th class="num">90%</th></tr></thead><tbody id="fc"></tbody></table>
+    </section>
+  </div>
+
+  <div class="cols">
+    <section class="block" id="book"><h2>Order book <span class="cnt">395 units · 4 price levels</span></h2>
+      <div data-chart="depth"></div>
+      <table class="t mt"><thead><tr><th class="num" style="text-align:left">Unit price</th><th class="num">Qty</th><th class="num">Cum. qty</th><th class="num">Cum. cost</th></tr></thead><tbody id="bk"></tbody></table>
+    </section>
+    <section class="block" id="stats"><h2>Statistics <button class="info" aria-label="How sales are estimated">i</button></h2>
+        <table class="t"><thead><tr><th></th><th class="num">7 days</th><th class="num">30 days</th></tr></thead><tbody id="st"></tbody></table>
+    </section>
+  </div>
+
+  <section class="block" id="mine"><h2 class="plain" style="justify-content:space-between">My position <button class="btn sm" style="font-family:var(--body);letter-spacing:0;text-transform:none">Log trade</button></h2>
+    <div class="plan" style="border-left-color:var(--rule-2);margin-bottom:8px">
+      <div class="row" style="margin:0">
+        <div class="stat"><small>Holding on Alliance</small><b>76</b></div>
+        <div class="stat"><small>Average cost</small><b data-gold="18558"></b></div>
+        <div class="stat"><small>Unrealized</small><b data-gold="157378" data-sign></b></div>
+        <div class="stat"><small>Advice</small><b style="font-family:var(--body);font-size:18px">List at fair value <span data-gold="25095"></span> · 24 h</b></div>
+        <span></span><button class="btn">Sold</button>
+      </div>
+    </div>
+    <table class="t cards"><thead><tr><th>Time</th><th>Type</th><th class="num">Qty</th><th class="num">Each</th><th class="num">Total</th><th class="num">Profit</th><th>Strategy</th></tr></thead><tbody id="tr"></tbody></table>
+  </section>
+  <footer>Mockup 3 of 3: Warcraft-flavoured. Dev-dataset numbers, stand-in item names, placeholder icons.</footer>
+</main>
+
+<nav class="tabbar" aria-label="Main">
+  <a href="dashboard.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l9 9-9 9-9-9z"/></svg>Today</a>
+  <a href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 19V9M10 19V5M16 19v-7M21 19H3"/></svg>Market</a>
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg>Flips</a>
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9"/></svg>Inventory</a>
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M4 12h16M4 17h16"/></svg>More</a>
+</nav>
+
+<script src="../shared/mock.js"></script>
+<script>
+const D = FAH.data, g = (c, a) => '<span data-gold="' + c + '"' + (a || "") + "></span>", est = '<sup class="est">est.</sup>';
+fc.innerHTML = D.forecast.map((f) => "<tr><td>" + f[0] + '</td><td class="num">' + g(f[1]) + '</td><td class="num">' + g(f[2]) + '</td><td class="num">' + g(f[3]) + "</td></tr>").join("");
+let cq = 0, cc = 0;
+bk.innerHTML = D.book.map(([p, q]) => { cq += q; cc += p * q; return "<tr" + (p <= D.item.buyLimit ? ' class="hl"' : "") + "><td>" + g(p) + '</td><td class="num">' + q + '</td><td class="num">' + cq + '</td><td class="num">' + g(cc) + "</td></tr>"; }).join("");
+st.innerHTML = D.stats.map((s) => "<tr><td>" + s[0] + (s[3] ? est : "") + "</td>" + [s[1], s[2]].map((v) => '<td class="num">' + (typeof v === "number" ? g(v) : v) + "</td>").join("") + "</tr>").join("");
+const PROFIT = { 51: 269370, 25: 132045 }, MON = "Dec";
+const when = (i) => { const t = new Date(D.now - (D.price.length - 1 - Math.round(i)) * 3600e3); return t.getUTCDate() + " " + MON + ", " + String(t.getUTCHours()).padStart(2, "0") + ":00"; };
+tr.innerHTML = D.trades.slice().sort((a, b) => b.i - a.i).map((t) => '<tr><td class="full"><span class="muted">' + when(t.i) + '</span></td><td data-l="Type"><span class="type ' + t.type + '">' + (t.type === "buy" ? "▲ Buy" : "▼ Sale") + '</span></td><td class="num" data-l="Qty">' + t.qty + '</td><td class="num" data-l="Each">' + g(t.each) + '</td><td class="num" data-l="Total">' + g(t.type === "buy" ? 1410445 : t.each * t.qty) + '</td><td class="num" data-l="Profit">' + (t.type === "sale" ? g(PROFIT[t.qty], " data-sign") : '<span class="faint">–</span>') + '</td><td data-l="Strategy">' + (t.type === "buy" ? "Dip buy" : '<span class="faint">–</span>') + "</td></tr>").join("");
+FAH.mount();
+</script>
+</body></html>

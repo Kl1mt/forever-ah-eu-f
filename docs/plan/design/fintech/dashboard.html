@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard · Forever AH (mockup: modern fintech)</title>
+<link rel="stylesheet" href="../shared/base.css"><link rel="stylesheet" href="style.css">
+</head>
+<body data-page="dashboard">
+<div class="app">
+  <aside class="nav" id="nav" aria-label="Main"></aside>
+  <div>
+    <header class="top" id="top"></header>
+    <main class="page">
+      <section class="hero">
+        <p class="eyebrow">Thursday 17 December · Alliance</p>
+        <h1>Today's plan</h1>
+        <div class="hero-nums">
+          <div>
+            <div class="label">Expected profit <a class="info" href="#" title="How recommendations work">i</a></div>
+            <div class="display" data-gold="416527" data-sign></div>
+          </div>
+          <div class="kpis">
+            <div><div class="label">Capital used · 8% of budget</div><div class="big"><span data-gold="1551845"></span> <span class="muted" style="font-weight:400;font-size:.7em">of <span data-gold="20000000" data-compact></span></span></div><div class="bar"><i style="width:8%"></i></div></div>
+            <div><div class="label">Conservative <a class="info" href="#" title="Profit if things go worse than expected">i</a></div><div class="big" data-gold="231320" data-sign></div></div>
+            <div><div class="label">To do</div><div class="big"><span id="done">0</span> <span class="muted" style="font-weight:400">of 7 done</span></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card todo" aria-label="Actions">
+        <div class="todo-h"><h2>Buy</h2><span class="count hide-s">2 limit orders</span><a class="info" href="#" title="Buy only what is listed at or below the price">i</a>
+          <button class="btn" style="margin-left:auto" id="copy"></button></div>
+        <div class="cols"><span></span><span></span><span></span><span>7 days</span><span>Cost</span><span>Expected</span><span>Confidence</span></div>
+        <div id="buys"></div>
+        <div class="todo-h"><h2>Craft</h2><span class="count">1 recipe</span></div>
+        <div id="crafts"></div>
+        <div class="todo-h"><h2>Sell</h2><span class="count">4 positions</span></div>
+        <div id="sells"></div>
+      </section>
+
+      <div class="grid2" style="margin-top:20px">
+        <section class="card">
+          <div class="split"><h2>Profit and net worth</h2><a class="btn" href="#">Inventory</a></div>
+          <div class="kv" style="margin-top:20px">
+            <div><div class="label">Today</div><div class="big" data-gold="131617" data-sign data-short></div></div>
+            <div><div class="label">7 days</div><div class="big" data-gold="964634" data-sign data-short></div></div>
+            <div><div class="label">30 days</div><div class="big" data-gold="4052302" data-sign data-short></div></div>
+          </div>
+          <div class="split" style="margin-top:26px;align-items:flex-end"><div><div class="label">Net worth · 5 positions</div><div class="big" style="font-size:26px" data-gold="35300000" data-compact></div></div><span class="chip">30 days</span></div>
+          <div data-chart="networth" style="height:96px;margin-top:10px;color:var(--c-line)"></div>
+        </section>
+        <section class="card">
+          <div class="split"><h2>Recent alerts</h2><a class="btn" href="#">All alerts</a></div>
+          <div id="alerts" style="margin-top:12px"></div>
+        </section>
+      </div>
+
+      <footer class="health" aria-label="System health (admins only)">
+        <b>System</b><span class="ok">Collector <b>healthy</b></span><span><b>6 of 6</b> streams fresh</span><span>Disk <b>3.8%</b> used</span><span><b>0</b> failed jobs in 24 h</span>
+        <a href="#" style="margin-left:auto;color:var(--accent-ink);font-weight:500">Open System</a>
+      </footer>
+    </main>
+  </div>
+</div>
+<nav class="tabbar" id="tabbar" aria-label="Main"></nav>
+
+<script src="../shared/mock.js"></script><script src="shell.js"></script>
+<script>
+const D = FAH.data, g = FAH.gold;
+const spark = (o) => '<div class="sp"><span class="spark' + (o.tail ? " dn" : "") + '" data-spark="' + [o.seed, o.base, o.tail].filter(Boolean).join(",") + '"></span></div>';
+const row = (o, text, cost, costLabel, conf) => '<label class="row"><input type="checkbox" class="check" aria-label="Done: ' + o.name + '">' + tile(o) +
+  '<div class="t">' + text + "</div>" + spark(o) +
+  '<div class="v cost">' + (cost != null ? g(cost) + "<small>" + costLabel + "</small>" : "") + "</div>" +
+  '<div class="v exp">' + g(o.exp, { sign: true }) + "<small>conservative " + (o.cons != null ? g(o.cons, { sign: true, short: true }) : "\u2013") + "</small></div>" +
+  '<div class="v conf">' + (conf ? meter(conf) : "") + "</div></label>";
+document.getElementById("copy").innerHTML = ico("copy") + "Copy shopping list";
+document.getElementById("buys").innerHTML = D.buys.map((o) => row(o,
+  '<div class="n"><a class="qname q-' + o.quality + '" href="item.html">' + o.name + '</a><span class="chip a">' + o.strategy + "</span></div><p>Buy up to <b>" + o.qty + "</b> at or below <b>" + g(o.limit) + "</b></p>", o.cost, "cost", o.conf)).join("");
+document.getElementById("crafts").innerHTML = D.crafts.map((o) => row(o,
+  '<div class="n"><a class="qname q-' + o.quality + '" href="#">' + o.name + '</a><span class="chip">' + o.prof + "</span></div><p>Craft <b>" + o.qty + "</b>, list at <b>" + g(o.list) + "</b> each</p>", o.reagents, "reagents")).join("");
+document.getElementById("sells").innerHTML = D.sells.map((o) => row(Object.assign({ cons: null }, o),
+  '<div class="n"><a class="qname q-' + o.quality + '" href="item.html">' + o.name + "</a>" + (o.flag ? '<span class="chip r">' + o.flag + "</span>" : "") + "</div><p>" + o.advice + " <b>" + g(o.price) + "</b> · " + o.dur + " · " + o.held + " held</p>", o.avg, "avg cost")).join("")
+  .replace(/<small>conservative [^<]*<\/small>/g, "<small>expected</small>");
+document.getElementById("alerts").innerHTML = D.alerts.map((a) => '<div class="alert"><span class="muted">' + a[0] + '</span><span class="chip' + (a[1] === "Price" ? " w" : a[1] === "Sold" ? " g" : " a") + '">' + a[1] + "</span><span>" + a[2] + "</span></div>").join("");
+document.addEventListener("change", () => { const el = document.getElementById("done"); el.textContent = document.querySelectorAll(".check:checked").length; el.classList.remove("tick"); void el.offsetWidth; el.classList.add("tick"); });
+FAH.mount();
+</script>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Today · Forever AH (mockup: Warcraft-flavoured)</title>
+<link rel="stylesheet" href="../shared/base.css"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="dashboard.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2l10 10-10 10L2 12z"/><path d="M12 7l5 5-5 5-5-5z" fill="currentColor" fill-opacity=".35"/></svg>Forever AH</a>
+  <nav class="nav" aria-label="Main">
+    <a href="dashboard.html" aria-current="page">Today</a><a href="#">Market</a><a href="#">Flips</a><a href="#">Crafting</a><a href="#">Inventory</a><a href="#">Alerts</a><a href="#">Help</a>
+    <span class="sep"></span><a href="#">System</a><a href="#">Users</a><a href="#">Settings</a>
+  </nav>
+  <button class="search" aria-label="Search items and pages"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Search<em> items, pages</em></span><kbd>Ctrl K</kbd></button>
+  <span class="who">Signed in as <b>admin</b></span>
+</div></header>
+<div class="agebar"><div class="wrap">
+  <span class="age">Alliance 12 min old</span>
+  <span class="count"><span class="bar"><i></i></span>next snapshot in about <b class="n">48 min</b></span>
+  <span class="right faint">Thursday 17 December · Alliance house · realm time 11:00</span>
+</div></div>
+
+<main class="wrap">
+  <div class="head">
+    <div><h1>Today's Plan</h1><p>2 to buy, 1 to craft, 4 to sell. Tick a line when it is done and it is logged in your ledger.</p></div>
+    <button class="btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/></svg>Copy shopping list</button>
+  </div>
+
+  <section class="hero" aria-label="Daily plan">
+    <div class="stats">
+      <div class="stat big"><small>Expected profit <button class="info" aria-label="About expected profit">i</button></small><b data-gold="416527" data-sign></b></div>
+      <div class="stat"><small>Conservative profit <button class="info" aria-label="About conservative profit">i</button></small><b data-gold="231320" data-sign></b></div>
+      <div class="stat"><small>Capital used · 8%</small><b data-gold="1551845"></b><div class="meter"><i style="width:8%"></i></div></div>
+      <div class="stat"><small>Budget</small><b data-gold="20000000"></b></div>
+    </div>
+    <div class="sec"><div class="sec-h"><h2>Buy <span class="cnt">2 limit orders</span></h2></div><ul id="buys"></ul></div>
+    <div class="sec"><div class="sec-h"><h2>Craft <span class="cnt">1 recipe</span></h2></div><ul id="crafts"></ul></div>
+    <div class="sec"><div class="sec-h"><h2>Sell <span class="cnt">4 positions</span></h2></div><ul id="sells"></ul></div>
+  </section>
+
+  <div class="grid2">
+    <section>
+      <div class="panel-h"><h2>Profit and net worth</h2><a class="more" href="#">Inventory →</a></div>
+      <div class="pl">
+        <div class="stat"><small>Realized today</small><b data-gold="131617" data-sign></b></div>
+        <div class="stat"><small>7 days</small><b data-gold="964634" data-sign></b></div>
+        <div class="stat"><small>30 days</small><b data-gold="4052302" data-sign></b></div>
+        <div class="stat" style="text-align:right"><small style="justify-content:flex-end">Net worth · 5 positions</small><b data-gold="35300000" data-compact></b></div>
+      </div>
+      <div class="nw" data-chart="networth"></div>
+    </section>
+    <section>
+      <div class="panel-h"><h2>Recent alerts</h2><a class="more" href="#">All alerts →</a></div>
+      <ul class="alerts" id="alerts"></ul>
+    </section>
+  </div>
+
+  <div class="health" aria-label="System health (admins only)">
+    <span class="lab">System</span>
+    <span><i class="dot"></i>Collector <b>healthy</b></span><span><b class="n">6 of 6</b> streams fresh</span><span>Disk <b class="n">3.8%</b> used</span><span><b class="n">0</b> failed jobs in 24 h</span>
+    <a class="more" href="#" style="margin-left:auto">System →</a>
+  </div>
+  <footer>Mockup 3 of 3: Warcraft-flavoured. Dev-dataset numbers, stand-in item names, placeholder icons.</footer>
+</main>
+
+<nav class="tabbar" aria-label="Main">
+  <a href="dashboard.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l9 9-9 9-9-9z"/></svg>Today</a>
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 19V9M10 19V5M16 19v-7M21 19H3"/></svg>Market</a>
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg>Flips</a>
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9"/></svg>Inventory</a>
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M4 12h16M4 17h16"/></svg>More</a>
+</nav>
+
+<script src="../shared/mock.js"></script>
+<script>
+const D = FAH.data, g = (c, a) => '<span data-gold="' + c + '"' + (a || "") + "></span>";
+const GLYPH = {
+  hide: '<path d="M7 4l3 2h4l3-2 2 4-2 3 2 5-3 4-3-2h-2l-3 2-3-4 2-5-2-3z"/>',
+  dust: '<path d="M4 19c2-5 4-7 8-7s6 2 8 7z"/><path d="M12 3v4M10 5h4M18 7v3M16.500 8.500h3M6 8v2M5 9h2"/>',
+  ore: '<path d="M4 15l4-8 6-2 6 6-2 7-9 2z"/><path d="M8 7l3 6 9-2M11 13l-2 7"/>',
+  cloth: '<path d="M5 6c3-2 5 2 8 0s4-1 6 0v12c-2-1-3-2-6 0s-5-2-8 0z"/><path d="M5 10c3-2 5 2 8 0s4-1 6 0M5 14c3-2 5 2 8 0s4-1 6 0"/>',
+  leaf: '<path d="M5 19C5 10 10 5 19 5c0 9-5 14-14 14z"/><path d="M5 19l9-9M9 15h4M11 13V9"/>',
+  sword: '<path d="M20 3l1 1-1 3-9 9-3-3 9-9zM6 11l7 7M8 16l-4 4M4 18l2 2"/>',
+};
+const KIND = { "Heavy Leather": "hide", "Strange Dust": "dust", "Iron Ore": "ore", "Mageweave Cloth": "cloth", "Fadeleaf": "leaf", "Heavy Mithril Greatsword": "sword" };
+const ico = (o) => '<span class="ico q-' + o.quality + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">' + GLYPH[KIND[o.name]] + "</svg></span>";
+const conf = (v) => v == null ? '<span class="conf"></span>' : '<span class="conf" title="Confidence ' + Math.round(v * 100) + '%">' + [0, 1, 2, 3, 4].map((i) => '<i' + (v * 5 > i + 0.4 ? ' class="on"' : "") + "></i>").join("") + "<em>" + Math.round(v * 100) + "%</em></span>";
+const row = (o, chip, order, n1, n2, cf, extra) => '<li class="act"><label class="tick"><input type="checkbox" aria-label="Done: ' + o.name + '"><span></span></label>' + ico(o) +
+  '<div><div class="act-name"><a href="item.html" class="q-' + o.quality + '">' + o.name + "</a>" + chip + (extra || "") + '</div><div class="act-order">' + order + "</div></div>" +
+  '<div class="act-side"><span class="spark' + (o.tail ? " down" : "") + '" data-spark="' + o.seed + "," + o.base + (o.tail ? "," + o.tail : "") + '" title="Price, 7 days"></span>' +
+  '<div class="act-n"><small>' + n1[0] + "</small>" + n1[1] + '</div><div class="act-n"><small>Expected</small>' + n2 + "</div>" + cf + "</div></li>";
+buys.innerHTML = D.buys.map((o) => row(o, '<span class="chip gold-c">' + o.strategy + "</span>", "Buy up to <b>" + o.qty + "</b> at or below <b>" + g(o.limit) + "</b> each", ["Cost", g(o.cost)], g(o.exp, " data-sign"), conf(o.conf))).join("");
+crafts.innerHTML = D.crafts.map((o) => row(o, '<span class="chip gold-c">' + o.prof + "</span>", "Craft <b>" + o.qty + "</b>, then list at <b>" + g(o.list) + "</b> each", ["Reagents", g(o.reagents)], g(o.exp, " data-sign"), conf(null))).join("");
+sells.innerHTML = D.sells.map((o) => row(o, "", "<b>" + o.advice + " " + g(o.price) + "</b> · " + o.dur + ' <span class="faint">· holding ' + o.held + "</span>", ["Unrealized", g(o.unreal, " data-sign")], g(o.exp, " data-sign"), conf(null), o.flag ? '<span class="chip bad">' + o.flag + "</span>" : "")).join("");
+alerts.innerHTML = D.alerts.map((a) => "<li><time>" + a[0] + '</time><span class="chip">' + a[1] + "</span><span>" + a[2] + "</span></li>").join("");
+FAH.mount();
+</script>
+</body></html>

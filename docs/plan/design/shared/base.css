@@ -1,0 +1,41 @@
+/* Reset and the chart text hooks every mockup shares. Each direction's style.css sets the look. */
+@import url(fonts.css);
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums lining-nums;overflow-x:hidden}
+h1,h2,h3,h4,p,ul,ol,figure{margin:0;padding:0}
+ul,ol{list-style:none}
+a{color:inherit;text-decoration:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-weight:inherit}
+svg{display:block}
+i.u{font-style:normal}
+.gold{white-space:nowrap}
+.num,td.num,th.num{text-align:right}
+sup.est{font-size:.68em;opacity:.7;margin-left:1px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+:focus-visible{outline:2px solid var(--focus,currentColor);outline-offset:2px}
+
+/* chart text: font and colour from the direction's variables */
+[data-chart] text{font-family:var(--chart-font,inherit)}
+[data-chart] text.ax{font-size:11px;font-weight:500;fill:var(--c-axis,#888)}
+[data-chart] text.lim{font-size:10.5px;font-weight:600}
+[data-chart] text.lastp{font-size:11px;font-weight:700}
+.chart-tip{position:absolute;min-width:170px;padding:8px 10px;pointer-events:none;z-index:2;
+  background:var(--c-tip-bg,#111);color:var(--c-tip-fg,#eee);border:1px solid var(--c-tip-border,#333);
+  border-radius:var(--tip-radius,6px);font-size:12px;font-weight:500;font-family:var(--chart-font,inherit);box-shadow:0 8px 24px rgb(0 0 0/.45)}
+.chart-tip .tt{opacity:.7;margin-bottom:4px}
+.chart-tip .tr{display:flex;justify-content:space-between;gap:16px;line-height:1.6}
+.chart-tip .tr span:first-child{opacity:.75}
+
+/* motion: one place, off under reduced motion */
+@media (prefers-reduced-motion:no-preference){
+  .draw-line{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .9s cubic-bezier(.2,.7,.2,1) forwards}
+  .draw-area{opacity:0;animation:fade .5s .5s ease-out forwards}
+  .flash{animation:flash 1.2s ease-out 1}
+}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes fade{to{opacity:1}}
+@keyframes flash{from{background:var(--flash,rgb(255 255 255/.12))}to{background:transparent}}

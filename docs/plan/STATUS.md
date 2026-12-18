@@ -108,6 +108,14 @@ Finished phases kept their numbers, P09B included.
 
 ## User answers
 
+- **P14 decisions (2026-12-18, session 1).** Reference sites: "do all", so each mockup is
+  steered to its own family (trading terminal: TradingView and broker terminals; modern
+  fintech: Linear, Stripe, Vercel; Warcraft-flavoured: Wowhead, TradeSkillMaster,
+  Raider.IO). Fonts: **yes**, self-hosted files under the SIL Open Font License in the
+  repository, served by our own server. **Dark only** stays. Stack additions: none asked
+  yet (session 2 asks before adding any). **Direction: not chosen yet** (mockups shown
+  2026-12-18).
+
 - **P13 retention (2026-12-17, session 2), option A of three:** `HOURLY_RETENTION_DAYS=70`
   (the weekly forecast recompute reads 68 days), `RAW_RETENTION_DAYS=14`, Docker build
   cache 1 GB. Projection under "Data collection". `sku_day` thinning or a bigger disk is
@@ -448,6 +456,26 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-18, P14 session 1 (direction), task 1 done, task 2 waits for the user's
+  choice.** Branch `claude/vigilant-hopper-hy3p0z`.
+  - `docs/plan/design/`: three static mockups (`terminal/`, `fintech/`, `warcraft/`), each
+    with `dashboard.html`, `item.html` and `style.css`, screenshots at 1440 and 390 in
+    `shots/` (plus `compare-desktop.png` and `compare-phone.png`), `README.md`. Shared:
+    `shared/mock.js` (dev-dataset numbers, stand-in item names, SVG chart drawing),
+    `shared/base.css`, `shared/shoot.cjs` (screenshots; fails on sideways scroll at 390).
+    Nothing under `frontend/` changed; no test, check or build is affected.
+  - Fonts in `docs/plan/design/fonts/` (320 KB, all OFL 1.1, from `@fontsource`): Geist,
+    Geist Mono, IBM Plex Sans and Mono, Cinzel, Alegreya Sans, JetBrains Mono (unused).
+    **Session 2 moves only the chosen direction's files to `frontend/` and deletes the
+    rest.** Alegreya Sans's latin subset has old-style figures only: the Warcraft mockup
+    sets digits in Geist through a `unicode-range` face.
+  - The mockups' charts are SVG; the app keeps ECharts (every mark has an ECharts
+    equivalent, listed in the README). Item icons are placeholder tiles.
+  - **Resume: "Continue phase P14".** Left in session 1: the user's choice of direction
+    (or a mix), then task 2 (the design system into spec 09 section 2, from the chosen
+    mockup's `style.css`). Then session 2 (foundation) starts with the size and load
+    measurement the phase file asks for. No pull request yet.
 
 - **2026-12-17, P13 second session (tasks 4 to 8).** Branch `claude/magical-hopper-xe547k`,
   built on the first session's branch (`claude/sharp-turing-38f4ok`, no PR), so it holds
