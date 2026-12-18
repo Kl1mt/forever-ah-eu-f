@@ -141,7 +141,9 @@ maintenance; retried an hour after a failure, never every cycle):
   of each of the 4 ISO weeks before them. Count-based, so a pause in backups never
   deletes the old ones.
 - `data/backups/db/fah-<UTC stamp>.json`: row counts of the key tables, taken in the
-  same exported snapshot (`pg_export_snapshot`) as the dump and the day files.
+  same exported snapshot (`pg_export_snapshot`) as the dump and the day files. The dump
+  is written as `.dump.tmp` and gets its name last, after the day files and this file
+  (P15): a run that fails on the way removes both, so `latest` always has its counts.
 - `data/backups/hourly/sku_hour-<UTC day>.csv.zst`: `sku_hour` per UTC day (CSV with a
   header, zstd 6), so an off-site pull copies about one new file a day. A finished day
   is written once and again while it is among the last 3 days (`fah backup

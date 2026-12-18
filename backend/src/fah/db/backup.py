@@ -347,44 +347,48 @@ def run_backup(
         name = stamp_name(now)
         dump = db_dir / f"{name}.dump"
         tmp = db_dir / f"{name}.dump.tmp"
-        # One snapshot for the dump, the counts and the day files.
-        with psycopg.connect(url, autocommit=True) as snap:
-            snap.execute("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            snap_id = str(snap.execute("SELECT pg_export_snapshot()").fetchone()[0])  # type: ignore[index]
-            args = [pg_dump, "--format=custom", "--compress=zstd:3", f"--snapshot={snap_id}"]
-            args += [f"--exclude-table-data={t}" for t in EXCLUDE_DATA]
-            try:
+        side_path = db_dir / f"{name}.json"
+        try:
+            # One snapshot for the dump, the counts and the day files.
+            with psycopg.connect(url, autocommit=True) as snap:
+                snap.execute("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                snap_id = str(snap.execute("SELECT pg_export_snapshot()").fetchone()[0])  # type: ignore[index]
+                args = [pg_dump, "--format=custom", "--compress=zstd:3", f"--snapshot={snap_id}"]
+                args += [f"--exclude-table-data={t}" for t in EXCLUDE_DATA]
                 _run([*args, f"--file={tmp}"], pg_env(url))
-            except BaseException:
-                tmp.unlink(missing_ok=True)
-                raise
+                counts = row_counts(snap)
+                hour_days, oldest = _hourly_days(snap)
+                plan = hourly_plan(
+                    hour_days,
+                    [p.name for p in hourly_dir.iterdir()],
+                    now.astimezone(UTC).date(),
+                    settings.hourly_retention_days,
+                    rewrite_from=rewrite_from,
+                    oldest_partition=oldest,
+                )
+                realm_today = snap.execute(
+                    "SELECT (%s::timestamptz AT TIME ZONE %s)::date", (now, REALM_TZ)
+                ).fetchone()[0]  # type: ignore[index]
+                day_plan_ = day_plan(
+                    "sku_day",
+                    _realm_days(snap),
+                    [p.name for p in daily_dir.iterdir()],
+                    realm_today,
+                    None,
+                    rewrite_from=rewrite_from,
+                )
+                written = _write_days(snap, "sku_hour", hourly_dir, plan)
+                written_daily = _write_days(snap, "sku_day", daily_dir, day_plan_)
+                snap.execute("COMMIT")
+            side = {"created_at": now.isoformat(), "counts": counts, "excluded_data": EXCLUDE_DATA}
+            side_path.write_bytes(orjson.dumps(side, option=orjson.OPT_INDENT_2))
+            # The dump gets its name last: a dump in place has its day files and its
+            # counts, so `latest` is never a backup that failed half way (P15).
             tmp.replace(dump)
-            counts = row_counts(snap)
-            hour_days, oldest = _hourly_days(snap)
-            plan = hourly_plan(
-                hour_days,
-                [p.name for p in hourly_dir.iterdir()],
-                now.astimezone(UTC).date(),
-                settings.hourly_retention_days,
-                rewrite_from=rewrite_from,
-                oldest_partition=oldest,
-            )
-            realm_today = snap.execute(
-                "SELECT (%s::timestamptz AT TIME ZONE %s)::date", (now, REALM_TZ)
-            ).fetchone()[0]  # type: ignore[index]
-            day_plan_ = day_plan(
-                "sku_day",
-                _realm_days(snap),
-                [p.name for p in daily_dir.iterdir()],
-                realm_today,
-                None,
-                rewrite_from=rewrite_from,
-            )
-            written = _write_days(snap, "sku_hour", hourly_dir, plan)
-            written_daily = _write_days(snap, "sku_day", daily_dir, day_plan_)
-            snap.execute("COMMIT")
-        side = {"created_at": now.isoformat(), "counts": counts, "excluded_data": EXCLUDE_DATA}
-        (db_dir / f"{name}.json").write_bytes(orjson.dumps(side, option=orjson.OPT_INDENT_2))
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            side_path.unlink(missing_ok=True)
+            raise
         for f in plan.delete:
             (hourly_dir / f).unlink(missing_ok=True)
         for f in day_plan_.delete:

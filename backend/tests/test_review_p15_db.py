@@ -155,6 +155,35 @@ def test_restoring_an_older_dump_loads_nothing_newer_than_it(
         backup.drop_database(settings, scratch)
 
 
+# ---------------------------------------------------------------- C-5
+
+
+@pytest.mark.db
+def test_a_backup_that_fails_after_the_dump_leaves_the_last_good_one_as_latest(
+    db: psycopg.Connection, db_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The dump was renamed into place before the day files and the side file were
+    written: a failure in between left a dump without counts as `latest`."""
+    migrate(db)
+    seed(db, datetime(2031, 2, 16, 3, 3, tzinfo=UTC), 30, [SkuSpec(1, 60, 1000.0)])
+    settings = Settings(database_url=Secret(db_url), data_dir=tmp_path)
+    now = datetime(2031, 2, 16, 4, 0, tzinfo=UTC)
+    backup.run_backup(db, settings, now)
+    good = backup.latest_dump(settings)
+
+    def full_disk(*args: object) -> dict[str, int]:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(backup, "_write_days", full_disk)
+    with pytest.raises(OSError, match="No space left"):
+        backup.run_backup(db, settings, now + timedelta(days=1))
+    db_dir = tmp_path / "backups" / "db"
+    assert sorted(p.name for p in db_dir.iterdir()) == [good.name, good.with_suffix(".json").name]
+    assert backup.latest_dump(settings) == good
+    rows = db.execute("SELECT status FROM job_run WHERE job = 'backup' ORDER BY 1").fetchall()
+    assert rows == [("failed",), ("ok",)]
+
+
 def _run_restore_sh(tmp_path: Path, restore_exit: int) -> tuple[int, str, list[str]]:
     """Run `deploy/restore.sh live` in a copy of the layout with a stand-in `docker`
     that logs its arguments and exits `restore_exit` for `docker compose ... run`."""
