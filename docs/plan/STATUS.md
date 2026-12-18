@@ -40,7 +40,7 @@ Updated by every session. Newest notes at the top of each section.
 - [x] P14 Redesign (new 2026-12-17). Session 1: direction, tasks 1 and 2 (PR 41); session
   2: foundation, tasks 3 to 6 (PR 42); session 3: pages, tasks 7 to 9 (PR 43); session 4:
   the other pages, the phone layout, the after screenshots and the final measurement,
-  tasks 10 to 12 (branch `claude/ecstatic-ramanujan-kbuhvd`). The user's sign-off of the
+  tasks 10 to 12 (PR 45, branch `claude/ecstatic-ramanujan-kbuhvd`). The user's sign-off of the
   session 4 screenshots (`docs/plan/screens/P14/after/`) is the one open criterion
 - [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17)
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
