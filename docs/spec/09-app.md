@@ -331,6 +331,13 @@ fair value yet) and the Item page's Opportunities card (none) add one readiness 
 Item page names the per-item rules from `rules`. The navigation's unbuilt Model entry
 says what it will show instead of a phase number; a unit test fails on a phase number in
 any string of the frontend source or the help Markdown.
+As built in P14 (last session): Crafting's table sits in a card; its introduction and
+sort note are the "i" in the table's toolbar. Flips says the profile's rules (tiers,
+minimum return and profit, budget, the link to Settings and to the explain page) in the "i"
+beside the eyebrow "<profile> profile · N opportunities". Market's column notes are the "i"
+in its table's toolbar. Inventory and Recipe have a section bar (Inventory: totals,
+positions, net worth, profit, advice, ledger; Recipe: product, profit, reagents, cost
+curve, shopping list; on Recipe only when the recipe has a calculation).
 As built in P12 (second session): Help (`/help`, in the navigation of every user) lists
 the articles (`frontend/src/help/*.md`, registered in `frontend/src/help/index.ts`) with a
 search over titles, summaries and every `##`/`###` heading (glossary terms, questions);
@@ -353,13 +360,10 @@ screenshot at 1440 px and at 390 px width.
 ### 2a. Design system (P14)
 
 Direction "modern fintech", chosen by the user on 2026-12-18 from three mockups
-(`docs/plan/design/`; the reference is `fintech/`). Dark only. The rules here are the
-target of P14; sessions 2 to 4 build them and correct this section where the build differs.
-Built by session 2 (the foundation): tokens, type, the shared components, the shell, the
-chart theme and the motion helpers. Built by session 3: the Dashboard, the Item page with
-the price chart's marks, the 7-day lines and saved views of Market and Flips. Left for
-session 4: the other pages, and on phones the card lists and filter sheets (tables still
-scroll inside their card there).
+(`docs/plan/design/`; the reference is `fintech/`). Dark only. Built by P14 in four sessions (tokens, type, shared
+components, shell, chart theme and motion helpers; Dashboard, Item, Market and Flips; then
+the other pages, the phone card lists and the filter sheets). This section describes the
+build.
 
 **Principles.** One hero per page (Dashboard: today's plan; Item: the price chart; Flips:
 the opportunity). Surfaces are separated by tone and spacing, not borders. Explanations
@@ -423,6 +427,12 @@ opens a styled list with keyboard support; a dialog is a sheet from the bottom o
 `InfoPopover` is the "i"; `Segmented` and `Tabs` are the segmented control; `Checkbox` is
 the accent tick box. Lists of actions are rows (tick box, icon, name
 and the limit-order sentence, a 7-day line, the figures), not bordered tables.
+A card's explanation is `info` on its `CardTitle` (the "i" beside the title, `infoTo` the
+help article); a table's is an `InfoPopover` in the `DataTable` toolbar. A sentence that
+reports a value or a state (a total, "Discord is not configured", a stop reason, an input
+rule) stays visible under the title. `FilterSheet` holds a page's filters (Market, Flips,
+Crafting). `Table` with `cards` (every `DataTable`, and the hand-written tables that do not
+fit a phone) is a card list under the phone breakpoint.
 
 **Shell.** A 232 px side navigation (icons and names; admin entries under their own
 heading; the account at the bottom) and a sticky 60 px top bar with the global search
@@ -467,11 +477,21 @@ first value after loading does not tick or flash; skeletons do not pulse (nothin
 
 **Breakpoints** (Tailwind `md:` is 761 px and up, `xl:` 1181 px and up). 1180 px: hero figures and the Item facts wrap. 760 px (phone): the side
 navigation becomes a fixed bottom tab bar (Today, Market, Flips, Inventory, More; "More" opens the rest of the
-navigation and the account as a sheet), the
-search collapses to an icon, tables and action rows become card lists (name and the main
-figure first; secondary columns drop or move to a second line), filters open in a sheet,
-the price chart runs edge to edge, section bars scroll inside themselves. No page scrolls
-sideways at 390 px.
+navigation and the account as a sheet), the search collapses to an icon, the price chart
+runs edge to edge, section bars scroll inside themselves. Tables become card lists
+(`table.cards` in `index.css`): each row is a `surface-2` card, its title the row's name
+(the first column, or the one marked `lead`), the other cells in two columns under their
+column head (`data-label`; a `wide` cell takes the full width, a `desktopOnly` one is not
+shown), an expanded row a card of its own under its row. The column heads are not shown,
+so the sort is a select beside "Columns" with a direction button. The columns a phone
+starts with are the page's (Market: item, market price, 7-day line, 24 h change, sold per
+day; "Columns" adds the rest to the cards). Two tables stay tables because they fit: the
+Item page's order book (price, quantity, cumulative cost; auctions and cumulative quantity
+are not shown on a phone) and its statistics. Filters open in a sheet: one "Filters" button
+with the number of filters set (Market: all but the house; Flips; Crafting), "Show results"
+closes it; the controls are the desktop's, rendered once. No page scrolls sideways at
+390 px, and nothing in a page is wider than the screen unless its own box scrolls
+(`frontend/e2e/phone.cjs` checks every page).
 
 **Accessibility.** Text contrast 4.5 to 1 or more; a visible 2 px focus ring
 (`accent-ink`) on every control; profit and loss carry a sign, flags carry words.

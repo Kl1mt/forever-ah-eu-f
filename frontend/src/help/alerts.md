@@ -2,6 +2,8 @@
 
 Be told when something you care about happens.
 
+The "i" beside a card's title explains it. On a phone each alert is a card with its state and its buttons.
+
 ## Rules
 
 - **Price below / above**: the lowest or the market price of an item on a house crosses

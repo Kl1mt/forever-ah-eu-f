@@ -2,6 +2,18 @@
 
 Changes you can see, newest first.
 
+## 2026-12-18 · New look: the remaining pages and phones
+
+- Crafting, Recipe, Inventory, Alerts, Settings, Help and the admin pages follow the new
+  design. The grey explanations under titles are gone: the small "i" beside a title
+  opens the same text, with a link to the help.
+- Inventory and Recipe have a bar under the title that jumps to their sections.
+- On a phone every table is a list of cards: the name on top, the figures under their
+  labels. "Filters" opens the filters in a sheet, and the sort is a list beside "Columns".
+  No page scrolls sideways any more.
+- On Flips the rules of your profile are behind the "i" beside "profile".
+- No number or recommendation changed.
+
 ## 2026-12-18 · New look: Dashboard, Item, Market and Flips
 
 - The Dashboard is now "Today's plan": what the plan should earn and what it costs at the
@@ -12,7 +24,7 @@ Changes you can see, newest first.
 - Market and Flips show each item's price over the last 7 days as a small line.
 - Saved views on Market and Flips: keep a set of filters and columns under a name.
 - The search box on the Market and Item pages is gone; the search at the top does the same.
-- No number or recommendation changed. The remaining pages and the phone layout follow.
+- No number or recommendation changed.
 
 ## 2026-12-18 · New look, first part
 

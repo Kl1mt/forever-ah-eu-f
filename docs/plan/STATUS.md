@@ -37,10 +37,11 @@ Updated by every session. Newest notes at the top of each section.
   test passed, security checklist complete (SSH switched to keys only)
   Session 1 (branch `claude/sharp-turing-38f4ok`): tasks 1, 2, 3 and the lockout part
   of 6 done; see the Resume note in the hand-off
-- [ ] P14 Redesign (new 2026-12-17). Session 1: direction, tasks 1 and 2 (PR 41); session
-  2: foundation, tasks 3 to 6 (PR 42, branch `claude/p14-foundation`); session 3: pages,
-  tasks 7 to 9 (branch `claude/p14-pages`). Session 4 (tasks 10 to 12) is left; see the
-  Resume note in the hand-off
+- [x] P14 Redesign (new 2026-12-17). Session 1: direction, tasks 1 and 2 (PR 41); session
+  2: foundation, tasks 3 to 6 (PR 42); session 3: pages, tasks 7 to 9 (PR 43); session 4:
+  the other pages, the phone layout, the after screenshots and the final measurement,
+  tasks 10 to 12 (branch `claude/ecstatic-ramanujan-kbuhvd`). The user's sign-off of the
+  session 4 screenshots (`docs/plan/screens/P14/after/`) is the one open criterion
 - [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17)
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
@@ -300,7 +301,8 @@ PAGES=market=/market node frontend/e2e/screens.cjs docs/plan/screens/P06   # lat
 ```
 
 Redesign (P14): `node frontend/e2e/shell.cjs` (dev dataset: search, data age, controls,
-motion, phone shell) and `node frontend/e2e/measure.cjs` (the Dashboard's load, median
+motion, phone shell), `node frontend/e2e/phone.cjs` (seed `tests.seed_alerts`: every page at
+390 px, card lists, the filter sheet) and `node frontend/e2e/measure.cjs` (the Dashboard's load, median
 of `RUNS` cold loads). Page checks choose and read a select through
 `frontend/e2e/helpers.cjs` (`selectOption`, `selectValue`).
 
@@ -475,6 +477,61 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-18, P14 session 4 (the other pages, phones): tasks 10, 11 and 12 done.** Branch
+  `claude/ecstatic-ramanujan-kbuhvd`. No dependency added, no backend change, no formula,
+  rounding or sufficiency rule changed. The session 3 Resume note is done.
+  - **Built.** Task 10: `CardTitle` takes `info` and `infoTo` (the "i" beside a title);
+    the grey paragraphs of Crafting, Recipe, Inventory, Alerts, Settings, System, Users,
+    Help and the readiness card moved into it, a sentence that reports a value or a state
+    stayed visible. Crafting's table is in a card. `SectionBar` on Inventory and Recipe.
+    Login and the setup wizard needed no change (their texts are instructions). Task 11:
+    `Table` has `cards` (`table.cards` in `index.css`), `TableCell` has `label`, `wide`,
+    `lead`; every `DataTable` is a card list under 761 px with a sort select, column meta
+    `wide`, `lead`, `desktopOnly`; a hand-written `<Table cards>` labels its cells from its
+    column heads by itself. `components/FilterSheet.tsx` on Market, Flips and Crafting.
+    `lib/phone.ts` (`PHONE`, `usePhone`) replaces the three 640 px constants. Task 12:
+    `frontend/e2e/phone.cjs` (22 checks, seed `tests.seed_alerts`), 38 after screenshots,
+    spec 09 section 2a rewritten as built, a "what's new" entry, a note in six help articles.
+  - **Final measurement** (dev dataset, built app, `RUNS=7 node frontend/e2e/measure.cjs`,
+    1440): JavaScript 982.7 kB (294.6 gzip), ECharts 1,117.1 kB (370.6 gzip) still in its own
+    lazy chunk, CSS 50.5 kB (10.5 gzip), two font files 52.5 kB; Dashboard first paint
+    144 ms, largest paint 332 ms, network idle 302 ms, 20 requests, 731 KiB. Before the
+    redesign: 889.2 kB (267.4), CSS 33.1 kB (7.2), 116 ms, 232 ms, 247 ms, 15 requests,
+    643 KiB. So the redesign costs 93 kB of JavaScript (27 gzip), 17 kB of CSS, the fonts and
+    about 100 ms to the largest paint on this machine (timings vary a few tens of ms
+    between runs; the Dashboard also draws more than before).
+  - **Page checks.** Pass: alerts, ledger, crafting, flips, users, onboarding, market,
+    shell, phone. `flips.cjs` changed for structure (the explain link is inside the "i"
+    beside the eyebrow). **`analytics.cjs` fails on its seed, not on the page:** it expects
+    sku 3 of `tests.seed_screens` ("not enough history") to have no z, but the seed run at
+    about 10:30 UTC gave it one (z -1.03, a fair value). The item has 48 hourly points
+    ending now, which touch three realm days at that hour; whether that should count as
+    three covered days is a question about the seed or about the covered-day rule. Not
+    changed here (no page code is involved); the review phase should decide. The other five
+    checks of that file pass.
+  - **Things the next session must know.**
+    - To add a table: `DataTable` is a phone card list by itself; give a long text column
+      `meta: { wide: true }`, and `meta: { lead: true }` to the name column when it is not
+      the first. A hand-written table takes `<Table cards>`, or stays a table when it has
+      three narrow columns.
+    - Filters go inside `<FilterSheet active={count}>`; it renders its children once
+      (inline on a desktop, in a dialog on a phone), so ids stay unique.
+    - An explanation goes into `CardTitle info`, not under the title.
+    - All three "what's new" entries of the redesign carry 2026-12-18, so nobody who opened
+      the first one today gets a new dot.
+    - `Market.tsx`, `Flips.tsx`, `Crafting.tsx` and `DataTable.tsx` show a few lines
+      re-wrapped in this session's diff (a formatter was run by mistake and its changes
+      taken back by a merge; what is left is line breaks only).
+  - **Known and left.** Inventory's positions table still scrolls inside its card at 1440
+    (the advice column is wide; the "Sold" button is at the end of the scroll). The Net
+    worth chart's legend overlaps its axis name "gold". The time zone select still has
+    about 400 options without a search. Phone cards of the Users table stack its three
+    buttons.
+  - **Screenshots.** `docs/plan/screens/P14/after/` (19 pages, login included, at 1440 and 390; seed
+    `tests.seed_alerts`; compare with `before/`). The user looks at them before P15 (phase
+    rule).
+  - **Deploy.** No migration, no new setting: the standard update command of "How to run".
 
 - **2026-12-18, P14 session 3 (pages): tasks 7, 8 and 9 done.** Branch `claude/p14-pages`.
   No dependency added, no formula or rounding changed. Backend changes are the two the
@@ -1930,6 +1987,9 @@ what the next session must know, open problems.
   readiness card has no "full confidence" line until P16 has a constant (specs 02 and 09
   updated).
 
+- P14 session 4: on a phone the Item page's order book and statistics stay tables (they
+  fit) instead of card lists, and the order book hides auctions and cumulative quantity
+  there. Spec 09 section 2a says so.
 - P14 session 3: the Dashboard's title is "Today's plan"; its per-stream data health table
   is a list behind "Streams" in the system strip, and the collector, coverage, disk and
   jobs cards are one line there. The plan's "Budget" figure is "of N" beside the capital
