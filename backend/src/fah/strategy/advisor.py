@@ -70,6 +70,7 @@ def _listing(
         ahead=ahead,
         rate=stats.sold_per_day,
         hold_rate=settings.hold_rate,
+        competition=settings.competition,
     )
     if plan is None:
         return None
