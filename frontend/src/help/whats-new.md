@@ -2,6 +2,33 @@
 
 Changes you can see, newest first.
 
+## 2026-12-18 · Review, second part: budget, plans, crafting
+
+- **Your stock now counts against the budget.** The daily plan spends the budget less
+  what your open positions cost. With 2,000 g of budget and 1,500 g in stock it plans
+  buys for at most 500 g; before, it planned the full 2,000 g on top. The Dashboard
+  shows the capital used with the stock in it. Selling frees the gold again.
+- **Sales estimate, one more correction.** When the only listing of an item disappears
+  and a new one appears at the same or a lower price in the same hour, the seller
+  re-posted it: it no longer counts as sold. On the live data this was about 1.5% of the
+  gold counted as sold, mostly single expensive items. The System page shows
+  "pipeline v4" once the stored history has been recomputed.
+- **Data age.** A house has two data streams. The age badges and the "stale" warning now
+  follow the older one, and plans, crafting results and alerts are refreshed when the
+  second stream of an hour arrives later than the first (before, they waited an hour).
+- **Routes.** Units another user bought from a book now also come off the cross-house
+  rows that buy from the same book, not only off the dip rows.
+- **Crafting.** A recipe's page says "in today's recommendations" only when the recipe
+  passes your risk profile, as the list does. A weekly recipe refresh that gets an
+  incomplete answer from Blizzard no longer empties the recipe list.
+- **Inventory.** Editing a sale recomputes the auction house cut unless you typed your
+  own. Sell advice uses the same competition assumption as the plans, and marks an
+  option "deposit unknown" when the item has no vendor price on record.
+- **Safety.** A download that holds under half the rows of the hour before is treated
+  as cut off: it is kept for inspection, not processed, and reported on the System page.
+- Behind the scenes: the hourly statistics no longer repeat their heavy daily part
+  every hour during a house's first weeks.
+
 ## 2026-12-18 · Sales estimates corrected
 
 - A review of the whole tool found that the sales estimate missed real sales: a listing
