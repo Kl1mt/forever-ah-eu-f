@@ -97,6 +97,7 @@ class Worker:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.stop = threading.Event()
+        self._daily_tried: datetime | None = None  # the daily slot last attempted
 
     def _on_signal(self, signum: int, _frame: FrameType | None) -> None:
         log.info("signal %d received: finishing the current snapshot, then exiting", signum)
@@ -128,6 +129,21 @@ class Worker:
                 jr.detail = recipes.load(conn, lambda p: client.get_json(p, recipes.STATIC))
         except Exception:  # recorded in job_run; the cycle goes on
             log.exception("recipe refresh failed")
+
+    def _daily(self, conn: psycopg.Connection, client: BlizzardClient) -> None:
+        """The daily job when due, then the weekly recipe refresh. One try per daily
+        slot: a failed run is in `job_run` with its error and is not repeated every
+        cycle; the next slot (or a restarted worker) tries again."""
+        now = datetime.now(UTC)
+        slot = maintenance.daily_slot(now)
+        if slot == self._daily_tried or not maintenance.daily_due(conn, now):
+            return
+        self._daily_tried = slot
+        try:
+            maintenance.run_daily(conn, self.settings)
+        except Exception:  # recorded in job_run; the cycle goes on
+            log.exception("daily maintenance failed")
+        self._refresh_recipes(conn, client)
 
     def run(self, *, once: bool = False) -> int:
         s = self.settings
@@ -168,7 +184,10 @@ class Worker:
                             except Exception:  # recorded in job_run; the cycle goes on
                                 log.exception("sales rates refresh failed")
                         if not self.stop.is_set() and rollup.rollup_due(conn, datetime.now(UTC)):
-                            rollup.run_rollup(conn)
+                            try:
+                                rollup.run_rollup(conn)
+                            except Exception:  # recorded in job_run; the cycle goes on
+                                log.exception("rollup failed")
                         if not self.stop.is_set():
                             try:
                                 stats_job.run_stats(conn, s.houses, s.data_dir / "state")
@@ -190,11 +209,8 @@ class Worker:
                                 alerts.after_snapshot(conn, s, datetime.now(UTC))
                             except Exception:  # recorded in job_run; the cycle goes on
                                 log.exception("alert evaluation failed")
-                        if not self.stop.is_set() and maintenance.daily_due(
-                            conn, datetime.now(UTC)
-                        ):
-                            maintenance.run_daily(conn, s)
-                            self._refresh_recipes(conn, client)
+                        if not self.stop.is_set():
+                            self._daily(conn, client)
                         if not self.stop.is_set() and backup.backup_due(
                             conn, datetime.now(UTC), maintenance.daily_slot(datetime.now(UTC))
                         ):

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import signal
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -10,9 +11,16 @@ from typing import Any
 import psycopg
 import pytest
 
+from fah import worker
+from fah.alerts import engine as alerts
+from fah.analytics import latest, rollup, stats_job
 from fah.blizzard.client import ApiResponse
-from fah.collector import archive, poller
+from fah.collector import archive, maintenance, poller
+from fah.collector.maintenance import daily_due as real_daily_due
+from fah.config import Secret, Settings
+from fah.db import backup
 from fah.db.migrate import migrate
+from fah.strategy import generate
 from tests.conftest import FIXTURES
 
 TS = datetime(2026, 12, 15, 12, 3, 28, tzinfo=UTC)
@@ -135,3 +143,99 @@ def test_a3_cut_body_is_not_archived_while_recovery_fails(url: str, root: Path) 
     client.ts = t2
     assert _cycle(url, client, root) == ["error", "not_modified"]
     assert _archived(root) == [TS, t1, t2]
+
+
+# ---------------------------------------------------------------- the worker loop
+
+
+@pytest.fixture
+def cycle(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[worker.Worker, list[str]]:
+    """A worker whose steps only record that they ran (`Worker.run` is the real loop).
+    Nothing is due except the backup; a test turns on the step it is about."""
+    calls: list[str] = []
+
+    def step(name: str) -> Any:
+        return lambda *a, **kw: calls.append(name)
+
+    settings = Settings(
+        blizzard_client_id="id",
+        blizzard_client_secret=Secret("not-a-secret"),
+        database_url=Secret(url),
+        data_dir=tmp_path,
+        houses=(111,),
+    )
+    monkeypatch.setattr(signal, "signal", lambda *a: None)
+    monkeypatch.setattr(worker.Worker, "_load_vendors", lambda self, client: None)
+    monkeypatch.setattr(worker.Worker, "_refresh_recipes", lambda self, conn, client: None)
+    monkeypatch.setattr(worker, "poll_all", step("poll"))
+    monkeypatch.setattr(latest, "run_rates", step("rates"))
+    monkeypatch.setattr(rollup, "rollup_due", lambda conn, now: False)
+    monkeypatch.setattr(stats_job, "run_stats", step("stats"))
+    monkeypatch.setattr(generate, "run_generation", step("generation"))
+    monkeypatch.setattr(generate, "home_houses", lambda conn: [])
+    monkeypatch.setattr(alerts, "after_snapshot", step("alerts"))
+    monkeypatch.setattr(maintenance, "daily_due", lambda conn, now: False)
+    monkeypatch.setattr(backup, "backup_due", lambda conn, now, slot: True)
+    monkeypatch.setattr(backup, "run_backup", step("backup"))
+    monkeypatch.setattr(worker, "newest_snapshots", lambda conn, houses: [])
+    monkeypatch.setattr(worker, "run_metadata", step("metadata"))
+    return worker.Worker(settings), calls
+
+
+ALL_STEPS = ["poll", "rates", "stats", "generation", "alerts", "backup", "metadata"]
+
+
+def _job_runs(url: str, name: str) -> list[tuple[Any, ...]]:
+    with psycopg.connect(url) as c:
+        return c.execute(
+            "SELECT status, error FROM job_run WHERE job = %s ORDER BY job_run_id", (name,)
+        ).fetchall()
+
+
+def _raise(message: str) -> Any:
+    def fn(*a: Any, **kw: Any) -> Any:
+        raise RuntimeError(message)
+
+    return fn
+
+
+# ---------------------------------------------------------------- A-5
+
+
+@pytest.mark.db
+def test_a5_failing_rollup_does_not_end_the_cycle(
+    cycle: tuple[worker.Worker, list[str]], url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rollup was not guarded: when it raised, statistics, opportunities, alerts,
+    backup and metadata of that cycle were skipped."""
+    w, calls = cycle
+    monkeypatch.setattr(rollup, "rollup_due", lambda conn, now: True)
+    monkeypatch.setattr(rollup, "rollup_recent", _raise("rollup broke"))
+    assert w.run(once=True) == 0
+    assert calls == ALL_STEPS
+    assert _job_runs(url, "rollup") == [("failed", "RuntimeError: rollup broke")]
+
+
+@pytest.mark.db
+def test_a5_failing_maintenance_is_tried_once_per_daily_slot(
+    cycle: tuple[worker.Worker, list[str]], url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Maintenance was not guarded either: a failure skipped backup and metadata, and
+    it was due again on every cycle (only an `ok` run counts in `daily_due`)."""
+    w, calls = cycle
+    monkeypatch.setattr(maintenance, "daily_due", real_daily_due)
+    monkeypatch.setattr(maintenance, "ensure_partitions", _raise("no partitions"))
+    assert w.run(once=True) == 0
+    assert calls == ALL_STEPS  # backup and metadata still ran
+    failed = ("failed", "RuntimeError: no partitions")
+    assert _job_runs(url, "maintenance") == [failed]  # the failed slot is on record
+
+    assert w.run(once=True) == 0  # the next cycle of the same slot: not tried again
+    assert _job_runs(url, "maintenance") == [failed]
+
+    slot = maintenance.daily_slot(datetime.now(UTC))
+    monkeypatch.setattr(maintenance, "daily_slot", lambda now: slot + timedelta(days=1))
+    assert w.run(once=True) == 0  # the next day's slot: tried again
+    assert _job_runs(url, "maintenance") == [failed, failed]
