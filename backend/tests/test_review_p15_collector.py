@@ -256,3 +256,29 @@ def test_a6_heartbeat_failure_does_not_end_the_loop(
         worker.heartbeat_path(w.settings).parent.mkdir(parents=True, exist_ok=True)
     assert w.run(once=True) == 0
     assert calls == ALL_STEPS
+
+
+# ---------------------------------------------------------------- A-23
+
+
+@pytest.mark.db
+def test_a23_failed_metadata_run_is_charged_to_the_hourly_caps(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caps were charged from the run's result only, so a run that raised after
+    making calls was free, and the next cycle started with the full budget again."""
+    from fah.metadata import job as metadata
+
+    def run(conn: Any, bz: Any, wh: Any, http: Any, icons: Any, budget: Any, stop: Any) -> Any:
+        budget.blizzard -= 6  # the calls made before the bad response
+        budget.wowhead -= 2
+        raise RuntimeError("bad response")
+
+    monkeypatch.setattr(metadata, "run", run)
+    caps = worker.HourlyCaps(blizzard=10, wowhead=4)
+    settings = Settings(data_dir=tmp_path)
+    deadline = datetime.now(UTC) + timedelta(minutes=5)
+    with psycopg.connect(url, autocommit=True) as conn, pytest.raises(RuntimeError):
+        worker.run_metadata(conn, None, None, None, settings, caps, deadline, lambda: False)  # type: ignore[arg-type]
+    assert caps.used == [6, 2]
+    assert _job_runs(url, "metadata") == [("failed", "RuntimeError: bad response")]

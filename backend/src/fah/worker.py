@@ -82,10 +82,21 @@ def run_metadata(
     budget = caps.budget(now, deadline - METADATA_MARGIN)
     if budget.blizzard <= 0:
         return
-    with job(conn, "metadata") as jr:
-        jr.detail = metadata.run(
-            conn, client, wowhead, http, settings.data_dir / "icons", budget, should_stop
-        )
+    left = (budget.blizzard, budget.wowhead)
+    try:
+        with job(conn, "metadata") as jr:
+            jr.detail = metadata.run(
+                conn, client, wowhead, http, settings.data_dir / "icons", budget, should_stop
+            )
+    except Exception:
+        # A failed run made its calls too, and has no result: charge what left the
+        # budget, or every failing cycle starts with the full hourly caps again.
+        spent = {
+            "blizzard_calls": left[0] - budget.blizzard,
+            "wowhead_calls": left[1] - budget.wowhead,
+        }
+        caps.spend(spent)
+        raise
     caps.spend(jr.detail)
 
 
