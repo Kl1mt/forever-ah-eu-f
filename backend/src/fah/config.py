@@ -96,9 +96,12 @@ def _int_list(env: dict[str, str], key: str, default: tuple[int, ...]) -> tuple[
     if raw.strip() == "":
         return default
     try:
-        return tuple(int(part) for part in raw.split(",") if part.strip())
+        values = tuple(int(part) for part in raw.split(",") if part.strip())
     except ValueError as exc:
         raise ConfigError(f"{key} must be a comma-separated list of integers") from exc
+    if not values or min(values) < 1 or len(set(values)) != len(values):
+        raise ConfigError(f"{key} must name at least one id, each positive and once, got {raw!r}")
+    return values
 
 
 def _bool(env: dict[str, str], key: str, default: bool) -> bool:

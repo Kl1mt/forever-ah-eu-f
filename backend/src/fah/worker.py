@@ -24,7 +24,7 @@ from fah.analytics import latest, rollup, stats_job
 from fah.blizzard import BlizzardClient
 from fah.collector import maintenance
 from fah.collector.poller import SLOW_INTERVAL, newest_snapshots, next_poll_at, poll_all
-from fah.config import Settings
+from fah.config import ConfigError, Settings
 from fah.db import backup, connect
 from fah.db.jobs import close_abandoned, job
 from fah.db.migrate import migrate
@@ -100,6 +100,17 @@ def run_metadata(
     caps.spend(jr.detail)
 
 
+def check_houses(conn: psycopg.Connection, houses: tuple[int, ...]) -> None:
+    """Every configured house must be a row of `house`: a snapshot of any other can
+    never be stored (its insert fails on the foreign key), on every poll."""
+    known = {int(r[0]) for r in conn.execute("SELECT house_id FROM house").fetchall()}
+    unknown = sorted(set(houses) - known)
+    if unknown:
+        raise ConfigError(
+            f"FAH_HOUSES names {unknown}, but the house table only has {sorted(known)}"
+        )
+
+
 def heartbeat_path(settings: Settings) -> Path:
     return settings.data_dir / "state" / "worker.heartbeat"
 
@@ -170,6 +181,7 @@ class Worker:
         with connect(s) as conn:
             applied = migrate(conn)
             close_abandoned(conn)
+            check_houses(conn, s.houses)
         if applied:
             log.info("applied migrations %s", applied)
         root = s.data_dir / "raw"

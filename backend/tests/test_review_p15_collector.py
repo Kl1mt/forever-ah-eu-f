@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import signal
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -345,3 +346,20 @@ def test_a7_well_formed_database_urls_pass() -> None:
         "host=db dbname=fah user=fah password='pa ss'",
     ):
         Settings(database_url=Secret(url)).require_database()
+
+
+# ---------------------------------------------------------------- A-10
+
+
+@pytest.mark.db
+def test_a10_worker_refuses_a_house_that_is_not_in_the_house_table(
+    cycle: tuple[worker.Worker, list[str]],
+) -> None:
+    """A snapshot of a house without a `house` row can never be stored (the insert
+    fails on the foreign key). The worker started all the same and failed on that
+    house's streams on every poll."""
+    w, calls = cycle
+    w.settings = replace(w.settings, houses=(111, 999))
+    with pytest.raises(ConfigError, match=r"FAH_HOUSES.*999"):
+        w.run(once=True)
+    assert calls == []  # refused at start, before the first poll
