@@ -612,7 +612,20 @@ def test_a_recipe_without_a_sell_price_does_not_take_the_crafted_items() -> None
         ("wowhead_19019.json", 255355),
         ("wowhead_14176_bonus_12742.json", 920),
         ("wowhead_6948.json", None),
+        ("wowhead_16680.json", 13535),
     ],
 )
 def test_the_own_sell_price_of_every_recorded_tooltip(name: str, copper: int | None) -> None:
     assert wowhead_sell_price(fixture(name)["tooltip"]) == copper
+
+
+def test_a_set_piece_keeps_its_own_sell_price() -> None:
+    """A-20, the other side: a set piece links the other pieces of its set before its
+    sell price (fixture 16680, recorded 2026-12-18). Those links are not the tooltip of
+    another item, so the price after them is the item's own. The first VPS check for
+    A-20 listed 114 such pieces; their stored prices were right."""
+    tooltip = fixture("wowhead_16680.json")["tooltip"]
+    first_link = tooltip.index("/forever/item=")
+    assert first_link < tooltip.index("whtt-sellprice")
+    assert tooltip.count("whtt-sellprice") == 1
+    assert parse_wowhead_tooltip(16680, fixture("wowhead_16680.json"))["vendor_sell"] == 13535

@@ -10,10 +10,16 @@
 SELECT count(*) AS snapshots_with_duplicate_ids FROM diagnostic
 WHERE name = 'normalize_counters' AND (result->>'duplicate_ids')::int > 0;
 
-\echo '2. A-20: Wowhead recipe items that may carry the crafted item''s sell price (expected no row)'
+\echo '2. A-20: Wowhead items whose only sell price stands in the tooltip of another item (expected no row)'
+-- Corrected in session 2. The first form asked for any item link before the sell price
+-- and listed 114 armour-set pieces (a set piece links the other pieces; its price is its
+-- own, checked against Wowhead for four of them). This form is the parser's own test:
+-- the embedded tooltip starts with the other item's name as a link in a quality span.
 SELECT item_id, name, vendor_sell FROM item
-WHERE source = 'wowhead' AND tooltip LIKE '%/forever/item=%'
-  AND position('whtt-sellprice' in tooltip) > position('/forever/item=' in tooltip);
+WHERE source = 'wowhead' AND vendor_sell IS NOT NULL
+  AND tooltip ~ '<span class="q[0-9]"><a href="[^"]*/item=[0-9]'
+  AND position('whtt-sellprice' in tooltip)
+      > position(substring(tooltip from '<span class="q[0-9]"><a href="[^"]*/item=[0-9]') in tooltip);
 
 \echo '3. Replay: snapshots per pipeline version (expected: all at 3, except a stream''s rows the replay could not rebuild)'
 SELECT house_id, kind, pipeline_version, count(*) AS snapshots,
