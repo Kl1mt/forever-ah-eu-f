@@ -170,11 +170,14 @@ def partition_bounds(conn: psycopg.Connection) -> list[tuple[str, datetime, date
 
 
 def missing_rollup_days(conn: psycopg.Connection, partition: str) -> list[tuple[int, date]]:
-    """`(house, realm day)` pairs with hourly rows in `partition` and no `sku_day` row."""
+    """`(house, realm day)` pairs with hourly rows in `partition` and no `sku_day` row.
+    The pairs of the piece first (a few dozen), then one index probe each: joining every
+    hourly row made the planner hash all of `sku_day`, which grows for ever (P15)."""
     query = (  # partition name comes from pg_class, quoted as an identifier
-        "SELECT DISTINCT h.house_id, (h.ts AT TIME ZONE 'Europe/Paris')::date AS day"
-        " FROM {} h WHERE NOT EXISTS (SELECT 1 FROM sku_day d WHERE d.house_id = h.house_id"
-        " AND d.day = (h.ts AT TIME ZONE 'Europe/Paris')::date) ORDER BY 1, 2"
+        "SELECT p.house_id, p.day FROM (SELECT DISTINCT house_id,"
+        " (ts AT TIME ZONE 'Europe/Paris')::date AS day FROM {}) p"
+        " WHERE NOT EXISTS (SELECT 1 FROM sku_day d WHERE d.house_id = p.house_id"
+        " AND d.day = p.day) ORDER BY 1, 2"
     )
     from psycopg import sql
 

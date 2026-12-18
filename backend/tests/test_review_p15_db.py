@@ -268,3 +268,58 @@ def test_restore_sh_after_a_good_restore(tmp_path: Path) -> None:
     assert "fah restore /data/backups/db/fah-20310220T040000Z.dump --into fah --replace" in calls[1]
     assert code == 0
     assert "restored; check:" in out and "FAILED" not in out
+
+
+# ---------------------------------------------------------------- C-7
+
+
+class _Spy:
+    """Passes `execute` through and keeps the statements."""
+
+    def __init__(self, conn: psycopg.Connection) -> None:
+        self.conn = conn
+        self.statements: list[Any] = []
+
+    def execute(self, query: Any, params: Any = None) -> Any:
+        self.statements.append(query)
+        return self.conn.execute(query, params)
+
+
+def _rows_read(plan: dict[str, Any], table: str) -> int:
+    """Rows the plan's scans read from `table` (`EXPLAIN (ANALYZE, FORMAT JSON)`)."""
+    own = 0
+    if plan.get("Relation Name") == table:
+        per_loop = plan["Actual Rows"] + plan.get("Rows Removed by Filter", 0)
+        own = int(per_loop * plan["Actual Loops"])
+    return own + sum(_rows_read(child, table) for child in plan.get("Plans", []))
+
+
+@pytest.mark.db
+def test_the_retention_guard_does_not_read_all_of_sku_day(db: psycopg.Connection) -> None:
+    """The guard looked `sku_day` up for every hourly row of the piece; at production
+    size the planner hashed all of `sku_day` for it (0.9 s at 6 M rows, growing for ever)."""
+    migrate(db)
+    db.execute("SELECT ensure_sku_hour_partition('2026-08-10 12:03+00')")
+    db.execute(
+        "INSERT INTO sku_hour (house_id, sku_id, ts, snapshot_id, qty, n_auctions, n_bid_only,"
+        " qty_5pct, qty_10pct, qty_25pct)"
+        " SELECT h, s, timestamptz '2026-08-10 00:03+00' + make_interval(hours => t), 1,"
+        " 1, 1, 0, 0, 0, 0"
+        " FROM unnest(ARRAY[111, 114]) h, generate_series(1, 20) s, generate_series(0, 167) t"
+    )
+    # 300 days of sku_day, 1,000 rows a day; house 114 lacks 12 August
+    db.execute(
+        "INSERT INTO sku_day (house_id, sku_id, day, n_snapshots)"
+        " SELECT h, s, date '2026-01-01' + d, 1"
+        " FROM unnest(ARRAY[111, 114]) h, generate_series(1, 500) s, generate_series(0, 299) d"
+        " WHERE NOT (h = 114 AND date '2026-01-01' + d = date '2026-08-12')"
+    )
+    db.execute("ANALYZE")
+    spy = _Spy(db)
+    missing = rollup.missing_rollup_days(spy, "sku_hour_20260810")  # type: ignore[arg-type]
+    assert missing == [(114, date(2026, 8, 12))]
+    (query,) = spy.statements
+    plan = db.execute(psycopg.sql.SQL("EXPLAIN (ANALYZE, FORMAT JSON) ") + query).fetchone()
+    assert plan is not None
+    # 2 houses x 8 realm days in the piece: one index probe each, not 299,500 rows
+    assert _rows_read(plan[0][0]["Plan"], "sku_day") <= 16
