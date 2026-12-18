@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input, Label, NativeSelect } from '@/components/ui/input'
+import { Input, Label } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { HOUSE_NAMES, type Character } from '@/lib/api'
 
 export const MAX_SKILL = 300
@@ -42,7 +43,7 @@ export function CharactersEditor({
   const set = (i: number, c: Character) => onChange(value.map((x, j) => (j === i ? c : x)))
   return (
     <div className="flex flex-col gap-3" data-testid="characters">
-      {value.length === 0 && <p className="text-sm text-muted-foreground">No character yet.</p>}
+      {value.length === 0 && <p className="text-sm text-muted">No character yet.</p>}
       {value.map((c, i) => (
         <fieldset key={i} className="flex flex-col gap-3 rounded-md border p-3">
           <legend className="sr-only">Character {i + 1}</legend>
@@ -53,13 +54,13 @@ export function CharactersEditor({
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor={`char-${i}-house`}>House</Label>
-              <NativeSelect id={`char-${i}-house`} className="w-36" value={c.house_id} onChange={(e) => set(i, { ...c, house_id: Number(e.target.value) })}>
+              <Select id={`char-${i}-house`} className="w-36" value={c.house_id} onChange={(e) => set(i, { ...c, house_id: Number(e.target.value) })}>
                 {houses.map((h) => (
                   <option key={h} value={h}>
                     {HOUSE_NAMES[h] ?? h}
                   </option>
                 ))}
-              </NativeSelect>
+              </Select>
             </div>
             <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={`Remove ${c.name || 'character'}`}>
               <Trash2 /> Remove
@@ -68,7 +69,7 @@ export function CharactersEditor({
           <div className="flex flex-col gap-2">
             {c.professions.map((p, k) => (
               <div key={k} className="flex flex-wrap items-center gap-2">
-                <NativeSelect
+                <Select
                   aria-label="Profession"
                   className="w-48"
                   value={p.id}
@@ -79,7 +80,7 @@ export function CharactersEditor({
                       {o.name}
                     </option>
                   ))}
-                </NativeSelect>
+                </Select>
                 <Input
                   aria-label="Skill"
                   type="number"

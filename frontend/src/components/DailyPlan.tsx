@@ -20,7 +20,7 @@ import { usePlan } from '@/lib/queries'
 const NARROW = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
 
 const buyColumns: ColumnDef<Opportunity, unknown>[] = [
-  { id: 'expand', header: '', enableSorting: false, enableHiding: false, cell: () => <ChevronRight className="size-4 text-muted-foreground" aria-hidden /> },
+  { id: 'expand', header: '', enableSorting: false, enableHiding: false, cell: () => <ChevronRight className="size-4 text-muted" aria-hidden /> },
   {
     id: 'name',
     accessorFn: (o) => itemLabel(o),
@@ -49,7 +49,7 @@ const buyColumns: ColumnDef<Opportunity, unknown>[] = [
 ]
 
 const craftColumns: ColumnDef<Opportunity, unknown>[] = [
-  { id: 'expand', header: '', enableSorting: false, enableHiding: false, cell: () => <ChevronRight className="size-4 text-muted-foreground" aria-hidden /> },
+  { id: 'expand', header: '', enableSorting: false, enableHiding: false, cell: () => <ChevronRight className="size-4 text-muted" aria-hidden /> },
   {
     id: 'recipe',
     accessorFn: (o) => o.details.recipe ?? itemLabel(o),
@@ -86,7 +86,7 @@ const craftColumns: ColumnDef<Opportunity, unknown>[] = [
 function Total({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="text-xs text-muted">{label}</span>
       <span className="text-lg font-semibold">{children}</span>
     </div>
   )
@@ -119,7 +119,7 @@ export function DailyPlan({ given, owner }: { given?: PlanResponse; owner?: stri
       <CardContent className="flex flex-col gap-4">
         {!p ? (
           plan.isError ? (
-            <p className="text-sm text-destructive">Could not load the plan: {plan.error.message}</p>
+            <p className="text-sm text-neg">Could not load the plan: {plan.error.message}</p>
           ) : (
             <Skeleton className="h-32" />
           )
@@ -165,7 +165,7 @@ export function DailyPlan({ given, owner }: { given?: PlanResponse; owner?: stri
               empty="Nothing to buy right now: no opportunity passes the rules, or none fits the budget."
             />
             {skipped.length > 0 && (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-muted">
                 Left out: {skipped.map(([why, n]) => `${formatInt(n)} ${why}`).join(', ')}.
               </p>
             )}

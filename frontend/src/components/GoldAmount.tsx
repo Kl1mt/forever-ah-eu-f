@@ -14,10 +14,10 @@ export function GoldAmount({
   signed?: boolean
   className?: string
 }) {
-  if (copper == null) return <span className={cn('text-muted-foreground', className)}>–</span>
+  if (copper == null) return <span className={cn('text-muted', className)}>–</span>
   const p = goldParts(copper)
   const text = formatGold(copper, { compact })
-  const tone = signed ? (p.negative ? 'text-destructive' : copper > 0 ? 'text-ok' : '') : ''
+  const tone = signed ? (p.negative ? 'text-neg' : copper > 0 ? 'text-pos' : '') : ''
   // Render from the formatted string so display and tests share one rule.
   const parts = text.replace(/^-/, '').split(' ')
   return (
@@ -29,8 +29,8 @@ export function GoldAmount({
         return (
           <span key={i}>
             {i > 0 && ' '}
-            <span className={signed ? undefined : 'text-foreground'}>{part.slice(0, -1)}</span>
-            <span className={cn(colour, 'text-[0.8em]')}>{unit}</span>
+            <span className={signed ? undefined : 'text-text'}>{part.slice(0, -1)}</span>
+            <span className={cn(colour, 'ml-px text-[0.72em] font-medium')}>{unit}</span>
           </span>
         )
       })}

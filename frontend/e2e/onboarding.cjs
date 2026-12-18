@@ -13,6 +13,7 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { chromium } = require('playwright')
+const { selectOption, selectValue } = require('./helpers.cjs')
 
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:4173'
 const user = process.env.NEW_USER ?? 'erin'
@@ -73,9 +74,9 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
   })
 
   await check('wizard: house and the browser time zone', async () => {
-    assert.equal(await page.getByLabel('Time zone').inputValue(), 'Europe/London')
+    assert.equal(await selectValue(page.getByLabel('Time zone')), 'Europe/London')
     await shot(page, 'wizard-house')
-    await page.getByLabel('Home auction house').selectOption('114')
+    await selectOption(page.getByLabel('Home auction house'), '114')
     await page.getByRole('button', { name: 'Save and continue' }).click()
     await page.getByText('Step 2 of 5').waitFor()
   })
@@ -110,8 +111,8 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     assert.deepEqual(s.briefing_times, ['19:30'])
     assert.equal(s.onboarding.wizard_done, true)
     await page.goto(`${base}/settings`)
-    assert.equal(await page.getByLabel('Home auction house').inputValue(), '114')
-    assert.equal(await page.getByLabel('Risk profile').inputValue(), 'conservative')
+    assert.equal(await selectValue(page.getByLabel('Home auction house')), '114')
+    assert.equal(await selectValue(page.getByLabel('Risk profile')), 'conservative')
   })
 
   await check('getting started reflects the real state', async () => {
@@ -198,7 +199,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     await page.getByRole('heading', { name: 'Market' }).waitFor()
     await page.getByTestId('report-link').first().click()
     await page.waitForURL(/\/help\/report\?from=%2Fmarket$/)
-    assert.equal(await page.getByLabel('Page').inputValue(), '/market')
+    assert.equal(await page.getByLabel('Page', { exact: true }).inputValue(), '/market')
     const text = `The Market table looks odd (check ${Date.now()})`
     await page.getByTestId('report-body').fill(text)
     await shot(page, 'report')

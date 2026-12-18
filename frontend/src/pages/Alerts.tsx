@@ -25,14 +25,14 @@ function Delivery({ e }: { e: AlertEvent }) {
 
 /** Events newest first: time, kind, the message, a link to the item. Shared with the Dashboard. */
 export function EventList({ events, empty }: { events: AlertEvent[]; empty: string }) {
-  if (events.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>
+  if (events.length === 0) return <p className="text-sm text-muted">{empty}</p>
   return (
     <ul className="flex flex-col divide-y rounded-lg border" data-testid="alert-events">
       {events.map((e) => {
         const link = eventLink(e)
         return (
           <li key={e.event_id} className="flex flex-col gap-1 px-3 py-2">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
               <span className="tabular">{formatTime(e.fired_at)}</span>
               <Badge variant={e.builtin ? 'bad' : 'outline'}>{EVENT_LABEL[e.kind] ?? e.kind}</Badge>
               <Delivery e={e} />
@@ -63,7 +63,7 @@ function RulesTable({ rules, onEdit }: { rules: AlertRule[]; onEdit: (init: Aler
           r.params.sku_id != null ? (
             <ItemLink skuId={r.params.sku_id} name={r.name ?? `sku ${r.params.sku_id}`} quality={r.quality} icon={r.icon} suffix={r.suffix_name} />
           ) : (
-            <span className="text-muted-foreground">{r.kind === 'position' ? 'all positions' : 'all items'}</span>
+            <span className="text-muted">{r.kind === 'position' ? 'all positions' : 'all items'}</span>
           ),
       },
       {
@@ -73,7 +73,7 @@ function RulesTable({ rules, onEdit }: { rules: AlertRule[]; onEdit: (init: Aler
         cell: ({ row: { original: r } }) => (
           <div className="flex min-w-56 flex-col whitespace-normal">
             <span>{describeRule(r)}</span>
-            {r.params.note && <span className="text-xs text-muted-foreground">{r.params.note}</span>}
+            {r.params.note && <span className="text-xs text-muted">{r.params.note}</span>}
           </div>
         ),
       },
@@ -160,11 +160,11 @@ function ChannelCard({ d }: { d: AlertsResponse }) {
           </Button>
         </div>
         {result && (
-          <p className="text-xs text-muted-foreground" data-testid="test-result">
+          <p className="text-xs text-muted" data-testid="test-result">
             {result}
           </p>
         )}
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted">
           Quiet hours, the daily plan times, the new-snapshot digest and whether your alerts go to Discord are on the{' '}
           <Link to="/settings" className="underline">
             Settings page
@@ -200,7 +200,7 @@ function BuiltinCard({ d }: { d: AlertsResponse }) {
                 {now.length ? <Badge variant="bad">active</Badge> : <Badge variant="ok">{b.enabled ? 'clear' : 'off'}</Badge>}
                 <span>{BUILTIN_LABEL[b.kind] ?? b.kind}</span>
                 {now.map((a) => (
-                  <span key={a.subject} className="text-xs text-muted-foreground">
+                  <span key={a.subject} className="text-xs text-muted">
                     {a.subject ? `${subjectLabel(a.subject)} ` : ''}since {formatTime(a.since)}
                   </span>
                 ))}

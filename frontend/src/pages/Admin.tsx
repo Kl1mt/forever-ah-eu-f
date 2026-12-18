@@ -9,7 +9,7 @@ import { PageHeader } from '@/components/Layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input, Label } from '@/components/ui/input'
+import { Checkbox, Input, Label } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api, HOUSE_NAMES, MIN_PASSWORD, type AdminUser } from '@/lib/api'
@@ -83,12 +83,12 @@ function CreateUser() {
             <Input id="new-password" type="text" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
           <label className="flex h-9 items-center gap-2 text-sm">
-            <input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} /> Admin
+            <Checkbox checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} /> Admin
           </label>
           <Button type="submit" disabled={!nameOk || !pwOk || create.isPending}>
             Create
           </Button>
-          {password && !pwOk && <p className="text-xs text-destructive sm:col-span-4">At least {MIN_PASSWORD} characters.</p>}
+          {password && !pwOk && <p className="text-xs text-neg sm:col-span-4">At least {MIN_PASSWORD} characters.</p>}
         </form>
       </CardContent>
     </Card>
@@ -107,7 +107,7 @@ function UserRow({ u, me }: { u: AdminUser; me: number | undefined }) {
           <Link to={`/admin/users/${u.user_id}`} className="underline-offset-2 hover:underline">
             {u.username}
           </Link>
-          {self && <span className="ml-1 text-xs text-muted-foreground">(you)</span>}
+          {self && <span className="ml-1 text-xs text-muted">(you)</span>}
         </TableCell>
         <TableCell>
           <div className="flex gap-1">
@@ -120,7 +120,7 @@ function UserRow({ u, me }: { u: AdminUser; me: number | undefined }) {
             )}
           </div>
         </TableCell>
-        <TableCell className="text-right">{u.budget ? <GoldAmount copper={u.budget} compact /> : <span className="text-muted-foreground">not set</span>}</TableCell>
+        <TableCell className="text-right">{u.budget ? <GoldAmount copper={u.budget} compact /> : <span className="text-muted">not set</span>}</TableCell>
         <TableCell>{u.risk_profile ?? 'balanced'}</TableCell>
         <TableCell>{HOUSE_NAMES[u.home_house ?? 111] ?? u.home_house}</TableCell>
         <TableCell className="text-right">{u.characters}</TableCell>
@@ -174,7 +174,7 @@ function UserRow({ u, me }: { u: AdminUser; me: number | undefined }) {
               <Button type="submit" size="sm" disabled={pw.length < MIN_PASSWORD || patch.isPending}>
                 Set
               </Button>
-              <span className="text-xs text-muted-foreground">At least {MIN_PASSWORD} characters; ends their sessions.</span>
+              <span className="text-xs text-muted">At least {MIN_PASSWORD} characters; ends their sessions.</span>
             </form>
           </TableCell>
         </TableRow>
@@ -255,7 +255,7 @@ export function AdminUserPage() {
       </PageHeader>
       {!v ? (
         view.isError ? (
-          <p className="text-sm text-destructive">{view.error.message}</p>
+          <p className="text-sm text-neg">{view.error.message}</p>
         ) : (
           <Skeleton className="h-64" />
         )
@@ -268,23 +268,23 @@ export function AdminUserPage() {
             </CardHeader>
             <CardContent className="grid gap-3 text-sm sm:grid-cols-4">
               <div>
-                <div className="text-xs text-muted-foreground">Home house</div>
+                <div className="text-xs text-muted">Home house</div>
                 {HOUSE_NAMES[v.settings.home_house] ?? v.settings.home_house}
               </div>
               <div>
-                <div className="text-xs text-muted-foreground">Budget</div>
+                <div className="text-xs text-muted">Budget</div>
                 {v.settings.budget ? <GoldAmount copper={v.settings.budget} /> : 'not set'}
               </div>
               <div>
-                <div className="text-xs text-muted-foreground">Risk profile</div>
+                <div className="text-xs text-muted">Risk profile</div>
                 {v.settings.risk_profile}
               </div>
               <div>
-                <div className="text-xs text-muted-foreground">Time zone</div>
+                <div className="text-xs text-muted">Time zone</div>
                 {v.settings.time_zone}
               </div>
               <div className="sm:col-span-4">
-                <div className="text-xs text-muted-foreground">Characters</div>
+                <div className="text-xs text-muted">Characters</div>
                 {v.settings.characters.length === 0 ? (
                   'none'
                 ) : (
@@ -339,14 +339,14 @@ export function AdminFeedbackPage() {
       {!list.data ? (
         <Skeleton className="h-32" />
       ) : list.data.items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No {showAll ? '' : 'open '}reports.</p>
+        <p className="text-sm text-muted">No {showAll ? '' : 'open '}reports.</p>
       ) : (
         <div className="flex flex-col gap-2" data-testid="feedback-list">
           {list.data.items.map((f) => (
             <Card key={f.feedback_id} className={f.resolved ? 'opacity-60' : undefined} data-testid="feedback-item">
               <CardContent className="flex flex-col gap-2">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground">{f.username ?? 'deleted user'}</span>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                  <span className="font-medium text-text">{f.username ?? 'deleted user'}</span>
                   <span>{formatTime(f.created_at, { withDate: true })}</span>
                   {f.page &&
                     (/^\/(?![/\\])/.test(f.page) ? (

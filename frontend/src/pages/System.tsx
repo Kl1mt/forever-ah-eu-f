@@ -6,7 +6,7 @@ import { DataTable } from '@/components/DataTable'
 import { PageHeader } from '@/components/Layout'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { NativeSelect } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, HOUSE_NAMES, type Diagnostic, type JobRun, type Paged, type SystemInfo } from '@/lib/api'
 import { formatBytes, formatInt, formatTime } from '@/lib/format'
@@ -39,7 +39,7 @@ const diagColumns: ColumnDef<Diagnostic, unknown>[] = [
     enableSorting: false,
     accessorFn: (d) => summarize(d.result),
     cell: ({ row }) => (
-      <span className="block max-w-[28rem] truncate font-mono text-xs text-muted-foreground" title={JSON.stringify(row.original.result, null, 2)}>
+      <span className="block max-w-[28rem] truncate font-mono text-xs text-muted" title={JSON.stringify(row.original.result, null, 2)}>
         {summarize(row.original.result)}
       </span>
     ),
@@ -68,7 +68,7 @@ const jobColumns: ColumnDef<JobRun, unknown>[] = [
       const r = row.original
       const text = r.error ?? (r.detail ? summarize(r.detail) : '')
       return (
-        <span className="block max-w-[28rem] truncate font-mono text-xs text-muted-foreground" title={text}>
+        <span className="block max-w-[28rem] truncate font-mono text-xs text-muted" title={text}>
           {text}
         </span>
       )
@@ -100,7 +100,7 @@ function JobRuns() {
           <CardTitle>Job runs</CardTitle>
           <CardDescription>Every poll, pipeline run and daily job.</CardDescription>
         </div>
-        <NativeSelect
+        <Select
           className="h-8 w-36"
           aria-label="Status filter"
           value={status}
@@ -114,7 +114,7 @@ function JobRuns() {
           <option value="failed">failed</option>
           <option value="running">running</option>
           <option value="skipped">skipped</option>
-        </NativeSelect>
+        </Select>
       </CardHeader>
       <CardContent>
         <DataTable

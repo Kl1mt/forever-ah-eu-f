@@ -12,7 +12,8 @@ import { PageHeader } from '@/components/Layout'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input, Label, NativeSelect } from '@/components/ui/input'
+import { Input, Label } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { HOUSE_NAMES, QUALITY_NAMES, type MarketRow } from '@/lib/api'
 import { TIER_HELP, zWord } from '@/lib/analytics'
 import { formatDays, formatInt, formatPct, formatRate } from '@/lib/format'
@@ -35,7 +36,7 @@ const CHEAP_Z = -1.5
  * value's sufficiency rule failed, a dash when the job has not seen the sku yet. */
 function StatCell({ row, value }: { row: MarketRow; value: React.ReactNode | null }) {
   if (value != null) return <>{value}</>
-  if (row.tier == null) return <span className="text-muted-foreground">–</span>
+  if (row.tier == null) return <span className="text-muted">–</span>
   return <NotEnoughHistory className="whitespace-normal leading-tight" />
 }
 
@@ -92,7 +93,7 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
     meta: { numeric: true, label: 'Days of supply' },
     cell: ({ row: { original: r } }) =>
       r.sold_per_day == null ? (
-        <span className="text-muted-foreground">–</span>
+        <span className="text-muted">–</span>
       ) : (
         <span className="tabular" title="listed quantity / sold per day">
           {formatDays(r.days_supply, r.sold_per_day)}
@@ -118,7 +119,7 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
         value={
           r.z != null ? (
             <span
-              className={cn('tabular', r.z <= CHEAP_Z ? 'text-ok' : r.z >= -CHEAP_Z ? 'text-warn' : undefined)}
+              className={cn('tabular', r.z <= CHEAP_Z ? 'text-pos' : r.z >= -CHEAP_Z ? 'text-warn' : undefined)}
               title={`${zWord(r.z)} against the last 7 days`}
             >
               {r.z >= 0 ? '+' : ''}
@@ -136,14 +137,14 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
     meta: { label: 'Liquidity tier' },
     cell: ({ row: { original: r } }) =>
       r.tier == null ? (
-        <span className="text-muted-foreground">–</span>
+        <span className="text-muted">–</span>
       ) : (
         <span className="inline-flex items-center gap-1">
           <GlossaryLink term="tier" title={TIER_HELP[r.tier]}>
             <Badge variant={r.tier === 'A' || r.tier === 'B' ? 'ok' : 'outline'}>{r.tier}</Badge>
           </GlossaryLink>
           {r.tradable && (
-            <span className="text-xs text-muted-foreground" title={`tradable ${r.seas_kind} cycle, swing ${formatPct(r.seas_amp)} (log), consistency ${formatPct(r.seas_consistency, 0)}`}>
+            <span className="text-xs text-muted" title={`tradable ${r.seas_kind} cycle, swing ${formatPct(r.seas_amp)} (log), consistency ${formatPct(r.seas_consistency, 0)}`}>
               ∿
             </span>
           )}
@@ -157,9 +158,9 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
     meta: { numeric: true, label: 'Cycle swing' },
     cell: ({ row: { original: r } }) =>
       r.seas_amp == null ? (
-        <span className="text-muted-foreground">–</span>
+        <span className="text-muted">–</span>
       ) : (
-        <span className={cn('tabular', r.tradable ? 'text-ok' : undefined)} title={`${r.seas_kind} pattern, consistency ${formatPct(r.seas_consistency, 0)}`}>
+        <span className={cn('tabular', r.tradable ? 'text-pos' : undefined)} title={`${r.seas_kind} pattern, consistency ${formatPct(r.seas_consistency, 0)}`}>
           {((Math.exp(r.seas_amp) - 1) * 100).toFixed(1)}%
         </span>
       ),
@@ -287,26 +288,26 @@ export function MarketPage() {
 
       <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8">
         <Field label="House" id="f-house">
-          <NativeSelect id="f-house" value={house ?? ''} onChange={(e) => update({ house: e.target.value })}>
+          <Select id="f-house" value={house ?? ''} onChange={(e) => update({ house: e.target.value })}>
             {houseOptions.map((h) => (
               <option key={h} value={h}>
                 {HOUSE_NAMES[h] ?? h}
               </option>
             ))}
-          </NativeSelect>
+          </Select>
         </Field>
         <Field label="Name" id="f-q" className="col-span-2 sm:col-span-1">
           <Input id="f-q" value={qText} onChange={(e) => setQText(e.target.value)} placeholder="name, suffix or id" />
         </Field>
         <Field label="Type" id="f-kind">
-          <NativeSelect id="f-kind" value={params.get('kind') ?? ''} onChange={(e) => update({ kind: e.target.value })}>
+          <Select id="f-kind" value={params.get('kind') ?? ''} onChange={(e) => update({ kind: e.target.value })}>
             <option value="">All</option>
             <option value="commodity">Commodities</option>
             <option value="gear">Gear and other</option>
-          </NativeSelect>
+          </Select>
         </Field>
         <Field label="Quality" id="f-quality">
-          <NativeSelect id="f-quality" value={params.get('quality') ?? ''} onChange={(e) => update({ quality: e.target.value })}>
+          <Select id="f-quality" value={params.get('quality') ?? ''} onChange={(e) => update({ quality: e.target.value })}>
             <option value="">Any</option>
             {/* Forever items are Poor..Legendary (0-5); 6 Artifact and 7 Heirloom are retail-only. */}
             {QUALITY_NAMES.slice(0, 6).map((n, i) => (
@@ -314,20 +315,20 @@ export function MarketPage() {
                 {n}
               </option>
             ))}
-          </NativeSelect>
+          </Select>
         </Field>
         <Field label="Class" id="f-class">
-          <NativeSelect id="f-class" value={classId ?? ''} onChange={(e) => update({ class: e.target.value, subclass: null })}>
+          <Select id="f-class" value={classId ?? ''} onChange={(e) => update({ class: e.target.value, subclass: null })}>
             <option value="">Any</option>
             {classes.data?.items.map((c) => (
               <option key={c.class_id} value={c.class_id}>
                 {c.name}
               </option>
             ))}
-          </NativeSelect>
+          </Select>
         </Field>
         <Field label="Subclass" id="f-subclass">
-          <NativeSelect
+          <Select
             id="f-subclass"
             value={params.get('subclass') ?? ''}
             disabled={!subclasses.length}
@@ -339,16 +340,16 @@ export function MarketPage() {
                 {s.name}
               </option>
             ))}
-          </NativeSelect>
+          </Select>
         </Field>
         <Field label="Tier" id="f-tier">
-          <NativeSelect id="f-tier" value={params.get('tier') ?? ''} onChange={(e) => update({ tier: e.target.value })}>
+          <Select id="f-tier" value={params.get('tier') ?? ''} onChange={(e) => update({ tier: e.target.value })}>
             <option value="">Any</option>
             <option value="A">A</option>
             <option value="AB">A or B</option>
             <option value="ABC">A to C</option>
             <option value="D">D</option>
-          </NativeSelect>
+          </Select>
         </Field>
         <Field label="Min sold / day" id="f-min-sold">
           <Input
@@ -362,7 +363,7 @@ export function MarketPage() {
       </div>
 
       {market.isError ? (
-        <p className="text-sm text-destructive">Could not load the market: {market.error.message}</p>
+        <p className="text-sm text-neg">Could not load the market: {market.error.message}</p>
       ) : (
         <DataTable
           key={params.get('cycle') ? 'cycle' : 'plain'}
@@ -391,7 +392,7 @@ export function MarketPage() {
           }}
         />
       )}
-      <p className="mt-3 text-xs text-muted-foreground">
+      <p className="mt-3 text-xs text-muted">
         Default order: value listed (market price × quantity). Sold per day is inferred over the last 7 days and needs 48 observed hours.
         Prices are from the newest snapshot; changes compare the market price with the one nearest to 24 hours and 7 days earlier. Fair value is the median
         daily price of the last 7 days (needs 3 covered days); z is the distance of the market price from it in units of hourly volatility (below {CHEAP_Z}{' '}
@@ -404,7 +405,7 @@ export function MarketPage() {
 function Field({ label, id, className, children }: { label: string; id: string; className?: string; children: React.ReactNode }) {
   return (
     <div className={cn('flex flex-col gap-1', className)}>
-      <Label htmlFor={id} className="text-xs text-muted-foreground">
+      <Label htmlFor={id} className="text-xs text-muted">
         {label}
       </Label>
       {children}

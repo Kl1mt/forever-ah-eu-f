@@ -1,5 +1,6 @@
 // P07 parts of the Item page: statistics in the header, the seasonal heat map and the
 // forecast fan (spec 06, spec 09 section 2).
+import { tok } from '@/lib/theme'
 import type { EChartsOption } from 'echarts'
 import { useMemo } from 'react'
 import { Chart } from '@/components/Chart'
@@ -28,12 +29,12 @@ import { useNow } from '@/lib/hooks'
 
 // Diverging scale for the heat map: blue = cheaper than usual (buy), orange = dearer
 // (sell), grey midpoint. Window outlines use the brighter step of the same hue.
-const DIV_LOW = '#4f9dde'
-const DIV_MID = '#2a2f3a'
-const DIV_HIGH = '#d08a4f'
-const BUY_LINE = '#9cc9f0'
-const SELL_LINE = '#f0c08f'
-const FAN = '#4f9dde'
+const DIV_LOW = tok('buy')
+const DIV_MID = tok('surface-3')
+const DIV_HIGH = tok('sell')
+const BUY_LINE = tok('buy')
+const SELL_LINE = tok('sell')
+const FAN = tok('chart-area')
 
 const viewerTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
@@ -46,7 +47,7 @@ export function AnalyticsStats({ a }: { a: SkuAnalytics | null }) {
   const rules = useReadiness().data?.rules
   if (a == null)
     return (
-      <p className="text-xs text-muted-foreground" data-testid="analytics-none">
+      <p className="text-xs text-muted" data-testid="analytics-none">
         No statistics yet: computed hourly for items in the newest snapshot.
       </p>
     )
@@ -112,7 +113,7 @@ export function AnalyticsStats({ a }: { a: SkuAnalytics | null }) {
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-muted">{label}</dt>
       <dd className="mt-0.5 text-sm font-medium tabular">{value}</dd>
     </div>
   )
@@ -147,7 +148,7 @@ export function heatOption(cells: HeatCell[], maxAbs: number): EChartsOption {
       itemHeight: 160,
       itemWidth: 10,
       text: [`+${maxAbs.toFixed(1)}%`, `-${maxAbs.toFixed(1)}%`],
-      textStyle: { color: '#9aa3b2' },
+      textStyle: { color: tok('muted') },
       inRange: { color: [DIV_LOW, DIV_MID, DIV_HIGH] },
     },
     series: [
@@ -157,11 +158,11 @@ export function heatOption(cells: HeatCell[], maxAbs: number): EChartsOption {
           value: [c.hour, c.day, c.pct],
           cell: c,
           itemStyle: {
-            borderColor: c.window === 'buy' ? BUY_LINE : c.window === 'sell' ? SELL_LINE : '#171a21',
+            borderColor: c.window === 'buy' ? BUY_LINE : c.window === 'sell' ? SELL_LINE : tok('surface'),
             borderWidth: c.window ? 2 : 1,
           },
         })),
-        emphasis: { itemStyle: { borderColor: '#e6e8eb', borderWidth: 2 } },
+        emphasis: { itemStyle: { borderColor: tok('text'), borderWidth: 2 } },
       },
     ],
   }
@@ -214,25 +215,25 @@ function SeasonalityBody({ s }: { s: SeasonalityResponse }) {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
         <span>
-          <span className="text-muted-foreground">Buy from </span>
+          <span className="text-muted">Buy from </span>
           <span className="font-medium tabular" data-testid="buy-window">
             {s.buy_how != null ? howLabel(s.buy_how, cycle, shift) : '–'}
           </span>
           {every}
         </span>
         <span>
-          <span className="text-muted-foreground">Sell from </span>
+          <span className="text-muted">Sell from </span>
           <span className="font-medium tabular" data-testid="sell-window">
             {s.sell_how != null ? howLabel(s.sell_how, cycle, shift) : '–'}
           </span>
           {every}
         </span>
         <span>
-          <span className="text-muted-foreground">Swing </span>
+          <span className="text-muted">Swing </span>
           <span className="font-medium tabular">{ampPct != null ? `${ampPct.toFixed(1)}%` : '–'}</span>
         </span>
         <span title="Share of past cycles in the last 30 days where selling in the sell window beat buying in the buy window by more than the auction house cut">
-          <span className="text-muted-foreground">Consistency </span>
+          <span className="text-muted">Consistency </span>
           <span className="font-medium tabular" data-testid="consistency">
             {s.consistency != null ? formatPct(s.consistency, 0) : 'not enough cycles'}
           </span>
@@ -242,7 +243,7 @@ function SeasonalityBody({ s }: { s: SeasonalityResponse }) {
         </Badge>
       </div>
       <Chart option={option} height={260} />
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-muted">
         Hours in {zoneText}. Tradable needs a swing over {cutPct.toFixed(1)}% (the cut plus a margin) and consistency of at least{' '}
         {formatPct(s.tradable_min_consistency, 0)}.
         {cycle === 24 ? ' Fewer than 21 covered days: one daily profile, the same on every weekday.' : ''}
@@ -313,8 +314,8 @@ export function fanOption(hist: HistoryPoint[], lastTs: string, lastPrice: numbe
         name: 'Market price',
         type: 'line',
         showSymbol: false,
-        lineStyle: { width: 2, color: '#f2c94c' },
-        itemStyle: { color: '#f2c94c' },
+        lineStyle: { width: 2, color: tok('chart-line') },
+        itemStyle: { color: tok('chart-line') },
         data: hist.filter((p) => p.mkt_price != null).map((p) => [p.ts, p.mkt_price]),
       },
     ],
@@ -356,7 +357,7 @@ export function ForecastCard({ sku, house, lastPrice }: { sku: number; house: nu
         ) : (
           <>
             {!skill && (
-              <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground" data-testid="no-skill">
+              <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted" data-testid="no-skill">
                 No forecast skill for this item yet: the model has not beaten "the price stays where it is". The band below is that naive forecast&apos;s range, not
                 a prediction of direction; use the fair value instead.
               </p>
@@ -389,7 +390,7 @@ export function ForecastCard({ sku, house, lastPrice }: { sku: number; house: nu
                         <TableCell className="text-right">
                           <GoldAmount copper={p.q.p90} />
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{p.source === 'model' ? 'forecast' : 'naive'}</TableCell>
+                        <TableCell className="text-xs text-muted">{p.source === 'model' ? 'forecast' : 'naive'}</TableCell>
                       </TableRow>
                     )
                   })}

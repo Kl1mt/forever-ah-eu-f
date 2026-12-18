@@ -2,6 +2,17 @@
 
 Changes you can see, newest first.
 
+## 2026-12-18 · New look, first part
+
+- A new design: darker, calmer, with its own typeface. The pages are being redone one by
+  one; until then some look only half new. No number or recommendation changed.
+- Search from anywhere: press Ctrl+K (Cmd+K on a Mac) or use the bar at the top to find
+  an item, a page or a help article.
+- The top bar shows how old your home auction house's data is and when the next snapshot
+  is expected. A page that is open refreshes by itself when the new snapshot is in.
+- On a phone the main pages sit in a bar at the bottom; "More" holds the rest.
+- With "reduce motion" switched on in your system, the app does not animate.
+
 ## 2026-12-17 · Safer operation
 
 - Daily backups of all history and accounts, kept on the server and copied off it.

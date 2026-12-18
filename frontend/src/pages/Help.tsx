@@ -26,7 +26,7 @@ export function HelpIndexPage() {
     <div className="flex max-w-3xl flex-col gap-4">
       <PageHeader title="Help" help={null} />
       <div className="relative">
-        <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+        <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted" />
         <Input
           type="search"
           placeholder="Search help: tier, fair value, empty list…"
@@ -40,15 +40,15 @@ export function HelpIndexPage() {
       {q ? (
         <Card>
           <CardContent className="flex flex-col gap-1" data-testid="help-results">
-            {hits.length === 0 && <p className="text-sm text-muted-foreground">Nothing found. Try another word, or report a problem below.</p>}
+            {hits.length === 0 && <p className="text-sm text-muted">Nothing found. Try another word, or report a problem below.</p>}
             {hits.map((h) => (
               <Link
                 key={`${h.slug}#${h.heading?.id ?? ''}`}
                 to={`/help/${h.slug}${h.heading ? `#${h.heading.id}` : ''}`}
-                className="rounded-md px-2 py-1.5 text-sm hover:bg-accent"
+                className="rounded-md px-2 py-1.5 text-sm hover:bg-surface-2"
               >
                 <span className="font-medium">{h.heading ? h.heading.text : h.title}</span>
-                {h.heading && <span className="ml-2 text-xs text-muted-foreground">in {h.title}</span>}
+                {h.heading && <span className="ml-2 text-xs text-muted">in {h.title}</span>}
               </Link>
             ))}
           </CardContent>
@@ -56,20 +56,20 @@ export function HelpIndexPage() {
       ) : (
         <div className="grid gap-2 sm:grid-cols-2" data-testid="help-articles">
           {ARTICLES.map((a) => (
-            <Link key={a.slug} to={`/help/${a.slug}`} className="rounded-lg border bg-card p-3 hover:bg-accent">
+            <Link key={a.slug} to={`/help/${a.slug}`} className="rounded-lg border bg-surface p-3 hover:bg-surface-2">
               <span className="flex items-center gap-2 text-sm font-medium">
-                <BookOpen className="size-4 text-muted-foreground" />
+                <BookOpen className="size-4 text-muted" />
                 {a.title}
                 {a.slug === NEWS_SLUG && hasUnseenNews(newestNews, seen) && (
-                  <span className="size-2 rounded-full bg-primary" aria-label="new entries" data-testid="news-dot" />
+                  <span className="size-2 rounded-full bg-accent" aria-label="new entries" data-testid="news-dot" />
                 )}
               </span>
-              <span className="mt-1 block text-xs text-muted-foreground">{a.summary}</span>
+              <span className="mt-1 block text-xs text-muted">{a.summary}</span>
             </Link>
           ))}
         </div>
       )}
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-muted">
         Something wrong or unclear?{' '}
         <Link to="/help/report?from=/help" className="underline">
           Report a problem
@@ -119,7 +119,7 @@ export function HelpArticlePage() {
       </PageHeader>
       {a.slug === 'getting-started' && <GettingStarted force />}
       <HelpMarkdown md={withoutTitle(a.md)} />
-      <p className="mt-4 border-t pt-3 text-sm text-muted-foreground">
+      <p className="mt-4 border-t pt-3 text-sm text-muted">
         Wrong or unclear?{' '}
         <Link to={`/help/report?from=/help/${a.slug}`} className="underline">
           Report a problem

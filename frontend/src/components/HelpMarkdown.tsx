@@ -27,7 +27,7 @@ function heading(Tag: 'h2' | 'h3') {
     return (
       <Tag id={id} className="group scroll-mt-20">
         {parts}
-        <a href={`#${id}`} className="ml-2 text-muted-foreground no-underline opacity-0 group-hover:opacity-100" aria-label="link to this section">
+        <a href={`#${id}`} className="ml-2 text-muted no-underline opacity-0 group-hover:opacity-100" aria-label="link to this section">
           #
         </a>
       </Tag>

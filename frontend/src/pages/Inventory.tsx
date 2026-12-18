@@ -13,7 +13,8 @@ import { Modal, TradeDialog, type TradeFormInit } from '@/components/TradeForm'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input, NativeSelect } from '@/components/ui/input'
+import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import {
   api,
   HOUSE_NAMES,
@@ -54,16 +55,16 @@ export function soldInit(p: PositionRow): TradeFormInit {
 
 function AdviceCell({ p }: { p: PositionRow }) {
   const a = p.advice
-  if (!a) return <span className="text-muted-foreground">–</span>
-  if (!a.option) return <span className="text-muted-foreground">{a.reason}</span>
+  if (!a) return <span className="text-muted">–</span>
+  if (!a.option) return <span className="text-muted">{a.reason}</span>
   const o = a.option
   return (
     <div className="flex max-w-md min-w-64 flex-col gap-0.5 whitespace-normal" title={a.reason}>
       <span className="font-medium">
         {adviceLabel(a)}: <GoldAmount copper={o.price} />
-        {o.duration != null && <span className="text-muted-foreground"> · {durationLabel(o.duration)}</span>}
+        {o.duration != null && <span className="text-muted"> · {durationLabel(o.duration)}</span>}
       </span>
-      <span className="text-xs text-muted-foreground">{a.reason}</span>
+      <span className="text-xs text-muted">{a.reason}</span>
       {a.flags.length > 0 && (
         <span className="flex flex-wrap gap-1">
           {a.flags.map((f) => (
@@ -80,11 +81,11 @@ function AdviceCell({ p }: { p: PositionRow }) {
 /** Every option the advisor valued, for the expanded position row. */
 function AdviceOptions({ p }: { p: PositionRow }) {
   const a = p.advice
-  if (!a || a.options.length === 0) return <p className="p-3 text-sm text-muted-foreground">No way to price this position yet.</p>
+  if (!a || a.options.length === 0) return <p className="p-3 text-sm text-muted">No way to price this position yet.</p>
   return (
     <div className="p-3 text-sm">
       <table className="w-full max-w-2xl">
-        <thead className="text-xs text-muted-foreground">
+        <thead className="text-xs text-muted">
           <tr>
             <th className="text-left font-normal">Option</th>
             <th className="text-right font-normal">Price each</th>
@@ -98,7 +99,7 @@ function AdviceOptions({ p }: { p: PositionRow }) {
             <tr key={o.name} className={o.name === a.option?.name ? 'font-medium' : ''}>
               <td>
                 {ADVICE_LABEL[o.name]}
-                {o.horizon != null && <span className="text-muted-foreground"> (in {o.horizon} h)</span>}
+                {o.horizon != null && <span className="text-muted"> (in {o.horizon} h)</span>}
               </td>
               <td className="text-right">
                 <GoldAmount copper={o.price} />
@@ -211,7 +212,7 @@ export function PositionsTable({ rows, onSold }: { rows: PositionRow[]; onSold?:
 function Total({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
     <div className="flex flex-col" title={hint}>
-      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="text-xs text-muted">{label}</span>
       <span className="text-lg font-semibold">{children}</span>
     </div>
   )
@@ -223,7 +224,7 @@ function WalletForm({ current, onClose }: { current: number | null; onClose: () 
   const copper = parseGold(text)
   return (
     <Modal title="Wallet gold" onClose={onClose}>
-      <p className="mb-3 text-sm text-muted-foreground">
+      <p className="mb-3 text-sm text-muted">
         The gold on your characters now, all of them together. From here the ledger's buys and sales move it until you enter it again.
       </p>
       <form
@@ -285,7 +286,7 @@ function PnlTable({ group, from, user }: { group: 'item' | 'strategy'; from: str
   const rows = q.data?.rows ?? []
   return (
     <table className="w-full text-sm" data-testid={`pnl-${group}`}>
-      <thead className="text-xs text-muted-foreground">
+      <thead className="text-xs text-muted">
         <tr>
           <th className="text-left font-normal">{group === 'item' ? 'Item' : 'Strategy'}</th>
           <th className="text-right font-normal">Units</th>
@@ -296,13 +297,13 @@ function PnlTable({ group, from, user }: { group: 'item' | 'strategy'; from: str
       <tbody>
         {rows.length === 0 && (
           <tr>
-            <td colSpan={4} className="py-2 text-muted-foreground">
+            <td colSpan={4} className="py-2 text-muted">
               No sales in this range.
             </td>
           </tr>
         )}
         {rows.slice(0, 25).map((r) => (
-          <tr key={String(r.key)} className="border-t border-border/50">
+          <tr key={String(r.key)} className="border-t border-line/50">
             <td className="py-1">{pnlKeyLabel(group, r)}</td>
             <td className="text-right tabular">{formatInt(r.qty)}</td>
             <td className="text-right">
@@ -349,17 +350,17 @@ function ProfitCard({ user }: { user?: number }) {
             <GoldAmount copper={byDay.data?.total} signed /> since {byDay.data?.from ?? from}.
           </CardDescription>
         </div>
-        <NativeSelect className="w-32" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Range">
+        <Select className="w-32" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Range">
           {RANGES.map((d) => (
             <option key={d} value={d}>
               {d} days
             </option>
           ))}
-        </NativeSelect>
+        </Select>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No sales in this range.</p>
+          <p className="text-sm text-muted">No sales in this range.</p>
         ) : (
           <Chart
             height={220}
@@ -492,7 +493,7 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
         cell: ({ row: { original: t } }) => (
           <span>
             {SIDE_LABEL[t.side]}
-            {t.side === 'move' && t.to_house != null && <span className="text-muted-foreground"> → {HOUSE_NAMES[t.to_house]}</span>}
+            {t.side === 'move' && t.to_house != null && <span className="text-muted"> → {HOUSE_NAMES[t.to_house]}</span>}
           </span>
         ),
       },
@@ -556,7 +557,7 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
       initialHidden={{ cut: true, note: true }}
       empty="No trades yet."
       toolbar={
-        <NativeSelect
+        <Select
           className="w-44"
           value={side}
           aria-label="Type"
@@ -570,7 +571,7 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
               {s ? SIDE_LABEL[s] : 'All types'}
             </option>
           ))}
-        </NativeSelect>
+        </Select>
       }
     />
   )
@@ -615,7 +616,7 @@ function CsvImport({ onClose }: { onClose: () => void }) {
     })
   return (
     <Modal title="Import trades (CSV)" onClose={onClose}>
-      <p className="mb-3 text-sm text-muted-foreground">
+      <p className="mb-3 text-sm text-muted">
         Columns: ts, house_id, sku_id or item_id, side, qty, unit_price or total (copper), and optionally cut, strategy, note. The export
         has the full layout. All rows are added, or none: check first.
       </p>
@@ -633,11 +634,11 @@ function CsvImport({ onClose }: { onClose: () => void }) {
       {result && (
         <div className="mb-3 text-sm" data-testid="import-result">
           {ok ? (
-            <p className="text-ok">
+            <p className="text-pos">
               {result.valid} rows are fine{result.dry_run ? '; nothing written yet' : ''}.
             </p>
           ) : (
-            <ul className="max-h-48 overflow-auto text-destructive">
+            <ul className="max-h-48 overflow-auto text-neg">
               {result.errors.map((e, i) => (
                 <li key={i}>
                   {e.line != null ? `Line ${e.line}: ` : ''}

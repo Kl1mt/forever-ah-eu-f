@@ -19,9 +19,9 @@ describe('market formatting', () => {
 
   it('colours price changes', () => {
     render(<ChangePct value={0.123} />)
-    expect(screen.getByText('+12.3%').className).toContain('text-ok')
+    expect(screen.getByText('+12.3%').className).toContain('text-pos')
     render(<ChangePct value={-0.05} />)
-    expect(screen.getByText('-5.0%').className).toContain('text-destructive')
+    expect(screen.getByText('-5.0%').className).toContain('text-neg')
     render(<ChangePct value={null} />)
     expect(screen.getByText('–')).toBeTruthy()
   })
@@ -69,9 +69,9 @@ describe('item charts', () => {
   it('draws the marks that fall inside the chart', () => {
     const lv = (p: number, c: number) => ({ unit_price: p, qty: 1, n_auctions: 1, cum_qty: c, cum_cost: 0 })
     const opt = depthOption([lv(100, 1), lv(200, 2)], [
-      { price: 106, label: 'break-even', colour: '#f00' },
-      { price: 90, label: 'buy at or below', colour: '#0f0' },
-      { price: 400, label: 'far', colour: '#00f' },
+      { price: 106, label: 'break-even', colour: 'a' },
+      { price: 90, label: 'buy at or below', colour: 'b' },
+      { price: 400, label: 'far', colour: 'c' },
     ])
     const ml = (opt.series as { markLine?: { data: { xAxis: number }[] } }[])[0].markLine
     expect(ml?.data.map((m) => m.xAxis)).toEqual([106])

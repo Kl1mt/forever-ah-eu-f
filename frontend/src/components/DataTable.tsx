@@ -14,9 +14,10 @@ import {
 import { ArrowDown, ArrowUp, ArrowUpDown, Columns3 } from 'lucide-react'
 import { Fragment, type ReactNode, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Checkbox, Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatInt } from '@/lib/format'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
 export interface ColumnMeta {
@@ -78,7 +79,6 @@ export function DataTable<T>({
     Object.fromEntries(Object.entries(initialHidden).map(([id, hidden]) => [id, !hidden])),
   )
   const [filter, setFilter] = useState('')
-  const [chooser, setChooser] = useState(false)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const toggle = (id: string) => setExpanded((e) => ({ ...e, [id]: !e[id] }))
 
@@ -125,27 +125,27 @@ export function DataTable<T>({
           />
         )}
         {toolbar}
-        <div className="relative ml-auto">
-          <Button variant="outline" size="sm" onClick={() => setChooser((v) => !v)} aria-expanded={chooser}>
-            <Columns3 /> Columns
-          </Button>
-          {chooser && (
-            <div className="absolute right-0 z-20 mt-1 min-w-44 rounded-md border bg-card p-2 shadow-lg">
-              {table
-                .getAllLeafColumns()
-                .filter((c) => c.getCanHide())
-                .map((c) => (
-                  <label key={c.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-accent">
-                    <input type="checkbox" checked={c.getIsVisible()} onChange={c.getToggleVisibilityHandler()} />
-                    {(c.columnDef.meta as ColumnMeta | undefined)?.label ??
-                      (typeof c.columnDef.header === 'string' ? c.columnDef.header : c.id)}
-                  </label>
-                ))}
-            </div>
-          )}
-        </div>
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" className="ml-auto">
+              <Columns3 /> Columns
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-auto min-w-44 p-1.5">
+            {table
+              .getAllLeafColumns()
+              .filter((c) => c.getCanHide())
+              .map((c) => (
+                <label key={c.id} className="flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2 py-1.5 text-table hover:bg-accent-soft">
+                  <Checkbox className="size-4" checked={c.getIsVisible()} onChange={c.getToggleVisibilityHandler()} />
+                  {(c.columnDef.meta as ColumnMeta | undefined)?.label ??
+                    (typeof c.columnDef.header === 'string' ? c.columnDef.header : c.id)}
+                </label>
+              ))}
+          </PopoverContent>
+        </Popover>
       </div>
-      <div className="rounded-lg border">
+      <div>
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((hg) => (
@@ -159,7 +159,7 @@ export function DataTable<T>({
                         <button
                           type="button"
                           onClick={h.column.getToggleSortingHandler()}
-                          className={cn('inline-flex items-center gap-1 hover:text-foreground', meta?.numeric && 'flex-row-reverse')}
+                          className={cn('inline-flex items-center gap-1 hover:text-text', meta?.numeric && 'flex-row-reverse')}
                         >
                           {flexRender(h.column.columnDef.header, h.getContext())}
                           {sorted === 'asc' ? <ArrowUp className="size-3" /> : sorted === 'desc' ? <ArrowDown className="size-3" /> : <ArrowUpDown className="size-3 opacity-40" />}
@@ -176,7 +176,7 @@ export function DataTable<T>({
           <TableBody>
             {table.getRowModel().rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={table.getVisibleLeafColumns().length} className="py-6 text-center text-muted-foreground">
+                <TableCell colSpan={table.getVisibleLeafColumns().length} className="py-6 text-center text-muted">
                   {empty}
                 </TableCell>
               </TableRow>
@@ -205,7 +205,7 @@ export function DataTable<T>({
                     ))}
                   </TableRow>
                   {renderExpanded && expanded[row.id] && (
-                    <TableRow className="bg-muted/20 hover:bg-muted/20">
+                    <TableRow className="bg-surface-2/40 hover:bg-surface-2/40">
                       <TableCell colSpan={table.getVisibleLeafColumns().length} className="whitespace-normal p-0">
                         {renderExpanded(row.original)}
                       </TableCell>
@@ -217,7 +217,7 @@ export function DataTable<T>({
           </TableBody>
         </Table>
       </div>
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 text-xs text-muted">
         <span>
           {formatInt(from)}–{formatInt(to)} of {formatInt(total)}
         </span>

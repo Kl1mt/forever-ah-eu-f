@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api, type SettingsResponse, type UserSettings } from '@/lib/api'
 import { useSettings } from '@/lib/queries'
+import { Checkbox } from '@/components/ui/input'
 
 /** The Crafting page's sourcing switches (settings `allow_subcraft`, `cooldowns_ready`).
  * Saving recalculates every recipe on the server, so the table refreshes afterwards. */
@@ -27,30 +28,28 @@ export function SourcingSwitches() {
   return (
     <div className="mb-3 flex flex-wrap items-start gap-x-6 gap-y-2 rounded-md border px-3 py-2 text-sm" data-testid="sourcing">
       <label className="flex items-start gap-2">
-        <input type="checkbox" className="mt-1" checked={s.allow_subcraft} disabled={busy} onChange={(e) => save.mutate({ allow_subcraft: e.target.checked })} />
+        <Checkbox className="mt-1" checked={s.allow_subcraft} disabled={busy} onChange={(e) => save.mutate({ allow_subcraft: e.target.checked })} />
         <span>
           Craft reagents myself when that is cheaper
-          <span className="block text-xs text-muted-foreground">
+          <span className="block text-xs text-muted">
             {noProfs ? 'No professions set: add your characters in Settings.' : 'With recipes of your professions, up to three levels deep.'}
           </span>
         </span>
       </label>
       <label className={s.allow_subcraft ? 'flex items-start gap-2' : 'flex items-start gap-2 opacity-50'}>
-        <input
-          type="checkbox"
-          className="mt-1"
+        <Checkbox className="mt-1"
           checked={s.cooldowns_ready}
           disabled={busy || !s.allow_subcraft}
           onChange={(e) => save.mutate({ cooldowns_ready: e.target.checked })}
         />
         <span>
           My cooldowns are up
-          <span className="block text-xs text-muted-foreground">
+          <span className="block text-xs text-muted">
             Also craft reagents with a cooldown (Mooncloth, transmutes), at most what the cooldown allows in two days.
           </span>
         </span>
       </label>
-      {busy && <span className="text-xs text-muted-foreground">Recalculating…</span>}
+      {busy && <span className="text-xs text-muted">Recalculating…</span>}
     </div>
   )
 }

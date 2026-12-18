@@ -10,6 +10,7 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { chromium } = require('playwright')
+const { selectOption } = require('./helpers.cjs')
 
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:4173'
 const password = process.env.DEV_PASSWORD ?? 'dev-password-123'
@@ -88,7 +89,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
   await check('alerts: create a price rule from the page', async () => {
     await page.getByRole('button', { name: 'New alert' }).click()
     const dlg = page.getByRole('dialog')
-    await dlg.getByLabel('Alert when').selectOption('price_above')
+    await selectOption(dlg.getByLabel('Alert when'), 'price_above')
     await dlg.getByRole('button', { name: 'Create alert' }).isDisabled()
     await dlg.getByPlaceholder('Find an item…').fill('Synthetic')
     await dlg.getByRole('listbox').getByRole('option').first().click()
@@ -135,7 +136,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     const dlg = page.getByRole('dialog')
     assert.match(await dlg.innerText(), /Now on .*lowest/)
     assert.notEqual(await dlg.getByLabel('At or below').inputValue(), '')
-    await dlg.getByLabel('Alert when').selectOption('z_below')
+    await selectOption(dlg.getByLabel('Alert when'), 'z_below')
     assert.equal(await dlg.getByLabel('z under').inputValue(), '-2')
     await dlg.getByRole('button', { name: 'Create alert' }).click()
     await until(async () => (await api('/alerts')).rules.some((r) => r.kind === 'z_below' && r.params.sku_id === sku && r.params.z === -2 && !r.params.note), 'z rule')

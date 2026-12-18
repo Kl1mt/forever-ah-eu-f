@@ -354,6 +354,9 @@ screenshot at 1440 px and at 390 px width.
 Direction "modern fintech", chosen by the user on 2026-12-18 from three mockups
 (`docs/plan/design/`; the reference is `fintech/`). Dark only. The rules here are the
 target of P14; sessions 2 to 4 build them and correct this section where the build differs.
+Built by session 2 (the foundation): tokens, type, the shared components, the shell, the
+chart theme and the motion helpers. The page layouts (hero, action rows, the Item price
+chart's marks, card lists and filter sheets on phones) are sessions 3 and 4.
 
 **Principles.** One hero per page (Dashboard: today's plan; Item: the price chart; Flips:
 the opportunity). Surfaces are separated by tone and spacing, not borders. Explanations
@@ -361,8 +364,14 @@ live in an info popover ("i") that links the help article, not in a paragraph un
 title. Numbers and their meaning do not change with the look.
 
 **Colour tokens** (CSS variables in `frontend/src/index.css`, the only place a colour is
-written; components, chart options and inline styles use the tokens, and a test fails on a
-hex, `rgb(` or `hsl(` literal elsewhere in `frontend/src`):
+written; components, chart options and inline styles use the tokens, and
+`src/lib/no-hard-colours.test.ts` fails on a hex, `rgb(` or `hsl(` literal or a fixed
+Tailwind palette class (`text-white`, `bg-red-500`) elsewhere in `frontend/src`). Each token
+is also the Tailwind colour of its name (`bg-surface-2`, `text-muted`, `text-pos`); the
+shadcn/ui names used before P14 (`foreground`, `card`, `primary`, `destructive`, `ok`) are
+gone. A chart option names a token with `tok('pos')` or `tok('pos', 0.1)` (an opacity)
+from `src/lib/theme.ts`, and `Chart.tsx` resolves it when it draws, because a canvas cannot
+read a CSS variable; `theme.ts` is the one other file that builds a colour string.
 
 | Token | Value | Use |
 |---|---|---|
@@ -376,6 +385,10 @@ hex, `rgb(` or `hsl(` literal elsewhere in `frontend/src`):
 | `buy`, `sell` | `#5cb2ff`, `#f5a45d` | buy limit and own buys; list price and own sales; the heat map's cheap and dear ends |
 | quality | poor `#9d9d9d`, common `#eceef2`, uncommon `#4fe07a`, rare `#5aa2ff`, epic `#c07cf5`, legendary `#ff8000` | item names and the icon frame (the game's colours, lightened where they fail 4.5 to 1) |
 
+Further tokens: `accent-hover` (`#a394ff`, the primary button under the pointer), the
+chart's own (`chart-line` `#a596ff`, `chart-area`, `chart-grid`, `chart-axis`,
+`chart-sold`, `chart-listed`), `scrim` (behind a dialog) and the overlay shadow.
+
 Measured contrast on `surface`: text 16.0, muted 6.4, faint 4.8, pos 10.4, neg 8.0, buy
 8.1, sell 9.1, copper 7.1; every pair used is 4.5 to 1 or more.
 
@@ -385,7 +398,9 @@ preview). The files are self-hosted under `frontend/` (SIL Open Font License 1.1
 browser calls no font service. Scale in px: display 46 (one per page, the hero number),
 h1 30, big number 22, h2 17, plan sentence 19, body 14, table 13.5, label 12.5, column
 head 11.5. Headings and big numbers use weight 600 with tight tracking (-0.015 to -0.035
-em); labels 500. On phones: display 36, h1 25, big number 19.
+em); labels 500. On phones: display 36, h1 25, big number 19. Tailwind sizes: `text-display`,
+`text-h1`, `text-big`, `text-say`, `text-h2`, `text-sm` (body), `text-table`, `text-label`,
+`text-head`; radius `rounded-sm` 7, `rounded-md` 10, `rounded-lg` 12, `rounded-xl` 16.
 
 **Space, radius, elevation.** A 4 px unit: gaps 8, 12, 16, 20; card padding 24 (16 on
 phones); page padding 40 (16 on phones); section spacing 20. Radius: card 16, row, tooltip
@@ -394,21 +409,33 @@ shadow on cards; only overlays (tooltip, popover, dialog, menu) have one. The he
 carries a faint accent glow (a radial gradient behind it).
 
 **Components.** Gold amount: digits with small coloured unit letters (0.72 em). Item
-link: the stored icon in a 38 px tile with the quality colour as its frame, the name in
-the quality colour. Snapshot-age badge: a pill with a dot, `pos` under 75 minutes and
+link: the stored icon with the quality colour as its frame (20 px in a table row, a 38 px
+tile in an action row: `size="lg"`), the name in the quality colour. Snapshot-age badge: a pill with a dot, `pos` under 75 minutes and
 `warn` from 75. Confidence meter: five bars and the percentage. "est." stays a superscript
 that opens the popover. "Not enough history": a hatched muted pill in place of the number.
 Chips for strategy, tier, z and regime. Controls are real select, popover, dialog and tabs
-components (shadcn/ui), not native ones. Lists of actions are rows (tick box, icon, name
+components (`src/components/ui/`, on Radix as shadcn/ui is), not native ones: the select
+keeps a native select's shape (`<option>` children, `onChange` with `e.target.value`) and
+opens a styled list with keyboard support; a dialog is a sheet from the bottom on phones;
+`InfoPopover` is the "i"; `Segmented` and `Tabs` are the segmented control; `Checkbox` is
+the accent tick box. Lists of actions are rows (tick box, icon, name
 and the limit-order sentence, a 7-day line, the figures), not bordered tables.
 
 **Shell.** A 232 px side navigation (icons and names; admin entries under their own
 heading; the account at the bottom) and a sticky 60 px top bar with the global search
 (items and pages, Ctrl+K) and the data age: the badge for the home house and the countdown
-to the next expected snapshot. A long page (Item, Recipe, Inventory) has a sticky section
-bar under the top bar.
+to the next expected snapshot ("next in 23 min"; "next due 20 min ago" in `warn` once it
+is more than 15 minutes late). The search (`CommandPalette`) lists pages, items (the item
+search endpoint, from two letters) and help articles; arrows move, Enter opens, Escape
+closes. The shell asks `/api/health` every minute, and every 20 s from two minutes before
+the expected snapshot until 15 minutes after it; when the newest `processed_at` of the
+streams whose flows are done moves forward, every market-derived query of the open page
+is refetched (`src/lib/live.ts`), so the page shows the new snapshot without a reload. A
+long page (Item, Recipe, Inventory) has a sticky section bar under the top bar
+(`SectionBar`).
 
-**Charts** (ECharts, themed from the tokens in `Chart.tsx`): smooth lines, 2 px; the
+**Charts** (ECharts, themed from the tokens in `Chart.tsx`): smooth lines, 2 px, monotone
+(a curve never overshoots its points, so it shows no price that was not there); the
 price line is `accent-ink`-toned with a gradient area that fades to nothing; grid lines
 white at 5%, axis labels 11 px `muted`, the price axis on the right in short gold
 (`2g 50s`). The Item price chart: fair value as a `pos` line with a band down to the
@@ -427,10 +454,15 @@ then the area fades in).
 cards rise 300 ms on a page change; a number ticks and its row flashes once when a new
 snapshot changes it; the chart draw-in above. Nothing loops and nothing delays a click.
 One switch (`prefers-reduced-motion: reduce`) turns every transition and animation off,
-the chart's included.
+the chart's included: a rule in `index.css` for CSS, and `src/lib/motion.ts` for what CSS
+cannot reach; no other file asks the media query. The helpers: `Tick` (a number ticks when
+its value changes), `useFlash` (the class that flashes a row once), `Rise` and the
+layout's keyed page container (blocks rise on a page change), `withViewTransition`. A
+first value after loading does not tick or flash; skeletons do not pulse (nothing loops).
 
-**Breakpoints.** 1180 px: hero figures and the Item facts wrap. 760 px (phone): the side
-navigation becomes a fixed bottom tab bar (Today, Market, Flips, Inventory, More), the
+**Breakpoints** (Tailwind `md:` is 761 px and up, `xl:` 1181 px and up). 1180 px: hero figures and the Item facts wrap. 760 px (phone): the side
+navigation becomes a fixed bottom tab bar (Today, Market, Flips, Inventory, More; "More" opens the rest of the
+navigation and the account as a sheet), the
 search collapses to an icon, tables and action rows become card lists (name and the main
 figure first; secondary columns drop or move to a second line), filters open in a sheet,
 the price chart runs edge to edge, section bars scroll inside themselves. No page scrolls

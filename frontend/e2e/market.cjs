@@ -8,6 +8,7 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { chromium } = require('playwright')
+const { selectOption } = require('./helpers.cjs')
 
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:4173'
 const password = process.env.DEV_PASSWORD ?? 'dev-password-123'
@@ -44,7 +45,7 @@ async function rows(page) {
 
   await check('type filter goes to the URL and narrows the table', async () => {
     const resp = page.waitForResponse((r) => r.url().includes('/api/market?') && r.url().includes('kind=commodity'))
-    await page.getByLabel('Type').selectOption('commodity')
+    await selectOption(page.getByLabel('Type'), 'commodity')
     await page.waitForURL(/kind=commodity/)
     await resp
     await page.waitForTimeout(200)
@@ -108,7 +109,7 @@ async function rows(page) {
   await check('gear item with two variants: picker and table', async () => {
     await page.goto(`${base}/item/34572?house=114`)
     await page.getByText('Variants (2)').waitFor()
-    await page.getByLabel('Variant').selectOption('37715')
+    await selectOption(page.getByLabel('Variant'), '37715')
     await page.waitForURL(/\/item\/37715\?house=114/)
   })
 

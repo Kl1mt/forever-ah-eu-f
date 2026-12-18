@@ -25,7 +25,7 @@ export function LoginPage() {
     <div className="grid min-h-screen place-items-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <div className="mb-2 grid size-10 place-items-center rounded-lg bg-primary text-lg font-bold text-primary-foreground">F</div>
+          <div className="mb-2 grid size-10 place-items-center rounded-lg bg-accent text-lg font-bold text-bg">F</div>
           <CardTitle className="text-lg">Forever AH Trader</CardTitle>
           <CardDescription>Sign in to see your auction house data.</CardDescription>
         </CardHeader>
@@ -56,7 +56,7 @@ export function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
             {error && (
-              <p role="alert" className="text-sm text-destructive">
+              <p role="alert" className="text-sm text-neg">
                 {error.status === 429
                   ? 'Too many failed attempts. Try again in 15 minutes.'
                   : error.status === 403

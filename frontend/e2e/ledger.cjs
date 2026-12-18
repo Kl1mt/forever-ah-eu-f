@@ -10,6 +10,7 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { chromium } = require('playwright')
+const { selectValue } = require('./helpers.cjs')
 
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:4173'
 const password = process.env.DEV_PASSWORD ?? 'dev-password-123'
@@ -136,7 +137,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     await row.getByRole('button', { name: 'Sold' }).click()
     const form = page.getByTestId('trade-form')
     assert.equal(await form.getByLabel('Quantity').inputValue(), String(p.qty))
-    assert.equal(await form.getByLabel('Type').inputValue(), 'sell')
+    assert.equal(await selectValue(form.getByLabel('Type')), 'sell')
     await form.getByRole('button', { name: 'Log trade' }).click()
     await form.waitFor({ state: 'detached' })
     await until(async () => (await api('/positions')).items.length === n - 1, 'position closed')

@@ -9,6 +9,7 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { chromium } = require('playwright')
+const { selectOption } = require('./helpers.cjs')
 
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:4173'
 const password = process.env.DEV_PASSWORD ?? 'dev-password-123'
@@ -57,7 +58,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     await page.getByLabel('Profitable only').click()
     await page.waitForURL(/profitable=true/)
     await count(rows, table.rows.filter((r) => r.best_qty > 0).length)
-    await page.getByLabel('Profession', { exact: true }).selectOption({ label: 'Leatherworking (1)' })
+    await selectOption(page.getByLabel('Profession', { exact: true }), { label: 'Leatherworking (1)' })
     await count(rows, 1)
     assert.match(await rows.first().innerText(), /Cure Synthetic Hide[\s\S]*cooldown/)
   })

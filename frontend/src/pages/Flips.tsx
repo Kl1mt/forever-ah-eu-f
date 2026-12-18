@@ -9,7 +9,8 @@ import { ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
 import { ReadinessNote } from '@/components/Readiness'
 import { CopyShoppingList, OpportunityPlan, OthersBadge, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
-import { Input, Label, NativeSelect } from '@/components/ui/input'
+import { Input, Label } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { HOUSE_NAMES, type Opportunity, type Strategy } from '@/lib/api'
 import { formatGold, formatPct } from '@/lib/format'
 import { STRATEGY_HELP, STRATEGY_LABEL, STRATEGY_TABS, formatDaysToSell, itemLabel } from '@/lib/opportunities'
@@ -24,7 +25,7 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
     header: '',
     enableSorting: false,
     enableHiding: false,
-    cell: () => <ChevronRight className="size-4 text-muted-foreground" aria-hidden />,
+    cell: () => <ChevronRight className="size-4 text-muted" aria-hidden />,
   },
   {
     id: 'name',
@@ -144,8 +145,8 @@ export function FlipsPage() {
         </p>
       )}
       {s && (
-        <p className="mb-3 text-sm text-muted-foreground">
-          Profile <b className="text-foreground">{s.profile}</b>, tiers {s.tiers.join(', ')}, return at least {formatPct(s.min_roi, 0)}, profit at
+        <p className="mb-3 text-sm text-muted">
+          Profile <b className="text-text">{s.profile}</b>, tiers {s.tiers.join(', ')}, return at least {formatPct(s.min_roi, 0)}, profit at
           least {formatGold(s.min_profit)} ({formatGold(s.vendor_min_profit)} for vendor flips),{' '}
           {s.budget ? (
             <>
@@ -173,32 +174,32 @@ export function FlipsPage() {
             onClick={() => update({ strategy: t })}
             className={cn(
               'rounded-md border px-3 py-1 text-sm',
-              strategy === t ? 'border-primary bg-primary/15 text-foreground' : 'text-muted-foreground hover:text-foreground',
+              strategy === t ? 'border-accent bg-accent/15 text-text' : 'text-muted hover:text-text',
             )}
           >
-            {t ? STRATEGY_LABEL[t] : 'All'} <span className="tabular text-xs text-muted-foreground">{t ? (counts[t] ?? 0) : total}</span>
+            {t ? STRATEGY_LABEL[t] : 'All'} <span className="tabular text-xs text-muted">{t ? (counts[t] ?? 0) : total}</span>
           </button>
         ))}
       </div>
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
           <Label htmlFor="flips-house">House</Label>
-          <NativeSelect id="flips-house" value={house} onChange={(e) => update({ house: e.target.value })}>
+          <Select id="flips-house" value={house} onChange={(e) => update({ house: e.target.value })}>
             <option value="">All</option>
             {Object.entries(HOUSE_NAMES).map(([id, name]) => (
               <option key={id} value={id}>
                 {name}
               </option>
             ))}
-          </NativeSelect>
+          </Select>
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="flips-conf">Confidence</Label>
-          <NativeSelect id="flips-conf" value={minConf} onChange={(e) => update({ min_conf: e.target.value })}>
+          <Select id="flips-conf" value={minConf} onChange={(e) => update({ min_conf: e.target.value })}>
             <option value="">Any</option>
             <option value="0.4">Medium or high</option>
             <option value="0.7">High</option>
-          </NativeSelect>
+          </Select>
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="flips-q">Item</Label>
@@ -206,7 +207,7 @@ export function FlipsPage() {
         </div>
       </div>
       {data.isError ? (
-        <p className="text-sm text-destructive">Could not load opportunities: {String(data.error.message)}</p>
+        <p className="text-sm text-neg">Could not load opportunities: {String(data.error.message)}</p>
       ) : (
         <DataTable
           columns={columns}
@@ -225,7 +226,7 @@ export function FlipsPage() {
         />
       )}
       {!data.isPending && rows.length === 0 && <ReadinessNote house={house ? Number(house) : undefined} className="mt-2" />}
-      <p className="mt-2 text-xs text-muted-foreground">
+      <p className="mt-2 text-xs text-muted">
         Sorted by score: conservative profit per copper per day, weighted by confidence. Click a row for the full plan. Every price is a limit:
         buy only what is listed at or below it.
       </p>

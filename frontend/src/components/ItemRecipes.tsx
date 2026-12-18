@@ -12,7 +12,7 @@ function RecipeTable({ rows, house, qty }: { rows: ItemRecipeRow[]; house: numbe
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
-        <thead className="text-xs text-muted-foreground">
+        <thead className="text-xs text-muted">
           <tr>
             <th className="py-1 pr-3 text-left font-normal">Recipe</th>
             {qty && <th className="py-1 pr-3 text-right font-normal">Uses</th>}
@@ -23,12 +23,12 @@ function RecipeTable({ rows, house, qty }: { rows: ItemRecipeRow[]; house: numbe
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.recipe_id} className="border-t border-border/50">
+            <tr key={r.recipe_id} className="border-t border-line/50">
               <td className="py-1 pr-3">
                 <Link to={`/crafting/${r.recipe_id}?house=${house}`} className="hover:underline">
                   {r.name}
                 </Link>{' '}
-                <span className="text-xs text-muted-foreground">{r.profession}</span>
+                <span className="text-xs text-muted">{r.profession}</span>
                 {r.flags?.includes('no_market') && (
                   <Badge variant="outline" className="ml-1">
                     no market
@@ -44,7 +44,7 @@ function RecipeTable({ rows, house, qty }: { rows: ItemRecipeRow[]; house: numbe
               </td>
               <td className="py-1 text-right">
                 <GoldAmount copper={r.profit_total} signed />
-                {r.best_qty ? <span className="text-xs text-muted-foreground"> ({formatInt(r.best_qty)}×)</span> : null}
+                {r.best_qty ? <span className="text-xs text-muted"> ({formatInt(r.best_qty)}×)</span> : null}
               </td>
             </tr>
           ))}
@@ -64,7 +64,7 @@ export function ItemRecipes({ itemId, house }: { itemId: number; house: number }
   if (q.isError || !q.data) return null
   const { made_by, used_in, teaches } = q.data
   if (!made_by.length && !used_in.length && !teaches.length) {
-    return <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">No recipe makes or uses this item.</p>
+    return <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted">No recipe makes or uses this item.</p>
   }
   return (
     <Card data-testid="item-recipes">
@@ -98,13 +98,13 @@ export function ItemRecipes({ itemId, house }: { itemId: number; house: number }
         ))}
         {made_by.length > 0 && (
           <div>
-            <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Made by</h4>
+            <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">Made by</h4>
             <RecipeTable rows={made_by} house={house} qty={false} />
           </div>
         )}
         {used_in.length > 0 && (
           <div>
-            <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">
               Used in {used_in.length > LIMIT ? `(best ${LIMIT} of ${formatInt(used_in.length)})` : ''}
             </h4>
             <RecipeTable rows={used_in.slice(0, LIMIT)} house={house} qty />

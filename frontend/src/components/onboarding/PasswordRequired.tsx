@@ -19,7 +19,7 @@ export function PasswordRequiredPage({ username }: { username: string }) {
     <div className="grid min-h-screen place-items-center p-4">
       <Card className="w-full max-w-sm" data-testid="password-required">
         <CardHeader>
-          <div className="mb-2 grid size-10 place-items-center rounded-lg bg-primary text-lg font-bold text-primary-foreground">F</div>
+          <div className="mb-2 grid size-10 place-items-center rounded-lg bg-accent text-lg font-bold text-bg">F</div>
           <CardTitle className="text-lg">Welcome, {username}</CardTitle>
           <CardDescription>
             Your password was set by the admin. Choose your own before you start: at least {MIN_PASSWORD} characters. It

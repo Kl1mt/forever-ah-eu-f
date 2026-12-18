@@ -35,9 +35,9 @@ export function GettingStarted({ force = false }: { force?: boolean }) {
   const done = d.steps.filter((s) => s.done).length
   const item = (s: (typeof d.steps)[number]) => (
     <li key={s.id} className="flex items-center gap-2 text-sm" data-step={s.id} data-done={s.done}>
-      {s.done ? <CheckCircle2 className="size-4 shrink-0 text-ok" aria-label="done" /> : <Circle className="size-4 shrink-0 text-muted-foreground" aria-label="open" />}
+      {s.done ? <CheckCircle2 className="size-4 shrink-0 text-pos" aria-label="done" /> : <Circle className="size-4 shrink-0 text-muted" aria-label="open" />}
       {s.done ? (
-        <span className="text-muted-foreground line-through">{STEP_TEXT[s.id].label}</span>
+        <span className="text-muted line-through">{STEP_TEXT[s.id].label}</span>
       ) : (
         <Link
           to={STEP_TEXT[s.id].to}
@@ -75,13 +75,13 @@ export function GettingStarted({ force = false }: { force?: boolean }) {
       </CardHeader>
       <CardContent className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-2">
-          <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Set up</h4>
+          <h4 className="text-xs font-medium uppercase tracking-wide text-muted">Set up</h4>
           <ul className="flex flex-col gap-1.5">{setup.map(item)}</ul>
         </div>
         <div className="flex flex-col gap-2">
-          <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">First steps</h4>
+          <h4 className="text-xs font-medium uppercase tracking-wide text-muted">First steps</h4>
           <ul className="flex flex-col gap-1.5">{actions.map(item)}</ul>
-          <p className={cn('mt-auto text-xs text-muted-foreground')}>
+          <p className={cn('mt-auto text-xs text-muted')}>
             <Link to="/welcome" className="underline">
               Open the setup wizard again
             </Link>{' '}

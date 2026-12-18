@@ -54,7 +54,7 @@ export function SnapshotAges({ snapshots, houses }: { snapshots: HouseSnapshot[]
 function Fact({ label, children, title }: { label: string; children: React.ReactNode; title?: string }) {
   return (
     <div className="flex flex-col gap-0.5" title={title}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-muted">{label}</dt>
       <dd className="tabular">{children}</dd>
     </div>
   )
@@ -142,13 +142,13 @@ export function OpportunityPlan({ o, showItemLink = true, readOnly = false }: { 
         )}
       </dl>
       <div>
-        <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Why</h4>
+        <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">Why</h4>
         <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
           {d.fv != null && (
             <li>
               Fair value <GoldAmount copper={d.fv} />
               {d.z != null && (
-                <span className="text-muted-foreground">
+                <span className="text-muted">
                   {' '}
                   (z {d.z >= 0 ? '+' : ''}
                   {d.z.toFixed(2)}, {zWord(d.z)} against the last 7 days)
@@ -159,7 +159,7 @@ export function OpportunityPlan({ o, showItemLink = true, readOnly = false }: { 
           {d.units != null && o.strategy !== 'craft' && (
             <li>
               {formatInt(d.units)} units listed at or below the limit
-              {d.units > o.qty && <span className="text-muted-foreground"> (sized down to {formatInt(o.qty)})</span>}
+              {d.units > o.qty && <span className="text-muted"> (sized down to {formatInt(o.qty)})</span>}
             </li>
           )}
           {vendor && d.vendor_sell != null && (
@@ -224,9 +224,9 @@ export function OpportunityPlan({ o, showItemLink = true, readOnly = false }: { 
 export function ShoppingTable({ lines, heading = true }: { lines: ShoppingLine[]; heading?: boolean }) {
   return (
     <div className="overflow-x-auto">
-      {heading && <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Shopping list</h4>}
+      {heading && <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">Shopping list</h4>}
       <table className="w-full max-w-2xl text-sm" data-testid="shopping-list">
-        <thead className="text-xs text-muted-foreground">
+        <thead className="text-xs text-muted">
           <tr>
             <th className="py-1 pr-3 text-left font-normal">Reagent</th>
             <th className="py-1 pr-3 text-left font-normal">From</th>
@@ -237,7 +237,7 @@ export function ShoppingTable({ lines, heading = true }: { lines: ShoppingLine[]
         </thead>
         <tbody>
           {lines.map((s) => (
-            <tr key={`${s.item_id}-${s.source}`} className="border-t border-border/50">
+            <tr key={`${s.item_id}-${s.source}`} className="border-t border-line/50">
               <td className="py-1 pr-3">
                 {s.sku_id != null ? (
                   <ItemLink skuId={s.sku_id} name={s.name ?? `item ${s.item_id}`} quality={s.quality} icon={s.icon} className="max-w-56" />
@@ -245,7 +245,7 @@ export function ShoppingTable({ lines, heading = true }: { lines: ShoppingLine[]
                   (s.name ?? `item ${s.item_id}`)
                 )}
               </td>
-              <td className="py-1 pr-3 text-muted-foreground">{s.source === 'ah' ? 'auction house' : 'vendor'}</td>
+              <td className="py-1 pr-3 text-muted">{s.source === 'ah' ? 'auction house' : 'vendor'}</td>
               <td className="tabular py-1 pr-3 text-right">{formatInt(s.qty)}</td>
               <td className="py-1 pr-3 text-right">{s.limit != null ? <GoldAmount copper={s.limit} /> : '–'}</td>
               <td className="py-1 text-right">

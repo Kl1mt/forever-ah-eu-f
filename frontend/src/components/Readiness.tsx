@@ -31,11 +31,11 @@ export function DataReadiness() {
           {r.milestones.map((m) => (
             <li key={m.id} className="flex items-start gap-2 text-sm" data-milestone={m.id} data-reached={m.reached}>
               {m.reached ? (
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" aria-label="ready" />
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-pos" aria-label="ready" />
               ) : (
-                <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="not yet" />
+                <Circle className="mt-0.5 size-4 shrink-0 text-muted" aria-label="not yet" />
               )}
-              <span className={cn(!m.reached && 'text-muted-foreground')}>
+              <span className={cn(!m.reached && 'text-muted')}>
                 <span className="tabular-nums">{m.days === 0 ? 'From the start' : `${m.days} days`}</span>: {MILESTONE_TEXT[m.id]}
                 {!m.reached && <span className="text-xs"> (in about {daysLeft(r, m.days)} more)</span>}
               </span>
@@ -53,7 +53,7 @@ export function ReadinessNote({ house, className }: { house?: number; className?
   const r = useReadiness(house).data
   if (!r || r.next == null) return null
   return (
-    <p className={cn('text-sm text-muted-foreground', className)} data-testid="readiness-note">
+    <p className={cn('text-sm text-muted', className)} data-testid="readiness-note">
       {readinessSentence(r, houseName(r.house))}{' '}
       <Link to="/help/faq#history" className="underline">
         What arrives when
