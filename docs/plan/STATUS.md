@@ -38,7 +38,7 @@ Updated by every session. Newest notes at the top of each section.
   Session 1 (branch `claude/sharp-turing-38f4ok`): tasks 1, 2, 3 and the lockout part
   of 6 done; see the Resume note in the hand-off
 - [ ] P14 Redesign (new 2026-12-17). Session 1: direction, tasks 1 and 2 (PR 41); session
-  2: foundation, tasks 3 to 6 (branch `claude/p14-foundation`). Sessions 3 and 4 (pages,
+  2: foundation, tasks 3 to 6 (PR 42, branch `claude/p14-foundation`). Sessions 3 and 4 (pages,
   tasks 7 to 12) are left; see the Resume note in the hand-off
 - [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17)
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
