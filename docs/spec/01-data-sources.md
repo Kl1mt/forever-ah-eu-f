@@ -137,10 +137,17 @@ The normalizer validates every snapshot:
 Queue-driven: every item id seen in a snapshot that has no `item` row, or whose row is
 older than 30 days, is queued. A metadata job drains the queue. (P03: the queue is the
 `item` table itself: due when `status='pending'`, when `retry_at` has passed, or when
-`fetched_at` is older than 30 days; most listed items first, by auctions in `book_level`.)
+`fetched_at` is older than 30 days. Order: never fetched items before refreshes; in each
+of the two, items not yet tried before items that wait for a retry (P15: an item that
+keeps failing must not use the budget first); then most listed first, by auctions in
+`book_level`.)
 The worker runs the job in the gap before its next poll, at most 2,000 Blizzard and 600
-Wowhead calls per clock hour, and stops 30 s before the poll, so the pipeline is never
-delayed. `fah items backfill` drains the queue at once, without the hourly caps.
+Wowhead calls per clock hour, and takes no new item, bonus key, tooltip or icon from 30 s
+before the poll. A call is one item, media or tooltip request with its retries (up to 4
+tries at Blizzard, up to 3 at Wowhead); icon downloads are not counted. A call that is
+already running is not cut short, so a slow one (retries, a read timeout of up to 120 s)
+can still delay the poll. `fah items backfill` drains the queue at once, without the
+hourly caps.
 
 1. **Blizzard** `GET /data/wow/item/{id}`. On 200 store name (all locales), quality,
    class and subclass ids and names, item level, required level, inventory type,
@@ -150,18 +157,39 @@ delayed. `fah items backfill` drains the queue at once, without the hourly caps.
    Quality types map to Wowhead's numbers (POOR 0 ... LEGENDARY 5, ARTIFACT 6, HEIRLOOM 7).
    Forever has only qualities 0-5; 6 and 7 are mapped only so an unexpected value is not
    lost. UI filters offer Poor to Legendary.
-2. **Wowhead**, only when Blizzard answers 404:
+2. **Wowhead**, when Blizzard answers 404 or a 200 whose document the parser rejects (no
+   id, no English name, a number that is not an integer), and only for an item whose
+   stored row did not come from Blizzard. (P15: a row with
+   `source='blizzard'` is never replaced by Wowhead's, which has no class, level, skill
+   or list price. When Blizzard has no usable document for it at the refresh, the row is
+   kept as it is and asked again after 7 days.)
    `GET https://nether.wowhead.com/forever/tooltip/item/{id}` with a plain generic
-   `User-Agent`, at most one request per second, no retries beyond two. Parse `name`,
+   `User-Agent`, at most one request per second. A server error (500, 502, 503, 504) or a
+   transport failure is tried twice more. A 403, a 429 or a server error that names a
+   `Retry-After` is not retried (P15): the client pauses for the time named (10 minutes
+   when none is named, at most an hour) and sends nothing meanwhile, and the job leaves
+   its Wowhead work to a later run without marking anything as failed. Parse `name`,
    `quality` (0 POOR, 1 COMMON, 2 UNCOMMON, 3 RARE, 4 EPIC, 5 LEGENDARY), `icon`, and
    from the tooltip HTML the sell price (`whtt-sellprice`: gold x 10000 + silver x 100 +
    copper; absent div means `vendor_sell` unknown, stored as NULL, not 0) and
-   `Max Stack: N`. Only the **first** sell-price div counts: a recipe's tooltip carries the
-   crafted item's tooltip, with its own sell price, after it. Class and subclass stay
-   NULL. `source='wowhead'`.
-3. Both answer 404: store `status='unknown'`, retry after 7 days. The UI shows `Item #id`.
+   `Max Stack: N`. Only the item's **own** sell-price div counts: a recipe's tooltip
+   carries the crafted item's tooltip, with its own sell price, after the recipe's part.
+   The embedded tooltip starts with the crafted item's name as a link to that item in a
+   quality span (`<span class="q2"><a href="/forever/item=6239/...">`, fixture
+   `wowhead_6271.json`, the only recorded case), and a div after that point is not read
+   (P15). A div that is not understood in full (no coin, a coin twice, any other tag in
+   it) gives NULL with a warning in the log, never a part of the price. Wowhead shows no
+   div for an item no vendor buys (fixture `wowhead_6948.json`), so for a Wowhead item
+   NULL also stands for "a vendor pays nothing". Class and subclass stay NULL.
+   `source='wowhead'`.
+3. Both answer 404 (or Wowhead's document has no name or tooltip): store
+   `status='unknown'`, retry after 7 days. The UI shows `Item #id`.
    A transport or server failure (after the client's retries) leaves the row as it was and
-   retries after an hour (`retry_at`).
+   retries after an hour (`retry_at`). So does any other document that cannot be read or
+   stored (not JSON, an unexpected shape, a value a column cannot hold): it fails its own
+   item only and the run goes on (P15). In the same way a bonus key or tooltip whose
+   HTML cannot be stored counts as a failed try, and an icon whose media document cannot
+   be read waits for the next run.
 
 Rules:
 
@@ -173,7 +201,13 @@ Rules:
   (`render.worldofwarcraft.com/forever-eu/icons/56/{file_data_id}.jpg`), so a Blizzard
   item's `icon` is that number and a Wowhead item's is the Wowhead name; the two never
   clash. `item.icon_status` is NULL (to do), `ok` or `missing`; a missing icon is shown as
-  `data/icons/placeholder.jpg` (Wowhead's `inv_misc_questionmark`).
+  `data/icons/placeholder.jpg` (Wowhead's `inv_misc_questionmark`). `missing` means the
+  host has no such icon (any answer but 200 with a JPEG, 429 and server errors aside), the
+  media document names none, or the name is not a safe file name; it is not tried again
+  (for a Wowhead item: until its icon name changes at a refresh). A failure that may pass
+  (no answer, 429, a server error, a failed media call) leaves the status NULL and the
+  next run tries again (P15); after three such downloads the icon step ends for the run.
+  Each download is written to a temporary file of its own and renamed.
 - Suffix names for `bonus_key` (spec 03): the Wowhead tooltip applies a bonus with
   `?bonus=ID[:ID...]` and then shows the suffixed name in its bold title (P03:
   `14176?bonus=12742` is "Watcher's Boots of Frost Protection"). The suffix depends on the
@@ -181,8 +215,10 @@ Rules:
   per bonus key, for any item carrying it, names every sku with that key. Results go to
   `bonus_suffix`, then `sku.suffix_name` is copied from it. A key whose tooltip shows no
   suffix is `none` (the UI shows the plain name); a 404 or failure is retried after 7
-  days, and meanwhile the UI shows `Name (#bonus)`. Rows with `source='manual'` (none
-  yet) are never overwritten.
+  days, and meanwhile the UI shows `Name (#bonus)`. The item asked is the smallest item
+  id that carries the key; after a 404 or failure the next larger one, then the smallest
+  again (P15: a 404 may be the item's, not the bonus's). Rows with `source='manual'`
+  (none yet) are never overwritten.
 - Tooltips (decided 2026-12-16, built in P08): the UI shows Wowhead's tooltip HTML,
   fetched by the backend from the tooltip endpoint above and stored, for every item
   (Blizzard-sourced items too, as an extra call) and once per bonus key (the `?bonus=`
@@ -191,10 +227,14 @@ Rules:
   As built: a Wowhead-sourced item stores `tooltip` from its document; the metadata job
   fetches the others after the suffix step, within the Wowhead budget, most listed first
   (a 404 is `none`, a failure is retried after a day); bonus keys named before migration
-  0008 are fetched again for their tooltip (a failed re-fetch keeps the name).
+  0008 are fetched again for their tooltip. A re-fetch that fails keeps the name, and so
+  does one whose tooltip shows no suffix (P15); a key without a stored tooltip is tried
+  again 7 days after the last try (`bonus_suffix.tooltip_at`).
   `fah items tooltips` drains both now. `GET /api/sku/{id}/tooltip` sanitises to the tags
-  `table tbody tr td th b br span div a` with `class` only (links lose `href`, scripts
-  and their content are dropped) and answers `{html, source, suffix}`: a suffixed sku of
+  `table tbody tr td th b br span div a` with `class` only, and of its tokens only `q`,
+  `q0` to `q9`, `whtt-*`, `money*` and `toycolor` (P15: any other token could be one of
+  the app's own CSS classes); links lose `href`, scripts and their content are dropped.
+  It answers `{html, source, suffix}`: a suffixed sku of
   the key's sample item gets the `?bonus=` tooltip; a suffixed sku of another item gets
   its item's plain tooltip with `suffix` set (the suffix stats are not shown, because one
   tooltip is stored per key, fetched for one item); `html` null shows no tooltip.
@@ -211,9 +251,13 @@ override. Loader rules:
   nothing is changed. Names resolve through Blizzard's item search
   (`GET /data/wow/search/item?name.en_US=...`, all pages, exact English name only), which
   covers items that never reach the auction house; each resolved item's metadata is
-  stored in `item` like any other. The worker loads the list at start; `fah items
-  backfill --vendors` loads it by hand.
-- Price = override if given, else the item's `vendor_list_price` divided by
+  stored in `item` like any other. A later page that does not answer 200, or more than
+  20 pages, is a load error too (P15: a part of the matches cannot show "exactly one").
+  A result list the API cut off (`resultCountCapped`) is logged as a warning; it is not
+  an error until a capped name search has been seen on the live API. The worker loads
+  the list at start; `fah items backfill --vendors` loads it by hand.
+- Price = override if given (a whole number of copper, 1 or more), else the item's
+  `vendor_list_price` divided by
   `purchase_quantity`, rounded half up (the list price is for a bundle of
   `purchase_quantity`, e.g. Empty Vial 20 for 5, so 4 each). P03 checked ten entries: the
   result is in STATUS.md (list prices are trustworthy; no override needed).
