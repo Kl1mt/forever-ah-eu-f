@@ -581,3 +581,38 @@ def test_a_sell_price_block_that_is_not_understood_gives_no_price(inner: str) ->
     assert row["vendor_sell"] is None  # unknown, never a part of the price
     assert (row["name"], row["quality"], row["max_stack"]) == ("Linen Cloth", 1, 20)
     assert wowhead_sell_price(_OWN_13C) == 13
+
+
+# ---------------------------------------------------------------- A-20
+
+
+def test_a_recipe_without_a_sell_price_does_not_take_the_crafted_items() -> None:
+    """A-20: the first sell-price block anywhere in the tooltip was read. A recipe's
+    tooltip carries the crafted item's tooltip after its own part (fixture 6271: the
+    vest's name as a link to item 6239, then the vest's stats and its 1s 60c), so a
+    recipe with no sell price of its own would have got the crafted item's."""
+    doc = fixture("wowhead_6271.json")
+    own = '<div class="whtt-sellprice">Sell Price: <span class="moneycopper">50</span></div>'
+    vest = '<span class="q2"><a href="/forever/item=6239/red-linen-vest">Red Linen Vest</a></span>'
+    assert doc["tooltip"].index(own) < doc["tooltip"].index(vest)
+    assert parse_wowhead_tooltip(6271, doc)["vendor_sell"] == 50
+
+    doc["tooltip"] = doc["tooltip"].replace(own, "")
+    assert doc["tooltip"].count("whtt-sellprice") == 1  # the vest's is still there
+    row = parse_wowhead_tooltip(6271, doc)
+    assert row["vendor_sell"] is None  # not 160
+    assert row["name"] == "Pattern: Red Linen Vest"
+
+
+@pytest.mark.parametrize(
+    ("name", "copper"),
+    [
+        ("wowhead_3041.json", 3769),
+        ("wowhead_2589.json", 13),
+        ("wowhead_19019.json", 255355),
+        ("wowhead_14176_bonus_12742.json", 920),
+        ("wowhead_6948.json", None),
+    ],
+)
+def test_the_own_sell_price_of_every_recorded_tooltip(name: str, copper: int | None) -> None:
+    assert wowhead_sell_price(fixture(name)["tooltip"]) == copper
