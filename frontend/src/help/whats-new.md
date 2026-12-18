@@ -2,6 +2,21 @@
 
 Changes you can see, newest first.
 
+## 2026-12-18 · Sales estimates corrected
+
+- A review of the whole tool found that the sales estimate missed real sales: a listing
+  that disappeared at the first moment it could have run out was treated as "may have
+  expired". A 2-hour auction that sold out was never counted, and longer ones lost an hour.
+  Such a listing now counts as a likely sale. On a sample of real data the units counted
+  as sold rose by about half.
+- Sold per day, gold per day, sell-through, tiers and everything built on them
+  (expected profit, days to sell, scores) move with it once the stored history has been
+  recomputed. Expect more items in tiers A to C and somewhat different plans.
+- The System page shows "pipeline v3"; the line beside it tells how many snapshots have
+  been recomputed.
+- "I bought this" now refuses a trade that is not the plan's item on the plan's buy
+  house, so a mistyped entry cannot change another user's plan.
+
 ## 2026-12-18 · New look: the remaining pages and phones
 
 - Crafting, Recipe, Inventory, Alerts, Settings, Help and the admin pages follow the new

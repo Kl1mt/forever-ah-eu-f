@@ -253,7 +253,9 @@ with the wrong quantity, and no filter recovers the balanced plan.
 **Units other users bought (P10).** Units another user logged with "I bought this" from
 a flip of the current snapshot (`trade_advice` joined to its `opportunity`; any flip
 strategy, matched by buy house, sku and `snapshot_ts`, since the units leave the same
-book) are taken off the cheap end of that book (`personal.take`) before the user's row is
+book; only a buy whose own sku and house are the opportunity's counts, so a trade edited
+to another item, or linked to another deal, takes nothing from this one) are taken off
+the cheap end of that book (`personal.take`) before the user's row is
 re-planned with the user's settings; the row carries `taken` (units) and is dropped when
 the smaller book no longer gives an emitted plan. The user's own purchases count through
 the position cap instead. Craft purchases are not tracked per reagent. The next snapshot
