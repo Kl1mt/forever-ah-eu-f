@@ -289,15 +289,20 @@ house is that house, for every home house in use that reaches it and every risk 
 
 "Every processed snapshot" counts each stream. The two streams of a house (auctions,
 commodities) carry the same snapshot time and can be processed in different poll cycles
-(one download fails and succeeds minutes later). A run records the newest processed
+(for example when one becomes downloadable later than the other, or one download
+fails). A run records the newest processed
 snapshot of each stream it saw (`job_run.detail.streams`) and the job is due when a
 stream has a newer one than the last successful run saw, so generation runs after the
 first stream and again after the second. Comparing the house's newest time alone left
 the rows of the second stream on the previous hour's book for an hour (P15, D2-1). The
 crafting job (spec 08) and the user alert rules (spec 09 section 4) follow the same rule.
 
-The page
-shows the snapshot time and its age; an age of 75 minutes or more is shown as stale.
+The page shows, per house, the snapshot time and its age; an age of 75 minutes or more
+is shown as stale. The time is the one the house's data is complete to: the older of its
+two streams' newest processed snapshots (a stream that never had a snapshot is ignored).
+With the newest of the two, one stream stuck for six hours read "5 minutes old" while
+half the rows came from the six-hour-old book (P15, D2-1). `/api/opportunities`,
+`/api/plan` and `/api/crafting` report this time.
 
 ## 8. What the tool cannot do
 

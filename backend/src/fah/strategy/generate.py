@@ -339,6 +339,13 @@ def newest_streams(conn: psycopg.Connection, house_id: int) -> dict[str, datetim
     return {str(k): ts for k, ts in rows}
 
 
+def complete_to(conn: psycopg.Connection, house_id: int) -> datetime | None:
+    """The time the house's data is complete to, which the pages show as its age: the
+    older of its two streams' newest processed snapshots; a stream that never had one is
+    ignored (spec 07 section 7; P15, D2-1)."""
+    return min(newest_streams(conn, house_id).values(), default=None)
+
+
 def run_detail(conn: psycopg.Connection, house_id: int) -> tuple[datetime | None, dict[str, Any]]:
     """The house's newest processed snapshot and the start of a run's `detail`, with the
     newest snapshot of each stream (`streams`), which `unseen_streams` compares."""

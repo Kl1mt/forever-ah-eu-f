@@ -4,16 +4,73 @@ docstring names, except the two under "test gaps", which cover untested rules.""
 
 from __future__ import annotations
 
-from datetime import timedelta
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 
 from fah.alerts import engine
+from fah.api import auth
+from fah.api.app import create_app, make_pool
 from fah.config import Settings
+from fah.db import users
 from fah.db.jobs import job
 from fah.strategy import craft_job, generate
-from tests.test_generate import BOOK, NOW, SNAP, _seed
+from tests import conftest
+from tests.test_api import BASE, CSRF, PASSWORD, _settings
+from tests.test_generate import BOOK, GOOD, NOW, SNAP, _seed
+
+BOB_PW = "bob's long password"
+Two = tuple[TestClient, TestClient, psycopg.Connection]
+
+
+@pytest.fixture
+def two(tmp_path: Path) -> Iterator[Two]:
+    """Admin and bob (home 111, balanced, no budget) signed in on the generation seed,
+    with two things as on the live realm: Blackwater's snapshot is 23 seconds older than
+    111's (FACTS section 2: the houses are rebuilt seconds apart, 117 first), and sku 6 is
+    cheap enough on 111 to be a dip there besides the route 111 -> 117."""
+    db_url = conftest.require_db_url()
+    with psycopg.connect(db_url, autocommit=True) as db:
+        db.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+        _seed(db)
+        db.execute(
+            "UPDATE snapshot SET ts = %s WHERE house_id = 117", (SNAP - timedelta(seconds=23),)
+        )
+        db.execute(
+            "INSERT INTO sku_stats (house_id, sku_id, computed_at, as_of, tier, fv, fv_cons,"
+            " vol, slope_7d, sold_per_day, days_seen)"
+            " VALUES (111, 6, %s, %s, 'A', 3000, 2900, %s, %s, %s, %s)",
+            (NOW, SNAP, GOOD["vol"], GOOD["slope_7d"], GOOD["sold_per_day"], GOOD["days_seen"]),
+        )
+        for h in (111, 114, 117):  # the worker's order (`run_generation`)
+            generate.run_house(db, h, NOW)
+        users.create_user(db, "bob", auth.hash_password(BOB_PW))
+        settings = _settings(tmp_path, db_url)
+        pool = make_pool(settings, open_now=True)
+        try:
+            app = create_app(settings, pool=pool)
+            with (
+                TestClient(app, base_url=BASE, headers=CSRF) as a,
+                TestClient(app, base_url=BASE, headers=CSRF) as b,
+            ):
+                for c, name, pw in ((a, "admin", PASSWORD), (b, "bob", BOB_PW)):
+                    r = c.post("/api/login", json={"username": name, "password": pw})
+                    assert r.status_code == 200, r.text
+                yield a, b, db
+        finally:
+            pool.close()
+
+
+def _get(c: TestClient, url: str) -> Any:
+    r = c.get(url)
+    assert r.status_code == 200, r.text
+    return r.json()
+
 
 # -- D2-1 (b): the second stream of an hour ----------------------------------------------
 
@@ -112,3 +169,35 @@ def test_alert_rules_run_again_for_the_second_stream_of_an_hour(
     assert len(runs) == 2
     engine.after_snapshot(db, Settings(), NOW)
     assert len(runs) == 2
+
+
+# -- D2-1 (a): the age of a house's data -------------------------------------------------
+
+
+@pytest.mark.db
+def test_a_stream_stuck_for_hours_makes_the_house_stale(two: Two) -> None:
+    """D2-1 (a): the age and the stale flag came from the newest snapshot of either
+    stream. With commodities stuck for 6 hours and auctions 5 minutes old, the pages said
+    "5 minutes old, not stale" while half their rows came from the 6-hour-old book."""
+    a, _, db = two
+    now = datetime.now(UTC)
+    fresh, old = now - timedelta(minutes=5), now - timedelta(hours=6)
+    db.execute("UPDATE snapshot SET ts = %s, processed_at = %s", (fresh, fresh))
+    db.execute(
+        "INSERT INTO snapshot (house_id, kind, ts, processed_at)"
+        " VALUES (111, 'commodities', %s, %s)",
+        (old, old),
+    )
+    for url in ("/api/opportunities", "/api/plan"):
+        snaps = {s["house_id"]: s for s in _get(a, url)["snapshots"]}
+        assert snaps[111]["stale"] is True, url
+        assert datetime.fromisoformat(snaps[111]["ts"]) == old
+        assert 359.9 <= snaps[111]["age_minutes"] <= 360.5
+        # a stream that never had a snapshot is ignored: 117 goes by its auctions alone
+        assert snaps[117]["stale"] is False and 4.9 <= snaps[117]["age_minutes"] <= 5.5
+    # the Crafting page shows the same age
+    assert datetime.fromisoformat(_get(a, "/api/crafting?house=111")["snapshot"]) == old
+    # both streams fresh again: the house is fresh
+    db.execute("UPDATE snapshot SET ts = %s WHERE kind = 'commodities'", (fresh,))
+    snap = next(s for s in _get(a, "/api/opportunities")["snapshots"] if s["house_id"] == 111)
+    assert snap["stale"] is False and datetime.fromisoformat(snap["ts"]) == fresh

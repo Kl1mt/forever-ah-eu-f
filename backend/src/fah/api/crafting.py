@@ -122,7 +122,7 @@ def crafting(
             "computed_at": computed,
             "professions": _professions(conn),
             "mine": [{"id": k, "skill": v} for k, v in mine_ids.items()],
-            "snapshot": generate.newest_snapshot(conn, h),
+            "snapshot": generate.complete_to(conn, h),
             "rows": rows,
         }
     )

@@ -39,11 +39,12 @@ _OPP_COLS = (
 
 
 def snapshots(conn: psycopg.Connection, houses: tuple[int, ...]) -> list[dict[str, Any]]:
-    """Newest processed snapshot per house, its age in minutes and the stale flag."""
+    """Per house the time its data is complete to (the older of its two streams' newest
+    processed snapshots), its age in minutes and the stale flag."""
     now = datetime.now(UTC)
     out = []
     for h in houses:
-        ts = generate.newest_snapshot(conn, h)
+        ts = generate.complete_to(conn, h)
         age = None if ts is None else (now - ts).total_seconds() / 60
         out.append(
             {
