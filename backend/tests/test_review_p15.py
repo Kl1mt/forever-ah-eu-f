@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import polars as pl
 import psycopg
@@ -10,7 +10,7 @@ import pytest
 
 from fah.analytics.latest import refresh_all
 from fah.db.migrate import migrate
-from fah.pipeline.lifecycle import FLOW_COLUMNS
+from fah.pipeline.lifecycle import FLOW_COLUMNS, STATE_SCHEMA, transition
 from fah.pipeline.metrics import METRIC_COLUMNS
 from fah.pipeline.normalize import SchemaDriftError, normalize
 from fah.pipeline.run import ROW_COLUMNS, merge_rows
@@ -63,3 +63,66 @@ def test_a_snapshot_whose_rows_all_lose_their_price_is_drift() -> None:
         normalize(body, "auctions", prev_n_rows=300)
     frame, stats = normalize(body, "auctions", prev_n_rows=None)  # a first snapshot
     assert frame.height == 0 and stats.dropped_no_price == 2
+
+
+# -- lifecycle (B-11, B-12, B-13) ------------------------------------------------------
+
+_T0 = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+_SNAP = {"auction_id": pl.Int64, "sku_id": pl.Int32, "unit_price": pl.Int64, "qty": pl.Int32,
+         "time_left": pl.UInt8}  # fmt: skip
+
+
+def _state(rows: list[tuple[int, int, int, int]]) -> pl.DataFrame:
+    """rows: (auction_id, sku_id, unit_price, qty); LONG, far from its end."""
+    far = (_T0 + timedelta(hours=8), _T0 + timedelta(hours=9))
+    return pl.DataFrame(
+        [(a, s, p, q, 2, _T0 - timedelta(hours=1), False, *far, q) for a, s, p, q in rows],
+        schema=STATE_SCHEMA,
+        orient="row",
+    )
+
+
+def _snap(rows: list[tuple[int, int, int, int]]) -> pl.DataFrame:
+    return pl.DataFrame([(*r, 2) for r in rows], schema=_SNAP, orient="row")
+
+
+def test_duplicate_auction_ids_are_schema_drift() -> None:
+    """B-11. FACTS.md: auction ids are unique within a snapshot. A repeated id doubled
+    its state rows at every transition (8,192 units "sold" after 12 hours for one unit
+    bought), so such a snapshot is refused."""
+    row = {"id": 7, "item": {"id": 2589}, "quantity": 5, "unit_price": 100, "time_left": "LONG"}
+    with pytest.raises(SchemaDriftError, match="more than once"):
+        normalize({"auctions": [row, dict(row)]}, "commodities")
+
+
+def test_transition_refuses_a_snapshot_with_a_repeated_id() -> None:
+    """B-11, second line of defence: a replay reads normalized files written before the
+    normalizer refused them."""
+    with pytest.raises(ValueError, match="more than once"):
+        transition(_state([(7, 1, 100, 5)]), _snap([(7, 1, 100, 5), (7, 1, 100, 5)]),
+                   _T0, _T0 + timedelta(hours=1), commodity=True)  # fmt: skip
+
+
+def test_flow_sums_do_not_wrap_at_32_bits() -> None:
+    """B-12. The per-sku sums ran on Int32 and were cast afterwards."""
+    big = 1_000_000_000
+    p = _state([(1, 1, 100, big), (2, 1, 100, big), (3, 1, 100, big), (4, 1, 100, big)])
+    c = _snap([(4, 1, 100, 1), (5, 1, 100, big), (6, 1, 100, big), (7, 1, 100, big)])
+    tr = transition(p, c, _T0, _T0 + timedelta(hours=1), commodity=True)
+    assert tr.flows is not None
+    f = tr.flows.row(0, named=True)
+    assert f["sold_certain_qty"] == big - 1
+    assert f["sold_qty"] == 4 * big - 1
+    assert f["sold_value"] == (4 * big - 1) * 100
+    assert f["new_qty"] == 3 * big
+
+
+def test_a_survivor_whose_price_or_sku_changed_is_counted() -> None:
+    """B-13. FACTS.md: an auction's price never changes (community knowledge; none in
+    738,554 pairs). The survivor is taken at its new values; the change is counted."""
+    p = _state([(1, 1, 100, 5), (2, 1, 100, 5), (3, 1, 100, 5)])
+    c = _snap([(1, 1, 100, 5), (2, 1, 90, 5), (3, 2, 100, 5)])
+    tr = transition(p, c, _T0, _T0 + timedelta(hours=1), commodity=True)
+    assert (tr.diagnostics["price_changed"], tr.diagnostics["sku_changed"]) == (1, 1)
+    same = transition(p, _snap([(1, 1, 100, 5)]), _T0, _T0 + timedelta(hours=1), commodity=True)
+    assert (same.diagnostics["price_changed"], same.diagnostics["sku_changed"]) == (0, 0)

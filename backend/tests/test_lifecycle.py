@@ -164,6 +164,58 @@ def test_commodity_worked_example() -> None:
     assert (b["qty"], b["qty_first"]) == (12, 20)
 
 
+@pytest.mark.parametrize(
+    ("exp_lo", "exp_hi", "gone_at", "cls"),
+    [
+        (at(18), at(19), at(15), "sold_likely"),  # far from its end: not expirable
+        (at(15), at(16), at(15), "sold_likely"),  # gone at its earliest end: not expirable
+        (at(15), at(16), at(16), "ambiguous"),  # an hour past its earliest end: expirable
+        (at(14, 50), at(16), at(15), "ambiguous"),  # exactly EPS before the snapshot
+        (at(14, 51), at(16), at(15), "sold_likely"),  # one minute inside EPS
+    ],
+)
+def test_expirable_examples(
+    exp_lo: datetime, exp_hi: datetime, gone_at: datetime, cls: str
+) -> None:
+    """Spec 04 section 4: `expirable = exp_lo <= ts1 - EPS`. A plausibly priced listing
+    that is not expirable is `sold_likely`, an expirable one `ambiguous`."""
+    p = state([(1, 1, 100, 1, "LONG", exp_lo, exp_hi)])
+    tr = transition(p, snap([]), gone_at - timedelta(hours=1), gone_at, commodity=False)
+    classes = dict.fromkeys(("sold_likely", "cancelled", "ambiguous", "expired"), 0)
+    assert tr.diagnostics["classes"] == {**classes, cls: 1}
+
+
+@pytest.mark.parametrize(
+    ("first_tl", "end_lo", "end_hi"),
+    [("MEDIUM", 12, 13), ("LONG", 18, 19)],  # a 2-hour and an 8-hour auction
+)
+def test_sale_at_the_earliest_end_is_counted(first_tl: str, end_lo: int, end_hi: int) -> None:
+    """Spec 04 section 4, worked example "short auctions": absent at 10:00, first seen at
+    11:00. Gone at the first snapshot at which it could have run out, it was bought (it
+    was posted after 10:00, so it ends after that snapshot); gone one snapshot later, it
+    may have expired."""
+    listing = (1, 1, 100, 1, first_tl)
+    tr = transition(state([]), snap([listing]), at(10), at(11), commodity=False)
+    row = tr.state.row(0, named=True)
+    assert (row["exp_lo"], row["exp_hi"]) == (at(end_lo), at(end_hi))
+    st = tr.state
+    for h in range(12, end_lo):  # still listed: LONG, then MEDIUM in its last two hours
+        seen = (1, 1, 100, 1, "LONG" if h < end_lo - 1 else "MEDIUM")
+        st = transition(st, snap([seen]), at(h - 1), at(h), commodity=False).state
+        row = st.row(0, named=True)
+        assert (row["exp_lo"], row["exp_hi"]) == (at(end_lo), at(end_hi))
+    sold = transition(st, snap([]), at(end_lo - 1), at(end_lo), commodity=False)
+    assert sold.flows is not None
+    assert sold.diagnostics["classes"]["sold_likely"] == 1
+    assert sold.flows["sold_qty"].to_list() == [1]
+    short = snap([(1, 1, 100, 1, "SHORT")])
+    last = transition(st, short, at(end_lo - 1), at(end_lo), commodity=False)
+    late = transition(last.state, snap([]), at(end_lo), at(end_hi), commodity=False)
+    assert late.flows is not None
+    assert late.diagnostics["classes"]["ambiguous"] == 1
+    assert late.flows["sold_qty"].to_list() == [0]
+
+
 def test_non_commodity_worked_example() -> None:
     far = (at(20), at(21))
     p = state(

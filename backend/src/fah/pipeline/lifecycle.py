@@ -63,7 +63,7 @@ class LifecycleParams:
     # [lo, hi) remaining minutes per time_left code (SHORT, MEDIUM, LONG, VERY_LONG)
     bucket_min: tuple[tuple[int, int], ...] = ((0, 30), (30, 120), (120, 720), (720, 1440))
     durations_min: tuple[int, ...] = (120, 480, 1440)
-    eps_min: int = 10
+    eps_min: int = 10  # expirable only when exp_lo is at least this long before the snapshot
     price_guard_bp: int = 30_000
     item_tol_bp: int = 500
     commodity_tol_bp: int = 0
@@ -253,6 +253,10 @@ def transition(
         pl.col("qty").cast(pl.Int32),
         pl.col("time_left").cast(pl.UInt8),
     )
+    if snap["auction_id"].n_unique() != snap.height:
+        # FACTS.md: ids are unique within a snapshot. A repeated id would double its
+        # state rows at every transition; the normalizer refuses such a snapshot.
+        raise ValueError("an auction id appears more than once in the snapshot")
     diag: dict[str, Any] = {"n_auctions": snap.height}
     if state is None or prev_ts is None:
         rows = _new_rows(snap, t_us, None, params)
@@ -268,7 +272,9 @@ def transition(
         "auction_id",
         "sku_id",
         "unit_price",
-        pl.col("qty").alias("qty_p"),
+        pl.col("sku_id").alias("sku_p"),
+        pl.col("unit_price").alias("price_p"),
+        pl.col("qty").cast(pl.Int64).alias("qty_p"),  # Int64: the per-sku sums must not wrap
         _epoch("first_seen_ts").alias("first_seen_ts"),
         "censored",
         _epoch("exp_lo").alias("exp_lo"),
@@ -290,6 +296,8 @@ def transition(
             hi_us=pl.when("reset").then("b_hi").otherwise("n_hi"),
             filled=pl.max_horizontal(pl.col("qty_p") - pl.col("qty"), 0),
             increased=pl.col("qty") > pl.col("qty_p"),
+            price_changed=pl.col("unit_price").ne_missing(pl.col("price_p")),
+            sku_changed=pl.col("sku_id") != pl.col("sku_p"),
         )
     )
     new = snap.join(p.select("auction_id"), on="auction_id", how="anti")
@@ -310,6 +318,10 @@ def transition(
         n_censored_new=0 if with_flows else new.height,
         qty_increase=int(surv["increased"].sum()),
         bounds_reset=int(surv["reset"].sum()),
+        # FACTS.md: an auction keeps its item and price for life. A survivor that
+        # differs is taken at its new values and counted here.
+        price_changed=int(surv["price_changed"].sum()),
+        sku_changed=int(surv["sku_changed"].sum()),
         no_feasible_duration=int(new_rows["anomaly"].sum()) if with_flows else 0,
     )
     if with_flows and gap_min <= params.d1_gap_min:
@@ -338,7 +350,10 @@ def transition(
         .join(s_min, on="sku_id", how="left")
         .join(mkt, on="sku_id", how="left")
         .with_columns(
-            expirable=~(pl.col("exp_lo") > t_us + eps_us),
+            # It was posted after the snapshot `exp_lo` is counted from, so it ends
+            # after `exp_lo`: gone at a snapshot taken at `exp_lo` it cannot have run
+            # out. EPS absorbs the jitter of snapshot times on the side of "not expired".
+            expirable=pl.col("exp_lo") <= t_us - eps_us,
             plausible=(
                 pl.col("unit_price").is_not_null()
                 & pl.col("mkt_price").is_not_null()
@@ -365,16 +380,16 @@ def transition(
 
     gone_flows = gone.group_by("sku_id").agg(
         likely_qty=qty_if("sold_likely").sum(),
-        likely_value=(qty_if("sold_likely").cast(pl.Int64) * pl.col("unit_price")).sum(),
+        likely_value=(qty_if("sold_likely") * pl.col("unit_price")).sum(),
         ambiguous_qty=qty_if("ambiguous").sum(),
         cancelled_qty=qty_if("cancelled").sum(),
         expired_qty=qty_if("expired").sum(),
     )
     fill_flows = surv.group_by("sku_id").agg(
         sold_certain_qty=pl.col("filled").sum(),
-        certain_value=(pl.col("filled").cast(pl.Int64) * pl.col("unit_price")).sum(),
+        certain_value=(pl.col("filled") * pl.col("unit_price")).sum(),
     )
-    new_flows = new.group_by("sku_id").agg(new_qty=pl.col("qty").sum())
+    new_flows = new.group_by("sku_id").agg(new_qty=pl.col("qty").cast(pl.Int64).sum())
     skus = pl.concat([p.select("sku_id"), snap.select("sku_id")]).unique()
     flows = (
         skus.join(gone_flows, on="sku_id", how="left")

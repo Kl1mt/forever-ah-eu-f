@@ -25,6 +25,8 @@ _SUM_KEYS = (
     "n_censored_new",
     "qty_increase",
     "bounds_reset",
+    "price_changed",
+    "sku_changed",
     "no_feasible_duration",
     "d1_eligible",
     "d1_anomalies",
@@ -32,6 +34,7 @@ _SUM_KEYS = (
     "partial_fill_qty",
     "d2_violations",
 )
+_COUNTERS = ("qty_increase", "bounds_reset", "price_changed", "sku_changed", "n_new", "n_vanished")
 
 
 def _share(num: int, den: int) -> float | None:
@@ -107,7 +110,7 @@ def _stream_report(
             "share_qty": {c: _share(class_qty.get(c, 0), qty_classified) for c in CLASSES},
             "n_classified": n_classified,
         },
-        "counters": {k: sums[k] for k in ("qty_increase", "bounds_reset", "n_new", "n_vanished")},
+        "counters": {k: sums[k] for k in _COUNTERS},
     }
 
 

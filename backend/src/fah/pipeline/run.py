@@ -33,8 +33,9 @@ from fah.pipeline.normalize import KINDS, Kind, NormalizeStats, SchemaDriftError
 
 log = logging.getLogger(__name__)
 
-# 2: lifecycle flows (P04). Any change to spec 04's rules bumps this, then a replay.
-PIPELINE_VERSION = 2
+# 2: lifecycle flows (P04). 3: `expirable` is `exp_lo <= ts - EPS` (P15, finding B-1).
+# Any change to spec 04's rules bumps this, then a replay.
+PIPELINE_VERSION = 3
 
 _KEYS = ["item_id", "bonus_key"]
 ROW_COLUMNS: tuple[str, ...] = (*METRIC_COLUMNS, *FLOW_COLUMNS)

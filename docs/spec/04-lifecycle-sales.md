@@ -14,7 +14,7 @@ diagnostics of each transition in `snapshot.lifecycle` (JSONB); section 5 aggreg
 |---|---|---|
 | `BUCKET_MIN` | SHORT 0-30, MEDIUM 30-120, LONG 120-720, VERY_LONG 720-1440 | remaining minutes `[lo, hi)` per `time_left` value |
 | `DURATIONS_MIN` | 120, 480, 1440 | auction lengths offered |
-| `EPS_MIN` | 10 | clock tolerance |
+| `EPS_MIN` | 10 | tolerance for snapshot times in the `expirable` rule (section 4) |
 | `PRICE_GUARD` | 3.0 | a vanished listing priced above 3 x market price is never a sale |
 | `ITEM_TOL` | 0.05 | price tolerance for non-commodities in the cheapest-first rule |
 | `COMMODITY_TOL` | 0 | price tolerance for commodities in the same rule (added after check C1; D2 decides if it ever changes) |
@@ -78,12 +78,25 @@ survivors of the sku (NULL if none).
 
 1. **Partial fill.** A commodity survivor whose `qty` fell: the difference is
    `sold_certain` at its `unit_price`. A survivor whose `qty` rose is impossible by FACTS;
-   count it in the `qty_increase` diagnostic and treat it as unchanged.
+   count it in the `qty_increase` diagnostic and treat it as unchanged. A survivor whose
+   price or sku differs from the state's is impossible by FACTS too: it is taken at its
+   new values and counted in `price_changed` or `sku_changed`.
 2. **New.** Auctions in `C` and not in `P` add their `qty` to `new_qty`.
 3. **Vanished.** For an auction `L` in `P` and not in `C`:
-   - `expirable` = not (`L.exp_lo > ts1 + EPS`). Example: expiry bounds [18:00, 19:00],
-     gone at the 15:00 snapshot: not expirable. Bounds [15:00, 16:00], gone at 15:00:
-     expirable.
+   - `expirable` = `L.exp_lo <= ts1 - EPS`: the auction can have run out only if its
+     earliest possible end lies at least `EPS` before the snapshot at which it is gone.
+     `exp_lo` is counted from the last snapshot without the auction, and the auction was
+     posted after that snapshot, so it ends after `exp_lo`; gone at a snapshot taken at
+     `exp_lo` it was bought or cancelled. `EPS` absorbs the jitter of snapshot times, on
+     the side of "not expired". Examples: expiry bounds [18:00, 19:00], gone at the 15:00
+     snapshot: not expirable. Bounds [15:00, 16:00], gone at 15:00: not expirable; gone
+     at 16:00: expirable. Bounds [14:50, 16:00], gone at 15:00: expirable (exactly `EPS`);
+     bounds [14:51, 16:00]: not expirable.
+
+     Until 2026-12-18 the rule was not (`L.exp_lo > ts1 + EPS`), which made "bounds
+     [15:00, 16:00], gone at 15:00" expirable. A 2-hour auction then had no snapshot at
+     which a full sale could be counted, and every auction lost one (P15 review, finding
+     B-1; changed with the user's agreement, `PIPELINE_VERSION` 3).
    - `plausible_sale` requires all of:
      a. `L.unit_price` is not NULL (bid-only auctions are never counted as sales);
      b. `L.unit_price <= PRICE_GUARD * mkt_price` of the sku in `P`;
@@ -130,6 +143,17 @@ Result: `sold_certain_qty` 8, `sold_qty` 18, `sold_value` 8x105 + 10x100 = 1,840
 (The market price 101 follows from spec 03 on the book 100x10, 104x3, 105x20, 110x5,
 120x7, 500x1; that is a test too.)
 
+### Worked example (short auctions, snapshots on the hour)
+
+| Auction | Observations | Bounds | Gone at | Class |
+|---|---|---|---|---|
+| 2 h | absent 10:00; MEDIUM at 11:00 | [12:00, 13:00] | 12:00 | `sold_likely` (not expirable) |
+| 2 h | the same; SHORT at 12:00 | [12:00, 12:30] | 13:00 | `ambiguous` (expirable, sale plausible) |
+| 8 h | absent 10:00; LONG at 11:00 to 16:00; MEDIUM at 17:00 | [18:00, 19:00] | 18:00 | `sold_likely` |
+| 8 h | the same; SHORT at 18:00 | [18:00, 18:30] | 19:00 | `ambiguous` |
+
+Each is the only listing of its sku at a plausible price.
+
 ### Worked example (non-commodity)
 
 P: H at 1,000, I at 1,040, J at 1,500, K at 1,080; none expirable. C: only I.
@@ -147,7 +171,8 @@ P: H at 1,000, I at 1,040, J at 1,500, K at 1,080; none expirable. C: only I.
   (expect under 1%).
 - **D3** item ids present in both streams of a house (expect none).
 - **D4** snapshot gaps per stream; share of transitions with `gap > 75 min`.
-- Class shares per day and stream, and `qty_increase`, `bounds_reset`, `qty_gt1_auctions`.
+- Class shares per day and stream, and `qty_increase`, `bounds_reset`, `price_changed`,
+  `sku_changed`, `qty_gt1_auctions`.
 
 `fah diagnostics [--days 3] [--json]` prints the report; the daily maintenance job writes
 `D1`, `D2`, `D4` and `lifecycle` rows per stream for the last day and a `lifecycle_gate` row
@@ -187,7 +212,8 @@ looks each sku's first `sku_hour` row up once per sku instead of once per transi
 row (18 s to 5 s for 45,000 skus over 7 days). The market table reads the rates from
 `sku_latest` (spec 02 section 2), refreshed once per house per poll.
 
-Example: 7-day window, 160 transitions of 60 minutes with flows (8 snapshots missed):
+Example: 7-day window, 160 transitions of 60 minutes with flows (the window's other 8
+hours are transitions without flows):
 `covered_hours` = 160. The sku had rows in 90 of those hours, `sold_qty` summing to 400
 and `sold_value` to 41,000. `sold_per_day` = 400 / 160 x 24 = 60.0, `gold_per_day` =
 6,150.0, `avg_sale_price` = 102.5, stored 103.
@@ -196,11 +222,25 @@ and `sold_value` to 41,000. `sold_per_day` = 400 / 160 x 24 = 60.0, `gold_per_da
 
 `fah replay --house H --kind K --from TS --to TS` (or `--all` for every house and kind and
 the whole archive) reads the normalized archive in time order for the stream's processed
-snapshots, rebuilds the state from the first snapshot in range and rewrites the flow
-columns of `sku_hour` (and the price metrics when `--metrics` is given; otherwise the
-stored ones are kept), stamping `pipeline_version` and `snapshot.lifecycle`. A snapshot
-whose normalized file is gone is skipped and the next one starts fresh. When the range
-ends at the stream's newest snapshot the state file is rewritten. The live pipeline
+snapshots and rewrites the flow columns of `sku_hour` (and the price metrics when
+`--metrics` is given; otherwise the stored ones are kept), stamping `pipeline_version` and
+`snapshot.lifecycle`.
+
+A snapshot is rewritten only when the replay holds the state before it:
+
+- A range starting at `--from` is preceded by a warm-up: the snapshots of the 30 hours
+  before it are read to rebuild the state and are not rewritten. No auction lives longer
+  than 24 hours, so that state equals the one of an unbroken history, and a ranged replay
+  gives the same rows as a full one.
+- A snapshot the replay has no state for (the first one that still has a normalized file
+  once retention has deleted older ones, or the one after a missing file) only seeds the
+  state, all auctions censored, and keeps its stored rows and its `pipeline_version`.
+  The flows of the following day are then computed from censored auctions (more
+  `ambiguous`, fewer sales than live processing found).
+- The stream's very first snapshot has no flows by definition and is rewritten as such.
+
+A snapshot whose normalized file is gone is skipped. When the last snapshot rewritten is
+the stream's newest, the state file is rewritten. The live pipeline
 pauses for that stream while a replay runs (a PostgreSQL advisory lock per stream; the
 waiting snapshots stay in the archive and the next poll's recovery processes them).
 Afterwards `sku_day` is recomputed for the days touched. Any
@@ -210,8 +250,13 @@ change to this spec's rules bumps `PIPELINE_VERSION` and is followed by a replay
 
 - Auctions posted and bought inside one interval are never seen: sales are undercounted,
   most for fast-moving cheap commodities.
-- A seller who cancels the cheapest listing is counted as a sale.
+- A seller who cancels the cheapest listing is counted as a sale. So is a cancelled
+  listing that was the only one of its sku, whatever its price: the price guard (rule b)
+  compares it with a market price that is its own (P15 review, finding B-10).
 - `ambiguous` quantities are excluded from `sold_qty`; a real sale in an auction's last
-  hour is therefore missed.
+  hour (from `EPS` after its earliest possible end) is therefore missed.
+- An auction that runs out within `EPS` of its earliest possible end, at a plausible
+  price, is counted as sold. That needs a posting in the first seconds after a snapshot
+  (5 of about 2,985 simulated expiries).
 - Thin markets (a few listings) have noisy estimates; tiers (spec 06) account for this.
 - P10 compares inferred sales with the user's own recorded sales to measure the bias.

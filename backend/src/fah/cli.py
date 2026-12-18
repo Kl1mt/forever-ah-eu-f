@@ -359,7 +359,8 @@ def _cmd_replay(args: argparse.Namespace) -> int:
                 results.append(rr)
                 print(
                     f"{house}/{kind}: {rr.n_snapshots} snapshots ({rr.first_ts} to"
-                    f" {rr.last_ts}), {rr.n_rows:,} rows, {rr.n_missing} missing,"
+                    f" {rr.last_ts}), {rr.n_rows:,} rows, {rr.n_seeded} read for the state"
+                    f" only, {rr.n_missing} missing,"
                     f" state {'written' if rr.state_written else 'kept'}, {rr.seconds:.1f} s"
                 )
             jr.detail = {"streams": [r.as_detail() for r in results]}

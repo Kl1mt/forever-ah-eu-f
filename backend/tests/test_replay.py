@@ -10,6 +10,7 @@ import orjson
 import psycopg
 import pytest
 
+from fah.collector import archive
 from fah.db.migrate import migrate
 from fah.pipeline import replay, run
 from fah.pipeline import state as state_files
@@ -93,14 +94,70 @@ def test_replay_equals_live(db: psycopg.Connection, tmp_path: Path, metrics: boo
         assert after.ts == before.ts and after.frame.equals(before.frame)
 
 
-def test_replay_range_starts_fresh(db: psycopg.Connection, tmp_path: Path) -> None:
-    migrate(db)
-    root = tmp_path / "raw"
-    for step in range(3):
+def _live(db: psycopg.Connection, root: Path, steps: int) -> dict[str, list[Any]]:
+    for step in range(steps):
         ts = TS + timedelta(hours=step)
         body = orjson.dumps(COM) if step == 0 else _evolve(COM, step)
         run.ingest(db, root, house=111, kind="commodities", ts=ts, body=body, fetched_at=ts)
-    rr = replay.replay_stream(db, tmp_path, 111, "commodities", start=TS + timedelta(hours=1))
-    assert rr.n_snapshots == 2
-    flows = db.execute("SELECT ts, flows_done FROM snapshot ORDER BY ts").fetchall()
-    assert [f for _, f in flows] == [False, False, True]
+    return _dump(db)
+
+
+def _wreck(db: psycopg.Connection, since: datetime) -> None:
+    """Flows as an older pipeline version left them, from `since` on."""
+    db.execute(
+        "UPDATE sku_hour SET sold_qty = 0, sold_value = 0, sold_certain_qty = 0,"
+        " ambiguous_qty = 0, cancelled_qty = 0, expired_qty = 0 WHERE ts >= %s"
+        " AND sold_qty IS NOT NULL",
+        (since,),
+    )
+    db.execute("UPDATE snapshot SET pipeline_version = 1 WHERE ts >= %s", (since,))
+
+
+def test_replay_of_a_range_equals_live(db: psycopg.Connection, tmp_path: Path) -> None:
+    """Spec 04 section 7: a range is replayed from a state built from the snapshots
+    before it, so its first snapshot keeps its flows (B-8: it was rewritten as a first
+    snapshot, flows NULL and sold-out rows deleted, at every ranged replay)."""
+    migrate(db)
+    live = _live(db, tmp_path / "raw", 4)
+    start = TS + timedelta(hours=2)
+    _wreck(db, start)
+    rr = replay.replay_stream(db, tmp_path, 111, "commodities", start=start)
+    assert (rr.n_snapshots, rr.n_seeded, rr.n_missing, rr.state_written) == (2, 2, 0, True)
+    assert rr.first_ts == start
+    assert _dump(db) == live
+
+
+def test_replay_when_the_first_files_are_gone(db: psycopg.Connection, tmp_path: Path) -> None:
+    """B-8: after retention has deleted the oldest normalized files, the first snapshot
+    that still has one only seeds the state. Its stored rows came from a state the
+    replay cannot rebuild and stay as they are."""
+    migrate(db)
+    root = tmp_path / "raw"
+    live = _live(db, root, 4)
+    archive.snapshot_path(root, "norm", 111, "commodities", TS).unlink()
+    rr = replay.replay_stream(db, tmp_path, 111, "commodities")
+    assert (rr.n_snapshots, rr.n_seeded, rr.n_missing, rr.state_written) == (2, 1, 1, True)
+    after = _dump(db)
+    kept = TS + timedelta(hours=1)
+    assert [r for r in after["sku_hour"] if r[2] <= kept] == [
+        r for r in live["sku_hour"] if r[2] <= kept
+    ]
+    assert after["snapshot"][:2] == live["snapshot"][:2]
+    assert [r[6] for r in after["snapshot"]] == [False, True, True, True]  # flows_done
+    assert [r[5] for r in after["snapshot"]] == [run.PIPELINE_VERSION] * 4
+
+
+def test_replay_after_a_missing_file_in_the_middle(db: psycopg.Connection, tmp_path: Path) -> None:
+    """The snapshot after a missing file seeds the state and keeps its rows; the state
+    file is not replaced by one built from a single snapshot."""
+    migrate(db)
+    root = tmp_path / "raw"
+    live = _live(db, root, 4)
+    state_before = state_files.read_state(state_files.state_path(tmp_path, 111, "commodities"))
+    archive.snapshot_path(root, "norm", 111, "commodities", TS + timedelta(hours=2)).unlink()
+    rr = replay.replay_stream(db, tmp_path, 111, "commodities")
+    assert (rr.n_snapshots, rr.n_seeded, rr.n_missing, rr.state_written) == (2, 1, 1, False)
+    assert _dump(db) == live  # steps 0 and 1 recomputed alike, 2 missing, 3 kept
+    state_after = state_files.read_state(state_files.state_path(tmp_path, 111, "commodities"))
+    assert state_before is not None and state_after is not None
+    assert state_after.frame.equals(state_before.frame)
