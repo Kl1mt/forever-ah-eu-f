@@ -517,7 +517,7 @@ what the next session must know, open problems.
 
 - **2026-12-18, P15 session 2 (areas D, E, F and the carried-over points): 16 defects
   fixed, three decisions built; deploy before Monday 2026-12-21; session 3 is left.**
-  Branch `claude/quirky-mendel-sio6wv`. The model was checked (Fable, also the
+  Branch `claude/quirky-mendel-sio6wv`, PR 49. The model was checked (Fable, also the
   reviewing and fixing subagents). Report: `docs/plan/review-P15.md` ("Summary for the
   user (session 2)" at its top, then per area: files read, findings with their state,
   "Decisions for the user", "For session 3"). No dependency added, no migration.
