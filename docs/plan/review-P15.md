@@ -6,10 +6,90 @@ The review of everything built in P01 to P14 against the specs and `FACTS.md`
 | Session | Date | Areas | State |
 |---|---|---|---|
 | 1 | 2026-12-18 | A collection and metadata, B lifecycle and sales, C database | read; 5 defects fixed; open findings below |
+| 1, continued | 2026-12-18 | the fixes of A, B, C; B-9 and B-10 measured | B-1 coded; 32 more findings fixed, 3 in part; 2 answers needed (B-9, C-8) |
 | 2 | | D costs, E statistics, F strategies | not started |
 | 3 | | G ledger, H API, I frontend, J alerts, K tests, L operations | not started |
 
+## Summary for the user (session 1, continued the same day)
+
+**Two answers are needed from you.**
+
+1. **B-9: at the same price, the newest commodity listing sells first** (`FACTS.md` C4,
+   measured in the game). The sales rule ignores it: when an older listing vanishes
+   while a newer one at the same price still has all its units, the rule says "sold".
+   It cannot have been bought, so it was cancelled or ran out. I checked the game rule
+   on the 12-hour sample first: of 2,196 partly bought listings that had a neighbour at
+   the same price, **none** left a newer neighbour untouched (489 left an older one
+   untouched, as the rule says). With the correction, units counted as sold fall by
+   155,496 of 3,886,168 (4.0%; 0.7% of the gold value), and 616,579 units move from
+   "ambiguous" to "expired". Only commodities change; 833 listings go from sold to
+   cancelled. The code, three tests and the spec text are ready in
+   `docs/plan/p15-b9.patch` and pass together with every other test. **Yes or no?**
+   I recommend yes. Answer before the replay, so that one replay covers both rules.
+2. **C-8: how long to keep the job log, the diagnostics and the alert history.** They
+   are kept for ever today (about 350 MB a year, and two pages get slower with them).
+   Nothing in the tool reads more than 14 days back. **Proposal: 90 days**, always
+   keeping the two newest finished runs of every job and the newest diagnostic of
+   every kind. Yes, or another figure?
+
+**Done in this session, each with a test that failed before.**
+- **B-1 is in the code.** An auction "could have expired" only when its earliest
+  possible end lies at least 10 minutes before the snapshot at which it is gone. The
+  examples of the spec are tests now. A replay of the sample with the new code gives
+  exactly the figures measured in session 1 (units sold 2.51 → 3.89 million).
+  `PIPELINE_VERSION` is 3; the System page shows how many snapshots are at which version.
+- **A replay of any range is safe now (B-8).** It reads the 30 hours before its range
+  only to rebuild what was listed and leaves the stored rows of those hours alone. The
+  first hour of a replayed range is no longer blanked.
+- **X-1.** One user's logged purchase can no longer hide an opportunity from the other
+  users, and "I bought this" refuses a deal that is for another item or house.
+- **Collection and worker (9):** a failing or paused recovery no longer stops a
+  stream's fetch (the new snapshot is archived and processed later); a failing rollup
+  or maintenance no longer blocks the rest of the hour's work; a full disk no longer
+  ends the worker loop; a database URL is never printed; `FAH_HOUSES` is checked at
+  start; three smaller ones in the Blizzard client and the daily caps.
+- **Item metadata (12, one more in part):** a Blizzard item is never overwritten by
+  Wowhead's thinner record (**A-21**, which would have started about 2027-01-14); one
+  bad answer fails one item and not the whole job; icons that failed once are tried
+  again; Wowhead is left alone after a 403 or 429; the tooltip filter lets through only
+  Wowhead's own style names.
+- **Lifecycle (3 besides B-1 and B-8):** a snapshot with a repeated auction id is
+  refused; two counters and a 64-bit sum.
+- **Backup and restore (6, one more in part):** restoring an older backup no longer
+  loads newer market rows into it; restore works after the first retention drop
+  (**C-4**, which would have failed every restore from 2027-03-12) and always starts
+  the services again; a backup that fails half way is never "latest"; a damaged dump is
+  refused before the old database is dropped.
+- Also: the public dev-data export no longer carries Wowhead's tooltip HTML (it would
+  have at the next export), and about 40 spec lines now say what the code does.
+
+Tests: 573 → 661, `ruff` and `mypy` clean; frontend lint, types, tests and build pass.
+
+**Looked at, not fixed.**
+- **C-6** (retention drops hourly data when a day has *any* daily row, not a complete
+  one). The fix I proposed in session 1 was wrong: on a restored database it destroyed
+  daily rows in a reproduction. A corrected design is written down (about 35 lines);
+  it is not urgent, the first drop is on 2027-03-12.
+- **B-10** (a lone listing at a fantasy price that vanishes counts as a sale at that
+  price). Measured: 103 of 31,342 single-item auctions in the sample, but 2.6% of the
+  gold value of all sales, at a median price of 169 g against 1.9 g for the rest. 38 of
+  the 103 were followed in the same snapshot by a new listing of the same item at or
+  below the price, which is what a re-post looks like, and those carry 57% of the gold.
+  One axe "sold" four times in seven hours at 800 to 900 g as the only listing. Session
+  2 proposes the rule once the VPS figures are in (they are part of the check file).
+- **A-12** (a snapshot with a fraction of the usual rows is accepted) needs a threshold.
+  The sample's smallest hour-to-hour ratio is 0.947; the check file measures the VPS.
+- Eight smaller ones with a proposal each (table rows marked "proposal").
+
+**What you run on the VPS, after your answer to B-9** (the commands are in `STATUS.md`,
+hand-off note of this session): deploy, `fah replay --all` (about 5 minutes for the
+three days held), then `scripts/p15-checks.sql`, and paste its output into the next
+session. The archive is kept 30 days now, so the replay has time until about 2027-01-13.
+
 ## Summary for the user (session 1)
+
+(Kept as written. Since then: B-1 is coded, the archive is kept 30 days, and most of
+the "recorded" findings are fixed; the tables below have the state of each.)
 
 **One rule of the sales inference needs your answer (finding B-1).** Spec 04 section 4
 decides whether a vanished auction "could have expired". As written, an auction that
@@ -112,31 +192,34 @@ tooltip), their tests and fixtures.
 |---|---|---|---|---|---|
 | A-1 | data | `pipeline/normalize.py:117-120,176-188` | Auctions whose `buyout` key is missing or renamed: every row is dropped for lack of a price and the snapshot is processed as an empty market (202 skus get quantity 0, 300 units booked as ambiguous, `book_level` wiped). Spec 01 s4 refused only an empty list. | T | fixed: `SchemaDriftError` when no row survives and the previous snapshot had rows; spec 01 s4 |
 | A-2 | robustness | `pipeline/run.py:214` | `merge_rows` with an empty flows frame (a stream empty in two snapshots in a row) raised; with A-3 the stream then stopped. | T | fixed |
-| A-3 | robustness | `collector/poller.py:107-113`, `pipeline/run.py:558-606` | `recover()` runs before the fetch. If it raises (damaged normalized file, damaged `.zst`, a quantity sum over `INT`, a house not in the table), the GET never happens, every cycle: later snapshots of that stream are lost for good. | R | recorded. Fix: catch a failing recovery, still fetch and archive; after N attempts record the snapshot as drift |
-| A-4 | robustness | `poller.py:109-134`, `run.py:604-605` | A snapshot paused by a running replay is skipped for good if the replay ends during the next GET. | R | recorded. Fix: when recovery ended "paused", only archive the new body |
-| A-5 | robustness | `worker.py:170-171,193-197` | Rollup and maintenance are the only unguarded steps of the cycle. A failing maintenance is retried every 3 minutes (five `VACUUM`s each) and blocks backup and metadata; a failing rollup skips statistics, opportunities, alerts and backup. | R | recorded. Fix: guard both like the other steps; maintenance once per day slot |
-| A-6 | robustness | `worker.py:153,213` | `_beat()` is outside the `try`: an `OSError` (disk full) ends the worker loop before it polls or prunes. | R | recorded |
-| A-7 | security (low) | `db/__init__.py:13` | A malformed `DATABASE_URL` (password with `%` or a space) is printed in the error text. | R | recorded. Fix: print the reason without the URL |
-| A-8 | robustness | `blizzard/client.py:32,272-283` | `httpx.DecodingError` and JSON errors leave the client as other exception types; the metadata job catches only `BlizzardError` (see A-22). Only 500/502/503/504 of the 5xx are retried (spec 01 said "5xx"; spec corrected to the code). | R | recorded (the exception types); spec fixed |
-| A-9 | robustness | `poller.py:120-127` | No check for a `Last-Modified` in the future: one bad header stalls the stream until that time, and `collector_stale` shows a negative age. | read | to check (never observed) |
-| A-10 | robustness | `config.py:80-87` | `FAH_HOUSES` is not validated: `","` polls nothing, an unknown house fails at the first insert (and then A-3). | R | recorded |
-| A-11 | robustness | `client.py:171-177` | A failed token refresh inside the 10-minute margin fails the request although the cached token is still valid. | R | recorded |
-| A-12 | data (proposal) | `normalize.py` drift check | A valid response with a fraction of the rows (300 → 1 in the test: 8,143 units booked as ambiguous) is accepted. The spec has no rule for a collapse. | R | recorded as a proposal: a row-count floor against the previous snapshot is new behaviour and needs a threshold from measurements |
+| A-3 | robustness | `collector/poller.py:107-113`, `pipeline/run.py:558-606` | `recover()` runs before the fetch. If it raises (damaged normalized file, damaged `.zst`, a quantity sum over `INT`, a house not in the table), the GET never happens, every cycle: later snapshots of that stream are lost for good. | R | **fixed** (T) in its effect: a recovery that fails or is paused no longer stops the fetch; the new body is archived only and the stream's `poll` error says `recovery failed: ...` until the archived snapshot is repaired. Left as a proposal: fall back to the raw body when the normalized file cannot be read, and record an undecodable `.zst` as drift (about 15 lines in `run.recover`) |
+| A-4 | robustness | `poller.py:109-134`, `run.py:604-605` | A snapshot paused by a running replay is skipped for good if the replay ends during the next GET. | R | **fixed** (T): after a paused recovery the new body is archived only and processed in order later |
+| A-5 | robustness | `worker.py:170-171,193-197` | Rollup and maintenance are the only unguarded steps of the cycle. A failing maintenance is retried every 3 minutes (five `VACUUM`s each) and blocks backup and metadata; a failing rollup skips statistics, opportunities, alerts and backup. | R | **fixed** (T): both are guarded like the other steps; the daily steps are tried once per 05:00 slot. Note: `job_failed` needs two failed runs, so a failing maintenance alerts on the second day |
+| A-6 | robustness | `worker.py:153,213` | `_beat()` is outside the `try`: an `OSError` (disk full) ends the worker loop before it polls or prunes. | R | **fixed** (T) |
+| A-7 | security (low) | `db/__init__.py:13` | A malformed `DATABASE_URL` (password with `%` or a space) is printed in the error text. | R | **fixed** (T): `ConfigError` with the reason, without the URL |
+| A-8 | robustness | `blizzard/client.py:32,272-283` | `httpx.DecodingError` and JSON errors leave the client as other exception types; the metadata job catches only `BlizzardError` (see A-22). Only 500/502/503/504 of the 5xx are retried (spec 01 said "5xx"; spec corrected to the code). | R | **fixed** (T): both leave the client as `BlizzardError`; spec fixed |
+| A-9 | robustness | `poller.py:120-127` | No check for a `Last-Modified` in the future: one bad header stalls the stream until that time, and `collector_stale` shows a negative age. | read | not fixed, proposal: a guard needs `poll_all` to take a `now` (with the wall clock it breaks `test_drills.py::test_month_boundary_without_a_partition`); never observed |
+| A-10 | robustness | `config.py:80-87` | `FAH_HOUSES` is not validated: `","` polls nothing, an unknown house fails at the first insert (and then A-3). | R | **fixed** (T): checked at start; a house without a row in `house` stops the worker with the reason |
+| A-11 | robustness | `client.py:171-177` | A failed token refresh inside the 10-minute margin fails the request although the cached token is still valid. | R | **fixed** (T) |
+| A-12 | data (proposal) | `normalize.py` drift check | A valid response with a fraction of the rows (300 → 1 in the test: 8,143 units booked as ambiguous) is accepted. The spec has no rule for a collapse. | R | **decision** (a threshold). Dev dataset: the smallest hour-to-hour row ratio of a stream is 0.947. `scripts/p15-checks.sql` query 4 measures the VPS |
 | A-13 | numbers | `normalize.py` | A commodity `unit_price` of 0 passes as a real price (an auction `buyout` of 0 means "no buyout"). | read | to check in session 2 (never seen in fixtures) |
-| A-14 | data | `poller.py` `ingest()` | The body is archived only after a database step: with the database down for over an hour snapshots are lost although the disk is fine. | read | to check |
+| A-14 | data | `poller.py` `ingest()` | The body is archived only after a database step: with the database down for over an hour snapshots are lost although the disk is fine. | read | not fixed, proposal: an archive pass that needs no database (the body is written first, recorded when the database is back) |
 
-Also to check (read only): `Retry-After` is honoured up to 300 s three times per request
-and `time.sleep` does not see `SIGTERM`; the heartbeat check (`-mmin -10`) against the
-12-minute Monday recompute; recovery works through one stream's whole backlog before the
-next stream is fetched; recovered snapshots write no `pipeline` row in `job_run`; no
-total deadline on a response.
+Checked in the continuation: the worker's waits now end at once on `SIGTERM` (fixed;
+`Retry-After` itself stays as specified). Still open, each a proposal for session 3
+(area L): the heartbeat check `-mmin -10` in the compose file against the 12-minute
+Monday recompute (proposal: `-mmin -20`); recovery works through one stream's whole
+backlog before the next stream is fetched (a limit per cycle); recovered snapshots
+write no `pipeline` row in `job_run`; no total deadline on a response.
 
 **Spec.** Corrected: spec 01 s2 retries (four tries, waits 2, 5, 15 s, the five status
 codes, `Retry-After` up to 300 s); spec 01 s3 `RAW_RETENTION_DAYS` default 14 (said 60);
-spec 01 s4 (A-1). Still to correct: `collector_stale` is global in spec 01, the poller
-and `/api/health` and per stream in spec 10 and the alerts; "a 200 that is not JSON is
-not archived" is written only in `STATUS.md`; a retry after a failure reads the
-normalized file, not "the same body from the raw archive".
+spec 01 s4 (A-1). Corrected in the continuation: the poll steps (backlog first, a body
+that is not JSON is not archived, what happens while recovery cannot finish), the
+client's error types, `FAH_HOUSES`, the retry "from the normalized file when it exists,
+else the raw body" (spec 01 s3, spec 03 s5), the worker's guarded steps (spec 10).
+Still open (session 3, area J): `collector_stale` is global in spec 01, the poller,
+`/api/health` and `fah status`, and per stream in spec 10 and the alerts.
 
 **Test gaps (area K).** `Worker.run` itself is untested (`test_drills._cycle` imitates
 it); no test of a failing recovery or of "paused, then a newer snapshot"; the drift drill
@@ -158,30 +241,35 @@ All reproduced with mock transports (R) unless marked.
 
 | Id | Severity | Where | What happens | State |
 |---|---|---|---|---|
-| A-20 | numbers | `metadata/parse.py:114,121-131` | The first `whtt-sellprice` block anywhere in a Wowhead tooltip is taken. A recipe item with no sell price of its own would get the crafted item's (fixture 6271 with its own block removed gives 160). Not shown that Wowhead renders such a tooltip. | to check on the VPS: `SELECT item_id, name, vendor_sell FROM item WHERE source='wowhead' AND tooltip LIKE '%/forever/item=%' AND position('whtt-sellprice' in tooltip) > position('/forever/item=' in tooltip);` |
-| A-21 | data | `metadata/job.py:206-224` | A Blizzard 404 at the 30-day refresh sends an item that came from Blizzard to Wowhead, and `store_item` overwrites every column (class, level, skill; `vendor_list_price` NULL). | recorded; **fix before about 2027-01-14** (first refresh wave). Fix: an existing `source='blizzard'` row that gets a 404 is marked for retry, Wowhead is not asked |
-| A-22 | robustness | `job.py:207-211,250,453,456`; `parse.py:61-64,81,92,106,145`; `icons.py:28-29` | One bad response (quality as a string, an empty 200, level 70000, NUL in a tooltip, an unsafe icon name) raises out of the run; the item stays first in the queue, so the whole metadata job fails every run. | recorded. Fix: per-item `try`, mark for retry |
-| A-23 | robustness | `worker.py:85-89` | The daily caps are charged only when a run succeeds; failed runs can spend five times the cap. | recorded. Fix: `finally` |
-| A-24 | data | `icons.py:41-46`, `job.py:453-460` | A passing icon download failure is stored as `missing` for good (no retry rule). | recorded |
-| A-25 | robustness | `job.py:450-452` | A media document that fails every time blocks every icon behind it. | recorded |
-| A-26 | robustness | `job.py:123,201-202,258-263` | Failing items return to the head of the queue each hour and can use the whole Blizzard budget. | recorded |
-| A-27 | robustness | `metadata/wowhead.py:24,82-94` | `Retry-After` is ignored; a 429 costs three requests per budgeted call; no back-off after 403. | recorded |
-| A-28 | robustness | worker and `fah items backfill` | Two metadata runs at once have no lock; they share the icon `.tmp` name (a 0-byte icon is possible). | recorded |
-| A-29 | data | `job.py:277,344-347,351` | Bonus suffixes: `tooltip_at` is set on a failed re-fetch (never retried); the sample is always `min(item_id)`; a re-fetch with no suffix overwrites a good name with `none`. | recorded |
-| A-30 | security (low) | `metadata/tooltip.py:24,41-45` | The tooltip sanitiser keeps any `class` value, so a hostile tooltip could use the app's utility classes (`fixed inset-0 z-50`) to cover the page. No script can pass (200,000 fuzz inputs). | recorded. Fix: allow only `q\d?`, `whtt-*`, `money*`, `toycolor` |
-| A-31 | numbers | `metadata/vendor.py:57` | A vendor price of 0 in the YAML is accepted. | recorded |
-| A-32 | robustness | `vendor.py:104-121` | A 404 on a later search page ends the listing quietly; `resultCountCapped` is not read. | recorded |
-| A-33 | numbers | `parse.py:115,128-131` | A sell-price block that is only partly understood gives a silent partial sum, or the whole item becomes `unknown`. | recorded |
+| A-20 | numbers | `metadata/parse.py:114,121-131` | The first `whtt-sellprice` block anywhere in a Wowhead tooltip is taken. A recipe item with no sell price of its own would get the crafted item's (fixture 6271 with its own block removed gives 160). Not shown that Wowhead renders such a tooltip. | **fixed** (T) on the evidence of one fixture: only the item's own sell-price div counts; the embedded tooltip of the crafted item (it starts with that item's name as a link in a quality span, fixture 6271) is not read. The VPS query stays, as query 2 of `scripts/p15-checks.sql`: a row it returns was stored with the wrong price before the fix |
+| A-21 | data | `metadata/job.py:206-224` | A Blizzard 404 at the 30-day refresh sends an item that came from Blizzard to Wowhead, and `store_item` overwrites every column (class, level, skill; `vendor_list_price` NULL). | **fixed** (T): a `source='blizzard'` row is kept as it is and asked again after 7 days; Wowhead is not asked |
+| A-22 | robustness | `job.py:207-211,250,453,456`; `parse.py:61-64,81,92,106,145`; `icons.py:28-29` | One bad response (quality as a string, an empty 200, level 70000, NUL in a tooltip, an unsafe icon name) raises out of the run; the item stays first in the queue, so the whole metadata job fails every run. | **fixed** (T): a document that cannot be read or stored fails its own item (retry after an hour) and the run goes on |
+| A-23 | robustness | `worker.py:85-89` | The daily caps are charged only when a run succeeds; failed runs can spend five times the cap. | **fixed** (T) |
+| A-24 | data | `icons.py:41-46`, `job.py:453-460` | A passing icon download failure is stored as `missing` for good (no retry rule). | **fixed** (T): `missing` only when the host has no such icon; a failure that may pass leaves the status NULL for the next run. Icons stored `missing` before the fix stay so (queries in `STATUS.md`) |
+| A-25 | robustness | `job.py:450-452` | A media document that fails every time blocks every icon behind it. | **fixed** (T) |
+| A-26 | robustness | `job.py:123,201-202,258-263` | Failing items return to the head of the queue each hour and can use the whole Blizzard budget. | **fixed** (T): items not yet tried come before items that wait for a retry |
+| A-27 | robustness | `metadata/wowhead.py:24,82-94` | `Retry-After` is ignored; a 429 costs three requests per budgeted call; no back-off after 403. | **fixed** (T): no retry after 403, 429 or a `Retry-After`; the client pauses (10 minutes when no time is named, at most an hour) |
+| A-28 | robustness | worker and `fah items backfill` | Two metadata runs at once have no lock; they share the icon `.tmp` name (a 0-byte icon is possible). | in part: each download has a temporary file of its own (T). No lock between the worker and `fah items backfill` or `fah items tooltips` yet; proposal: the command waits for the worker's run (session 3, area L) |
+| A-29 | data | `job.py:277,344-347,351` | Bonus suffixes: `tooltip_at` is set on a failed re-fetch (never retried); the sample is always `min(item_id)`; a re-fetch with no suffix overwrites a good name with `none`. | **fixed** (T) |
+| A-30 | security (low) | `metadata/tooltip.py:24,41-45` | The tooltip sanitiser keeps any `class` value, so a hostile tooltip could use the app's utility classes (`fixed inset-0 z-50`) to cover the page. No script can pass (200,000 fuzz inputs). | **fixed** (T): only `q`, `q0` to `q9`, `whtt-*`, `money*`, `toycolor` |
+| A-31 | numbers | `metadata/vendor.py:57` | A vendor price of 0 in the YAML is accepted. | **fixed** (T) |
+| A-32 | robustness | `vendor.py:104-121` | A 404 on a later search page ends the listing quietly; `resultCountCapped` is not read. | **fixed** (T): a later page that is not a 200, or more than 20 pages, is a load error; `resultCountCapped` is a warning in the log until one is seen on the live API |
+| A-33 | numbers | `parse.py:115,128-131` | A sell-price block that is only partly understood gives a silent partial sum, or the whole item becomes `unknown`. | **fixed** (T): a block not understood in full gives no price and a warning |
 
-To check: `devdata.py:103` exports `bonus_suffix` including Wowhead tooltip HTML to the
-public `dev-data` branch.
+`devdata.py` exported `bonus_suffix` with `SELECT *`, so the next export would have
+carried Wowhead's tooltip HTML to the public `dev-data` branch (the published export
+predates the column): **fixed** (T), six named columns.
 
-**Spec (01, metadata part), to correct with the fixes:** "only the first sell-price div
-counts" is unsound (A-20); the spec says locale `en_US` then `en_GB`, the code asks
-`en_GB` first and has no third fallback; a Wowhead item can never store a sell price of
-0; `icon_status` has no retry rule; Wowhead is also asked after an unparseable Blizzard
-200; "never delayed" is overstated; the caps count calls, not requests; the bonus
-tooltip retry is unspecified.
+Seen and left: `Max Stack` is read from the whole tooltip (the embedded one included);
+an API vendor price of 0 is accepted. After the deploy the worker log is worth a look
+for `vendor search ... capped`, `sell price block not understood` and
+`wowhead: HTTP ..., paused`.
+
+**Spec (01, metadata part).** All eight points of session 1 are corrected with the
+fixes (the sell-price div, the locale order `en_GB` then `en_US` as the code has it
+since P02, NULL for "a vendor pays nothing" at a Wowhead item, the icon retry rule,
+Wowhead after an unreadable Blizzard 200 only for rows that did not come from Blizzard,
+what a "call" is and that a running call can delay the poll, the bonus tooltip retry).
 
 **Checked and right.** Integer copper throughout; `purchase_price` is never read as "a
 vendor sells this"; unit prices half up; vendor YAML errors; the sanitiser; icon path
@@ -196,31 +284,34 @@ tests. Measurements on the dev dataset (72 snapshots, 12 hours, six streams).
 
 | Id | Severity | Where | What happens | Conf. | State |
 |---|---|---|---|---|---|
-| B-1 | numbers, in stored history | spec 04 s4; `lifecycle.py` (`expirable`) | See below. | T (scratch) and measured | **agreed by the user 2026-12-18**; to code with a replay |
+| B-1 | numbers, in stored history | spec 04 s4; `lifecycle.py` (`expirable`) | See below. | T (scratch) and measured | **fixed** (T): `expirable = exp_lo <= ts1 - EPS`; spec 04 s4 with five examples and a worked example for short auctions, all tests; `PIPELINE_VERSION` 3. `fah replay --all` on the dev database gives exactly the measured figures |
 | B-2 | (gate) | `STATUS.md` P04 hand-off | The three-day D1/D2 gate (`fah diagnostics --days 3` on the VPS) was never run; `FACTS.md` entries the lifecycle uses are still marked from the 12-hour sample. On the sample itself they hold (738,554 surviving pairs: 0 item or bonus changes, 0 price changes, 0 quantity increases, 3,036 decreases, 0 `time_left` increases, 0 duplicate ids; no id ever reappears). | measured | **closed 2026-12-18: gate PASS** on 2.96 days of VPS data (D1 0 of 8,615,501; D2 13 of 70,699, 0.02%); `FACTS.md` bucket meaning now MEASURED. `bounds_reset` 0.06% to 0.29% of new auctions is to check |
 | B-3 | clarity | spec 04 s5, `max_gap` 180 min | The weekly maintenance gap is 179 minutes (01:03 to 04:02), so flows across it switch on or off by a minute of jitter. When on, three hours of flows land in one `sku_hour` row. Seen on the VPS: the gap of 2026-12-16 was 178.8 minutes, flows on. | read, VPS | to check in session 2: every hour-binned statistic must divide by `gap_minutes` |
 | B-4 | clarity | `lifecycle.py:408` | Lifetime hours of expired auctions use floor; snapshot jitter (59 min 58 s) splits them between D−1 and D−2. `_near_duration` already absorbs both. | read | no action |
 | B-5 | numbers (low) | `sales_rates`, "since first row" | The first row is `min(sku_hour.ts)`; after hourly retention (70 days) a sku absent for 63 days and then relisted looks new, so its covered hours shrink. | read | recorded (marginal; revisit with P16) |
-| B-6 | test gap | spec 04 s4 | No test pins the direction of the `EPS` rule or the two `expirable` examples: with the rule flipped, all 54 tests of lifecycle, replay, pipeline, sales rates, rollup, dev data and drills pass. "Every example is a unit test" is not met here. | T | recorded: the tests come with the answer to B-1 |
+| B-6 | test gap | spec 04 s4 | No test pins the direction of the `EPS` rule or the two `expirable` examples: with the rule flipped, all 54 tests of lifecycle, replay, pipeline, sales rates, rollup, dev data and drills pass. "Every example is a unit test" is not met here. | T | **fixed** for `expirable`: five example cases and two end-to-end cases (a 2-hour and an 8-hour auction sold at their earliest end) fail with the old rule. The other mutations listed under "Test gaps" stay for area K |
 | B-7 | data | `analytics/rollup.py` `rollup_recent` | The hourly rollup covered yesterday and today only. After an outage the poller's recovery processes archived snapshots of earlier days; their `sku_day` rows stayed partial or missing (reproduced: Monday 11 sold in `sku_day`, 61 in `sku_hour`), and the retention guard only asks that a row exists. | T | fixed: also every day that had a snapshot processed since the hourly job's own last successful run (not before its first; a `fah rollup` by hand does not count). Cost: after a replay the next hourly run rolls the replayed days up once more |
-| B-8 | data | spec 04 s7; `pipeline/replay.py` | A replay rewrites its first snapshot as a "first" one: flows NULL, `flows_done` false, its sold-out rows deleted. For `--all` on a complete archive that is the true first snapshot. For any `--from` range, and for `--all` once the archive has been pruned, it blanks one transition of live flows per stream, again at each later replay (reproduced: hour 00:03 sold 10 → NULL, a sold-out row deleted, `sku_day` sold 12 → 2). The spec says so ("the next one starts fresh"). | R | recorded. Fix: when the first replayable snapshot has a predecessor in `snapshot`, use it only to seed the state and leave its stored rows alone. Until then: replay only with `--all` and before the first prune (2026-12-30) |
-| B-9 | numbers (rule) | spec 04 s4 rule c; `FACTS.md` C4 (measured) | At equal price the most recently posted commodity listing sells first. A vanished listing at the same price as an untouched, more recently posted survivor cannot have sold, yet with tolerance 0 and `<=` it is `sold_likely` (two listings at 100, one vanishes, the newer keeps its 10 units: 10 sold). `first_seen_ts` is in the state. | R | **decision**, after a measurement of how many units it moves on the dev dataset |
-| B-10 | numbers (rule) | spec 04 s4 rule b | The market price that guards against overpriced "sales" is taken from the previous book, which contains the vanished listing itself. For a lone listing it is its own price, so the guard cannot fire: one listing at 999,999 g cancelled while `VERY_LONG` is booked as 1 sold for 9,999,990,000 copper. Spec s8 names only "a seller who cancels the cheapest listing". Random-suffix gear is often a lone listing. | R | recorded. Session 2 checks what the statistics and strategies do with such a sale before a rule is proposed (a reference price from history is the candidate) |
-| B-11 | data (if it ever happens) | `lifecycle.py:281-282`, `normalize.py:219` | A duplicated auction id in a snapshot (counted by the normalizer, rows kept) doubles its state rows at every transition: 8,193 rows and 8,192 units "sold" after 12 hours for a 1-unit fill. `FACTS.md`: ids are unique (measured; 0 in the sample). | R | recorded. Fix: refuse the snapshot as schema drift when `duplicate_ids > 0` (a measured fact is contradicted). VPS check in `STATUS.md` |
-| B-12 | robustness (unreal input) | `lifecycle.py:366-377` | Flow sums run on `Int32` and are cast afterwards: three vanished auctions of 10⁹ units wrap `sold_qty` negative. Needs over 2.1 billion units of one sku in one hour. | R | recorded. Fix: cast before `sum()` |
-| B-13 | clarity | `lifecycle.py:282` | A survivor whose sku or price changed is taken at the new value without a trace (`FACTS.md`: "price never changes" is community knowledge; 0 changes in 738,554 pairs). | R | recorded. Fix: counters `price_changed`, `sku_changed` like `qty_increase` |
+| B-8 | data | spec 04 s7; `pipeline/replay.py` | A replay rewrites its first snapshot as a "first" one: flows NULL, `flows_done` false, its sold-out rows deleted. For `--all` on a complete archive that is the true first snapshot. For any `--from` range, and for `--all` once the archive has been pruned, it blanks one transition of live flows per stream, again at each later replay (reproduced: hour 00:03 sold 10 → NULL, a sold-out row deleted, `sku_day` sold 12 → 2). The spec says so ("the next one starts fresh"). | R | **fixed** (T): a replay reads the 30 hours before its range only to seed the state and rewrites a snapshot only when it has a state before it, or is the stream's first ever; three tests (a range equals live, the first files gone, a file missing in the middle); spec 04 s7 |
+| B-9 | numbers (rule) | spec 04 s4 rule c; `FACTS.md` C4 (measured) | At equal price the most recently posted commodity listing sells first. A vanished listing at the same price as an untouched, more recently posted survivor cannot have sold, yet with tolerance 0 and `<=` it is `sold_likely` (two listings at 100, one vanishes, the newer keeps its 10 units: 10 sold). `first_seen_ts` is in the state. | R | **decision.** Measured, see "B-9 and B-10, measured". Code, tests and spec text ready as `docs/plan/p15-b9.patch` |
+| B-10 | numbers (rule) | spec 04 s4 rule b | The market price that guards against overpriced "sales" is taken from the previous book, which contains the vanished listing itself. For a lone listing it is its own price, so the guard cannot fire: one listing at 999,999 g cancelled while `VERY_LONG` is booked as 1 sold for 9,999,990,000 copper. Spec s8 names only "a seller who cancels the cheapest listing". Random-suffix gear is often a lone listing. | R | measured, see "B-9 and B-10, measured". The rule is session 2's, with the VPS figures of `scripts/p15-checks.sql` (queries 5 and 6) |
+| B-11 | data (if it ever happens) | `lifecycle.py:281-282`, `normalize.py:219` | A duplicated auction id in a snapshot (counted by the normalizer, rows kept) doubles its state rows at every transition: 8,193 rows and 8,192 units "sold" after 12 hours for a 1-unit fill. `FACTS.md`: ids are unique (measured; 0 in the sample). | R | **fixed** (T): the normalizer raises `schema_drift`; `transition` itself raises on a repeated id (a replay of an old file). VPS check: query 1 of `scripts/p15-checks.sql` |
+| B-12 | robustness (unreal input) | `lifecycle.py:366-377` | Flow sums run on `Int32` and are cast afterwards: three vanished auctions of 10⁹ units wrap `sold_qty` negative. Needs over 2.1 billion units of one sku in one hour. | R | **fixed** (T) |
+| B-13 | clarity | `lifecycle.py:282` | A survivor whose sku or price changed is taken at the new value without a trace (`FACTS.md`: "price never changes" is community knowledge; 0 changes in 738,554 pairs). | R | **fixed** (T): `price_changed`, `sku_changed` in the transition counters and the D2 report |
 
-To check: whether a ranged replay ever ran on the VPS (B-8; query in `STATUS.md`); a
-replay with `RAW_RETENTION_DAYS` above `HOURLY_RETENTION_DAYS` + 7 (`_rewrite` never
-creates a `sku_hour` piece); `diagnostics.report` pools D1 and D2 over the six streams,
-so a small anomalous stream is diluted.
+Checked in the continuation: `diagnostics.report` pools D1 and D2 over the six streams,
+but the daily `diagnostic` rows are per stream and carry their own `ok`, so a small
+anomalous stream is seen: no defect. Open: a replay with `RAW_RETENTION_DAYS` above
+`HOURLY_RETENTION_DAYS` + 7 (`_rewrite` never creates a `sku_hour` piece; today 30
+against 77, so it cannot happen). Whether a ranged replay ever ran on the VPS no longer
+matters after `fah replay --all` with the fixed code.
 
-**Spec.** To put to the user with B-1: spec 04 s6, "160 transitions of 60 minutes with
-flows (8 snapshots missed)": eight missed snapshots cannot give that (eight in a row
-leave 159 and a gap, eight single ones leave 168 covered hours); the numbers are those
-of "8 transitions without flows", which is what the test builds, so only the words in
-brackets are wrong. Spec 04 s8 says "a real sale in an auction's last hour is missed";
-as specified it is the last one to two hours and all of a 2-hour auction (B-1). Spec 03
+**Spec.** Spec 04 s6 said "160 transitions of 60 minutes with flows (8 snapshots
+missed)": eight missed snapshots cannot give that (eight in a row leave 159 and a gap,
+eight single ones leave 168 covered hours); the numbers are those of "8 transitions
+without flows", which is what the test builds. **Changed in the continuation: the words
+in brackets only** ("the window's other 8 hours are transitions without flows"); no
+value of the example changed. Spec 04 s8 now names the two remaining biases (a lone
+listing, B-10; an expiry inside the 10 minutes of `EPS`). Spec 03
 s6 `avg_qty` is a mean over rows: a sold-out hour counts as 0 only when the sku had
 flows that hour (session 2: who reads it).
 
@@ -305,6 +396,62 @@ every hour still in the normalized archive (about 0.6 s per snapshot measured in
 sales rate, time-to-sell and opportunity score built on sold units moves with it;
 P16's calibration has not run yet, so nothing calibrated is lost.
 
+## B-9 and B-10, measured (continuation)
+
+Dev dataset, 72 snapshots, six streams, with B-1 applied.
+
+**The game rule first (C4).** A commodity purchase takes the cheapest listings, and at
+equal price the most recently posted. On the data: 3,036 partial fills of commodity
+listings (207,766 units). 2,196 of them had at least one other listing of the same item
+at the same price that was still there afterwards. Fills that left a strictly *newer*
+same-price listing untouched: **0**. Fills that left a strictly *older* one untouched:
+489. Per house (fills with a newer one untouched / with an older one untouched):
+111: 0 / 144 of 800; 114: 0 / 146 of 777; 117: 0 / 199 of 619. `FACTS.md` C4 was
+measured in the game; the sample agrees without exception.
+
+**B-9, the rule.** A vanished commodity listing is a plausible sale only if no listing
+of the same item at the same price that was first seen *later* is still there with
+units. Otherwise it was not bought: `cancelled`, or `expired` when it could have run
+out. Auctions (single items) are not touched: a buyer picks any of them.
+
+| Units | B-1 only | B-1 and B-9 |
+|---|---|---|
+| sold (likely and certain) | 3,886,168 | 3,730,672 (−155,496, −4.0%) |
+| ambiguous | 1,200,501 | 583,922 |
+| cancelled | 1,424,956 | 1,580,452 |
+| expired | 2,588,124 | 3,204,703 |
+
+Value of the units no longer counted as sold: 137,139,860 copper (0.7% of the sold
+value). Listings that change class: 833 from sold to cancelled, 1,790 from ambiguous to
+expired; all commodities. The large move from ambiguous to expired is the useful part:
+those listings could have run out, and the rule now knows they were not bought.
+
+The patch also adds two counters to the daily D2 diagnostic (`same_price_fills`,
+`newest_first_violations`), so the game rule stays under watch on live data.
+
+**B-10, a lone listing.** The price guard compares a vanished listing with the market
+price of the book before, and for the only listing of an item that is its own price.
+
+| | Lone listing | All single-item auctions |
+|---|---|---|
+| listings counted as sold | 103 | 31,342 |
+| value | 276,885,748 copper (2.6%) | 10,546,310,676 copper |
+| median price | 169 g | 1.9 g |
+
+Of the 103: 38 were followed in the same snapshot by a new listing of the same item at
+or below the price (15,917 g of the 27,689 g: 57%), 16 by a new listing above it, 49 by
+none. One item ("Forest Defender's Axe", house 114) was "sold" four times in seven
+hours at 800 to 900 g while it was the only listing each time. Commodities: 19 lone
+listings, 1,592 units. Only 1 of 97 such items had other auctions in the sample priced
+above three times their median, so a reference price from history would catch almost
+nothing on 12 hours of data; the re-post test catches the larger part of the gold.
+
+Candidate rule for session 2 (not coded): a lone listing that vanishes and is followed
+in the same snapshot by a new listing of the same item at or below its price was
+cancelled and re-posted, not sold. Session 2 first reads what the statistics and the
+strategies do with one dear "sale" (areas E and F) and the VPS figures over three days
+(`scripts/p15-checks.sql`, queries 5 and 6).
+
 ## Area C: database (migrations, indexes, queries, partitions, retention)
 
 **Read.** Spec 02, spec 10 (backup, retention), all migrations 0001 to 0016,
@@ -317,31 +464,45 @@ on a database filled to a synthetic year.
 |---|---|---|---|---|---|
 | C-1 | robustness | `analytics/latest.py` `_REFRESH_SQL` | A sku in both streams of a house (different `ts`) broke the primary key of `sku_latest`: that stream's rows froze and `refresh_all` raised. | T | fixed: `qty > 0` and `ON CONFLICT DO NOTHING` |
 | C-2 | data | `rollup.py` `apply_hourly_retention` | After refusing a piece the loop went on and could drop a newer one. `_protected_days` guards only the days before the oldest remaining piece, so a later wide rollup would delete that week's `sku_day` rows. | T | fixed: stop at the first refused piece |
-| C-3 | data | `db/backup.py:495-498` | Restoring a dump that is not the newest loads day files newer than the dump: `sku_hour` and `sku_day` run past `snapshot`, and the restored sequence hands out snapshot ids those rows already carry (`sales_rates` joins on `snapshot_id`). | R | recorded. Fix: skip day files after the dump's `max(snapshot.ts)`, then roll up the last two days |
-| C-4 | robustness | `backup.py:123-128`, `deploy/restore.sh:50-52` | Hourly backup files are kept retention + 8 days; restore loads them all and compares counts. From the first retention drop (**2027-03-12**) every restore reports FAILED, and `restore.sh` (`set -e`) then leaves worker and api stopped. | R | recorded; fix before 2027-03-12. Fix: skip files older than the oldest restored piece; `restore.sh` always starts the services again |
-| C-5 | robustness | `backup.py:358` | The dump is renamed into place before the day files and the side file are written: a failure in between leaves a dump without side file as "latest". | R | recorded. Fix: rename last |
-| C-6 | data | `rollup.py` retention guard | The guard checks that a house-day has *any* `sku_day` row, not that the day is complete (spec 02 s7: "verified complete"; spec 03 s6: "has rows"). With B-7 fixed the known way to a partial day is closed. Since C-2, one house-day without a row holds back every later drop until `fah rollup` is run; whether anything alerts on the refusal is to check. | R | recorded. Fix: roll up the piece's realm days right before dropping it (which also clears a refusal by itself); make the two specs agree |
-| C-7 | robustness | retention guard query | Scans all of `sku_day` once per candidate piece (660 ms at 2.4 M rows, grows for ever). | R | recorded |
-| C-8 | robustness | `job_run`, `diagnostic`, `alert_event` | No retention (about 490,000 rows and an estimated 350 MB a year); on a synthetic year the `job_failed` window query takes 446 ms and the System page's `DISTINCT ON` 378 ms. Spec 02 s7 has no row for them. | R | recorded. Needs a retention figure (proposal: 90 days) |
-| C-9 | data | `backup.py` restore `--replace` | The target database is dropped before the dump is known to be readable (a truncated dump leaves an empty database). | R | recorded. Fix: `pg_restore --list` first |
-| C-10 | robustness (low) | `db/migrate.py:57-65` | `schema_migrations` is created before the lock (two first runs at once: one errors); a new file with a lower number than an applied one is applied. | R | recorded |
-| C-11 | robustness (low) | `ensure_sku_hour_partition` | Two creators at once: `DuplicateTable`; no `lock_timeout` on create or drop. | R | recorded |
+| C-3 | data | `db/backup.py:495-498` | Restoring a dump that is not the newest loads day files newer than the dump: `sku_hour` and `sku_day` run past `snapshot`, and the restored sequence hands out snapshot ids those rows already carry (`sales_rates` joins on `snapshot_id`). | R | **fixed** (T): nothing after the dump's last snapshot is loaded; later hours are deleted and the last two realm days rolled up again |
+| C-4 | robustness | `backup.py:123-128`, `deploy/restore.sh:50-52` | Hourly backup files are kept retention + 8 days; restore loads them all and compares counts. From the first retention drop (**2027-03-12**) every restore reports FAILED, and `restore.sh` (`set -e`) then leaves worker and api stopped. | R | **fixed** (T): hourly files of days before the dump's oldest piece are skipped; `restore.sh` starts the services again whatever the result and prints `restore FAILED` |
+| C-5 | robustness | `backup.py:358` | The dump is renamed into place before the day files and the side file are written: a failure in between leaves a dump without side file as "latest". | R | **fixed** (T): the dump gets its name last; a failed run removes its dump and side file |
+| C-6 | data | `rollup.py` retention guard | The guard checks that a house-day has *any* `sku_day` row, not that the day is complete (spec 02 s7: "verified complete"; spec 03 s6: "has rows"). With B-7 fixed the known way to a partial day is closed. Since C-2, one house-day without a row holds back every later drop until `fah rollup` is run; whether anything alerts on the refusal is to check. | R | **not fixed: the proposed fix was wrong.** Rolling a piece's days up right before the drop contradicts two existing tests and, on a restored database (daily rows present, hourly rows of old days absent by design), it deleted `sku_day` rows in a reproduction. Corrected proposal (about 35 lines): `rollup_range(..., keep=...)` that never deletes a day it has no hours for, called only for the days the guard finds missing; and a `diagnostic` row `hourly_retention` with `ok = not refused`, because a refusal alerts nobody today. Not urgent: the first drop is on 2027-03-12 |
+| C-7 | robustness | retention guard query | Scans all of `sku_day` once per candidate piece (660 ms at 2.4 M rows, grows for ever). | R | **fixed** (T): the pairs of the piece first, then one index probe each |
+| C-8 | robustness | `job_run`, `diagnostic`, `alert_event` | No retention (about 490,000 rows and an estimated 350 MB a year); on a synthetic year the `job_failed` window query takes 446 ms and the System page's `DISTINCT ON` 378 ms. Spec 02 s7 has no row for them. | R | **decision** (a figure). Readers: the longest automatic look back is 14 days (`job_run`) and 7 days (`diagnostic`). Proposal: 90 days, always keeping the two newest finished runs per job and the newest `diagnostic` per (name, house); a migration adds `alert_event (rule_id, fired_at DESC) WHERE rule_id IS NOT NULL` |
+| C-9 | data | `backup.py` restore `--replace` | The target database is dropped before the dump is known to be readable (a truncated dump leaves an empty database). | R | **fixed** (T): the whole dump is read first (`pg_restore --file=/dev/null`; `--list` reads only the table of contents and passes a dump cut short in its data) |
+| C-10 | robustness (low) | `db/migrate.py:57-65` | `schema_migrations` is created before the lock (two first runs at once: one errors); a new file with a lower number than an applied one is applied. | R | **fixed** (T): the lock comes first; a file numbered below an applied one is refused with the reason |
+| C-11 | robustness (low) | `ensure_sku_hour_partition` | Two creators at once: `DuplicateTable`; no `lock_timeout` on create or drop. | R | in part. Drop: **fixed** (T), it waits 10 s for its lock and otherwise leaves the piece for the next run. Create: needs a migration (the function gets `SET lock_timeout`, `CREATE TABLE IF NOT EXISTS` and a handler for `duplicate_table`); proposal for session 3 |
 
-To check: the `opportunity` table is missing from the size figures and the projection;
-backup run time (`count(*)` of `sku_hour`, a scan per exported day); `partition_bounds`
-parses display text (depends on `DateStyle`); retention by wall clock after a long
-outage; leftover `.tmp` files; a corrupt day file ends in a traceback; `sku_hour.qty` is
-`INT`, `book_level.qty` `BIGINT`; `SELECT count(*) FROM sku_hour` in `api/status.py:54-56`
-(110 M rows at full retention); `alert_event.rule_id` has no index.
+Checked in the continuation. **Fixed** (T): leftover `.tmp` files of a killed backup
+are removed by the next run; a damaged day file ends the restore with an error that
+names it. Open, each a proposal for session 3 (area L) unless marked:
+- `_SIZED_TABLES` lacks `opportunity` (and the other tables added since P07), so the
+  size figures and the projection miss them. VPS: `SELECT count(*),
+  pg_size_pretty(pg_total_relation_size('opportunity')) FROM opportunity;`
+- The retention cutoff is by wall clock: after a long outage it would drop pieces the
+  statistics still read. Proposal: `cutoff = min(now, newest snapshot ts) - retention`.
+- The hourly rollup's `DELETE FROM sku_day` has no house predicate (646 ms sequential
+  scan at 2.4 M rows).
+- `SELECT count(*) FROM sku_hour` in `status.py:54-56` is read by the `fah status`
+  command only, not by a page: left.
+- `fah restore` does not print `hourly_skipped`, `after_dump_files`, `after_dump_rows`;
+  `docs/operations.md` does not yet describe the new restore behaviour.
+- After restoring an older dump the day files of later days stay in the backup folder.
+- `test_backup.py` uses the fixed scratch database name `fah_restore_test` (two test
+  runs at once collide).
+- `partition_bounds` parses display text (`DateStyle`); `sku_hour.qty` is `INT`,
+  `book_level.qty` `BIGINT`: left, no failing input found.
 
-**Spec 02 and 10.** Corrected: the `sku_hour` comment said "monthly". Still to correct:
-s6 lists an `opportunity` index that does not exist; the `watchlist` key is
-`(user_id, sku_id, house_id)`; `item.skill_profession_id`, `skill_level` and the view
-`recipe_skill` (migration 0010) are not listed; the `ON DELETE CASCADE` of
-`alert_event.user_id` and `trade_advice.user_id` is not listed; "up to 77 days" is
-untrue until 2027-03-12 (the December monthly partition: up to 86); spec 10 s4 has two
-rules that contradict; spec 10 s5 "creates next month's partition" is stale;
-`gold_per_day REAL` is exact only to 16.7 M copper.
+**Spec 02 and 10.** Corrected in session 1: the `sku_hour` comment said "monthly".
+Corrected in the continuation: the indexes of `opportunity`, `alert_event`, `job_run`
+and `diagnostic` as the migrations have them; the `watchlist` key; migration 0010's
+columns and view; the two `ON DELETE CASCADE`; that `gold_per_day REAL` is exact only
+to 16.7 million copper a day; a storage row for `job_run`, `diagnostic` and
+`alert_event` ("kept for ever", C-8); spec 10 s4 (one rule for the backup, what restore
+loads and skips) and s5 (week pieces of the coming eight days). Still to check: "up to
+77 days" of hourly history is untrue until 2027-03-12 (the December monthly partition:
+up to 86).
 
 **Checked and right.** All money `BIGINT`, all times `timestamptz`; every `ON CONFLICT`
 target has its index; week-piece bounds (UTC Monday, month clip, year end, DST); 0016 on
@@ -359,7 +520,7 @@ From the SQL reading; sessions 2 and 3 take them up in their area. All reproduce
 
 | Id | Area | Severity | Where | What happens | Proposed fix |
 |---|---|---|---|---|---|
-| X-1 | F, G | numbers, across users | `api/opportunities.py:182-198`; `api/ledger.py:192-223,278-306` | `taken_by_others` joins trade → trade_advice → opportunity without `t.sku_id = o.sku_id AND t.house_id = o.buy_house`, and `create_trade` accepts any non-craft `opp_id`. One user's logged buy of any item with opportunity id X removes X from every other user's feed. | Add the two join conditions; refuse an `opp_id` whose sku or house differs. Check `update_trade`, craft logging and CSV import for the same |
+| X-1 | F, G | numbers, across users | `api/opportunities.py:182-198`; `api/ledger.py:192-223,278-306` | `taken_by_others` joins trade → trade_advice → opportunity without `t.sku_id = o.sku_id AND t.house_id = o.buy_house`, and `create_trade` accepts any non-craft `opp_id`. One user's logged buy of any item with opportunity id X removes X from every other user's feed. | **Fixed in the continuation (T):** the two join conditions; `POST /api/trades` answers 400 for a non-craft opportunity of another sku or, for a buy, another house (specs 07 s6b, 09). `update_trade`, craft logging and CSV import: to check in session 3 (area G) |
 | X-2 | E | robustness | `analytics/stats_job.py:140-150` | `seasonal_due` reads `max(as_of)` of `seasonal_summary`; a run that writes no rows is due again every hour (a house's first 10 days: the VPS now). `stats_due` may share the pattern. | Its own marker |
 | X-3 | G | robustness | `ledger/store.py:205-232` | `close_min_lookup` has no `house_id` predicate: a scan of all of `sku_day` (144 ms at 3.5 M rows against 0.8 ms with it). | `house_id = ANY(...)` |
 | X-4 | H | robustness | `api/market.py:473-505` | `sku_history` with a `from`/`to` without time zone: `TypeError`, HTTP 500. | Read as UTC, or 400 |

@@ -26,7 +26,7 @@ Phase P01 re-measures every API fact with `fah verify` and updates this file.
 | The three deposit rates belong to auction lengths 2 h, 8 h and 24 h, in that order. | MEASURED 2026-12-16 (in-game check C2, user): Dragonbreath Chili, vendor price 3s, Alliance house: 2 h 15c (5%), 8 h 60c (20%), 24 h 1s 80c (60%) |
 | Sale proceeds arrive by mail after about an hour. | COMMUNITY |
 | Stackable goods are "commodities": listed with a unit price, bought by quantity. The buy window defaults to the cheapest price; a buyer may pick a higher price, but the purchase still fills from the cheapest units up to that price (all 20c units go before any 21c unit). So commodities are bought cheapest first. Other items are listed one per auction. | MEASURED 2026-12-15 (in-game check C1, user); diagnostic D2 confirms on data |
-| Among commodity listings at the same unit price, the most recently posted sell first. | MEASURED 2026-12-15 (in-game check C4, user) |
+| Among commodity listings at the same unit price, the most recently posted sell first. | MEASURED 2026-12-15 (in-game check C4, user). Holds on the dev dataset (P15): of 2,196 partial fills with another listing of the sku at the same price left afterwards, 0 left a newer one whole, 489 an older one |
 | Roughly 4 in 10 auctions sell; Trade Goods sell best, Recipes worst. EU trade peaks around 22:00 UTC. | COMMUNITY |
 | EU weekly reset (raid lockouts) is Wednesday 05:00 CET (04:00 UTC in winter). Auction addons work: the user runs TSM. | MEASURED 2026-12-15 (in-game check C5, user) |
 

@@ -1,0 +1,293 @@
+From f79c8034ad45d12e8a6b4922831ade3d9b396f0a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 15:04:42 +0000
+Subject: [PATCH] P15: B-9 at equal price the newest commodity listing sells
+ first
+
+A commodity listing that vanishes while one first seen later still has units at
+its price was not bought (FACTS C4; 0 of 2,196 partial fills on the sample left a
+newer same-price listing whole). The daily D2 report counts fills that contradict
+it.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TCarrJ7g21gH7C4M6VqKg3
+---
+ backend/src/fah/analytics/diagnostics.py |  7 +++
+ backend/src/fah/pipeline/lifecycle.py    | 28 ++++++++++
+ backend/src/fah/pipeline/run.py          |  3 +-
+ backend/tests/test_lifecycle.py          | 68 ++++++++++++++++++++++++
+ backend/tests/test_pipeline_run.py       |  6 ++-
+ docs/spec/04-lifecycle-sales.md          | 27 +++++++++-
+ 6 files changed, 135 insertions(+), 4 deletions(-)
+
+diff --git a/backend/src/fah/analytics/diagnostics.py b/backend/src/fah/analytics/diagnostics.py
+index 534e510..b32a719 100644
+--- a/backend/src/fah/analytics/diagnostics.py
++++ b/backend/src/fah/analytics/diagnostics.py
+@@ -33,6 +33,8 @@ _SUM_KEYS = (
+     "partial_fills",
+     "partial_fill_qty",
+     "d2_violations",
++    "same_price_fills",
++    "newest_first_violations",
+ )
+ _COUNTERS = ("qty_increase", "bounds_reset", "price_changed", "sku_changed", "n_new", "n_vanished")
+ 
+@@ -96,6 +98,11 @@ def _stream_report(
+             "partial_fills": sums["partial_fills"],
+             "violations": sums["d2_violations"],
+             "violation_share": _share(sums["d2_violations"], sums["partial_fills"]),
++            "same_price_fills": sums["same_price_fills"],
++            "newest_first_violations": sums["newest_first_violations"],
++            "newest_first_violation_share": _share(
++                sums["newest_first_violations"], sums["same_price_fills"]
++            ),
+         },
+         "D4": {
+             "transitions": len(gaps),
+diff --git a/backend/src/fah/pipeline/lifecycle.py b/backend/src/fah/pipeline/lifecycle.py
+index 60d45c3..dbdf343 100644
+--- a/backend/src/fah/pipeline/lifecycle.py
++++ b/backend/src/fah/pipeline/lifecycle.py
+@@ -337,6 +337,14 @@ def transition(
+         .group_by("sku_id")
+         .agg(s_min=pl.col("unit_price").min())
+     )
++    # Rule c, second half (commodities): at equal price the most recently posted listing
++    # sells first (FACTS.md, in-game check C4), so a listing cannot have been bought
++    # while one first seen later still has units at its price.
++    s_newest = (
++        surv.filter(pl.col("unit_price").is_not_null())
++        .group_by("sku_id", "unit_price")
++        .agg(s_newest=pl.col("first_seen_ts").max())
++    )
+     mkt = market_prices(
+         p.filter(pl.col("unit_price").is_not_null()).select(
+             "sku_id", "unit_price", pl.col("qty_p").alias("qty")
+@@ -348,6 +356,7 @@ def transition(
+     gone = (
+         p.join(snap.select("auction_id"), on="auction_id", how="anti")
+         .join(s_min, on="sku_id", how="left")
++        .join(s_newest, on=["sku_id", "unit_price"], how="left")
+         .join(mkt, on="sku_id", how="left")
+         .with_columns(
+             # It was posted after the snapshot `exp_lo` is counted from, so it ends
+@@ -362,6 +371,11 @@ def transition(
+                     pl.col("s_min").is_null()
+                     | (pl.col("unit_price") * _BP <= pl.col("s_min") * (_BP + tol_bp))
+                 )
++                & (
++                    pl.lit(not commodity)
++                    | pl.col("s_newest").is_null()
++                    | (pl.col("s_newest") <= pl.col("first_seen_ts"))
++                )
+             ).fill_null(False),
+         )
+         .with_columns(
+@@ -419,6 +433,18 @@ def transition(
+     )
+     fills = surv.filter(pl.col("filled") > 0).join(untouched_min, on="sku_id", how="left")
+     d2_violations = int((fills["u_min"] < fills["unit_price"]).fill_null(False).sum())
++    # The same for C4: fills that had another survivor at their price, and those where a
++    # more recently posted one kept its full quantity.
++    same_price = surv.group_by("sku_id", "unit_price").agg(
++        n_same=pl.len(),
++        newest_untouched=pl.col("first_seen_ts").filter(pl.col("filled") == 0).max(),
++    )
++    same_fills = fills.join(same_price, on=["sku_id", "unit_price"], how="left").filter(
++        pl.col("n_same") > 1
++    )
++    newest_violations = (same_fills["newest_untouched"] > same_fills["first_seen_ts"]).fill_null(
++        False
++    )
+     expired_life = gone.filter((pl.col("cls") == "expired") & ~pl.col("censored")).select(
+         hours=(pl.lit(prev_us) - pl.col("first_seen_ts")) // (60 * _US_PER_MIN)
+     )
+@@ -431,6 +457,8 @@ def transition(
+         partial_fills=fills.height,
+         partial_fill_qty=int(fills["filled"].sum()),
+         d2_violations=d2_violations,
++        same_price_fills=same_fills.height if commodity else 0,
++        newest_first_violations=int(newest_violations.sum()) if commodity else 0,
+         expired_lifetime_hours=_hist(expired_life["hours"]),
+     )
+     return Transition(state_out, flows, diag)
+diff --git a/backend/src/fah/pipeline/run.py b/backend/src/fah/pipeline/run.py
+index c397b7b..dc0eebb 100644
+--- a/backend/src/fah/pipeline/run.py
++++ b/backend/src/fah/pipeline/run.py
+@@ -33,7 +33,8 @@ from fah.pipeline.normalize import KINDS, Kind, NormalizeStats, SchemaDriftError
+ 
+ log = logging.getLogger(__name__)
+ 
+-# 2: lifecycle flows (P04). 3: `expirable` is `exp_lo <= ts - EPS` (P15, finding B-1).
++# 2: lifecycle flows (P04). 3: `expirable` is `exp_lo <= ts - EPS`, and at equal price
++# the newest commodity listing sells first (P15, findings B-1 and B-9).
+ # Any change to spec 04's rules bumps this, then a replay.
+ PIPELINE_VERSION = 3
+ 
+diff --git a/backend/tests/test_lifecycle.py b/backend/tests/test_lifecycle.py
+index 72956e6..12cb2f5 100644
+--- a/backend/tests/test_lifecycle.py
++++ b/backend/tests/test_lifecycle.py
+@@ -4,6 +4,7 @@ examples as tests plus the edge cases of phase P04 task 3."""
+ from __future__ import annotations
+ 
+ from datetime import UTC, datetime, timedelta
++from typing import Any
+ 
+ import polars as pl
+ import pytest
+@@ -216,6 +217,73 @@ def test_sale_at_the_earliest_end_is_counted(first_tl: str, end_lo: int, end_hi:
+     assert late.flows["sold_qty"].to_list() == [0]
+ 
+ 
++def _equal_price(vanished_seen: int, survivor_seen: int, *, commodity: bool = True) -> Any:
++    """Two listings at 100: one first seen at `vanished_seen` is gone at 13:00, the other
++    (first seen at `survivor_seen`) keeps its 10 units."""
++    far = (at(20), at(21))
++    p = pl.concat(
++        [
++            state([(1, 1, 100, 10, "LONG", *far)], first_seen=at(vanished_seen)),
++            state([(2, 1, 100, 10, "LONG", *far)], first_seen=at(survivor_seen)),
++        ]
++    )
++    tr = transition(p, snap([(2, 1, 100, 10, "LONG")]), at(12), at(13), commodity=commodity)
++    assert tr.flows is not None
++    return tr.flows.row(0, named=True)
++
++
++def test_equal_price_worked_example() -> None:
++    """Spec 04 section 4, rule c for commodities: at equal price the most recently posted
++    listing sells first, so an older one that vanishes beside it was not bought."""
++    older = _equal_price(8, 10)  # the vanished listing was posted first
++    assert (older["sold_qty"], older["cancelled_qty"]) == (0, 10)
++    newer = _equal_price(10, 8)  # the vanished listing was the newer one
++    assert (newer["sold_qty"], newer["sold_value"], newer["cancelled_qty"]) == (10, 1000, 0)
++    unknown = _equal_price(8, 8)  # first seen together: the order is not known
++    assert unknown["sold_qty"] == 10
++    single_items = _equal_price(8, 10, commodity=False)  # buyers pick the auction
++    assert single_items["sold_qty"] == 10
++
++
++def test_equal_price_older_listing_that_could_expire_is_expired() -> None:
++    p = pl.concat(
++        [
++            state([(1, 1, 100, 10, "SHORT", at(12, 30), at(13, 5))], first_seen=at(8)),
++            state([(2, 1, 100, 10, "LONG", at(20), at(21))], first_seen=at(10)),
++        ]
++    )
++    tr = transition(p, snap([(2, 1, 100, 10, "LONG")]), at(12), at(13), commodity=True)
++    assert tr.diagnostics["classes"] == {
++        "sold_likely": 0, "cancelled": 0, "ambiguous": 0, "expired": 1
++    }  # fmt: skip
++
++
++def test_newest_first_diagnostic() -> None:
++    """Fills that had another survivor at their price, and those that contradict C4."""
++    far = (at(20), at(21))
++    p = pl.concat(
++        [
++            state([(1, 1, 100, 10, "LONG", *far), (4, 2, 100, 10, "LONG", *far)], at(8)),
++            state([(2, 1, 100, 10, "LONG", *far), (5, 2, 100, 10, "LONG", *far)], at(10)),
++            state([(3, 1, 105, 10, "LONG", *far)], at(11)),
++        ]
++    )
++    # sku 1: the newer listing is bought first; sku 2: the older one while the newer is whole
++    c = snap(
++        [
++            (1, 1, 100, 10, "LONG"),
++            (2, 1, 100, 4, "LONG"),
++            (3, 1, 105, 10, "LONG"),
++            (4, 2, 100, 7, "LONG"),
++            (5, 2, 100, 10, "LONG"),
++        ]
++    )
++    d = transition(p, c, at(12), at(13), commodity=True).diagnostics
++    assert (d["partial_fills"], d["same_price_fills"], d["newest_first_violations"]) == (2, 2, 1)
++    d = transition(p, c, at(12), at(13), commodity=False).diagnostics
++    assert (d["same_price_fills"], d["newest_first_violations"]) == (0, 0)
++
++
+ def test_non_commodity_worked_example() -> None:
+     far = (at(20), at(21))
+     p = state(
+diff --git a/backend/tests/test_pipeline_run.py b/backend/tests/test_pipeline_run.py
+index b1bb12d..ec27937 100644
+--- a/backend/tests/test_pipeline_run.py
++++ b/backend/tests/test_pipeline_run.py
+@@ -209,7 +209,11 @@ def test_flows_between_two_snapshots(mdb: psycopg.Connection, root: Path) -> Non
+         "first_time_left": {"LONG": 1}, "short_share": 0.0,
+         "expired_lifetime_hours": {}, "expired_near_duration_share": None,
+     }  # fmt: skip
+-    assert s["D2"] == {"partial_fills": 1, "violations": 0, "violation_share": 0.0}
++    assert s["D2"] == {
++        "partial_fills": 1, "violations": 0, "violation_share": 0.0,
++        "same_price_fills": 0, "newest_first_violations": 0,
++        "newest_first_violation_share": None,
++    }  # fmt: skip
+     assert s["D4"]["transitions"] == 1 and s["D4"]["over_75_min"] == 0
+     assert s["classes"]["qty"] == {"sold_likely": 15, "cancelled": 7, "ambiguous": 0, "expired": 0}
+     assert rep["gate"]["status"] == "pass" and not rep["gate"]["enough_data"]
+diff --git a/docs/spec/04-lifecycle-sales.md b/docs/spec/04-lifecycle-sales.md
+index a6476a3..885e58d 100644
+--- a/docs/spec/04-lifecycle-sales.md
++++ b/docs/spec/04-lifecycle-sales.md
+@@ -102,6 +102,8 @@ survivors of the sku (NULL if none).
+      b. `L.unit_price <= PRICE_GUARD * mkt_price` of the sku in `P`;
+      c. no cheaper survivor: `s_min` is NULL, or `L.unit_price <= s_min * (1 + tol)` with
+         `tol = 0` for commodities and `ITEM_TOL` for non-commodities. Compare in integers.
++        For commodities also: no survivor at `L.unit_price` that was first seen later
++        than `L` (equal `first_seen_ts` does not count: the order is unknown).
+    - Class:
+ 
+      | expirable | plausible_sale | class |
+@@ -113,7 +115,12 @@ survivors of the sku (NULL if none).
+ 
+ Rule c is the cheapest-first rule: buyers take the cheapest units of identical goods
+ first (forced for commodities, rational for single items), so a listing cannot have sold
+-while a cheaper identical one sat untouched for the whole interval.
++while a cheaper identical one sat untouched for the whole interval. Among commodity
++listings at one price the game sells the most recently posted first (FACTS, in-game
++check C4; on the 12-hour sample, of 2,196 partial fills with another listing at their
++price none left a newer one whole and 489 left an older one whole), so a listing cannot
++have sold while one posted after it still has units at its price. Added on 2026-12-18
++with the user's agreement (P15 review, finding B-9).
+ 
+ Flows per sku for this transition:
+ 
+@@ -143,6 +150,20 @@ Result: `sold_certain_qty` 8, `sold_qty` 18, `sold_value` 8x105 + 10x100 = 1,840
+ (The market price 101 follows from spec 03 on the book 100x10, 104x3, 105x20, 110x5,
+ 120x7, 500x1; that is a test too.)
+ 
++### Worked example (equal prices, commodity)
++
++Two listings at 100 with 10 units each, neither expirable; in C one of them is gone and
++the other still has its 10 units.
++
++| Gone | Survivor | Class of the vanished listing |
++|---|---|---|
++| first seen 08:00 | first seen 10:00 | `cancelled` 10 (the newer one would have sold first) |
++| first seen 10:00 | first seen 08:00 | `sold_likely` 10 |
++| first seen 08:00 | first seen 08:00 | `sold_likely` 10 (order unknown) |
++| the first row, non-commodity | | `sold_likely` (a buyer picks the auction) |
++
++With the first row's vanished listing expirable, it is `expired`.
++
+ ### Worked example (short auctions, snapshots on the hour)
+ 
+ | Auction | Observations | Bounds | Gone at | Class |
+@@ -168,7 +189,9 @@ P: H at 1,000, I at 1,040, J at 1,500, K at 1,080; none expirable. C: only I.
+   classified `expired`, and the share of it within the two hours below an offered
+   duration.
+ - **D2** share of partial fills where a strictly cheaper survivor kept its full quantity
+-  (expect under 1%).
++  (expect under 1%). Also, among the partial fills that had another survivor at their
++  price, the share where one first seen later kept its full quantity (expect none: it
++  checks the equal-price half of rule c; not part of the gate).
+ - **D3** item ids present in both streams of a house (expect none).
+ - **D4** snapshot gaps per stream; share of transitions with `gap > 75 min`.
+ - Class shares per day and stream, and `qty_increase`, `bounds_reset`, `price_changed`,
+-- 
+2.43.0
+
