@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import orjson
+import polars as pl
 import psycopg
 import pytest
 
@@ -14,7 +15,7 @@ from fah.collector import archive
 from fah.db.migrate import migrate
 from fah.pipeline import replay, run
 from fah.pipeline import state as state_files
-from fah.pipeline.normalize import Kind
+from fah.pipeline.normalize import Kind, SchemaDriftError
 from tests.conftest import FIXTURES
 
 pytestmark = pytest.mark.db
@@ -161,3 +162,35 @@ def test_replay_after_a_missing_file_in_the_middle(db: psycopg.Connection, tmp_p
     state_after = state_files.read_state(state_files.state_path(tmp_path, 111, "commodities"))
     assert state_before is not None and state_after is not None
     assert state_after.frame.equals(state_before.frame)
+
+
+def test_replay_of_a_file_with_a_repeated_id(db: psycopg.Connection, tmp_path: Path) -> None:
+    """B-11: normalized files written before P15 can hold one auction twice (5 of 462 on
+    the VPS). The replay reads it once, so the result is that of the clean file."""
+    migrate(db)
+    live = _live(db, tmp_path / "raw", 4)
+    path = archive.snapshot_path(
+        tmp_path / "raw", "norm", 111, "commodities", TS + timedelta(hours=1)
+    )
+    frame = archive.read_norm(path)
+    pl.concat([frame, frame.head(1)]).write_parquet(path)
+    _wreck(db, TS)
+    rr = replay.replay_stream(db, tmp_path, 111, "commodities")
+    assert (rr.n_snapshots, rr.n_missing, rr.state_written) == (4, 0, True)
+    assert _dump(db) == live
+
+
+def test_replay_names_a_file_whose_copies_of_an_id_differ(
+    db: psycopg.Connection, tmp_path: Path
+) -> None:
+    """Never seen on real data: the same id with two quantities. The replay stops and
+    names the stream and the file."""
+    migrate(db)
+    _live(db, tmp_path / "raw", 2)
+    path = archive.snapshot_path(
+        tmp_path / "raw", "norm", 111, "commodities", TS + timedelta(hours=1)
+    )
+    frame = archive.read_norm(path)
+    pl.concat([frame, frame.head(1).with_columns(qty=pl.col("qty") + 1)]).write_parquet(path)
+    with pytest.raises(SchemaDriftError, match=r"replay 111/commodities .*\.parquet"):
+        replay.replay_stream(db, tmp_path, 111, "commodities")

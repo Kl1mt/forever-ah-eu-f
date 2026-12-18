@@ -6,7 +6,7 @@
 -- Paste the whole output into the next P15 session.
 
 \pset footer off
-\echo '1. B-11: snapshots in which an auction id appeared twice (expected 0)'
+\echo '1. B-11: snapshots in which an auction id appeared twice (about 1 auctions snapshot in 46 so far; kept once since P15)'
 SELECT count(*) AS snapshots_with_duplicate_ids FROM diagnostic
 WHERE name = 'normalize_counters' AND (result->>'duplicate_ids')::int > 0;
 

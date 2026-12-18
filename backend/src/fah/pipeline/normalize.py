@@ -215,12 +215,27 @@ def normalize(
             f"all {len(rows)} rows were dropped for lack of a price but the previous"
             f" snapshot had {prev_n_rows} rows"
         )
+    frame, stats.duplicate_ids = resolve_repeated_ids(frame)
     stats.n_rows = frame.height
-    stats.duplicate_ids = frame.height - frame["auction_id"].n_unique()
-    if stats.duplicate_ids:
-        # FACTS.md: ids are unique within a snapshot (measured). The lifecycle keys its
-        # state by id; a repeated id would double that auction's rows every hour.
-        raise SchemaDriftError(
-            f"{stats.duplicate_ids} auction ids appear more than once in the snapshot"
-        )
     return frame, stats
+
+
+def resolve_repeated_ids(frame: pl.DataFrame) -> tuple[pl.DataFrame, int]:
+    """One row per auction id; returns the frame and the number of rows dropped.
+
+    FACTS.md (measured on the VPS, P15): an auctions response now and then holds one
+    auction twice, each time one with a bid; the copies are identical or differ in `bid`
+    only. One row is kept, with the higher bid (no number is computed from `bid`). The
+    lifecycle keys its state by id: a repeated id doubled that auction's rows. Copies
+    that differ in anything else were never seen and are refused as drift."""
+    if frame["auction_id"].n_unique() == frame.height:
+        return frame, 0
+    copies = frame.filter(pl.col("auction_id").is_duplicated())
+    distinct = copies.unique(subset=[c for c in frame.columns if c != "bid"])
+    conflicts = distinct.height - distinct["auction_id"].n_unique()
+    if conflicts:
+        raise SchemaDriftError(f"{conflicts} auction ids appear more than once with different rows")
+    kept = frame.with_columns(pl.col("bid").max().over("auction_id")).unique(
+        subset="auction_id", keep="first", maintain_order=True
+    )
+    return kept, frame.height - kept.height
