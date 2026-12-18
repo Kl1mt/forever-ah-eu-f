@@ -125,6 +125,11 @@ class Worker:
         log.info("signal %d received: finishing the current snapshot, then exiting", signum)
         self.stop.set()
 
+    def _sleep(self, seconds: float) -> None:
+        """The Blizzard client's waits (backoff, `Retry-After` up to 300 s, the rate
+        limit). Unlike `time.sleep` they end at once when the worker is told to stop."""
+        self.stop.wait(seconds)
+
     def _beat(self) -> None:
         """Write the heartbeat file. A failure (a full disk) is logged and the cycle
         goes on: the loop must still poll, and prune to free the disk. The container's
@@ -187,7 +192,7 @@ class Worker:
         root = s.data_dir / "raw"
         caps = HourlyCaps()
         with (
-            BlizzardClient.from_settings(s) as client,
+            BlizzardClient.from_settings(s, sleep=self._sleep) as client,
             WowheadClient() as wowhead,
             httpx.Client(timeout=20.0, follow_redirects=True) as http,
         ):

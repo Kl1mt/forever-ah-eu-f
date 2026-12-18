@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import signal
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,7 +16,7 @@ import pytest
 from fah import worker
 from fah.alerts import engine as alerts
 from fah.analytics import latest, rollup, stats_job
-from fah.blizzard.client import ApiResponse
+from fah.blizzard.client import ApiResponse, BlizzardClient
 from fah.collector import archive, maintenance, poller
 from fah.collector.maintenance import daily_due as real_daily_due
 from fah.config import ConfigError, Secret, Settings
@@ -363,3 +364,29 @@ def test_a10_worker_refuses_a_house_that_is_not_in_the_house_table(
     with pytest.raises(ConfigError, match=r"FAH_HOUSES.*999"):
         w.run(once=True)
     assert calls == []  # refused at start, before the first poll
+
+
+# ---------------------------------------------------------------- "also to check"
+
+
+@pytest.mark.db
+def test_client_waits_end_when_the_worker_is_told_to_stop(
+    cycle: tuple[worker.Worker, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The client slept with `time.sleep`, which a SIGTERM does not end: a stop during
+    a `Retry-After` wait (up to 300 s, three times per request) was not acted on."""
+    w, _calls = cycle
+    given: dict[str, Any] = {}
+    real = BlizzardClient.from_settings
+
+    def from_settings(settings: Settings, **kwargs: Any) -> BlizzardClient:
+        given.update(kwargs)
+        return real(settings, **kwargs)
+
+    monkeypatch.setattr(BlizzardClient, "from_settings", from_settings)
+    assert w.run(once=True) == 0
+    assert "sleep" in given  # not the default `time.sleep`
+    w.stop.set()
+    started = time.monotonic()
+    given["sleep"](300.0)
+    assert time.monotonic() - started < 5
