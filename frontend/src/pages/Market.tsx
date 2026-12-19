@@ -249,6 +249,8 @@ export function MarketPage() {
     const q = new URLSearchParams()
     for (const k of FILTER_KEYS) {
       const v = params.get(k)
+      // "." on the way to ".5" is no number yet: the API refuses it, so it is not asked with
+      if (k === 'min_sold' && v && !Number.isFinite(Number(v))) continue
       if (v) q.set(k, k === 'watch' ? 'true' : v)
     }
     if (house) q.set('house', String(house))
@@ -281,7 +283,7 @@ export function MarketPage() {
 
   return (
     <>
-      <PageHeader title="Market" eyebrow={house ? `${HOUSE_NAMES[house] ?? house} · ${formatInt(market.data?.total ?? 0)} items` : undefined}>
+      <PageHeader title="Market" eyebrow={house ? `${HOUSE_NAMES[house] ?? house}${market.data ? ` · ${formatInt(market.data.total)} items` : ''}` : undefined}>
         <SnapshotAge ts={market.data?.snapshot_ts} />
         <SavedViews
           page="market"

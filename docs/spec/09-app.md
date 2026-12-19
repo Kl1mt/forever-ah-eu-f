@@ -521,7 +521,11 @@ keeps a key that is typed while the value before it is on its way into the URL (
 took the URL's value back into the field, and the key was gone); a preset, Reset or a
 saved view still sets the field. The hover of the ∿ mark gives the swing as
 `exp(seas_amp) - 1`, the figure of the Cycle column and of the Item page ("22.1%"; it
-read "20.0% (log)").
+read "20.0% (log)"). "Min sold / day" is sent as `min_sold` only when it is a number: a
+lone "." on the way to ".5" is not asked with (the API answered 422 and the table gave
+way to the error). The line above the title names the number of items once the first
+answer is there (it read "0 items" while loading). A help address whose `#section`
+cannot be decoded opens the article at its top (decoding threw).
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

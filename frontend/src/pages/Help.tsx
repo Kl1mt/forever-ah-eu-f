@@ -80,6 +80,16 @@ export function HelpIndexPage() {
   )
 }
 
+/** The id a link's `#section` names. A hash that cannot be decoded (`#%E0%A4%A`) names
+ * none; decoding it threw, and the article did not open. */
+function sectionId(hash: string): string {
+  try {
+    return decodeURIComponent(hash.slice(1))
+  } catch {
+    return ''
+  }
+}
+
 /** `/help/:slug`: one article. `/help/how-recommendations-work` keeps its old address. */
 export function HelpArticlePage() {
   const { slug } = useParams()
@@ -95,7 +105,7 @@ export function HelpArticlePage() {
       window.scrollTo(0, 0)
       return
     }
-    const el = document.getElementById(decodeURIComponent(hash.slice(1)))
+    const el = document.getElementById(sectionId(hash))
     if (!el) return
     el.scrollIntoView()
     el.classList.add('help-target')

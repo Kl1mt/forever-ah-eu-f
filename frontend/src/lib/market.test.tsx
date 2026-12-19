@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChangePct } from '@/components/Change'
 import { iconUrl, PLACEHOLDER_ICON } from '@/components/ItemLink'
+import { HOUSE_NAMES } from '@/lib/api'
 import { formatDays, formatRate } from '@/lib/format'
 import { mockApi, SETTINGS, show } from '@/lib/testing'
 import { depthOption } from '@/pages/Item'
@@ -195,6 +196,36 @@ describe('the Market page', () => {
     vi.useRealTimers()
     await waitFor(() => expect(asked()).toContain('runec'))
     expect(box.value).toBe('runec')
+  })
+
+  it('asks with "Min sold / day" only once it is a number', async () => {
+    const { calls } = market()
+    const minSold = () => calls.filter((c) => c.url.startsWith('/api/market?')).map((c) => new URLSearchParams(c.url.split('?')[1]).get('min_sold'))
+    const box = (await screen.findByLabelText('Min sold / day')) as HTMLInputElement
+    await waitFor(() => expect(minSold()).toEqual([null]))
+    // ".5" starts with a lone point: the API refuses "." and the table gave way to an error message
+    fireEvent.change(box, { target: { value: '.' } })
+    expect(box.value).toBe('.')
+    fireEvent.change(box, { target: { value: '.5' } })
+    await waitFor(() => expect(minSold()).toContain('.5'))
+    expect(minSold().filter((v) => v != null)).toEqual(['.5'])
+  })
+
+  it('gives no number of items before the first answer is there', async () => {
+    let answer: (v: unknown) => void = () => {}
+    mockApi((url) => {
+      if (url === '/api/settings') return SETTINGS
+      if (url.startsWith('/api/market/classes')) return { items: [] }
+      if (url.startsWith('/api/market')) return new Promise((r) => (answer = r))
+      if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
+      return {}
+    })
+    show(<MarketPage />, { path: '/market' })
+    await screen.findByText('Loading…')
+    await waitFor(() => expect(document.body.textContent).toContain(HOUSE_NAMES[111]))
+    expect(document.body.textContent).not.toMatch(/\d items/)
+    answer({ items: [ROW], total: 1234, limit: 50, offset: 0, house_id: 111, snapshot_ts: '2026-12-19T10:02:00Z' })
+    await waitFor(() => expect(document.body.textContent).toContain('1,234 items'))
   })
 
   it('takes the name from the address when a preset or Reset changes it', async () => {

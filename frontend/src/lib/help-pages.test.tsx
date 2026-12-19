@@ -59,6 +59,23 @@ describe('opening "What\'s new"', () => {
   })
 })
 
+describe('a help article', () => {
+  it('opens when the address names a section that cannot be read', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    mockApi(() => ({}))
+    // "%E0%A4%A" is not a complete character: decoding it throws
+    const open = () =>
+      show(
+        <Routes>
+          <Route path="/help/:slug" element={<HelpArticlePage />} />
+        </Routes>,
+        { path: '/help/faq#%E0%A4%A' },
+      )
+    expect(open).not.toThrow()
+    expect(await screen.findByRole('link', { name: 'All help' })).toBeTruthy()
+  })
+})
+
 describe('the problem report', () => {
   async function sendFrom(from: string) {
     mockApi(() => ({}))
