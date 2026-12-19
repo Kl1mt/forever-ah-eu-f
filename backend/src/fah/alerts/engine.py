@@ -575,8 +575,13 @@ def deliver_pending(
     conn: psycopg.Connection, channel: ch.Channel, settings: Settings, limit: int = 50
 ) -> int:
     """Send waiting events, oldest first. Rows stay locked while they are sent, so the
-    worker and the api never send one twice. Returns the number delivered."""
+    worker and the api never send one twice. Returns the number delivered.
+
+    The events of each accepted message are marked as sent; the run stops at the first
+    message that fails (P15, G2-3). Its events count a try and are retried by the next
+    run; the events after it were not tried."""
     houses = house_names(conn)
+    sent = 0
     with conn.transaction():
         rows = conn.execute(
             "SELECT e.event_id, e.kind, e.payload, u.username FROM alert_event e"
@@ -586,21 +591,22 @@ def deliver_pending(
             (MAX_ATTEMPTS, limit),
         ).fetchall()
         events = [ch.Event(int(i), k, p or {}, u) for i, k, p, u in rows]
-        if not events:
-            return 0
-        groups = [events] if len(events) > ch.BATCH_OVER else [[e] for e in events]
-        ok_ids: list[int] = []
-        bad_ids: list[int] = []
-        for g in groups:
-            msgs = ch.messages(g, settings.app_url, houses)
-            ok = all([channel.send(m) for m in msgs])
-            (ok_ids if ok else bad_ids).extend(e.event_id for e in g)
-        conn.execute(
-            "UPDATE alert_event SET delivered = true, sent_at = now(), attempts = attempts + 1"
-            " WHERE event_id = ANY(%s)",
-            (ok_ids,),
-        )
-        conn.execute(
-            "UPDATE alert_event SET attempts = attempts + 1 WHERE event_id = ANY(%s)", (bad_ids,)
-        )
-    return len(ok_ids)
+        msgs = ch.plan(events, settings.app_url, houses)
+        for n, m in enumerate(msgs):
+            if channel.send(m.text):
+                conn.execute(
+                    "UPDATE alert_event SET delivered = true, sent_at = now(),"
+                    " attempts = attempts + 1 WHERE event_id = ANY(%s)",
+                    (list(m.event_ids),),
+                )
+                sent += len(m.event_ids)
+                continue
+            # the events this message carries: those that end in it, or else the long
+            # event it is a part of
+            tried = next(x.event_ids for x in msgs[n:] if x.event_ids)
+            conn.execute(
+                "UPDATE alert_event SET attempts = attempts + 1 WHERE event_id = ANY(%s)",
+                (list(tried),),
+            )
+            break
+    return sent

@@ -668,7 +668,12 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
   Links use `APP_URL` (`/item/<sku>?house=<house>`). Sending retries 429 (its
   `retry_after`), 5xx and transport errors three times; any other 4xx is not retried.
   A failed event is retried by the next run, at most five times. More than five waiting
-  events go as one message, split only at Discord's 2,000 characters.
+  events go as one message, split only at Discord's 2,000 characters: between two
+  events, and inside one event (a digest, a briefing) only when it is too long by
+  itself, and then between two of its rows; only a single row over the limit is
+  shortened (`channels.plan`). The events of each accepted message are marked as sent
+  at once; a run stops at the first message that fails, counts a try for the events of
+  that message and leaves the later ones untried for the next run.
 - Briefing: sent by the api timer within two hours after each time, once per time
   (unique index), to enabled users seen in the last seven days. A digest is a `digest`
   event per new processed snapshot of a stream of the home house (its subject is the

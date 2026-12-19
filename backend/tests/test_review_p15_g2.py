@@ -10,6 +10,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from fah.alerts import channels as ch
 from fah.alerts import engine
 from fah.alerts import rules as r
 from fah.config import Settings
@@ -125,3 +126,132 @@ def test_the_digest_follows_the_second_stream_of_an_hour(
     ).fetchall()
     listed = [[x["name"] for x in items] for (items,) in digests]
     assert listed == [["Thing A"], ["Thing B"]], listed
+
+
+# ------------------------------------------------------------------ G2-3
+
+
+class _SecondMessageFails:
+    """Discord takes the first message of a run and refuses the second (an outage or a
+    rate limit that begins between two messages)."""
+
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+        self.calls = 0
+
+    def send(self, text: str) -> bool:
+        self.calls += 1
+        if self.calls == 2:
+            return False
+        self.sent.append(text)
+        return True
+
+
+@pytest.mark.db
+def test_a_batch_cut_in_two_messages_is_not_sent_twice(two: Two) -> None:  # noqa: F811
+    """Spec 09: "A failed event is retried by the next run". An event that Discord
+    accepted must not be posted again because another message of the batch failed."""
+    _, _, db = two
+    for i in range(12):  # 12 waiting events of about 230 characters: two messages
+        engine.add_event(db, 1, "opportunity", r.opp_payload(_opp(f"K{i:02d}")), discord=True)
+    s = Settings(app_url="https://fah.example.ts.net")
+    flaky = _SecondMessageFails()
+    assert engine.deliver_pending(db, flaky, s) > 0  # message 1 arrives, message 2 does not
+    tries = db.execute("SELECT delivered, attempts, count(*) FROM alert_event GROUP BY 1, 2")
+    counts = {(d, a): n for d, a, n in tries}
+    # every event was tried once: those of message 1 are sent, the others wait
+    assert set(counts) == {(True, 1), (False, 1)} and sum(counts.values()) == 12, counts
+    engine.deliver_pending(db, flaky, s)  # the next run (five minutes later)
+    text = "\n".join(flaky.sent)
+    posted = {f"K{i:02d}": text.count(f"Thing K{i:02d}") for i in range(12)}
+    assert all(n == 1 for n in posted.values()), posted
+    assert db.execute("SELECT count(*) FROM alert_event WHERE delivered").fetchone() == (12,)
+
+
+@pytest.mark.db
+def test_delivery_stops_at_the_first_message_that_fails(two: Two) -> None:  # noqa: F811
+    """A message after a failed one is not tried in the same run (Discord is down: every
+    further message would wait through its retries too), and no try is counted for it."""
+    _, _, db = two
+    ids = [engine.add_event(db, 1, "test", {"text": f"t{i}"}, discord=True) for i in range(3)]
+    flaky = _SecondMessageFails()
+    assert engine.deliver_pending(db, flaky, Settings()) == 1
+    assert flaky.calls == 2 and flaky.sent == ["[admin] t0"]
+    rows = db.execute("SELECT event_id, delivered, attempts FROM alert_event ORDER BY 1").fetchall()
+    assert rows == [(ids[0], True, 1), (ids[1], False, 1), (ids[2], False, 0)]
+
+
+# ------------------------------------------------------------------ G2-4
+
+NAMES = [
+    "Hyper Deluxe Sniper Rifle Mk XVII",
+    "Teebu's Blazing Longsword",
+    "Spiritcaller Leggings of the Eagle",
+    "Gleaming Claymore of the Bear",
+    "Greater Mystic Essence",
+    "Essence of Undeath",
+    "Large Brilliant Shard",
+    "Thick Spider's Silk",
+    "Elixir of the Mongoose",
+    "Flask of Supreme Power",
+]
+
+
+def _digest_of_ten() -> dict[str, Any]:
+    items = [
+        r.opp_payload(
+            r.Opp(
+                f"route:111:117:{i}:",
+                "route",
+                3000 + i,
+                n,
+                111,
+                117,
+                20000 + i,
+                20,
+                1_234_567,
+                2_345_678,
+                12_345_678,
+                0.85,
+            )
+        )
+        for i, n in enumerate(NAMES)
+    ]
+    return {"items": items, "keys": [], "n": 14}
+
+
+@pytest.mark.db
+def test_a_digest_of_ten_opportunities_is_sent_whole(two: Two) -> None:  # noqa: F811
+    """Spec 09: a digest lists "at most ten opportunities"; more than 2,000 characters
+    are "split", not cut."""
+    _, _, db = two
+    eid = engine.add_event(db, 1, "digest", _digest_of_ten(), subject="s", discord=True)
+    fake = ch.FakeChannel()
+    assert engine.deliver_pending(db, fake, Settings(app_url="https://fah.example.ts.net")) == 1
+    text = "\n".join(fake.sent)
+    missing = [n for n in NAMES if ch.escape(n) not in text]
+    assert not missing and "and 4 more" in text, (missing, [len(m) for m in fake.sent])
+    # split between two rows: every message starts a row and none is cut
+    assert len(fake.sent) == 2 and all(len(m) <= ch.MAX_CHARS for m in fake.sent)
+    assert fake.sent[1].startswith("- New route: ") and "…" not in text
+    row = db.execute("SELECT delivered, attempts FROM alert_event WHERE event_id = %s", (eid,))
+    assert row.fetchone() == (True, 1)
+
+
+def test_long_text_is_split_between_events_and_rows() -> None:
+    """An event that fits into one message is never torn apart; the event ids of a
+    message are the events that end in it."""
+    digest = ch.Event(1, "digest", _digest_of_ten(), "bob")
+    short = [ch.Event(i, "test", {"text": "x" * 600}, "bob") for i in range(2, 8)]
+    url = "https://fah.example.ts.net"
+    # one event over 2,000 characters: two messages, the event ends in the second
+    assert [m.event_ids for m in ch.plan([digest], url, {})] == [(), (1,)]
+    # six events of about 610 characters under the head "**6 alerts**": three a message
+    batch = ch.plan(short, "", {})
+    assert [m.event_ids for m in batch] == [(2, 3, 4), (5, 6, 7)]
+    assert batch[0].text.startswith("**6 alerts**\n- [bob] xxx")
+    assert all(len(m.text) <= ch.MAX_CHARS for m in batch)
+    # a short event after a long one starts its own message; nothing is lost
+    both = ch.plan([digest, short[0]], url, {})
+    assert [m.event_ids for m in both] == [(), (1,), (2,)]
+    assert ch.messages([digest, short[0]], url, {}) == [m.text for m in both]

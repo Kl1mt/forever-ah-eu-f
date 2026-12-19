@@ -158,28 +158,58 @@ def line(ev: Event, app_url: str, houses: Mapping[int, str]) -> str:
     return who + str(p.get("text", k))  # briefing, digest, test
 
 
-def _chunks(lines: Sequence[str], head: str) -> list[str]:
-    out: list[str] = []
-    cur = head
-    for ln in lines:
-        ln = ln if len(ln) <= MAX_CHARS - 50 else ln[: MAX_CHARS - 51] + "…"
-        if len(cur) + 1 + len(ln) > MAX_CHARS:
-            out.append(cur)
-            cur = ln
-        else:
-            cur = f"{cur}\n{ln}" if cur else ln
-    if cur:
-        out.append(cur)
+@dataclass(frozen=True, slots=True)
+class Message:
+    """One Discord message and the events whose text ends in it."""
+
+    text: str
+    event_ids: tuple[int, ...]
+
+
+def _fits(rows: Sequence[str]) -> bool:
+    return sum(len(x) for x in rows) + len(rows) - 1 <= MAX_CHARS
+
+
+def plan(events: Sequence[Event], app_url: str, houses: Mapping[int, str]) -> list[Message]:
+    """Up to five events: one message each. More: one message listing them all.
+
+    Text over Discord's 2,000 characters is split, never cut: between two events, and
+    inside an event (a digest, a briefing) only when it is too long by itself, and then
+    between two of its rows. Only a single row over the limit is shortened."""
+    batch = len(events) > BATCH_OVER
+    out: list[Message] = []
+    cur: list[str] = []
+    done: list[int] = []
+
+    def flush() -> None:
+        nonlocal cur, done
+        if cur:
+            out.append(Message("\n".join(cur), tuple(done)))
+        cur, done = [], []
+
+    for n, e in enumerate(events):
+        rows = line(e, app_url, houses).split("\n")
+        rows = [x if len(x) <= MAX_CHARS - 50 else x[: MAX_CHARS - 51] + "…" for x in rows]
+        if batch:
+            rows[0] = "- " + rows[0]
+            if n == 0:
+                rows.insert(0, f"**{len(events)} alerts**")
+        if not _fits(cur + rows) and _fits(rows):
+            flush()  # the event goes whole into the next message
+        for row in rows:
+            if not _fits([*cur, row]):
+                flush()
+            cur.append(row)
+        done.append(e.event_id)
+        if not batch:
+            flush()
+    flush()
     return out
 
 
 def messages(events: Sequence[Event], app_url: str, houses: Mapping[int, str]) -> list[str]:
-    """Up to five events: one message each. More: one message listing them all (split
-    only where Discord's 2,000-character limit forces it)."""
-    lines = [line(e, app_url, houses) for e in events]
-    if len(events) <= BATCH_OVER:
-        return [m for ln in lines for m in _chunks([ln], "")]
-    return _chunks([f"- {ln}" for ln in lines], f"**{len(events)} alerts**")
+    """The texts of `plan`."""
+    return [m.text for m in plan(events, app_url, houses)]
 
 
 # ---------------------------------------------------------------- senders

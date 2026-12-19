@@ -7,7 +7,9 @@ Written as the work goes; every fix is committed with this file.
 | Id | What holds now | Test | Commit |
 |---|---|---|---|
 | G2-1 | A rule that is turned off and on again starts afresh: it fires at the next evaluation if its condition holds then. The same for the rules of an account that was disabled and is enabled again. Sending the same on/off value twice changes nothing. | `test_review_p15_g2.py::test_a_rule_turned_off_while_holding_rearms`, `::test_the_rules_of_a_disabled_account_rearm` | e2b5dd3 |
-| G2-2 | The digest looks at the newest processed snapshot of each stream of the home house. When the second stream of an hour is processed in a later poll cycle and brings a new opportunity, a digest lists it then, not an hour later. | `test_review_p15_g2.py::test_the_digest_follows_the_second_stream_of_an_hour` | this commit |
+| G2-2 | The digest looks at the newest processed snapshot of each stream of the home house. When the second stream of an hour is processed in a later poll cycle and brings a new opportunity, a digest lists it then, not an hour later. | `test_review_p15_g2.py::test_the_digest_follows_the_second_stream_of_an_hour` | ef7f3ce |
+| G2-3 | When Discord accepts one message of a run and refuses the next, the alerts of the accepted message are marked as sent and are not posted again. The run stops at the first message that fails; only its alerts count a try. A run with Discord down now waits for one message (about 33 s), not for all of them. | `test_review_p15_g2.py::test_a_batch_cut_in_two_messages_is_not_sent_twice`, `::test_delivery_stops_at_the_first_message_that_fails` | this commit |
+| G2-4 | A digest or a daily plan that is longer than Discord's 2,000 characters is split between two of its rows and sent whole, in two messages. Nothing is cut off. An alert that fits into one message is never torn apart. | `test_review_p15_g2.py::test_a_digest_of_ten_opportunities_is_sent_whole`, `::test_long_text_is_split_between_events_and_rows` | this commit |
 
 ## Recorded, not fixed
 
@@ -18,6 +20,7 @@ Written as the work goes; every fix is committed with this file.
 
 - `docs/spec/09-app.md` section 4, "Parameters": "Changing a rule's params clears its state." now also says that turning a rule off or on clears it, and that the rules of a disabled account lose their state.
 - `docs/spec/09-app.md` section 4, "Briefing" bullet: "a `digest` event per home-house snapshot" is now "per new processed snapshot of a stream of the home house", with what its subject is.
+- `docs/spec/09-app.md` section 4, "Discord" bullet: "split only at Discord's 2,000 characters" now says where the split falls (between events, or between the rows of one long event), that the events of an accepted message are marked at once, and that a run stops at the first failed message.
 
 ## To check: results
 
@@ -25,5 +28,7 @@ Written as the work goes; every fix is committed with this file.
 
 - An alert rule that you turn off and on again starts afresh: if its condition holds at the next snapshot, it alerts you. Before, it could stay silent because it remembered an old alert.
 - The digest of new opportunities no longer misses the ones that the second half of an hour's market data brings; they are listed at once instead of an hour later.
+- A long digest in Discord (nine or ten opportunities) arrives whole, in two messages. Before, the last items were cut off.
+- When Discord has a hiccup in the middle of several messages, the ones that arrived are no longer posted a second time.
 
 ## For the lead
