@@ -2,9 +2,20 @@
 
 ## 1. API (`fah.api`, FastAPI)
 
-JSON under `/api`. Money is integer copper; times are ISO 8601 UTC. Every list endpoint
-takes `limit` (max 200), `offset`, `sort`, `order`. Every response that depends on market
-data carries `snapshot_ts`. Errors: `{"error": "..."}` with a 4xx or 5xx status.
+JSON under `/api`. Money is integer copper; times are ISO 8601 UTC. The paged lists take
+`limit` (max 200), `offset`, `sort`, `order`: `/api/market`, `/api/watchlist`,
+`/api/trades`, `/api/jobs`, `/api/diagnostics` and `/api/sku/{id}/book`. The other lists
+are not paged (P15, as built): `/api/opportunities` answers the user's 1,000 best rows at
+most and says `truncated` when there are more, `/api/crafting` every recipe of the
+house, `/api/items/search` takes `limit` only (max 50), `/api/alerts/events` `limit` and
+a `before` cursor, `/api/market/classes` and `/api/houses` none of them. A response that
+depends on market data says which snapshot it shows: `snapshot_ts` on `/api/market`,
+`/api/sparks` and the `/api/sku/{id}` endpoints (detail, history, book, houses);
+`snapshots` (per house) on `/api/opportunities` and `/api/plan`; `snapshot` and
+`computed_at` on `/api/crafting`; `as_of` on seasonality and forecast. No snapshot time
+at the top level: `/api/watchlist` (each row has its `ts`), `/api/market/classes`,
+`/api/items/search`, `/api/recipes/{id}` (`calc.computed_at` only) and
+`/api/items/{id}/recipes`. Errors: `{"error": "..."}` with a 4xx or 5xx status.
 
 **Auth.** Several users since P09B (before: one password). `POST /api/login` with
 `{"username", "password"}` checks the user's argon2 hash in `app_user` (spec 02
@@ -83,13 +94,16 @@ has an `Origin` header, its host must equal the `Host` header (Caddy passes the 
 cross-origin request`. Each logged-in user may make 600 API requests a minute, of which 60
 state-changing; over that the answer is 429 with `Retry-After` (counted in memory per
 user, fixed one-minute windows). An
-unknown `/api/...` path is a JSON 404. List endpoints answer
+unknown `/api/...` path is a JSON 404. The paged lists answer
 `{"items", "total", "limit", "offset"}`; `limit` defaults to 50, `order` to `desc`, and
-an unknown `sort` is a 400. Times are serialized as UTC with a `Z`.
+an unknown `sort` is a 400 (on `/api/sku/{id}/book`, whose only sort is checked as a
+pattern, a 422). Times are serialized as UTC with a `Z`.
 
 As built in P06 (`fah.api.market`):
 - `house` defaults to the `home_house` setting everywhere; a house that is not collected
-  is a 400. An unknown sku is a 404 `no sku N`.
+  is a 400. The exception is `GET /api/watchlist`, where `house=` is only a filter over
+  the user's rows: no default, and a house that is not collected answers an empty list.
+  An unknown sku is a 404 `no sku N`.
 - `market`: rows of `sku_latest` (spec 02 section 2) joined to item and sku. `kind` is
   `commodity` or `gear` (the auctions stream); `q` matches name or suffix (substring,
   `%` and `_` literal), or the item id when it is 1 to 9 ASCII digits (other digit
@@ -135,7 +149,8 @@ As built in P06 (`fah.api.market`):
 - `book`: `limit` max 200, `order` defaults to `asc`, the only sort is `price`;
   cumulative figures always count from the cheapest level. Also `total_qty`, `min_price`.
 - `houses`: `net_*` = `proceeds(price, cut_bps)` of spec 05 section 1 for one unit.
-- `watchlist`: `GET` paged (sorts `added_at`, `name`, `house_id`; `house=` filters) with
+- `watchlist`: `GET` paged (sorts `added_at`, `name`, `house_id`, then sku and house so
+  that one sku watched on two houses has a fixed order, P15; `house=` filters) with
   the latest metrics; `PUT` body `{"sku_id", "house_id"?, "note"?}` (upsert);
   `DELETE ?sku_id=&house=` (404 when not watched).
 - Every response carries `Server-Timing: app;dur=<ms>`; API calls over 300 ms are

@@ -257,7 +257,8 @@ export function PriceChart({ sku, house, marks }: { sku: number; house: number; 
     const inRange = (marks.trades ?? []).filter((x) => first != null && x.ts >= first)
     return historyOption(data?.points ?? NO_POINTS, data?.res ?? 'hour', { ...marks, trades: inRange })
   }, [data, marks])
-  const bucket = data && data.res === 'day' ? 'Daily values.' : data && data.bucket_hours > 1 ? `${data.bucket_hours}-hour buckets.` : null
+  const daily = data?.res === 'day'
+  const bucket = daily ? 'Daily values.' : data && data.bucket_hours > 1 ? `${data.bucket_hours}-hour buckets.` : null
   return (
     <Card id="chart" data-testid="price-chart" className="scroll-mt-28 max-md:-mx-4 max-md:rounded-none">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 md:px-6 md:pt-5">
@@ -269,9 +270,10 @@ export function PriceChart({ sku, house, marks }: { sku: number; house: number; 
               <b>buy limit</b> and <b>list price</b> are dashed; triangles are your own buys (up) and sales (down).
             </p>
             <p>
-              Below: units sold {data?.res === 'day' ? 'per day' : 'per hour'}
-              <Estimated /> as bars and the listed quantity as a line. A bar spreads its sales over the time since the snapshot before it, so the hours of the
-              weekly maintenance do not stand out. Drag or use the wheel to zoom. {bucket}
+              Below: units sold {daily ? 'per day' : 'per hour'}
+              <Estimated /> as bars and the listed quantity as a line.{' '}
+              {daily ? null : 'A bar spreads its sales over the time since the snapshot before it, so the hours of the weekly maintenance do not stand out. '}
+              Drag or use the wheel to zoom. {bucket}
             </p>
           </InfoPopover>
         </h2>

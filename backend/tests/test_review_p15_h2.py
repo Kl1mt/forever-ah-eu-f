@@ -12,10 +12,15 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
-from fah.api import opportunities
 from fah.api.opportunities import taken_by_others
+from fah.db.migrate import migrate
+from fah.metadata import recipes
+from fah.metadata.tooltip import sanitize
+from fah.strategy import crafting as cr
 from fah.strategy import generate
 from fah.strategy import strategies as st
+from tests.craft_seed import RECIPE, SUB_RECIPE
+from tests.test_api_crafting import ctx  # noqa: F401  (the fixture)
 from tests.test_api_market import T, _get, mapi  # noqa: F401  (the fixture)
 from tests.test_generate import BOOK, GOOD, NOW, SNAP
 from tests.test_users import two  # noqa: F401  (the fixture: admin and bob)
@@ -306,7 +311,7 @@ def test_a_cycle_row_ends_for_every_user_when_its_buy_window_ends(
     real = generate.Replanner
 
     def at(when: datetime) -> None:
-        monkeypatch.setattr(opportunities.generate, "Replanner", lambda conn: real(conn, now=when))
+        monkeypatch.setattr(generate, "Replanner", lambda conn: real(conn, now=when))
 
     def cycle_rows(c: TestClient) -> list[bool]:
         rows = _get(c, "/api/opportunities")["rows"]
@@ -468,3 +473,155 @@ def test_hourly_history_carries_the_minutes_its_flows_cover(
     )
     last = _get(mapi, f"/api/sku/1/history?from={frm}&res=hour")["points"][-2]
     assert (last["sold_qty"], last["gap_minutes"]) == (2, 60)
+
+
+# ---------------------------------------------------------------- h2-12: a price as a float
+
+
+@pytest.mark.parametrize(
+    ("cost", "n", "unit"),
+    [(1_700, 15, 113), (100, 2, 50), (1_705, 2, 853), (5, 2, 3), (1, 3, 0), (0, 4, 0)],
+)
+def test_the_unit_cost_of_a_reagent_is_whole_copper(cost: int, n: int, unit: int) -> None:
+    """Money is integer copper, rounded half up: 1,700 for 15 units was stored and sent as
+    113.33333333333333, 100 for 2 as 50.0."""
+    got = cr.part_json(cr.Acquired(item=1, n=n, source="ah", cost=cost))["unit_cost"]
+    assert got == unit and type(got) is int
+
+
+def test_a_reagent_without_a_source_has_no_unit_cost() -> None:
+    assert cr.part_json(cr.Acquired(item=1, n=3, source=None, cost=None))["unit_cost"] is None
+    assert cr.part_json(cr.Acquired(item=1, n=0, source="ah", cost=0))["unit_cost"] is None
+
+
+def test_the_recipe_page_gets_no_price_as_a_float(
+    ctx: tuple[TestClient, psycopg.Connection],  # noqa: F811
+) -> None:
+    """`GET /api/recipes/{id}` on the seeded crafting example (the job computed it)."""
+
+    def units(parts: list[dict[str, Any]]) -> list[Any]:
+        return [x for p in parts for x in (p["unit_cost"], *units(p.get("parts") or []))]
+
+    c, _ = ctx
+    got = units(_get(c, f"/api/recipes/{RECIPE}")["calc"]["details"]["reagents"])
+    assert got and all(type(u) is int for u in got if u is not None), got
+
+
+# ---------------------------------------------------------------- to check: watchlist ties
+
+
+@pytest.mark.parametrize("sort", ["name", "added_at"])
+def test_watchlist_order_is_fixed_when_one_sku_is_watched_on_two_houses(
+    mapi: TestClient,  # noqa: F811
+    db: psycopg.Connection,
+    sort: str,
+) -> None:
+    """The sort ended in the sku id, which two rows share when the sku is watched on two
+    houses: their order was left to the database, and pages of one row could show one of
+    them twice. The house id is the last key."""
+    db.execute(
+        "INSERT INTO watchlist (user_id, sku_id, house_id, added_at)"
+        " SELECT user_id, 1, h, %s FROM app_user, unnest(ARRAY[114, 111]) h WHERE is_admin",
+        (T,),
+    )
+    for order in ("asc", "desc"):
+        url = f"/api/watchlist?sort={sort}&order={order}"
+        whole = [(r["sku_id"], r["house_id"]) for r in _get(mapi, url)["items"]]
+        assert whole == [(1, 111), (1, 114)], (order, whole)
+        pages = [_get(mapi, f"{url}&limit=1&offset={k}")["items"][0]["house_id"] for k in (0, 1)]
+        assert pages == [111, 114]
+
+
+# ---------------------------------------------------------------- to check: <embed> in a tooltip
+
+
+def test_an_embed_tag_does_not_swallow_the_rest_of_the_tooltip() -> None:
+    """`embed` has no content and no end tag. It was counted as an element dropped with
+    its content, which never ended: everything after it was lost."""
+    assert sanitize("<b>before</b><embed src=x><b>after</b>") == "<b>before</b><b>after</b>"
+    assert sanitize("<embed src=x></embed><b>after</b>") == "<b>after</b>"
+    # the tag still drops, with its attributes, and opens or closes nothing else
+    assert sanitize("<embed src=x onload=alert(1)>") is None
+    assert sanitize("<script><embed></script><b>x</b>") == "<b>x</b>"
+    assert sanitize("<iframe><embed></embed>inside</iframe><b>x</b>") == "<b>x</b>"
+    assert sanitize("<embed><script>alert(1)</script><b>x</b>") == "<b>x</b>"
+
+
+# ---------------------------------------------------------------- to check: crafting search
+
+
+def test_the_crafting_search_reads_wildcards_as_text(
+    ctx: tuple[TestClient, psycopg.Connection],  # noqa: F811
+) -> None:
+    """An older point of the review: `%` and `_` in the search text of the crafting table
+    matched every recipe. The text is escaped (as on Market); no test said so."""
+    c, _ = ctx
+
+    def found(q: str) -> list[int]:
+        return sorted(r["recipe_id"] for r in _get(c, f"/api/crafting?q={q}")["rows"])
+
+    assert found("") == sorted([RECIPE, SUB_RECIPE])
+    assert found("smelt") == [SUB_RECIPE] and found("SYNTHETIC+BL") == [RECIPE]
+    for text in ("%25", "_", "s%25t", "Synthetic_Blade", "%5C"):
+        assert found(text) == [], text
+
+
+# ---------------------------------------------------------------- to check: recipe coverage
+
+
+def test_recipe_coverage_names_items_listed_within_the_week_on_any_house(
+    db: psycopg.Connection,
+) -> None:
+    """An older point of the review: the report's query for recipes without a product
+    joined `sku_hour` by the sku alone, which the table's key (house, sku, time) cannot
+    serve: it read the whole week's index once per candidate (172 ms for 40 candidates
+    on 3.5 million rows, 2 ms with the house in the join). The answer is the same."""
+    migrate(db)
+    now = db.execute("SELECT date_trunc('hour', now())").fetchone()
+    assert now is not None
+    names = {1: "Elixir of Tests", 2: "Old Potion", 3: "Never Listed", 4: "Flask of Two Houses"}
+    for item_id, name in names.items():
+        db.execute(
+            "INSERT INTO item (item_id, name, status) VALUES (%s, %s, 'ok')", (item_id, name)
+        )
+        db.execute("INSERT INTO sku (sku_id, item_id) VALUES (%s, %s)", (item_id, item_id))
+    db.execute("INSERT INTO profession (profession_id, name) VALUES (171, 'Alchemy')")
+    for recipe_id, name in ((1, "elixir of tests"), (2, "Old Potion"), (3, "Never Listed")):
+        db.execute(
+            "INSERT INTO recipe (recipe_id, profession_id, name, source, status)"
+            " VALUES (%s, 171, %s, 'blizzard', 'no_product')",
+            (recipe_id, name),
+        )
+    db.execute(
+        "INSERT INTO recipe (recipe_id, profession_id, name, source, status)"
+        " VALUES (4, 171, 'Flask of Two Houses', 'blizzard', 'no_product')"
+    )
+    seen = ((117, 1, 2), (111, 2, 9), (111, 4, 1), (114, 4, 3))  # house, sku, days ago
+    for house, sku, days in seen:
+        ts = now[0] - timedelta(days=days)
+        db.execute("SELECT ensure_sku_hour_partition(%s)", (ts,))
+        db.execute(
+            "INSERT INTO sku_hour (house_id, sku_id, ts, snapshot_id, min_price, mkt_price,"
+            " median_price, qty, n_auctions, n_bid_only, qty_5pct, qty_10pct, qty_25pct)"
+            " VALUES (%s, %s, %s, 1, 100, 100, 100, 5, 1, 0, 5, 5, 5)",
+            (house, sku, ts),
+        )
+    got = [(u["recipe_id"], u["items"]) for u in recipes.coverage(db)["unresolved_traded"]]
+    assert sorted(got) == [(1, [1]), (4, [4])]  # item 2 was listed 9 days ago, item 3 never
+
+
+# ---------------------------------------------------------------- spec 09 section 1, as built
+
+
+def test_what_the_corrected_spec_sentences_say(mapi: TestClient) -> None:  # noqa: F811
+    """Spec 09 section 1 said "an unknown sort is a 400" and "a house that is not
+    collected is a 400" for every endpoint. Two exceptions are now written down."""
+    _get(mapi, "/api/market?sort=nope", 400)
+    _get(mapi, "/api/sku/1/book?sort=nope", 422)  # the book's only sort is a pattern
+    _get(mapi, "/api/market?house=999", 400)
+    assert mapi.put("/api/watchlist", json={"sku_id": 1}).status_code == 200
+    assert len(_get(mapi, "/api/watchlist")["items"]) == 1  # no default house: every row
+    assert _get(mapi, "/api/watchlist?house=999")["items"] == []  # only a filter
+    # the lists that are not paged ignore `limit`, or take it alone
+    assert _get(mapi, "/api/opportunities?limit=5")["truncated"] is False
+    assert _get(mapi, "/api/items/search?q=a&limit=51", 422)
