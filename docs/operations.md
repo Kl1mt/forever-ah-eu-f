@@ -196,22 +196,25 @@ after that dump belong to the state the restore replaced. The restore moves them
 itself into `data/backups/replaced-<UTC time of the restore>/` and prints the folder's
 name; it deletes nothing. The files of the dump's own last days (one hourly file, two
 daily files) are copied there too and written again from the restored database, because
-they held later hours. The next backups write the days that come back from the archive.
+they held later hours. The dumps made after the one you restored go to its `db/` folder,
+each with its `.json` file: the next backup keeps one dump per day, the newest, and would
+otherwise remove a dump of the same day. The next backups write the days that come back
+from the archive.
 
-`replaced-<time>/` is then the only copy on the server of those days for the newer dumps
-you did not restore (your off-site copy has them too). Keep it until you are sure you
-will not go back to one of them, then delete it:
+`replaced-<time>/` is then the only copy on the server of the newer dumps you did not
+restore and of their days (your off-site copy has them too, until its next sync). It
+takes as much disk as those dumps and files did, and nothing removes it. Keep it until
+you are sure you will not go back to one of them, then delete it:
 
 ```bash
-ls data/backups/replaced-*/hourly | head
+ls data/backups/replaced-*/db data/backups/replaced-*/hourly | head -20
 rm -r data/backups/replaced-20261219T101500Z          # when you no longer need it
 ```
 
-To go back to a newer dump after all, move the files back first, then restore it:
+To go back to a newer dump after all, copy the files back first, then restore it:
 
 ```bash
-cp -a data/backups/replaced-20261219T101500Z/hourly/. data/backups/hourly/
-cp -a data/backups/replaced-20261219T101500Z/daily/.  data/backups/daily/
+cp -a data/backups/replaced-20261219T101500Z/. data/backups/
 bash deploy/restore.sh live fah-20261218T040012Z.dump
 ```
 

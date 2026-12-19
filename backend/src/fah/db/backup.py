@@ -28,8 +28,9 @@ the dump's side file. A dump that is not the newest gets nothing after its last 
 later files are left out, later hours deleted and its last two realm days rolled up again.
 
 After a restore that replaces the configured (live) database with a dump that is not
-the newest state, the day files left out belong to the state that was replaced: they are
-moved to `replaced-<UTC stamp>/` in the backup folder, never deleted (`_set_aside`).
+the newest state, the day files left out and the dumps made after it belong to the state
+that was replaced: they are moved to `replaced-<UTC stamp>/` in the backup folder, never
+deleted (`_set_aside`).
 
 A restore that replaces the configured (live) database writes `RESTORE_MARK` into the
 backup folder before it drops anything and removes it when it ended with every count
@@ -601,7 +602,9 @@ def _load_day(conn: psycopg.Connection, table: str, path: Path) -> int:
     return n
 
 
-def _set_aside(conn: psycopg.Connection, base: Path, last: datetime | None, stamp: str) -> int:
+def _set_aside(
+    conn: psycopg.Connection, base: Path, dump: Path, last: datetime | None, stamp: str
+) -> int:
     """After a live restore of a dump that is not the newest state: the day files of
     days after the dump's last snapshot `last` are of the state that was replaced, and
     the files of its last days hold later hours too. The first are moved to
@@ -609,6 +612,8 @@ def _set_aside(conn: psycopg.Connection, base: Path, last: datetime | None, stam
     database. Nothing is deleted: with the files moved back, a newer dump restores as
     before. Left in place, a later backup keeps the finished days it does not write
     again, and every later restore loads rows of snapshots the database never had (P15).
+    The dumps made after `dump` go there too, each with its side file: they are of the
+    replaced state as well, and the next backup's rotation keeps one dump per UTC day.
     Returns the number of files in the folder."""
     from fah.analytics.rollup import realm_day
 
@@ -637,6 +642,16 @@ def _set_aside(conn: psycopg.Connection, base: Path, last: datetime | None, stam
             else:
                 shutil.copy2(path, aside / sub / path.name)
                 _export_day(conn, table, day, path)
+            n += 1
+    restored = parse_stamp(dump.name)
+    db_dir = base / "db"
+    if restored is None or not db_dir.is_dir():
+        return n
+    for path in sorted(db_dir.iterdir()):
+        made = parse_stamp(path.with_suffix(".dump").name)
+        if path.suffix in (".dump", ".json") and made is not None and made > restored:
+            (aside / "db").mkdir(parents=True, exist_ok=True)
+            path.rename(aside / "db" / path.name)
             n += 1
     return n
 
@@ -737,7 +752,7 @@ def restore(
                 rollup_range(conn, realm_day(last) - timedelta(days=1), realm_day(last))
         if live and (newer or cut):
             try:
-                aside = _set_aside(conn, base, last, stamp)
+                aside = _set_aside(conn, base, dump, last, stamp)
             except OSError as exc:
                 raise BackupError(
                     f"the day files of the replaced state could not be moved aside: {exc}"
@@ -766,7 +781,7 @@ def restore(
         "hourly_skipped": len(skipped),
         "after_dump_files": len(newer),
         "after_dump_rows": cut,
-        # day files of the replaced state, moved or copied to this folder (live only)
+        # files of the replaced state, moved or copied to this folder (live only)
         "set_aside_files": aside,
         "set_aside_dir": f"replaced-{stamp}" if aside else None,
         "daily_files": len(loaded["sku_day"]),

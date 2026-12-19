@@ -687,11 +687,15 @@ def test_q13_a_live_restore_of_an_older_dump_moves_the_later_day_files_aside(
     assert here | moved == set(before)
     assert all(after[f"{aside.name}/{name}"] == before[name] for name in moved)
     # Moved: the days after the dump's last snapshot (16 February 03:03 UTC).
+    # And the dump made after the restored one, with its counts: the next backup's
+    # rotation would otherwise remove it when it falls on the same UTC day.
     assert {name for name in before if name not in here} == {
         "hourly/sku_hour-2031-02-17.csv.zst",
         "hourly/sku_hour-2031-02-18.part.csv.zst",
         "daily/sku_day-2031-02-17.csv.zst",
         "daily/sku_day-2031-02-18.part.csv.zst",
+        "db/fah-20310218T040000Z.dump",
+        "db/fah-20310218T040000Z.json",
     }
     # Copied, and written again from the restored database: the dump's last days, whose
     # files held the later hours of the state that was replaced.
@@ -716,11 +720,30 @@ def test_q13_a_live_restore_of_an_older_dump_moves_the_later_day_files_aside(
     assert result["orphans"] == 0
 
     # The way back to B: the files moved back, B restores as it did before.
+    assert not dump_b.exists()
     for path in (p for p in aside.rglob("*") if p.is_file()):
         shutil.copy2(path, live.root / path.relative_to(aside))
     assert dump_b.exists()
     result = _test_restore(live, dump_b)
     assert result["ok"], result["counts"]
+
+
+@pytest.mark.db
+def test_q13_the_backup_after_the_restore_does_not_rotate_the_newer_dump_away(
+    live: Live,
+) -> None:
+    """Dump B of this morning, a live restore of A a few hours later, and the worker's
+    backup right after it: one dump is kept per UTC day, the newest, so B would go, and
+    with it the way back to the state that was replaced."""
+    dump_a, dump_b = _two_dumps(live)
+    content = dump_b.read_bytes()
+    result = backup.restore(live.settings, dump_a, live.name, replace=True)
+    kept = live.root / str(result["set_aside_dir"]) / "db" / dump_b.name
+    with live.connect() as conn:
+        detail = backup.run_backup(conn, live.settings, datetime(2031, 2, 18, 10, 3, tzinfo=UTC))
+    assert detail["dumps_removed"] == []
+    assert kept.read_bytes() == content and kept.with_suffix(".json").exists()
+    assert backup.latest_dump(live.settings).name == "fah-20310218T100300Z.dump"
 
 
 @pytest.mark.db

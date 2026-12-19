@@ -213,7 +213,10 @@ maintenance; retried an hour after a failure, never every cycle):
   moves them to `data/backups/replaced-<UTC stamp>/hourly` and `daily` (the user's
   answer to Q13, 2026-12-19: moved aside, never deleted). The files of the dump's last
   UTC day and last two realm days held later hours: they are copied there and written
-  again from the restored database. A test restore moves nothing. To go back to a newer
+  again from the restored database. The dumps made after the restored one go to its
+  `db` folder with their side files: the rotation keeps one dump per UTC day, the
+  newest, so the backup after a restore would remove a newer dump of the same day and
+  with it the way back. A test restore moves nothing. To go back to a newer
   dump the files are copied back first
   (`docs/operations.md` section 4). A dump without snapshots
   gets no day file. A day file that cannot be read ends the restore with an error that

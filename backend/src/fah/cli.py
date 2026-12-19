@@ -172,9 +172,9 @@ def _cmd_restore(args: argparse.Namespace) -> int:
         )
     if result.get("set_aside_files"):
         print(
-            f"{result['set_aside_files']} day files of the state that was replaced are now"
-            f" in data/backups/{result['set_aside_dir']}/ (nothing was deleted; to go back"
-            " to a newer dump, move them back first)"
+            f"{result['set_aside_files']} files of the state that was replaced (day files"
+            f" and newer dumps) are now in data/backups/{result['set_aside_dir']}/; nothing"
+            " was deleted (to go back to a newer dump, copy them back first)"
         )
     print("restore OK: every count matches" if result["ok"] else "restore check FAILED")
     if result.get("backup_held"):
