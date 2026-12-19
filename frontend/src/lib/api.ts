@@ -665,8 +665,11 @@ export interface HouseSnapshot {
 export interface OpportunitiesResponse {
   settings: StrategySettingsView
   snapshots: HouseSnapshot[]
+  /** Of all the user's rows, whatever the filters. */
   counts: Partial<Record<Strategy, number>>
+  /** The 1,000 best scores at most; `truncated` says when more matched. */
   rows: Opportunity[]
+  truncated: boolean
 }
 
 export interface PlanResponse {

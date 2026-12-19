@@ -20,9 +20,9 @@ named.
 | h2-10 | The chart's "All" range is the whole history. Without `from`, the history endpoint answers the daily rows as soon as there is a day older than the hourly rows, and for an item whose hourly rows are gone. While the hourly rows hold everything, the answer is hourly as before. | `test_all_range_shows_the_days_before_the_hourly_rows`, `test_all_range_stays_hourly_while_the_hourly_rows_hold_every_day`, `test_a_sku_with_daily_history_only_has_a_chart` | c759cff |
 | B-3 (the chart bar across the maintenance gap) | The hourly rows of the history endpoint carry `gap_minutes`, the minutes their sales were counted over; a bucket carries the sum over its rows. The Item chart draws the sold bar as units per hour and names the count and the minutes in the tooltip. No bar where the row has no sales figure or no minutes. Daily rows are drawn as units per day. The sums in the statistics and the "Sold units" figure are untouched. | `test_hourly_history_carries_the_minutes_its_flows_cover`; `frontend/src/lib/market.test.tsx`, "draws the sold bar as units per hour over the minutes its flows cover" | 6fa9e2f |
 | h2-12 | The unit cost of a reagent in the crafting calculation is whole copper, rounded half up (1,700 for 15 units is 113, not 113.33333333333333). No price leaves the crafting endpoints as a float. The value is in `craft_calc.details`, which every crafting run deletes and writes again: no stored history changes, and the rows written before the deploy are replaced by the next run (the page rounded them for display). | `test_the_unit_cost_of_a_reagent_is_whole_copper`, `test_a_reagent_without_a_source_has_no_unit_cost`, `test_the_recipe_page_gets_no_price_as_a_float` | 77c22a3 |
-| To check: watchlist ties | `GET /api/watchlist` sorts by the chosen column, then sku, then house. One sku watched on two houses has a fixed order, so pages cannot repeat a row. The test showed the other order before the fix. | `test_watchlist_order_is_fixed_when_one_sku_is_watched_on_two_houses` | (checks) |
-| To check: `<embed>` in a tooltip | An `<embed>` tag is dropped and the rest of the tooltip is kept. It was treated as an element with content, which never ended, so everything after it was lost. The 39 hostile inputs of the review still leave nothing outside the allow list. | `test_an_embed_tag_does_not_swallow_the_rest_of_the_tooltip` | (checks) |
-| Older point: recipe coverage query | The report of `fah recipes coverage` looks for listed items by house and sku, which the key of `sku_hour` serves. The answer is the same; on 3.5 million hourly rows the query took 172 ms before and 2 ms after (40 candidates). | `test_recipe_coverage_names_items_listed_within_the_week_on_any_house` (a guard: it passes before and after) | (checks) |
+| To check: watchlist ties | `GET /api/watchlist` sorts by the chosen column, then sku, then house. One sku watched on two houses has a fixed order, so pages cannot repeat a row. The test showed the other order before the fix. | `test_watchlist_order_is_fixed_when_one_sku_is_watched_on_two_houses` | 5c73d0e |
+| To check: `<embed>` in a tooltip | An `<embed>` tag is dropped and the rest of the tooltip is kept. It was treated as an element with content, which never ended, so everything after it was lost. The 39 hostile inputs of the review still leave nothing outside the allow list. | `test_an_embed_tag_does_not_swallow_the_rest_of_the_tooltip` | 5c73d0e |
+| Older point: recipe coverage query | The report of `fah recipes coverage` looks for listed items by house and sku, which the key of `sku_hour` serves. The answer is the same; on 3.5 million hourly rows the query took 172 ms before and 2 ms after (40 candidates). | `test_recipe_coverage_names_items_listed_within_the_week_on_any_house` (a guard: it passes before and after) | 5c73d0e |
 
 ## Recorded, not fixed
 
@@ -93,9 +93,9 @@ named.
 - h2-7: `GET /api/opportunities` has a new field `truncated` (true when the user has more
   than 1,000 rows under the filters). The Flips page (not my file) does not read it yet.
   If the live installation can pass 1,000 rows for one user, the page should say "the
-  best 1,000 are shown" when it is true: one line in `frontend/src/pages/Flips.tsx` and
-  one in the type `OpportunitiesResponse` of `frontend/src/lib/api.ts`. A proposal, not
-  built.
+  best 1,000 are shown" when it is true: one line in `frontend/src/pages/Flips.tsx`. A
+  proposal, not built. The field is in the type `OpportunitiesResponse` of
+  `frontend/src/lib/api.ts` (three lines there, a shared file).
 - h2-7: the same request no longer reads the counts from the filtered list when a filter
   is 0 (`min_conf=0`, `sku=0`): a filter is "given" when it is not empty, not when it is
   not zero.
@@ -114,3 +114,9 @@ named.
   `/api/items/{id}/recipes` should get the field is a choice, not built.
 - The question of area H2 on vendor flips (a lower confidence when the vendor price comes
   from a Wowhead tooltip) is not in the user's answers and is not built.
+- My worktree started at `d6977f3` without the four fixes of the run that was cut off
+  (h2-1, h2-2, h2-5, h2-11). They were on `claude/epic-ride-sk7zbv` (tip `5a7decb`); I
+  fast-forwarded my worktree branch onto `5a7decb` and built on it. The branch
+  `worktree-agent-a492d807424a584d6` therefore holds those four commits and mine.
+- A test of that earlier run did not pass `ruff` (a comment with Arabic-Indic digits in
+  `tests/test_review_p15_h2.py`); reworded in the h2-7 commit.
