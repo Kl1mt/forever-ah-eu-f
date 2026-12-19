@@ -1,7 +1,7 @@
 // Pure helpers of the trade form and the Inventory page (P10). Money stays integer copper.
 import type { Advice, AdviceOption, AdviceOptionName, Strategy, Trade, TradeInput, TradeSide } from '@/lib/api'
 import { realmDay } from '@/lib/done'
-import { formatGold, parseGold } from '@/lib/format'
+import { formatGold, goldError, parseGold } from '@/lib/format'
 
 /** What the form holds: typed text, parsed on submit. */
 export interface TradeFormState {
@@ -45,7 +45,8 @@ export function toLocalInput(iso: string | Date): string {
 /**
  * The request body for POST/PUT /api/trades, or the first error in words. Quantity is a
  * whole number (negative only for an adjustment that removes units); the price is typed
- * gold (`12.5`, `12g 34s`) parsed to copper without floats.
+ * gold (`12.5`, `12g 34s`) parsed to copper without floats. A price or a cut with a
+ * decimal comma (`12,5`) is an error that says to use a point.
  */
 export function tradeBody(f: TradeFormState): { body: TradeInput } | { error: string } {
   if (f.sku_id == null) return { error: 'Pick an item' }
@@ -55,12 +56,12 @@ export function tradeBody(f: TradeFormState): { body: TradeInput } | { error: st
   const body: TradeInput = { side: f.side, house_id: f.house_id, sku_id: f.sku_id, qty }
   if (needsMoney(f.side)) {
     const copper = f.price.trim() === '' && f.side === 'adjust' && qty < 0 ? 0 : parseGold(f.price)
-    if (copper == null) return { error: 'Enter a price, e.g. 12.5 or 12g 50s' }
+    if (copper == null) return { error: goldError(f.price, 'Enter a price, e.g. 12.5 or 12g 50s') }
     if (f.price_mode === 'unit') body.unit_price = copper
     else body.total = copper
     if (f.side === 'sell' && f.cut.trim() !== '') {
       const cut = parseGold(f.cut)
-      if (cut == null) return { error: 'The cut must be a gold amount or empty' }
+      if (cut == null) return { error: goldError(f.cut, 'The cut must be a gold amount or empty') }
       body.cut = cut
     }
   }

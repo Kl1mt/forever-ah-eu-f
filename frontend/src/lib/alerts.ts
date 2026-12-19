@@ -1,6 +1,6 @@
 // Pure helpers for the Alerts page, the rule dialog and the Dashboard (P11, spec 09 section 4).
 import { HOUSE_NAMES, type AlertEvent, type AlertKind, type AlertParams, type AlertRule, type BuiltinKind, type EventKind, type PriceField, type Strategy } from '@/lib/api'
-import { formatGold, parseGold } from '@/lib/format'
+import { formatGold, goldError, parseGold } from '@/lib/format'
 import { STRATEGY_LABEL } from '@/lib/opportunities'
 
 export const KIND_LABEL: Record<AlertKind, string> = {
@@ -95,7 +95,7 @@ export function ruleParams(f: RuleForm): { params: AlertParams } | { error: stri
   }
   if (f.kind === 'price_below' || f.kind === 'price_above') {
     const price = parseGold(f.price)
-    if (price == null || price < 1) return { error: 'Enter a price, e.g. 12.5 or 12g 50s.' }
+    if (price == null || price < 1) return { error: goldError(f.price, 'Enter a price, e.g. 12.5 or 12g 50s.') }
     out.price = price
     out.field = f.field
   } else if (f.kind === 'z_below') {
@@ -104,7 +104,7 @@ export function ruleParams(f: RuleForm): { params: AlertParams } | { error: stri
     out.z = z
   } else if (f.kind === 'opportunity') {
     const profit = parseGold(f.min_profit)
-    if (profit == null) return { error: 'Enter the minimum conservative profit in gold.' }
+    if (profit == null) return { error: goldError(f.min_profit, 'Enter the minimum conservative profit in gold.') }
     const conf = parseNum(f.min_confidence)
     if (conf == null || conf < 0 || conf > 1) return { error: 'Confidence is a number from 0 to 1, e.g. 0.6.' }
     out.min_profit = profit

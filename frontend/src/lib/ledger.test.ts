@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { USE_A_POINT } from './format'
 import { adviceLabel, daysBefore, editCut, importDuplicates, optionDays, rangeStart, tradeBody, valuedPart, type TradeFormState } from './ledger'
 
 const base: TradeFormState = {
@@ -34,6 +35,12 @@ describe('tradeBody', () => {
     expect(tradeBody({ ...base, qty: '-3' })).toHaveProperty('error')
     expect(tradeBody({ ...base, price: 'abc' })).toHaveProperty('error')
     expect(tradeBody({ ...base, sku_id: null })).toEqual({ error: 'Pick an item' })
+  })
+  // i-1: 1,5 was sent as 15 gold (unit_price 150000).
+  it('refuses a price or a cut with a decimal comma and says to use a point', () => {
+    for (const price of ['1,5', '12,50', '0,07']) expect(tradeBody({ ...base, price }), price).toEqual({ error: USE_A_POINT })
+    expect(tradeBody({ ...base, side: 'sell', cut: '0,5' })).toEqual({ error: USE_A_POINT })
+    expect(tradeBody({ ...base, price: '1,500' })).toMatchObject({ body: { unit_price: 15_000_000 } })
   })
   it('allows a write-off at 0 and a move without money', () => {
     expect(tradeBody({ ...base, side: 'adjust', qty: '-3', price: '' })).toEqual({

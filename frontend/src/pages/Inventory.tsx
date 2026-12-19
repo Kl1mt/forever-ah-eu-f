@@ -29,7 +29,7 @@ import {
   type Trade,
   type TradeSide,
 } from '@/lib/api'
-import { formatGold, formatInt, formatTime, parseGold } from '@/lib/format'
+import { formatGold, formatInt, formatTime, goldError, parseGold } from '@/lib/format'
 import { ADVICE_LABEL, adviceLabel, daysSince, editCut, importDuplicates, optionDays, rangeStart, toLocalInput, valuedPart } from '@/lib/ledger'
 import { durationLabel, FLAG_LABEL, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
 import { useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
@@ -233,10 +233,12 @@ function AtCost({ copper, why }: { copper: number; why: string }) {
   )
 }
 
-function WalletForm({ current, onClose }: { current: number | null; onClose: () => void }) {
+export function WalletForm({ current, onClose }: { current: number | null; onClose: () => void }) {
   const [text, setText] = useState(current != null ? formatGold(current) : '')
   const save = useLedgerWrite((copper: number) => api('/wallet', { method: 'PUT', json: { copper } }))
   const copper = parseGold(text)
+  // Typed text that is no amount (`12,5`): the button stays off and the line below says why.
+  const bad = copper == null && text.trim() !== ''
   return (
     <Modal title="Wallet gold" onClose={onClose}>
       <p className="mb-3 text-sm text-muted">
@@ -249,11 +251,16 @@ function WalletForm({ current, onClose }: { current: number | null; onClose: () 
           if (copper != null) save.mutate(copper, { onSuccess: onClose })
         }}
       >
-        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. 1250 or 1250g 30s" aria-label="Wallet gold" autoFocus />
+        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. 1250 or 1250g 30s" aria-label="Wallet gold" aria-invalid={bad} autoFocus />
         <Button type="submit" disabled={copper == null || save.isPending}>
           Save
         </Button>
       </form>
+      {bad && (
+        <p className="mt-2 text-xs text-neg" role="alert">
+          {goldError(text, 'Enter gold, e.g. 1250 or 1250g 30s')}
+        </p>
+      )}
     </Modal>
   )
 }

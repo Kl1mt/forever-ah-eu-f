@@ -14,7 +14,7 @@ import { Checkbox, Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, HOUSE_NAMES, type RiskProfile, type SettingsResponse, type UserSettings } from '@/lib/api'
-import { formatGold, parseGold } from '@/lib/format'
+import { formatGold, goldError, parseGold } from '@/lib/format'
 import { useSettings } from '@/lib/queries'
 
 const RISK_TEXT: Record<RiskProfile, string> = {
@@ -30,11 +30,11 @@ function zones(current: string): string[] {
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
 
-function alertSettingErrors(f: UserSettings, digestProfit: number | null): string[] {
+function alertSettingErrors(f: UserSettings, digestProfit: number | null, digestText: string): string[] {
   const out: string[] = []
   if (f.quiet_hours && (!HHMM.test(f.quiet_hours.start) || !HHMM.test(f.quiet_hours.end))) out.push('Quiet hours need a start and an end time.')
   if (f.briefing_times.some((t) => !HHMM.test(t))) out.push('Each daily plan time needs hours and minutes.')
-  if (digestProfit == null) out.push('Digest: enter the minimum profit in gold, e.g. 1 or 1g 50s.')
+  if (digestProfit == null) out.push(`Digest: ${goldError(digestText, 'enter the minimum profit in gold, e.g. 1 or 1g 50s')}.`)
   if (!(f.digest_min_confidence >= 0 && f.digest_min_confidence <= 1)) out.push('Digest: confidence is a number from 0 to 1.')
   return out
 }
@@ -200,7 +200,7 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
     onError: (e) => toast.error(`Not saved: ${e.message}`),
   })
   const errors = characterErrors(form.characters)
-  const alertErrors = alertSettingErrors(form, digestProfit)
+  const alertErrors = alertSettingErrors(form, digestProfit, digestText)
   const invalid = budget == null || errors.length > 0 || alertErrors.length > 0
   const typed = new Set<keyof UserSettings>(['budget', 'digest_min_profit'])
   const dirty =
@@ -239,7 +239,7 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
             <Label htmlFor="budget">Budget</Label>
             <Input id="budget" inputMode="decimal" value={budgetText} onChange={(e) => setBudgetText(e.target.value)} aria-invalid={budget == null} />
             <span className={budget == null ? 'text-xs text-neg' : 'text-xs text-muted'}>
-              {budget == null ? 'Enter gold, e.g. 1500 or 12g 34s 56c' : <>= <GoldAmount copper={budget} /></>}
+              {budget == null ? goldError(budgetText, 'Enter gold, e.g. 1500 or 12g 34s 56c') : <>= <GoldAmount copper={budget} /></>}
             </span>
           </div>
           <div className="flex flex-col gap-2 sm:col-span-2">

@@ -1,0 +1,31 @@
+# P15 session 4, fixer e: the logic of the pages
+
+Written as the work goes; every fix is committed with this file. Tests are in
+`frontend/src/lib/` (`format.test.ts`, `ledger.test.ts`, `pages.test.tsx`); the page tests
+use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
+
+## Fixed
+
+| Id | What holds now | Test | Commit |
+|---|---|---|---|
+| i-1 (= g1-14), answer Q1 | A gold amount with a decimal comma (`12,5`, `0,07`, `0,500`) is refused; it is not read as 12.5 and no longer as 125 g. The form says "Use a point for decimals (12.5); a comma only groups thousands (1,500)" and saves nothing. `1,500` is still 1,500 g. This holds for the trade form (price and cut), the wallet form (which had no message at all), the rule dialog of Alerts, Settings (budget, digest profit) and the wizard (budget, wallet). | `format.test.ts` "takes a comma only where it groups thousands", "refuses a comma typed as the decimal sign", `goldError`; `ledger.test.ts` "refuses a price or a cut with a decimal comma"; `pages.test.tsx` "a gold amount typed with a decimal comma" (7 tests, one per form) | this commit |
+| i-7, first half | `parseGold` refuses more than 10^15 copper (100,000,000,000 g, the most the API stores), so it never returns a number that is not exact. The form says "Too much: 100,000,000,000 gold at most". The live preview of Settings and the wizard no longer throws on 13 digits. | `format.test.ts` "refuses more than the largest amount the API stores", `goldError` "says when the amount is too large" | this commit |
+
+## Recorded, not fixed
+
+| Id | Why not | Proposal | Proposed phase |
+|---|---|---|---|
+
+## Spec corrected
+
+- `docs/spec/09-app.md` section 2, the paragraph "Gold amounts read ...": "Typed gold input accepts `1500`, `1,500`, `12.5` ... or `12g 34s 56c`" now also says what a comma means: it is read only where it groups thousands, any other comma is refused with the "use a point" message, and which forms show it; and that an amount above 10^15 copper is refused.
+
+## To check: results
+
+## For what's new
+
+- A gold amount typed with a comma as the decimal sign (`12,5`) is no longer saved as 125 gold. The field asks you to use a point (`12.5`) and saves nothing until you do. `1,500` is still 1,500 gold. This holds everywhere gold is typed: the trade form, the wallet, alert rules, Settings and the setup wizard. (Help: a new question "How do I type a gold amount?" and a link from the Inventory article.)
+
+## For the lead
+
+- **Edit in fixer d's file (i-1):** `frontend/src/lib/alerts.ts`, three lines: the import of line 3 (`goldError` added to the import from `@/lib/format`), and the two error lines of `ruleParams` where the dialog reads an amount: `return { error: goldError(f.price, 'Enter a price, e.g. 12.5 or 12g 50s.') }` (price rules) and `return { error: goldError(f.min_profit, 'Enter the minimum conservative profit in gold.') }` (opportunity rules). The texts in quotes are unchanged; `goldError` gives the "use a point" message when the text has a decimal comma. If the merge loses these lines, `pages.test.tsx` "the alert rule dialog: ..." fails.

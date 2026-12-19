@@ -18,7 +18,7 @@ import {
   type SettingsResponse,
   type UserSettings,
 } from '@/lib/api'
-import { formatGold, parseGold } from '@/lib/format'
+import { formatGold, goldError, parseGold } from '@/lib/format'
 import { browserZone, confirm, PROFILE_WORDS, profileSummary, WIZARD_STEPS, WIZARD_TITLES, wizardStep, type WizardStep } from '@/lib/onboarding'
 import { useOnboarding, useSettings } from '@/lib/queries'
 import { cn } from '@/lib/utils'
@@ -135,7 +135,7 @@ function BudgetStep({ settings, onboarding, state, next }: StepProps) {
         <Input id="wz-budget" inputMode="decimal" placeholder="e.g. 300 or 300g" value={text} onChange={(e) => setText(e.target.value)} aria-invalid={budget == null} className="max-w-xs" />
         <span className={budget == null ? 'text-xs text-neg' : 'text-xs text-muted'}>
           {budget == null ? (
-            'Enter gold, e.g. 1500 or 12g 34s 56c'
+            goldError(text, 'Enter gold, e.g. 1500 or 12g 34s 56c')
           ) : budget === 0 ? (
             'Not set: the daily plan suggests no purchases until you enter one.'
           ) : (
@@ -245,7 +245,7 @@ function ExtrasStep({ settings, state, next }: StepProps) {
         <Label htmlFor="wz-wallet">Gold on your characters now</Label>
         <Input id="wz-wallet" inputMode="decimal" placeholder="e.g. 250" value={wallet} onChange={(e) => setWallet(e.target.value)} aria-invalid={walletBad} className="max-w-xs" />
         <span className={walletBad ? 'text-xs text-neg' : 'text-xs text-muted'}>
-          {walletBad ? 'Enter gold, e.g. 1500 or 12g 34s 56c' : 'With it, Inventory shows your net worth, not only the items you hold.'}
+          {walletBad ? goldError(wallet, 'Enter gold, e.g. 1500 or 12g 34s 56c') : 'With it, Inventory shows your net worth, not only the items you hold.'}
         </span>
       </div>
       <div className="flex flex-col gap-2">

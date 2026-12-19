@@ -273,7 +273,17 @@ Gold amounts read `12g 34s 56c`: leading zero units are dropped, later units are
 to two digits (`1s 00c`, `1g 00s 00c`), gold is grouped (`1,234g 00s 00c`), negatives
 lead with `-`; 0 is `0c`. A compact form shows gold only from 1,000 gold. Typed gold
 input accepts `1500`, `1,500`, `12.5` (up to four decimals) or `12g 34s 56c` and is parsed
-to copper without floats. The hidden page `/dev/components` shows every shared component.
+to copper without floats. A comma is read only where it groups thousands (`1,500`,
+`1,234,567.5`, `1,234g 50s`: a first group of 1 to 3 digits that does not start with 0,
+then groups of 3). Any other comma is refused, so a comma typed as the decimal sign is
+neither a decimal nor dropped: `12,5` is not 12.5 gold and not 125 gold, `0,07` and
+`0,500` are refused too (P15, the user's answer Q1; before, every comma was dropped and
+`1,5` was saved as 15 gold). The form then says "Use a point for decimals (12.5); a comma
+only groups thousands (1,500)" and saves nothing: the trade form (price and cut), the
+wallet form, the rule dialog of Alerts (price, minimum profit), Settings (budget, digest
+profit) and the wizard (budget, wallet). An amount above 10^15 copper, the most the API
+stores, is refused as well ("Too much: 100,000,000,000 gold at most"), so every parsed
+amount is an exact integer. The hidden page `/dev/components` shows every shared component.
 
 Charts use ECharts. Series longer than 2,000 points are downsampled by the API (`res`).
 
