@@ -54,7 +54,9 @@ Tailscale from its Debian repository and joins the tailnet as `fah` (browser log
 the user confirms SSH over Tailscale works, or with `LOCKDOWN=yes`), enables unattended security upgrades, creates a `fah` user,
 clones the repository to `/opt/fah`, creates `deploy/.env` by asking for the Blizzard
 credentials (input hidden) and generating the other secrets, and starts the stack.
-It must be safe to run twice.
+It must be safe to run twice. For a new server that gets a restore first (P15):
+`ENV_FROM=FILE` takes a saved `deploy/.env` instead of asking (with this server's
+`FAH_UID` and `FAH_GID`), and `START=no` starts nothing and prints the restore steps.
 
 Updating later: `cd /opt/fah && git pull && docker compose -f deploy/docker-compose.yml
 up -d --build`. Migrations run automatically when the worker starts (`fah migrate`), before
@@ -154,6 +156,13 @@ maintenance; retried an hour after a failure, never every cycle):
   (P15): a run that fails on the way removes both, so `latest` always has its counts.
   A run that was killed cannot do that: each run first removes the `.tmp` files older
   than a day from the three backup folders.
+  The file also carries `born`, the time the database was set up (the oldest
+  `schema_migrations.applied_at`; a restore keeps it). A backup refuses to run when the
+  newest side file with a `born` names another one (P15 session 4: on a new server
+  whose stack was started before the restore, the first backup of the new database
+  rotated the copied dump of the same day away and became `latest`; restoring it gave
+  an empty database and `restore OK`). Side files written before that carry no `born`
+  and decide nothing.
 - `data/backups/hourly/sku_hour-<UTC day>.csv.zst`: `sku_hour` per UTC day (CSV with a
   header, zstd 6), so an off-site pull copies about one new file a day. A finished day
   is written once and again while it is among the last 3 days (`fah backup
@@ -195,7 +204,17 @@ maintenance; retried an hour after a failure, never every cycle):
   `deploy/restore.sh test` does that into `fah_restore` and drops it;
   `deploy/restore.sh live DUMP` stops `worker` and `api`, replaces `fah`, and starts them
   again whatever the result (P15); it exits non-zero and prints `restore FAILED` when
-  the restore or its count check failed.
+  the restore or its count check failed, or when a signal cut it off (the script does
+  not read `$?` in its exit trap, which is 0 then).
+  A restore into the configured database writes `data/backups/restore-unfinished.json`
+  just before it drops that database and removes the file when it ended with `restore
+  OK`. While the file is there `run_backup` writes and rotates nothing and fails with a
+  text that says what to do (P15 session 4: the worker that `restore.sh` starts after a
+  failed restore found a backup due, wrote one of the half-restored database over the
+  day files of the last three days, and the rotation removed the dump of the same day,
+  the one restored from). The job is retried hourly, so `job_failed` reports it after
+  two tries. It ends with a good live restore, or when the user deletes the file (a
+  count mismatch that the user accepts).
   After a live restore the worker processes the snapshots still in the raw archive.
 - The backend image carries `postgresql-client-17` (Debian 13), the server's major.
 - Off-site (the user's choice, 2026-12-17): the user's own computer pulls

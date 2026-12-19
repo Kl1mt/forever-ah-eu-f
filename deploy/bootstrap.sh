@@ -13,6 +13,9 @@ APP_USER=fah
 TS_HOSTNAME="${TS_HOSTNAME:-fah}"   # machine name in your tailnet
 # Optional: TS_AUTHKEY=tskey-... joins the tailnet without the browser login.
 # Optional: LOCKDOWN=yes closes public SSH without asking.
+# Optional, for a new server that gets a restore first (docs/operations.md section 4):
+#   ENV_FROM=/root/fah.env   use this saved deploy/.env instead of asking
+#   START=no                 install everything, start nothing
 
 say() { printf '\n==> %s\n' "$*"; }
 
@@ -128,7 +131,16 @@ chown -R "$APP_USER:$APP_USER" "$APP_DIR/data"
 
 say "Configuration (deploy/.env)"
 ENV_FILE="$APP_DIR/deploy/.env"
-if [ ! -f "$ENV_FILE" ]; then
+if [ ! -f "$ENV_FILE" ] && [ -n "${ENV_FROM:-}" ]; then
+    [ -f "$ENV_FROM" ] || { echo "ENV_FROM=$ENV_FROM: no such file" >&2; exit 1; }
+    umask 077
+    # The saved file of another server: only the ids of the fah user are this server's.
+    grep -vE '^FAH_[UG]ID=' "$ENV_FROM" > "$ENV_FILE"
+    printf 'FAH_UID=%s\nFAH_GID=%s\n' "$(id -u "$APP_USER")" "$(id -g "$APP_USER")" >> "$ENV_FILE"
+    chown root:root "$ENV_FILE"
+    chmod 600 "$ENV_FILE"
+    echo "wrote $ENV_FILE from $ENV_FROM"
+elif [ ! -f "$ENV_FILE" ]; then
     read -rp "Blizzard client id: " client_id
     read -rsp "Blizzard client secret (hidden): " client_secret
     echo
@@ -172,17 +184,26 @@ if ! tailscale serve --bg --https=443 "http://127.0.0.1:${CADDY_PORT:-8080}"; th
     echo "(DNS page), then run: tailscale serve --bg --https=443 http://127.0.0.1:${CADDY_PORT:-8080}"
 fi
 
-say "Start the stack"
 cd "$APP_DIR"
-docker compose -f deploy/docker-compose.yml up -d --build
-docker compose -f deploy/docker-compose.yml ps
-
-cat <<EOF
+if [ "${START:-yes}" = no ]; then
+    say "Not started (START=no)"
+    # A worker started on the empty database of a new server would collect into it, and
+    # the restore replaces that database anyway (P15).
+    cat <<EOF
+Nothing was started. To bring a backup onto this server (docs/operations.md section 4):
+  1. copy your backups into $APP_DIR/data/backups/, then: chown -R $APP_USER:$APP_USER $APP_DIR/data
+  2. cd $APP_DIR && docker compose -f deploy/docker-compose.yml build
+     docker compose -f deploy/docker-compose.yml up -d db
+  3. bash deploy/restore.sh live <dump file name>     # starts everything when it is done
+To start without a restore, run this script again without START=no.
+EOF
+else
+    say "Start the stack"
+    docker compose -f deploy/docker-compose.yml up -d --build
+    docker compose -f deploy/docker-compose.yml ps
+    cat <<EOF
 
 Done. The worker polls every 3 minutes; the first snapshots appear within a few minutes.
-Reach this server from your tailnet as $TS_HOSTNAME ($TS_IP): ssh root@$TS_HOSTNAME
-In the Tailscale admin console, turn off key expiry for this machine, or it drops
-out of the tailnet when its key expires (180 days by default).
 Check it with:
   cd $APP_DIR && docker compose -f deploy/docker-compose.yml exec worker fah status
 The web app's admin account needs a first password (the user name is ADMIN_USERNAME, default admin):
@@ -191,6 +212,14 @@ The web app's admin account needs a first password (the user name is ADMIN_USERN
   docker compose -f deploy/docker-compose.yml up -d api
 Then open https://$TS_HOSTNAME.<your-tailnet>.ts.net (tailscale serve status shows the URL).
 Add other users on the Users page or with: docker compose -f deploy/docker-compose.yml exec worker fah users add <name>
+EOF
+fi
+
+cat <<EOF
+
+Reach this server from your tailnet as $TS_HOSTNAME ($TS_IP): ssh root@$TS_HOSTNAME
+In the Tailscale admin console, turn off key expiry for this machine, or it drops
+out of the tailnet when its key expires (180 days by default).
 Update later with:
   cd $APP_DIR && git pull && docker compose -f deploy/docker-compose.yml up -d --build
 

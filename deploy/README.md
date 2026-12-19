@@ -4,7 +4,8 @@ Target: Debian 13 VPS, 2 cores, 4 GB RAM (spec 10).
 
 | File | Purpose |
 |---|---|
-| `bootstrap.sh` | First install, run once as root (safe to repeat): Docker, Tailscale, firewall (Tailscale only), swap, unattended upgrades, `fah` user, clone to `/opt/fah`, `deploy/.env`, start |
+| `bootstrap.sh` | First install, run once as root (safe to repeat): Docker, Tailscale, firewall (Tailscale only), swap, unattended upgrades, `fah` user, clone to `/opt/fah`, `deploy/.env`, start. `START=no` and `ENV_FROM=FILE`: a new server that gets a restore first (`docs/operations.md` section 4) |
+| `restore.sh` | Test restore into a scratch database, or a live restore (`docs/operations.md` section 4) |
 | `docker-compose.yml` | `db` (PostgreSQL 17), `worker`, `api` (FastAPI), `caddy` (frontend, `/api` proxy, `/icons`) |
 | `Dockerfile.backend` | One image for the worker and the API |
 | `Dockerfile.caddy` | Builds the frontend and Caddy with the login rate-limit module |

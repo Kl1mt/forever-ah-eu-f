@@ -6,7 +6,8 @@ The daily `backup` job writes into `data/backups/`:
   rows of `book_level` (replaced hourly), `sku_hour` and `sku_day` (below). Rotated: the
   7 newest plus the newest of each of the 4 ISO weeks before them (`rotate`).
 - `db/fah-<UTC stamp>.json`: row counts of the key tables, taken in the same database
-  snapshot as the dump and the hourly files, so a restore can be checked exactly.
+  snapshot as the dump and the hourly files, so a restore can be checked exactly; and
+  `born`, the time the database was set up (`check_same_database`).
 - `hourly/sku_hour-<UTC day>.csv.zst`: one file per UTC day of `sku_hour` (CSV with a
   header, zstd). A finished day is written once and re-written while it is among the
   last `REEXPORT_DAYS` days; the current day is `...<day>.part.csv.zst`, replaced each
@@ -23,6 +24,12 @@ files and the hourly files from the oldest `sku_hour` partition of the dump on (
 hourly files hold rows that retention had already dropped), compare the row counts with
 the dump's side file. A dump that is not the newest gets nothing after its last snapshot:
 later files are left out, later hours deleted and its last two realm days rolled up again.
+
+A restore that replaces the configured (live) database writes `RESTORE_MARK` into the
+backup folder before it drops anything and removes it when it ended with every count
+right. While the file is there no backup is written (`run_backup` fails with a text
+that says what to do): a backup of a half-restored database would replace the day files
+of the last days and rotate away the dump that was restored from.
 """
 
 from __future__ import annotations
@@ -86,6 +93,8 @@ _DUMP_RE = re.compile(r"^fah-(\d{8}T\d{6}Z)\.dump$")
 _FILE_RE = re.compile(r"^(sku_hour|sku_day)-(\d{4}-\d{2}-\d{2})(\.part)?\.csv\.zst$")
 # (table, folder): the tables written as one file per day
 DAY_TABLES = (("sku_hour", "hourly"), ("sku_day", "daily"))
+# In the backup folder from the drop of a live restore until that restore ended well.
+RESTORE_MARK = "restore-unfinished.json"
 
 
 class BackupError(RuntimeError):
@@ -241,6 +250,59 @@ def _run(args: list[str], env: dict[str, str]) -> None:
         raise BackupError(f"{Path(args[0]).name} exited {proc.returncode}: {tail}")
 
 
+def is_live(settings: Settings, database: str) -> bool:
+    """True when `database` is the configured one: the database the worker backs up."""
+    return database == conninfo.conninfo_to_dict(settings.database_url.get()).get("dbname")
+
+
+def check_not_held(root: Path) -> None:
+    """Raise while a live restore has not ended well (`RESTORE_MARK`)."""
+    mark = root / RESTORE_MARK
+    if not mark.exists():
+        return
+    try:
+        dump = str(orjson.loads(mark.read_bytes()).get("dump", "a dump"))
+    except (OSError, orjson.JSONDecodeError, AttributeError):
+        dump = "a dump"
+    raise BackupError(
+        f"no backup written: the live restore of {dump} did not end with 'restore OK',"
+        " so the database may be incomplete. Run the restore again"
+        " (bash deploy/restore.sh live DUMP). If the database is right as it is, delete"
+        f" the file {RESTORE_MARK} in data/backups/ and the next backup is written."
+    )
+
+
+def database_born(conn: psycopg.Connection) -> str | None:
+    """When this database was set up: the time its first migration was applied (UTC,
+    ISO). A restored database keeps it; one made anew on another server has its own."""
+    row = conn.execute("SELECT min(applied_at) FROM schema_migrations").fetchone()
+    return None if row is None or row[0] is None else row[0].astimezone(UTC).isoformat()
+
+
+def check_same_database(db_dir: Path, born: str | None) -> None:
+    """Raise when the newest dump of the folder is of another database than this one:
+    a new server whose stack was started before the restore. Its backup would rotate
+    the copied dumps away and leave a nearly empty one as the newest (P15). Side files
+    written before P15 session 4 carry no `born` and decide nothing."""
+    for side in sorted(db_dir.glob("fah-*.json"), reverse=True):
+        if parse_stamp(side.with_suffix(".dump").name) is None:
+            continue
+        try:
+            other = orjson.loads(side.read_bytes()).get("born")
+        except (OSError, orjson.JSONDecodeError, AttributeError):
+            continue
+        if other is None:
+            continue
+        if other != born:
+            raise BackupError(
+                "no backup written: data/backups/ holds the backups of another database"
+                f" (set up {other}; this one was set up {born}). On a new server, restore"
+                " first: bash deploy/restore.sh live DUMP. To start a new history"
+                " instead, move data/backups/ away."
+            )
+        return
+
+
 def backup_due(conn: psycopg.Connection, now: datetime, slot: datetime) -> bool:
     """True when no backup succeeded since `slot` and none was tried in the last hour
     (a failing dump is retried hourly, not every cycle)."""
@@ -354,6 +416,9 @@ def run_backup(
     pg_dump = _tool("pg_dump")
     url = settings.database_url.get()
     with job(conn, "backup") as jr:
+        check_not_held(root)
+        born = database_born(conn)
+        check_same_database(db_dir, born)
         _sweep_tmp((db_dir, hourly_dir, daily_dir))
         name = stamp_name(now)
         dump = db_dir / f"{name}.dump"
@@ -391,7 +456,12 @@ def run_backup(
                 written = _write_days(snap, "sku_hour", hourly_dir, plan)
                 written_daily = _write_days(snap, "sku_day", daily_dir, day_plan_)
                 snap.execute("COMMIT")
-            side = {"created_at": now.isoformat(), "counts": counts, "excluded_data": EXCLUDE_DATA}
+            side = {
+                "created_at": now.isoformat(),
+                "counts": counts,
+                "excluded_data": EXCLUDE_DATA,
+                "born": born,
+            }
             side_path.write_bytes(orjson.dumps(side, option=orjson.OPT_INDENT_2))
             # The dump gets its name last: a dump in place has its day files and its
             # counts, so `latest` is never a backup that failed half way (P15).
@@ -495,6 +565,8 @@ def restore(
     admin_url = conninfo.make_conninfo(url, dbname="postgres")
     target_url = conninfo.make_conninfo(url, dbname=into)
     pg_restore = _tool("pg_restore")
+    live = is_live(settings, into)
+    mark = backup_root(settings) / RESTORE_MARK
     with psycopg.connect(admin_url, autocommit=True) as admin:
         exists = admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (into,)).fetchone()
         if exists and not replace:
@@ -503,6 +575,16 @@ def restore(
         # nowhere. `--list` would read the table of contents only: a dump cut short
         # in its data passes that and fails after the target is gone (P15).
         _run([pg_restore, f"--file={os.devnull}", str(dump)], pg_env(target_url))
+        if live:
+            # From here until every count is right the live database is not one to
+            # back up: an error, a kill or Ctrl-C leaves the file where it is (P15).
+            try:
+                mark.parent.mkdir(parents=True, exist_ok=True)
+                mark.write_bytes(
+                    orjson.dumps({"dump": dump.name, "started_at": datetime.now(UTC).isoformat()})
+                )
+            except OSError as exc:
+                raise BackupError(f"cannot write {mark}: {exc}; nothing was changed") from exc
         if exists:
             admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(into)))
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(into)))
@@ -568,6 +650,9 @@ def restore(
         t: {"expected": expected.get(t), "restored": counts.get(t)}
         for t in sorted(set(expected) | set(counts))
     }
+    ok = bool(expected) and all(v["expected"] == v["restored"] for v in check.values())
+    if live and ok:
+        mark.unlink(missing_ok=True)
     return {
         "dump": str(dump),
         "into": into,
@@ -581,7 +666,8 @@ def restore(
         "daily_rows": sum(loaded["sku_day"].values()),
         "counts": check,
         "migrated": migrated,
-        "ok": bool(expected) and all(v["expected"] == v["restored"] for v in check.values()),
+        "ok": ok,
+        "backup_held": live and not ok,
     }
 
 
