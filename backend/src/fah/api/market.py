@@ -114,7 +114,8 @@ def item_search(
     limit: int = Query(20, ge=1, le=50),
 ) -> Response:
     """Items by id (exact) or name (substring and trigram similarity). Each result
-    carries the sku to open: the most listed one on the house, else the base sku."""
+    carries the sku to open: the most listed one on the house, else the base sku. Items
+    of one name are ordered by id, so a shorter list is the start of the longer one."""
     h = _house(request, conn, house)
     q = q.strip()
     if not q:
@@ -131,7 +132,7 @@ def item_search(
             FROM item i
             WHERE (i.item_id = %(id)s OR i.name ILIKE %(like)s OR i.name %% %(q)s)
               AND EXISTS (SELECT 1 FROM sku s WHERE s.item_id = i.item_id)
-            ORDER BY rank DESC, sim DESC, i.name
+            ORDER BY rank DESC, sim DESC, i.name, i.item_id
             LIMIT %(limit)s
         )
         SELECT m.*,
@@ -140,7 +141,7 @@ def item_search(
                 WHERE s.item_id = m.item_id
                 ORDER BY l.qty DESC NULLS LAST, (s.bonus_key = '') DESC, s.sku_id LIMIT 1),
                (SELECT count(*) FROM sku s WHERE s.item_id = m.item_id)
-        FROM m ORDER BY m.rank DESC, m.sim DESC, m.name
+        FROM m ORDER BY m.rank DESC, m.sim DESC, m.name, m.item_id
         """,
         {
             "id": item_id,

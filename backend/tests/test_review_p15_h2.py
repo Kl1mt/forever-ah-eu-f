@@ -70,3 +70,28 @@ def test_an_item_without_recipes_still_answers_empty_lists(mapi: TestClient) -> 
     body = _get(mapi, "/api/items/2147483647/recipes")
     assert (body["item_id"], body["made_by"], body["used_in"]) == (2147483647, [], [])
 
+# ---------------------------------------------------------------- h2-11: search ties
+
+
+def test_search_with_a_smaller_limit_is_the_start_of_the_longer_list(
+    mapi: TestClient,  # noqa: F811
+    db: psycopg.Connection,
+) -> None:
+    """Twelve items share one name (the game has such pairs). The search ordered by
+    `rank, sim, name` and nothing unique, so which of them a short list held depended on
+    the limit: `[5007]` for one row, `[5003, 5007]` for two."""
+    for k in (7, 3, 11, 1, 9, 5, 12, 2, 10, 4, 8, 6):
+        db.execute(
+            "INSERT INTO item (item_id, name, status) VALUES (%s, 'Twin Blade', 'ok')", (5000 + k,)
+        )
+        db.execute(
+            "INSERT INTO sku (sku_id, item_id, bonus_key) VALUES (%s, %s, '')",
+            (5000 + k, 5000 + k),
+        )
+    lists = {
+        n: [r["item_id"] for r in _get(mapi, f"/api/items/search?q=twin+blade&limit={n}")["items"]]
+        for n in (1, 2, 3, 5, 8, 12)
+    }
+    assert lists[12] == [5000 + k for k in range(1, 13)]
+    for n, got in lists.items():
+        assert got == lists[12][:n], lists
