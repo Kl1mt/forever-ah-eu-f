@@ -460,14 +460,21 @@ def net_worth_series(
     last: date,
 ) -> list[WorthPoint]:
     """One point per realm day: wallet + liquidation value of the positions at the end of
-    the day, priced at `close_min(day, house, sku)` (spec 09 section 3)."""
+    the day, priced at `close_min(day, house, sku)` (spec 09 section 3). The ledger is
+    walked once: each day applies its own trades to the state of the day before."""
     out: list[WorthPoint] = []
     srt = order(trades)
     flows = [(t.ts, c) for t in srt if (c := cash_flow(t))]
+    led = Ledger()
+    batches: dict[int, int] = {}
+    batch_out: set[int] = set()
+    i = 0
     d = first
     while d <= last:
         end = day_end(d)
-        led = replay(srt, until=end)
+        while i < len(srt) and srt[i].ts < end:
+            apply(led, srt[i], batches, batch_out)
+            i += 1
         opens = led.open_positions()
         pv, at_cost = positions_value(opens, partial(close_min, d), cut_bps)
         out.append(

@@ -215,3 +215,87 @@ def test_g1_5_a_craft_takes_only_a_craft_plan_of_its_recipe(pair: Two) -> None:
         r = a.post("/api/trades/craft", json={"recipe_id": 900, "crafts": 1, "opp_id": opp})
         assert r.status_code == 400 and "opportunity" in r.json()["error"], (opp, r.text)
     assert db.execute("SELECT count(*) FROM trade").fetchone() == (0,)
+
+
+# -- g1-6: the net worth series walks the ledger once -------------------------------------
+
+
+def _busy_ledger(days: int, per_day: int) -> list[Any]:
+    """`per_day` trades a day over 40 items: buys, sales, moves and crafts."""
+    import random
+    from datetime import UTC, datetime, timedelta
+
+    from fah.ledger import core
+
+    rnd = random.Random(7)
+    t0 = datetime(2026, 3, 1, 5, tzinfo=UTC)  # the range crosses the clock change
+    held: dict[tuple[int, int], int] = {}
+    out: list[core.Trade] = []
+    batch = 0
+    for i in range(days * per_day):
+        ts = t0 + timedelta(days=i // per_day, minutes=(i % per_day) * 31)
+        sku, tid = rnd.randrange(40), len(out) + 1
+        have = held.get((111, sku), 0)
+        roll = rnd.random()
+        if have >= 20 and roll < 0.35:
+            out.append(core.Trade(tid, ts, 111, sku, "sell", 20, 150, 3000, 150))
+            held[(111, sku)] = have - 20
+        elif have >= 20 and roll < 0.45:
+            out.append(core.Trade(tid, ts, 111, sku, "move", 10, 0, 0, to_house=117))
+            held[(111, sku)] = have - 10
+        elif have >= 20 and roll < 0.55:
+            batch += 1
+            out.append(core.Trade(tid, ts, 111, sku, "craft_in", 10, 0, 0, batch=batch))
+            out.append(core.Trade(tid + 1, ts, 111, 100 + sku, "craft_out", 1, 0, 0, batch=batch))
+            held[(111, sku)] = have - 10
+        else:
+            out.append(core.Trade(tid, ts, 111, sku, "buy", 20, 100 + i % 7, 20 * (100 + i % 7)))
+            held[(111, sku)] = have + 20
+    return out
+
+
+def test_g1_6_net_worth_series_applies_every_trade_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The chart's cost was days x trades (the whole ledger replayed for each day). Each
+    trade is applied once now, and every point is what a replay up to the end of its day
+    gives (the definition)."""
+    from datetime import timedelta
+    from functools import partial
+
+    from fah.ledger import core
+
+    trades = _busy_ledger(60, 12)
+    first = core.realm_day(trades[0].ts) - timedelta(days=2)  # two empty days before
+    last = core.realm_day(trades[-1].ts) + timedelta(days=2)
+    anchors = [core.Anchor(trades[len(trades) // 2].ts, 5_000_000)]
+    cuts = {111: 500, 117: 1500}
+
+    def price(d: Any, house: int, sku: int) -> int | None:
+        return None if (sku + d.day) % 5 == 0 else 90 + sku + d.day
+
+    want = []
+    flows = [(t.ts, c) for t in core.order(trades) if (c := core.cash_flow(t))]
+    d = first
+    while d <= last:
+        led = core.replay(trades, until=core.day_end(d))
+        pv, at_cost = core.positions_value(led.open_positions(), partial(price, d), cuts)
+        cost = sum(p.cost_basis for p in led.open_positions())
+        wallet = core.wallet_at(core.day_end(d), anchors, flows)
+        want.append(core.WorthPoint(d, wallet, pv, at_cost, cost))
+        d += timedelta(days=1)
+
+    calls = 0
+    real_apply = core.apply
+
+    def counting(*args: Any) -> None:
+        nonlocal calls
+        calls += 1
+        real_apply(*args)
+
+    monkeypatch.setattr(core, "apply", counting)
+    got = core.net_worth_series(trades, anchors, price, cuts, first, last)
+    assert got == want
+    assert calls == len(trades)  # was: one replay of the whole ledger per day
+    # a range that starts inside the ledger still counts the trades before it
+    monkeypatch.setattr(core, "apply", real_apply)
+    mid = first + timedelta(days=30)
+    assert core.net_worth_series(trades, anchors, price, cuts, mid, last) == want[30:]
