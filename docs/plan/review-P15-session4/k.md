@@ -71,6 +71,15 @@ The rest of that paragraph, "no test for":
 | a rollup on a clock-change day (spec 03 s6) | `test_rollup.py::test_rollup_on_a_clock_change_day` (2026-10-25 with 25 hours, 2027-03-28 with 23) | a fixed UTC+1 in the SQL, or in the day's bounds |
 | `sales_rates` with two streams (spec 04 s6) | `test_sales_rates.py::test_covered_hours_come_from_the_sku_s_own_stream` | the running sum taken over both streams |
 
+### Item 4: area F's weak tests (spec 08)
+
+| Weak test | What it asserts now | Mutations it fails under (all passed before) |
+|---|---|---|
+| `test_crafting.py::test_worked_example_conservative`, the line `confidence > 0 and score > 0` | Spec 08 s4 with spec 07 s3 on the worked example: confidence 1.0 x 1.0 x 0.5 x 1.0 x 0.9 (R1: 15 needed, 15 in the book) = 0.45; score 808 / (1,950 x max(0.125, 0.25)) x 0.45 = 0.7458; with a deep book and a 70% certain sales split 0.85 | the 0.9 factor set to 1; "under twice" read as "under once"; the score without the 0.25-day floor; the score without the confidence |
+| `test_craft_job.py::test_profession_filter_on_opportunities`, the line `assert PRODUCT and R3` (always true) | The one opportunity is owner 0's, of the recipe, for the product's sku, with R1 from the auction house and R2 from the vendor on its shopping list and no R3 (no sub-craft without the profession); the user's own run still has its `craft_calc` row (5 crafts, 893) | the shopping list not stored; the opportunity written for a reagent's sku |
+
+The old lines are replaced by the stronger ones (see "For the lead").
+
 ## Recorded, not fixed
 
 Nothing so far.
@@ -85,3 +94,7 @@ Nothing so far.
   ts1 - ts0`; the code rounds to the nearest whole minute, half up (59 min 58 s is 60;
   180 min 30 s is 181 and so has no flows). The new test pins the code. A sentence in
   spec 04 section 4 would close it; I did not edit the spec (not my file).
+- **Two existing assertions were replaced by stronger ones** (no expected value was
+  changed): `test_crafting.py`, `assert ok.confidence > 0 and ok.score > 0` is now the
+  two values 0.45 and 0.7458; `test_craft_job.py`, `assert PRODUCT and R3` is now a
+  check of the stored opportunity.

@@ -205,7 +205,38 @@ def test_worked_example_conservative() -> None:
         s_cons=615,
     )
     assert ok is not None and ok.emit and ok.qty == 5 and ok.buy_cost == 1950
-    assert ok.confidence > 0 and ok.score > 0
+    # Section 4, with spec 07 section 3 (P15, area F: this line asserted only "> 0").
+    # Confidence: 14 days seen 1.0, tier A 1.0, no sales split 0.5, vol 0.05 1.0, vendor
+    # price known 1, and x 0.9 for R1 (15 needed, the book holds 15, under twice that).
+    assert ok.confidence == pytest.approx(0.45)
+    # Score: 808 / (1,950 x max(0.125 days, 0.25)) x 0.45
+    assert ok.days_to_sell == pytest.approx(0.125)
+    assert ok.score == pytest.approx(0.7458, abs=5e-5)
+    # a deep book of R1 (at least twice the 36 that 12 crafts need) takes the 0.9 away;
+    # a sales split of 70 certain in 100 gives 0.85 in place of 0.5
+    deep = cr.Market(books={R1: [(100, 5), (120, 200)]}, vendor={R2: 50})
+    sold = stats(sold_qty_7d=100, sold_certain_qty_7d=70)
+    calc2 = cr.evaluate(
+        recipe(),
+        deep,
+        house=FACTION,
+        product_book=PRODUCT_BOOK,
+        stats=sold,
+        vendor_sell=40,
+        settings=lower,
+        s_fair=640,
+    )
+    ok2 = cr.craft_opportunity(
+        calc2,
+        house=FACTION,
+        product_book=PRODUCT_BOOK,
+        stats=sold,
+        vendor_sell=40,
+        settings=lower,
+        s_cons=615,
+    )
+    assert ok2 is not None and (calc2.best_qty, calc2.thin_best) == (12, 0)
+    assert ok2.confidence == pytest.approx(0.85)  # 0.5 + 0.5 x 70 / 100
 
 
 # --- more profit cases (P09 task 5) -------------------------------------------------------
