@@ -5,6 +5,7 @@ diagnostics, system and job runs are on the `admin` router."""
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import timedelta
 from typing import Annotated, Any
@@ -14,7 +15,16 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from fah.api import auth, usersettings
-from fah.api.common import JSON, ApiError, Page, page_params, paged, parse_json, utc_now
+from fah.api.common import (
+    JSON,
+    ApiError,
+    Page,
+    RawBody,
+    page_params,
+    paged,
+    parse_json,
+    utc_now,
+)
 from fah.collector import archive
 from fah.collector.maintenance import disk_use
 from fah.collector.poller import STALE_AFTER, collector_stale, streams
@@ -23,6 +33,7 @@ from fah.metadata.coverage import coverage
 from fah.pipeline.run import PIPELINE_VERSION
 from fah.strategy import craft_job, generate
 
+log = logging.getLogger(__name__)
 SNAPSHOT_INTERVAL = timedelta(hours=1)
 COVERAGE_TTL_S = 600.0
 
@@ -168,9 +179,9 @@ def _set_session(request: Request, resp: Response, user: users.User) -> None:
     )
 
 
-async def _json_body(request: Request, hint: str) -> Any:
+def _json_body(raw: bytes, hint: str) -> Any:
     try:
-        return parse_json(await request.body())
+        return parse_json(raw)
     except ValueError as exc:
         raise ApiError(400, f"body must be JSON: {hint}") from exc
 
@@ -180,23 +191,23 @@ def _locked(wait: int) -> ApiError:
 
 
 @public.post("/login")
-async def login(request: Request) -> Response:
-    """Body `{"username", "password"}`. Five failures lock the address and the username
-    (429 with Retry-After): 15 minutes, longer on repeated lockouts (`auth.LOCKOUT_STEPS`);
-    a locked account is reported to the admins."""
+def login(request: Request, raw: RawBody) -> Response:
+    """Body `{"username", "password"}`. Five failures in 15 minutes, or twenty in a day,
+    lock the address and the username (429 with Retry-After): 15 minutes, longer on
+    repeated lockouts (`auth.LOCKOUT_STEPS`), a day after twenty; a locked account is
+    reported to the admins."""
     st = _state(request)
-    addr = auth.client_addr(request)
-    body = await _json_body(request, '{"username": "...", "password": "..."}')
+    # The prefix keeps an address apart from the usernames' keys ("user:...").
+    addr = "addr:" + auth.client_addr(request)
+    body = _json_body(raw, '{"username": "...", "password": "..."}')
     body = body if isinstance(body, dict) else {}
     username, password = body.get("username"), body.get("password")
     if not isinstance(username, str) or not username.strip():
         raise ApiError(400, "username is required")
     if not isinstance(password, str) or not password:
         raise ApiError(400, "password is required")
-    name_key = "user:" + username.strip().casefold()[:64]
-    wait = max(st.lockout.retry_after(addr), st.lockout.retry_after(name_key))
-    if wait:
-        raise _locked(wait)
+    name = username.strip()
+    name_key = _name_key(name)
     with st.pool.connection() as conn:
         if st.settings.app_password_hash:
             # Also here, not only at start: the API may start before `fah migrate`.
@@ -207,25 +218,49 @@ async def login(request: Request) -> Response:
         # account, and is not looked up: PostgreSQL's lower() and Python's casefold()
         # differ outside ASCII, so a look-alike name could find an account under a
         # lockout key of its own (P13 security review).
-        name = username.strip()
         user = users.find_user(conn, name) if users.USERNAME_RE.match(name) else None
-        ok = auth.verify_password(user.password_hash if user else "", password)
-        if not ok or user is None:
-            name_locked = st.lockout.fail(name_key)
-            locked = max(st.lockout.fail(addr), name_locked)
-            if name_locked and user is not None:
+        if user is not None:
+            _lift_on_request(st, conn, user)
+    # The try is counted before the password is checked, and no pooled connection is
+    # held while argon2 runs: logins run in threads, several at a time (P15 h1-2).
+    wait, (name_locked, addr_locked) = st.lockout.attempt(name_key, addr)
+    if wait:
+        raise _locked(wait)
+    ok = auth.verify_password(user.password_hash if user else "", password)
+    if not ok or user is None:
+        if name_locked and user is not None:
+            with st.pool.connection() as conn:
                 _lockout_alert(request, conn, user.username, name_locked, name_key)
-            if locked:
-                raise _locked(locked)
-            raise ApiError(401, "wrong username or password")
-        st.lockout.succeed(addr)
-        st.lockout.succeed(name_key)
-        if user.disabled:
-            raise ApiError(403, "this account is disabled")
+        locked = max(name_locked, addr_locked)
+        if locked:
+            raise _locked(locked)
+        raise ApiError(401, "wrong username or password")
+    st.lockout.succeed(addr)
+    st.lockout.succeed(name_key)
+    if user.disabled:
+        raise ApiError(403, "this account is disabled")
+    with st.pool.connection() as conn:
         users.touch_login(conn, user.user_id)
     resp = JSON({"ok": True, "user": _session_user(user)})
     _set_session(request, resp, user)
     return resp
+
+
+def _name_key(username: str) -> str:
+    """The lockout key of a username: one for every spelling."""
+    return "user:" + username.strip().casefold()[:64]
+
+
+def _lift_on_request(st: Any, conn: psycopg.Connection, user: users.User) -> None:
+    """`fah users unlock <name>` cannot reach the lockout, which is in this process's
+    memory: it sets a flag on the account, and the next login for the name ends here."""
+    if user.unlock_requested and users.take_unlock(conn, user.user_id):
+        was_locked = st.lockout.lift(_name_key(user.username))
+        log.info(
+            "login lock of %s lifted on request (%s)",
+            user.username,
+            "it was locked" if was_locked else "no lock was in force",
+        )
 
 
 def _lockout_alert(
@@ -264,11 +299,11 @@ def _session_user(user: users.User) -> dict[str, Any]:
 
 
 @private.post("/password")
-async def change_password(request: Request, user: UserDep) -> Response:
+def change_password(request: Request, user: UserDep, raw: RawBody) -> Response:
     """Body `{"current", "new"}`. Ends every other session of the user; this one gets a
     new cookie."""
     st = _state(request)
-    body = await _json_body(request, '{"current": "...", "new": "..."}')
+    body = _json_body(raw, '{"current": "...", "new": "..."}')
     body = body if isinstance(body, dict) else {}
     current, new = body.get("current"), body.get("new")
     if not isinstance(current, str) or not auth.verify_password(user.password_hash, current):
@@ -279,8 +314,9 @@ async def change_password(request: Request, user: UserDep) -> Response:
         raise ApiError(422, str(exc)) from exc
     if user.must_change_password and new == current:
         raise ApiError(422, "choose a password different from the one you were given")
+    new_hash = auth.hash_password(new)  # before a pooled connection is taken
     with st.pool.connection() as conn:
-        users.set_password_hash(conn, user.user_id, auth.hash_password(new))
+        users.set_password_hash(conn, user.user_id, new_hash)
         fresh = users.get_user(conn, user.user_id)
     assert fresh is not None
     resp = JSON({"ok": True})
@@ -369,11 +405,11 @@ def get_settings(request: Request, conn: Conn) -> Response:
 
 
 @private.put("/settings")
-async def put_settings(request: Request, conn: Conn) -> Response:
+def put_settings(request: Request, raw: RawBody, conn: Conn) -> Response:
     houses_ = _state(request).settings.houses
     uid = user_id(request)
     try:
-        body = parse_json(await request.body())
+        body = parse_json(raw)
     except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     try:

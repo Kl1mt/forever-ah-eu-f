@@ -19,7 +19,7 @@ from fah.analytics import seasonality as seas
 from fah.analytics import stats as astats
 from fah.analytics.latest import RATE_WINDOW_DAYS
 from fah.api import usersettings
-from fah.api.common import JSON, MAX_LIMIT, ApiError, paged, parse_json
+from fah.api.common import JSON, MAX_LIMIT, ApiError, RawBody, paged, parse_json
 from fah.api.routes import Conn, PageQ, private
 from fah.strategy import fees
 from fah.strategy.fees import proceeds
@@ -737,10 +737,10 @@ def watchlist(
 
 
 @private.put("/watchlist")
-async def watch_add(request: Request, conn: Conn) -> Response:
+def watch_add(request: Request, raw: RawBody, conn: Conn) -> Response:
     """Body `{"sku_id": n, "house_id": h (default home house), "note": "..."}`."""
     try:
-        body = parse_json(await request.body())
+        body = parse_json(raw)
     except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     if not isinstance(body, dict):

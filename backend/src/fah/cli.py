@@ -596,7 +596,7 @@ def _read_new_password(from_stdin: bool) -> str | None:
 
 
 def _cmd_users(args: argparse.Namespace) -> int:
-    """`fah users list|add|reset|disable|enable` (P09B task 6)."""
+    """`fah users list|add|reset|disable|enable|unlock` (P09B task 6; unlock: P15)."""
     from fah.api.auth import hash_password
     from fah.db import connect, users
 
@@ -645,6 +645,15 @@ def _cmd_users(args: argparse.Namespace) -> int:
             found = users.find_user(conn, args.username)
             if found is None:
                 raise users.UserError(f"no user {args.username!r}")
+            if args.users_command == "unlock":
+                # The lock is in the api's memory: the api takes this request at the
+                # next login for the name. Nothing is restarted.
+                users.request_unlock(conn, found.user_id)
+                print(
+                    f"{found.username} may try again: the lock on the name, and on the"
+                    " addresses its wrong passwords came from, is lifted at the next login"
+                )
+                return 0
             users.update_flags(conn, found.user_id, disabled=args.users_command == "disable")
             print(f"{found.username} {args.users_command}d")
             return 0
@@ -804,6 +813,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("reset", "set a new password (ends the user's sessions)"),
         ("disable", "refuse logins and end the user's sessions"),
         ("enable", "allow logins again"),
+        ("unlock", "lift the login lock after too many wrong passwords (no restart)"),
     ):
         p = accounts.add_parser(name, help=text)
         p.add_argument("username")

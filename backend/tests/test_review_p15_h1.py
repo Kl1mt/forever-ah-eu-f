@@ -1,0 +1,367 @@
+"""P15 review, area h1: login, sessions, users, admin, settings (spec 09 section 1)."""
+
+from __future__ import annotations
+
+import inspect
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+
+from fah.api import auth, common, routes
+from fah.api.app import create_app, make_pool
+from fah.config import Secret, Settings
+from fah.db import users
+from fah.db.migrate import migrate
+
+PASSWORD = "correct horse battery staple"
+HASH = auth.hash_password(PASSWORD)
+BOB_PW = "bob's long password"
+BOB_HASH = auth.hash_password(BOB_PW)
+SECRET = "s" * 48
+BASE = "https://testserver"  # the cookie is Secure: httpx only sends it over https
+CSRF = {"X-Requested-With": "fah"}
+
+
+def _settings(tmp_path: Path, db_url: str = "postgresql://unused") -> Settings:
+    return Settings(
+        database_url=Secret(db_url),
+        data_dir=tmp_path,
+        app_password_hash=Secret(HASH),
+        session_secret=Secret(SECRET),
+    )
+
+
+def _login(c: TestClient, username: str, password: str, **kw: Any) -> Any:
+    return c.post("/api/login", json={"username": username, "password": password}, **kw)
+
+
+def _client(app: Any) -> TestClient:
+    """Server errors come back as 500 responses instead of being raised in the test."""
+    return TestClient(app, base_url=BASE, headers=CSRF, raise_server_exceptions=False)
+
+
+@pytest.fixture
+def app_db(db: psycopg.Connection, db_url: str, tmp_path: Path) -> Iterator[Any]:
+    """The app on a migrated database with the users admin and bob (no client yet)."""
+    migrate(db)
+    users.create_user(db, "bob", BOB_HASH)
+    settings = _settings(tmp_path, db_url)
+    pool = make_pool(settings, open_now=True)
+    try:
+        yield create_app(settings, pool=pool)
+    finally:
+        pool.close()
+
+
+@pytest.fixture
+def api(app_db: Any) -> Iterator[TestClient]:
+    """A client logged in as admin."""
+    with _client(app_db) as c:
+        assert _login(c, "admin", PASSWORD).status_code == 200
+        yield c
+
+
+# ---------------------------------------------------------------- h1-2: the event loop
+
+
+def _calls(dependant: Any) -> Iterator[Any]:
+    for dep in dependant.dependencies:
+        yield dep.call
+        yield from _calls(dep)
+
+
+def test_no_route_runs_on_the_event_loop(tmp_path: Path) -> None:
+    """h1-2: every handler and every dependency is a plain `def` (FastAPI runs those in
+    worker threads), so the pool, argon2 and SQL never block the event loop. The one
+    coroutine is `common.read_body`, which only awaits the request body."""
+    create_app(_settings(tmp_path), pool=object())  # type: ignore[arg-type]
+    seen = 0
+    for route in [*routes.public.routes, *routes.private.routes, *routes.admin.routes]:
+        assert isinstance(route, APIRoute)
+        seen += 1
+        assert not inspect.iscoroutinefunction(route.endpoint), f"async handler: {route.path}"
+        for call in _calls(route.dependant):
+            if call is not getattr(common, "read_body", None):
+                assert not inspect.iscoroutinefunction(call), f"{route.path}: {call}"
+    assert seen > 50
+
+
+@pytest.mark.db
+def test_a_login_does_not_freeze_the_api_when_the_pool_is_busy(
+    app_db: Any, db_url: str, db: psycopg.Connection
+) -> None:
+    """h1-2 (`loop_freeze.py`): four slow queries hold the four pooled connections and a
+    login arrives. The login used to wait for a connection on the event loop, which the
+    four requests needed to give theirs back: nobody moved until the pool's timeout, the
+    login answered 500 and everything else hung meanwhile."""
+    app_db.state.pool.timeout = 4.0  # the default is 30 s; long enough to tell apart
+    took: dict[str, tuple[int, float]] = {}
+
+    def call(name: str, fn: Any) -> None:
+        t0 = time.perf_counter()
+        r = fn()
+        took[name] = (r.status_code, time.perf_counter() - t0)
+
+    # One client: its requests share one event loop, as the requests of a server do.
+    with _client(app_db) as c:
+        r = _login(c, "bob", BOB_PW)
+        assert r.status_code == 200
+        bob = {"Cookie": f"{auth.COOKIE_NAME}={r.cookies[auth.COOKIE_NAME]}"}
+        c.cookies.clear()
+        with psycopg.connect(db_url) as lock:
+            lock.execute("LOCK TABLE house IN ACCESS EXCLUSIVE MODE")  # held until commit
+            slow = [
+                threading.Thread(
+                    target=call, args=(f"houses{i}", lambda: c.get("/api/houses", headers=bob))
+                )
+                for i in range(4)
+            ]
+            for t in slow:
+                t.start()
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:  # until all four wait in SQL
+                n = db.execute("SELECT count(*) FROM pg_locks WHERE NOT granted").fetchone()
+                if n is not None and n[0] >= 4:
+                    break
+                time.sleep(0.05)
+            login = threading.Thread(
+                target=call, args=("login", lambda: _login(c, "admin", PASSWORD))
+            )
+            login.start()
+            time.sleep(0.5)  # the login now waits for a pooled connection
+            released = time.perf_counter()
+            lock.commit()  # the four slow queries finish now
+            for t in [*slow, login]:
+                t.join(timeout=30)
+            done = time.perf_counter() - released
+        health = c.get("/api/health")
+    assert [took[f"houses{i}"][0] for i in range(4)] == [200] * 4
+    assert took["login"][0] == 200, took
+    assert done < 3.0, f"answered {done:.1f} s after the slow queries ended"
+    assert health.status_code == 200
+
+
+def test_argon2_runs_two_at_a_time_at_most(monkeypatch: pytest.MonkeyPatch) -> None:
+    """h1-2: with handlers in worker threads, logins verify in parallel; each argon2
+    computation takes 64 MiB, so their number at one time is bounded."""
+    running, most = 0, 0
+    guard = threading.Lock()
+
+    class Slow:
+        def verify(self, stored: str, password: str) -> bool:
+            nonlocal running, most
+            with guard:
+                running += 1
+                most = max(most, running)
+            time.sleep(0.05)
+            with guard:
+                running -= 1
+            return True
+
+    monkeypatch.setattr(auth, "_hasher", Slow())
+    threads = [threading.Thread(target=auth.verify_password, args=("h", "p")) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert most == 2
+
+
+@pytest.mark.db
+def test_logins_at_the_same_moment_get_five_guesses_not_one_each(
+    app_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """h1-2 (b): the lock was checked, the password verified and only then the failure
+    counted. In threads, twelve wrong passwords sent together were twelve guesses. A try
+    is counted before the password is checked now."""
+    checked: list[str] = []
+
+    def slow_verify(stored: str, password: str) -> bool:
+        checked.append(password)
+        time.sleep(0.4)  # every request is past the lock check before the first ends
+        return False
+
+    monkeypatch.setattr(auth, "verify_password", slow_verify)
+    codes: list[int] = []
+    with _client(app_db) as c:
+        threads = [
+            threading.Thread(
+                target=lambda i=i: codes.append(_login(c, "bob", f"guess number {i}").status_code)
+            )
+            for i in range(12)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+    assert len(checked) == auth.MAX_FAILURES, f"{len(checked)} passwords were checked"
+    assert sorted(codes) == [401] * 4 + [429] * 8
+
+
+@pytest.mark.db
+def test_a_username_created_meanwhile_is_a_409(
+    api: TestClient, db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """h1-2 (a), `create_race.py`: two requests that create one name both pass the check
+    "is the name free"; the second insert hit the unique index and answered 500."""
+    monkeypatch.setattr(users, "find_user", lambda conn, name: None)  # the check just passed
+    r = api.post("/api/admin/users", json={"username": "Bob", "password": "a long password!"})
+    assert (r.status_code, r.json()) == (409, {"error": "username 'Bob' is taken"})
+    with pytest.raises(users.UsernameTakenError):
+        users.create_user(db, "BOB", BOB_HASH)
+    assert db.execute("SELECT count(*) FROM app_user").fetchone() == (2,)
+
+
+# ---------------------------------------------------------------- h1-1: twenty a day
+
+
+def test_twenty_failures_in_a_day_lock_for_a_day() -> None:
+    """h1-1, the worked example of `auth.Lockout`: four wrong passwords every 15 minutes
+    and 1 second never made five in the window, so nothing ever locked (384 guesses a
+    day). The twentieth failure within 24 hours now locks the key for 24 hours."""
+    clock = [0.0]
+    lock = auth.Lockout(now=lambda: clock[0])
+    got = []
+    for _ in range(5):
+        got += [lock.fail("user:bob") for _ in range(4)]
+        clock[0] += 901.0
+    assert got == [0] * 19 + [86400]
+    assert got.index(86400) == 19 and clock[0] - 901.0 == 3604.0  # 60 min 4 s after the first
+    assert lock.strikes("user:bob") == 1
+    assert lock.retry_after("user:bob") == 86400 - 901
+    clock[0] = 3604.0 + 86400  # the day is over: a new day's count starts
+    assert [lock.fail("user:bob") for _ in range(4)] == [0] * 4
+    # a success forgets the day's failures too
+    lock = auth.Lockout(now=lambda: clock[0])
+    for _ in range(4):
+        got = [lock.fail("a") for _ in range(4)]
+        clock[0] += 901.0
+    lock.succeed("a")
+    assert [lock.fail("a") for _ in range(4)] == [0] * 4
+
+
+def test_a_flood_of_one_off_keys_does_not_fill_the_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    """h1-1: a key now lives a day after its last failure. Above the cap only locked keys
+    and keys with a lockout behind them are kept."""
+    monkeypatch.setattr(auth, "PRUNE_ABOVE", 100)
+    monkeypatch.setattr(auth, "ENTRY_CAP", 300)
+    clock = [0.0]
+    lock = auth.Lockout(now=lambda: clock[0])
+    lock._prune_above = 100
+    for _ in range(5):
+        lock.fail("user:locked")
+    most = 0
+    for i in range(5000):
+        lock.fail(f"addr:{i}")
+        most = max(most, len(lock._entries))
+    assert most <= 2 * 300 + 2
+    assert lock.retry_after("user:locked") == 900
+
+
+@pytest.mark.db
+def test_about_20_guesses_a_day_per_username(app_db: Any, db: psycopg.Connection) -> None:
+    """h1-1 (`test_lockout.py`): spec 09 section 1 says "about 20 guesses a day per
+    username". Stopping at four wrong passwords per 15 minutes, each from a new address,
+    was 384 guesses in a day without a lockout or an alert."""
+    clock = [1_000_000.0]
+    app_db.state.lockout = auth.Lockout(now=lambda: clock[0])
+    start, guesses, refused, i = clock[0], 0, 0, 0
+    with _client(app_db) as c:
+        while clock[0] - start < 24 * 3600:
+            r = _login(
+                c, "bob", "wrong password!", headers={"X-Real-IP": f"10.0.{i // 256}.{i % 256}"}
+            )
+            i += 1
+            if r.status_code == 401:
+                guesses += 1
+            else:
+                assert r.status_code == 429
+                refused += 1
+            if (guesses + refused) % 4 == 0:
+                clock[0] += 900.5  # wait out the 15-minute window after every 4th try
+        # the 20th is told "locked for a day"; the right password is refused meanwhile
+        assert (guesses, refused) == (19, 365)
+        r = _login(c, "bob", BOB_PW, headers={"X-Real-IP": "10.9.9.9"})
+        assert r.status_code == 429
+    ev = db.execute(
+        "SELECT subject, payload->>'text' FROM alert_event WHERE kind = 'login_lockout'"
+    ).fetchall()
+    assert len(ev) == 1 and ev[0][0] == "bob" and "locked for 24 h" in ev[0][1]
+
+
+@pytest.mark.db
+def test_an_address_named_like_a_username_key_locks_no_account(app_db: Any) -> None:
+    """h1 "To check": address keys shared one name space with the usernames' keys, so
+    five failures "from the address" `user:bob` locked the account bob. Nothing can send
+    that address past Caddy; the prefix `addr:` makes it impossible for good."""
+    with _client(app_db) as c:
+        for i in range(5):
+            _login(c, f"nobody{i}", "wrong password!", headers={"X-Real-IP": "user:bob"})
+        assert _login(c, "bob", BOB_PW, headers={"X-Real-IP": "192.0.2.200"}).status_code == 200
+
+
+# ---------------------------------------------------------------- Q4: lifting a lock
+
+
+def test_lift_forgets_the_username_and_the_addresses_of_its_failures() -> None:
+    clock = [0.0]
+    lock = auth.Lockout(now=lambda: clock[0])
+    for _ in range(5):
+        lock.attempt("user:bob", "addr:1.1.1.1")
+    lock.attempt("user:carol", "addr:2.2.2.2")
+    assert lock.retry_after("user:bob") == lock.retry_after("addr:1.1.1.1") == 900
+    assert lock.lift("user:bob") is True
+    assert lock.retry_after("user:bob") == lock.retry_after("addr:1.1.1.1") == 0
+    assert lock.strikes("user:bob") == 0
+    assert lock.attempt("user:bob", "addr:1.1.1.1") == (0, (0, 0))  # a new count
+    assert lock.lift("user:nobody") is False
+    assert lock.lift("user:carol") is False  # counted, not locked
+    assert "addr:2.2.2.2" not in lock._entries
+
+
+@pytest.mark.db
+def test_fah_users_unlock_lifts_a_lock_without_a_restart(
+    app_db: Any, db: psycopg.Connection, db_url: str, monkeypatch: Any, capsys: Any
+) -> None:
+    """The user's answer Q4: the lock stays per login name, and the admin can lift it
+    with a command. The command runs in another process than the api, so it leaves a
+    request on the account, which the api takes at the next login for that name."""
+    from fah import cli
+
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    home, other = {"X-Real-IP": "198.51.100.7"}, {"X-Real-IP": "203.0.113.9"}
+    with _client(app_db) as c:
+        codes = [_login(c, "Bob", "wrong password!", headers=home).status_code for _ in range(5)]
+        assert codes == [401, 401, 401, 401, 429]
+        assert _login(c, "bob", BOB_PW, headers=home).status_code == 429
+        assert _login(c, "bob", BOB_PW, headers=other).status_code == 429  # the name is locked
+
+        assert cli.main(["users", "unlock", "nobody"]) == 1
+        assert cli.main(["users", "unlock", "BOB"]) == 0
+        assert "bob may try again" in capsys.readouterr().out
+        # bob's own address was locked by the same five failures: it is lifted with it
+        r = _login(c, "bob", BOB_PW, headers=home)
+        assert r.status_code == 200
+        assert db.execute(
+            "SELECT unlock_requested FROM app_user WHERE username = 'bob'"
+        ).fetchone() == (False,)
+        # the request is used up: a later lock holds
+        c.cookies.clear()
+        for _ in range(5):
+            _login(c, "bob", "wrong password!", headers=home)
+        assert _login(c, "bob", BOB_PW, headers=home).status_code == 429
+
+        # a request left when nothing was locked is taken by the next login, not kept
+        assert cli.main(["users", "unlock", "admin"]) == 0
+        assert _login(c, "admin", PASSWORD, headers=other).status_code == 200
+        c.cookies.clear()
+        for _ in range(5):
+            _login(c, "admin", "wrong password!", headers=other)
+        assert _login(c, "admin", PASSWORD, headers=other).status_code == 429

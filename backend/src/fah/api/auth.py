@@ -5,10 +5,11 @@
   issue time inside), HTTP-only, Secure, SameSite=Lax, valid 30 days. It carries the user
   id and a fingerprint of the user's password hash: a new password ends every old
   session of that user. Disabled users are refused on every request.
-- Five failed logins from one address, or for one username, lock that address or that
-  username out: 15 minutes, then 1 hour, 6 hours and 24 hours for each further lockout
-  within 24 hours of the end of the previous one (P13: about 20 guesses a day per
-  username).
+- Five failed logins within 15 minutes from one address, or for one username, lock that
+  address or that username out: 15 minutes, then 1 hour, 6 hours and 24 hours for each
+  further lockout within 24 hours of the end of the previous one. The twentieth failure
+  within 24 hours locks for 24 hours whatever the pace (P15 h1-1). Both together leave
+  about 20 guesses a day per username.
 """
 
 from __future__ import annotations
@@ -34,15 +35,24 @@ MAX_FAILURES = 5
 LOCKOUT_SECONDS = 15 * 60  # the first lockout, and the window failures are counted in
 LOCKOUT_STEPS = (LOCKOUT_SECONDS, 3600, 6 * 3600, 24 * 3600)  # 1st, 2nd, 3rd, later
 STRIKE_MEMORY = 24 * 3600  # a lockout this long after the previous one ended starts over
+DAY_SECONDS = 24 * 3600
+DAY_FAILURES = 20  # failures within DAY_SECONDS that lock a key for DAY_SECONDS
+PRUNE_ABOVE = 10_000  # entries; above it the stale ones are dropped
+ENTRY_CAP = 100_000  # entries; above it only locked and struck keys are kept
 MAX_PASSWORD_BYTES = 1024
 RATE_PER_MINUTE = 600  # API requests per user and minute (a page makes about ten)
 WRITE_RATE_PER_MINUTE = 60  # of which state-changing
 
 _hasher = PasswordHasher()
+# Argon2 computations at one time. Handlers run in worker threads (P15 h1-2), up to forty
+# of them, and one computation takes 64 MiB: without a bound, forty logins at once would
+# take 2.5 GiB on the 4 GB server. Two is the number of its cores.
+_ARGON2_SLOTS = threading.BoundedSemaphore(2)
 
 
 def hash_password(password: str) -> str:
-    return _hasher.hash(password)
+    with _ARGON2_SLOTS:
+        return _hasher.hash(password)
 
 
 # Verified against for unknown usernames, so they take as long as known ones.
@@ -52,14 +62,15 @@ _DUMMY_HASH = _hasher.hash("not a password of anyone")
 def verify_password(stored_hash: str, password: str) -> bool:
     if len(password.encode()) > MAX_PASSWORD_BYTES:
         return False
-    if not stored_hash:
-        with contextlib.suppress(VerificationError, InvalidHashError):
-            _hasher.verify(_DUMMY_HASH, password)
-        return False
-    try:
-        return _hasher.verify(stored_hash, password)
-    except (VerifyMismatchError, VerificationError, InvalidHashError):
-        return False
+    with _ARGON2_SLOTS:
+        if not stored_hash:
+            with contextlib.suppress(VerificationError, InvalidHashError):
+                _hasher.verify(_DUMMY_HASH, password)
+            return False
+        try:
+            return _hasher.verify(stored_hash, password)
+        except (VerifyMismatchError, VerificationError, InvalidHashError):
+            return False
 
 
 def new_session_secret() -> str:
@@ -110,8 +121,11 @@ class SessionCodec:
 
 @dataclass
 class _Entry:
-    failures: list[float] = field(default_factory=list)
+    failures: list[float] = field(default_factory=list)  # in the 15-minute window
+    day: list[float] = field(default_factory=list)  # within DAY_SECONDS
     locked_until: float = 0.0
+    # the keys counted together with this one (the addresses of a username's failures)
+    peers: dict[str, float] = field(default_factory=dict)
     strikes: int = 0  # lockouts in a row, each within STRIKE_MEMORY of the last one's end
 
 
@@ -119,43 +133,97 @@ class Lockout:
     """Failed-login counter per key (client address, or username), in memory (the API
     runs one process).
 
-    Failures older than the lockout window do not count. The fifth failure inside the
-    window locks the key, for `LOCKOUT_STEPS[n]` on its n-th lockout in a row (a
-    lockout `STRIKE_MEMORY` or more after the previous one ended counts as the
-    first again); a success clears its record."""
+    The fifth failure inside the 15-minute window locks the key, for
+    `LOCKOUT_STEPS[n]` on its n-th lockout in a row (a lockout `STRIKE_MEMORY` or more
+    after the previous one ended counts as the first again). Failures are also counted
+    over a day: the `DAY_FAILURES`-th within `DAY_SECONDS` locks the key for
+    `DAY_SECONDS`, so that stopping at four failures per window does not avoid the
+    lock (P15 h1-1). A success clears the key's record.
+
+    Worked example (a unit test): four wrong passwords every 15 minutes and 1 second.
+    Failures 1 to 19 lock nothing; failure 20, 60 min 4 s after the first, locks the key
+    for 24 hours."""
 
     def __init__(self, now: Callable[[], float] = time.monotonic) -> None:
         self._now = now
         self._lock = threading.Lock()
         self._entries: dict[str, _Entry] = {}
+        self._prune_above = PRUNE_ABOVE
 
     def retry_after(self, addr: str) -> int:
         """Seconds until `addr` may try again; 0 if it is not locked."""
         with self._lock:
-            entry = self._entries.get(addr)
-            if entry is None:
-                return 0
-            left = entry.locked_until - self._now()
-            return max(0, int(left + 0.999))
+            return self._left(addr, self._now())
+
+    def _left(self, key: str, now: float) -> int:
+        entry = self._entries.get(key)
+        if entry is None:
+            return 0
+        return max(0, int(entry.locked_until - now + 0.999))
 
     def fail(self, addr: str) -> int:
         """Record a failure; returns the new retry-after (0 unless now locked)."""
         with self._lock:
+            return self._fail(addr, self._now())
+
+    def attempt(self, *keys: str) -> tuple[int, tuple[int, ...]]:
+        """One try of a password, counted on every key (the username's and the
+        address's) before the password is checked: handlers run in threads (P15 h1-2),
+        and tries that arrive together must not each get a guess in before the fifth
+        failure is counted.
+
+        Returns `(wait, started)`. `wait` is the longest lock among the keys: when it
+        is not 0 nothing was counted and the password must not be checked. Otherwise
+        `started[i]` is the length of the lockout this try started on `keys[i]` (0: none).
+        The try counts as a failure until `succeed` is called for the key."""
+        with self._lock:
             now = self._now()
-            entry = self._entries.setdefault(addr, _Entry())
-            entry.failures = [t for t in entry.failures if now - t < LOCKOUT_SECONDS]
-            entry.failures.append(now)
-            if len(entry.failures) >= MAX_FAILURES:
-                if entry.strikes and now - entry.locked_until >= STRIKE_MEMORY:
-                    entry.strikes = 0
-                seconds = LOCKOUT_STEPS[min(entry.strikes, len(LOCKOUT_STEPS) - 1)]
-                entry.strikes += 1
-                entry.locked_until = now + seconds
-                entry.failures.clear()
-                return seconds
-            if len(self._entries) > 10_000:  # bound memory against address churn
-                self._prune(now)
-            return 0
+            wait = max(self._left(key, now) for key in keys)
+            if wait:
+                return wait, (0,) * len(keys)
+            started = tuple(self._fail(key, now) for key in keys)
+            first = self._entries.get(keys[0])
+            if first is not None:  # for `lift`
+                first.peers = {k: t for k, t in first.peers.items() if now - t < DAY_SECONDS}
+                first.peers.update(dict.fromkeys(keys[1:], now))
+            return 0, started
+
+    def lift(self, key: str) -> bool:
+        """Forget `key` and the keys counted together with it in `attempt` during the
+        last day: for a username, the addresses its failed logins came from, which are
+        locked for the same failures. True if one of them was locked. The admin's
+        `fah users unlock` ends here (P15, the user's answer Q4)."""
+        with self._lock:
+            now = self._now()
+            entry = self._entries.pop(key, None)
+            if entry is None:
+                return False
+            locked = entry.locked_until > now
+            for peer in entry.peers:
+                other = self._entries.pop(peer, None)
+                locked = locked or (other is not None and other.locked_until > now)
+            return locked
+
+    def _fail(self, addr: str, now: float) -> int:
+        entry = self._entries.setdefault(addr, _Entry())
+        entry.failures = [t for t in entry.failures if now - t < LOCKOUT_SECONDS]
+        entry.failures.append(now)
+        entry.day = [t for t in entry.day if now - t < DAY_SECONDS]
+        entry.day.append(now)
+        day_full = len(entry.day) >= DAY_FAILURES
+        if day_full or len(entry.failures) >= MAX_FAILURES:
+            if entry.strikes and now - entry.locked_until >= STRIKE_MEMORY:
+                entry.strikes = 0
+            seconds = LOCKOUT_STEPS[min(entry.strikes, len(LOCKOUT_STEPS) - 1)]
+            if day_full:
+                seconds = max(seconds, DAY_SECONDS)
+            entry.strikes += 1
+            entry.locked_until = now + seconds
+            entry.failures.clear()
+            return seconds
+        if len(self._entries) > self._prune_above:  # bound memory against address churn
+            self._prune(now)
+        return 0
 
     def strikes(self, addr: str) -> int:
         """Lockouts of `addr` in a row (0 if none)."""
@@ -168,15 +236,24 @@ class Lockout:
             self._entries.pop(addr, None)
 
     def _prune(self, now: float) -> None:
+        """Drop the entries that no longer count. A key lives up to a day after its last
+        failure, so a flood of one-off names or addresses could fill the memory: above
+        `ENTRY_CAP` only locked keys and keys with a lockout behind them are kept."""
         stale = [
             a
             for a, e in self._entries.items()
             if e.locked_until <= now
-            and all(now - t >= LOCKOUT_SECONDS for t in e.failures)
+            and all(now - t >= DAY_SECONDS for t in e.day)
             and now - e.locked_until >= STRIKE_MEMORY
         ]
         for a in stale:
             del self._entries[a]
+        if len(self._entries) > ENTRY_CAP:
+            self._entries = {
+                a: e for a, e in self._entries.items() if e.locked_until > now or e.strikes
+            }
+        # the next look is worth it only when the table has doubled
+        self._prune_above = max(PRUNE_ABOVE, 2 * len(self._entries))
 
 
 class RateLimit:

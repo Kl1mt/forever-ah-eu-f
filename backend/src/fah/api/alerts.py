@@ -19,7 +19,7 @@ from fah.alerts import channels as ch
 from fah.alerts import engine
 from fah.alerts import rules as r
 from fah.api import auth
-from fah.api.common import JSON, ApiError, parse_json
+from fah.api.common import JSON, ApiError, RawBody, parse_json
 from fah.api.market import _st, _uid
 from fah.api.routes import Conn, private
 
@@ -33,9 +33,9 @@ def _admin(request: Request) -> bool:
     return bool(request.state.user.is_admin)
 
 
-async def _body(request: Request) -> dict[str, Any]:
+def _body(raw: bytes) -> dict[str, Any]:
     try:
-        body = parse_json(await request.body())
+        body = parse_json(raw)
     except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     if not isinstance(body, dict):
@@ -118,9 +118,9 @@ def _sku_known(conn: psycopg.Connection, params: dict[str, Any]) -> None:
 
 
 @private.post("/alerts")
-async def create_rule(request: Request, conn: Conn) -> Response:
+def create_rule(request: Request, raw: RawBody, conn: Conn) -> Response:
     uid = _uid(request)
-    body = await _body(request)
+    body = _body(raw)
     params = _check(body.get("kind"), body.get("params"), request)
     enabled = body.get("enabled", True)
     if not isinstance(enabled, bool):
@@ -139,11 +139,11 @@ async def create_rule(request: Request, conn: Conn) -> Response:
 
 
 @private.put("/alerts/{rule_id}")
-async def update_rule(request: Request, conn: Conn, rule_id: int) -> Response:
+def update_rule(request: Request, raw: RawBody, conn: Conn, rule_id: int) -> Response:
     """Change params and/or enabled. New params re-arm the rule (its state is cleared)."""
     uid = _uid(request)
     old = _one(conn, uid, rule_id)
-    body = await _body(request)
+    body = _body(raw)
     if "kind" in body and body["kind"] != old["kind"]:
         raise ApiError(422, "the kind of a rule cannot change; create a new rule")
     with conn.transaction():

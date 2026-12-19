@@ -14,7 +14,7 @@ from fastapi import Request
 from fastapi.responses import Response
 
 from fah.api import auth
-from fah.api.common import JSON, ApiError, parse_json
+from fah.api.common import JSON, ApiError, RawBody, parse_json
 from fah.api.opportunities import plan_with_others
 from fah.api.routes import Conn, admin, settings_body, user_id
 from fah.db import users
@@ -71,9 +71,9 @@ def list_users(conn: Conn) -> Response:
 
 
 @admin.post("/admin/users")
-async def create_user(request: Request, conn: Conn) -> Response:
+def create_user(raw: RawBody, conn: Conn) -> Response:
     """Body `{"username", "password", "is_admin"?}`; 409 when the name is taken."""
-    body = _body(await request.body())
+    body = _body(raw)
     is_admin = body.get("is_admin", False)
     if not isinstance(is_admin, bool):
         raise ApiError(422, "is_admin must be true or false")
@@ -81,20 +81,22 @@ async def create_user(request: Request, conn: Conn) -> Response:
         name = users.check_username(body.get("username"))
         password = users.check_password(body.get("password"))
         if users.find_user(conn, name) is not None:
-            raise ApiError(409, f"username {name!r} is taken")
+            raise users.UsernameTakenError(f"username {name!r} is taken")
         user = users.create_user(
             conn, name, auth.hash_password(password), is_admin=is_admin, must_change_password=True
         )
+    except users.UsernameTakenError as exc:
+        raise ApiError(409, str(exc)) from exc
     except users.UserError as exc:
         raise ApiError(422, str(exc)) from exc
     return JSON({"user": user.public()}, status_code=201)
 
 
 @admin.patch("/admin/users/{uid}")
-async def update_user(request: Request, conn: Conn, uid: int) -> Response:
+def update_user(request: Request, raw: RawBody, conn: Conn, uid: int) -> Response:
     """Body with any of `disabled`, `is_admin` (booleans) and `password` (a new one).
     An admin cannot disable or demote themself, and the last admin stays."""
-    body = _body(await request.body())
+    body = _body(raw)
     if not body or set(body) - {"disabled", "is_admin", "password"}:
         raise ApiError(422, "body takes disabled, is_admin and password")
     for key in ("disabled", "is_admin"):

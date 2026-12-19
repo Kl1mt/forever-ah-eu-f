@@ -240,9 +240,13 @@ app_user(user_id SERIAL PK, username TEXT CHECK (~ '^[A-Za-z0-9_.-]{1,32}$'),
          password_changed_at timestamptz,
          last_seen_at timestamptz,  -- P09B; unique index on lower(username); last_seen_at:
                                     -- last authenticated request, written at most hourly
-         must_change_password BOOL) -- P12: the password was set by an admin (create,
+         must_change_password BOOL, -- P12: the password was set by an admin (create,
                                     -- reset, `fah users add|reset`); cleared by the
                                     -- user's own change
+         unlock_requested BOOL,     -- P15 (0019): `fah users unlock`; the api lifts the
+                                    -- login lock at the next login and clears it
+         session_epoch INT)         -- P15 (0019): part of the session cookie's
+                                    -- fingerprint; +1 at logout and at disabling
 user_setting(user_id INT FK app_user ON DELETE CASCADE, key TEXT, value JSONB,
              updated_at timestamptz, PRIMARY KEY (user_id, key))
                                      -- spec 09 Settings keys except `characters`
