@@ -6,7 +6,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -593,3 +593,49 @@ def test_hourly_retention_counts_from_the_newest_processed_snapshot_not_from_the
     assert len([d for d in res["dropped"] if d.startswith("sku_hour_2031")]) == 6
     # a snapshot stamped in the future never moves the line past the clock
     assert rollup.retention_cutoff(db, 30, back - timedelta(days=5)) == back - timedelta(days=35)
+
+
+# ---------------------------------------------------------------- the rollup's delete
+
+
+def test_the_hourly_rollup_does_not_read_all_of_sku_day_to_delete_two_days(
+    db: psycopg.Connection,
+) -> None:
+    """Replacing a range's rows deleted by day alone. No index of `sku_day` leads with
+    the day, so every hour the whole table was read (646 ms at 2.4 M rows, growing by
+    100,000 rows a day)."""
+    migrate(db)
+    db.execute(
+        "INSERT INTO sku_day (house_id, sku_id, day, n_snapshots)"
+        " SELECT h, s, date '2026-01-01' + d, 1"
+        " FROM unnest(ARRAY[111, 114, 117]) h, generate_series(1, 500) s,"
+        " generate_series(0, 299) d"
+    )
+    db.execute("ANALYZE sku_day")
+    _hours(db, 111, 1, datetime(2026, 10, 26, 10, 3, tzinfo=UTC))
+    first, last = date(2026, 10, 26), date(2026, 10, 27)
+    params = {
+        "lo": rollup.day_start(first),
+        "hi": rollup.day_start(last + timedelta(days=1)),
+        "first": first,
+        "last": last,
+        "keep": [],
+        "houses": [111, 114, 117],
+    }
+    create, trim, delete, _upsert = rollup._ROLLUP_SQL
+    with db.transaction() as tx:
+        db.execute(create, params)
+        db.execute(trim, params)
+        plan = db.execute("EXPLAIN (ANALYZE, FORMAT JSON) " + delete, params).fetchone()
+        raise psycopg.Rollback(tx)
+    assert plan is not None
+    # the two days of three houses (3,000 rows), not all 450,000
+    assert _rows_read(plan[0][0]["Plan"], "sku_day") <= 3_000
+
+    # and it still replaces the range for every house: rows whose hours are gone go
+    assert rollup.rollup_range(db, first, last) == 1
+    assert db.execute(
+        "SELECT house_id, count(*) FROM sku_day WHERE day BETWEEN %s AND %s GROUP BY 1",
+        (first, last),
+    ).fetchall() == [(111, 1)]
+    assert db.execute("SELECT count(*) FROM sku_day").fetchone() == (450_000 - 3_000 + 1,)

@@ -57,8 +57,10 @@ FROM sku_hour
 WHERE ts >= %(lo)s AND ts < %(hi)s
 GROUP BY 1, 2, 3""",
     "DELETE FROM tmp_day WHERE day < %(first)s OR day > %(last)s OR day = ANY(%(keep)s::date[])",
+    # by house too: no index of sku_day leads with the day, (house_id, day) serves (P15)
     """DELETE FROM sku_day d
-WHERE d.day BETWEEN %(first)s AND %(last)s AND NOT d.day = ANY(%(keep)s::date[])
+WHERE d.house_id = ANY(%(houses)s::int[])
+  AND d.day BETWEEN %(first)s AND %(last)s AND NOT d.day = ANY(%(keep)s::date[])
   AND NOT EXISTS (SELECT 1 FROM tmp_day t
                   WHERE t.house_id = d.house_id AND t.sku_id = d.sku_id AND t.day = d.day)""",
     f"INSERT INTO sku_day (house_id, sku_id, day, {_DAY_COLUMNS})"  # noqa: S608
@@ -110,12 +112,14 @@ def rollup_range(
     d1 = date.fromisoformat(last) if isinstance(last, str) else last
     d0, d1 = d0 - timedelta(days=pad_days), d1 + timedelta(days=pad_days)
     keep = _protected_days(conn, d0, d1)
+    houses = [int(r[0]) for r in conn.execute("SELECT house_id FROM house").fetchall()]
     params: dict[str, Any] = {
         "lo": day_start(d0),
         "hi": day_start(d1 + timedelta(days=1)),
         "first": d0,
         "last": d1,
         "keep": keep,
+        "houses": houses,
     }
     with conn.transaction(), conn.cursor() as cur:
         for stmt in _ROLLUP_SQL:
