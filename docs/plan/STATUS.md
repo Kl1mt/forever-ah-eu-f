@@ -526,7 +526,7 @@ what the next session must know, open problems.
 
 - **2026-12-19, P15 session 3 (areas G to L and the carried-over points): the six
   areas are read, 59 confirmed findings wait for their fixes; 19 carried-over points
-  fixed; session 4 is left.** Branch `claude/gracious-maxwell-y7iocg`. The model was
+  fixed; session 4 is left.** Branch `claude/gracious-maxwell-y7iocg`, PR 50. The model was
   checked (Fable, also the seven reviewing and the two fixing subagents). Reports:
   `docs/plan/review-P15.md` ("Summary for the user (session 3)" at its top; "Session 3"
   at its end with the server checks, the state of every carried-over point, the
