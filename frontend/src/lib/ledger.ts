@@ -1,5 +1,6 @@
 // Pure helpers of the trade form and the Inventory page (P10). Money stays integer copper.
-import type { Advice, AdviceOptionName, Strategy, Trade, TradeInput, TradeSide } from '@/lib/api'
+import type { Advice, AdviceOption, AdviceOptionName, Strategy, Trade, TradeInput, TradeSide } from '@/lib/api'
+import { realmDay } from '@/lib/done'
 import { formatGold, parseGold } from '@/lib/format'
 
 /** What the form holds: typed text, parsed on submit. */
@@ -16,6 +17,12 @@ export interface TradeFormState {
   cut: string
   /** `datetime-local` value in the browser's time zone; empty: now. */
   when: string
+  /**
+   * Edit only: the text the time field starts with for the stored time. The field shows
+   * minutes, the trade has seconds. While `when` still equals this text (or is empty) no
+   * time is sent, and the API keeps the trade's time as stored.
+   */
+  when_stored?: string | null
   strategy: Strategy | ''
   note: string
   opp_id: number | null
@@ -61,7 +68,7 @@ export function tradeBody(f: TradeFormState): { body: TradeInput } | { error: st
     if (f.to_house == null || f.to_house === f.house_id) return { error: 'Pick the house the units move to' }
     body.to_house = f.to_house
   }
-  if (f.when.trim() !== '') {
+  if (f.when.trim() !== '' && f.when !== f.when_stored) {
     const d = new Date(f.when)
     if (Number.isNaN(d.getTime())) return { error: 'Enter a valid time' }
     body.ts = d.toISOString()
@@ -95,6 +102,39 @@ export function adviceLabel(a: Advice | null | undefined): string | null {
   return ADVICE_LABEL[a.option.name]
 }
 
+/**
+ * The "Days" cell of an advice option: "now" for the vendor, and a dash when the advisor
+ * made no sale plan (`q` is null: the item has no sales rate), since it then promises no
+ * number of days.
+ */
+export function optionDays(o: Pick<AdviceOption, 'name' | 'q' | 'expected_days'>): string {
+  if (o.name === 'vendor') return 'now'
+  return o.q == null ? '–' : o.expected_days.toFixed(1)
+}
+
+/**
+ * How much of a value total of the Inventory page is a price. Positions without a price
+ * count at their cost (`atCost`, of a cost basis of `costBasis`): `none` when every
+ * position does, so the page shows no number (insufficient data means no number), `part`
+ * when some do, so the page says how much of the number is only the cost.
+ */
+export function valuedPart(atCost: number | null | undefined, costBasis: number | null | undefined): 'all' | 'part' | 'none' {
+  if (!atCost || atCost <= 0) return 'all'
+  return costBasis != null && atCost >= costBasis ? 'none' : 'part'
+}
+
+/**
+ * The warning of the CSV check when rows of the file are already in the ledger (same
+ * time, house, item, type, quantity and total); null when none is. Import appends every
+ * row, so a file imported twice doubles its trades: the page says so before the import.
+ */
+export function importDuplicates(valid: number, duplicates: number | null | undefined): string | null {
+  if (!duplicates || duplicates <= 0) return null
+  const one = duplicates === 1
+  const which = duplicates >= valid ? (one ? 'This row is' : `All ${valid} rows are`) : `${duplicates} of the ${valid} rows ${one ? 'is' : 'are'}`
+  return `${which} already in your ledger (same time, house, item, type, quantity and total). Import adds ${one ? 'it' : 'them'} a second time.`
+}
+
 /** Days since an ISO time, at least 0. */
 export function daysSince(iso: string | null | undefined, now: number = Date.now()): number | null {
   if (!iso) return null
@@ -106,4 +146,14 @@ export function daysBefore(today: string, n: number): string {
   const d = new Date(`${today}T12:00:00Z`)
   d.setUTCDate(d.getUTCDate() - n)
   return d.toISOString().slice(0, 10)
+}
+
+/**
+ * The first day of "the last `days` realm days", today included: the `from` of a profit
+ * range. The API bins profit by realm day (Europe/Paris) and ends the range on the
+ * realm's today, so the start is counted from the realm's today too, not from the
+ * browser's or the UTC date (which is a day behind just after midnight realm time).
+ */
+export function rangeStart(days: number, now: Date = new Date()): string {
+  return daysBefore(realmDay(now), days - 1)
 }

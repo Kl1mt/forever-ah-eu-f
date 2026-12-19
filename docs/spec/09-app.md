@@ -206,13 +206,13 @@ Endpoints (each phase adds its own; names are fixed here):
 | P09 | `GET /api/recipes/{id}?house=` | recipe detail: recipe, reagents with item, lowest price, vendor price and the recipes that make them, product, `craft_calc` row, active craft opportunity, recipe-item payback, `recipe.required_skill` and `able` (spec 08 section 2b) |
 | P09 | `GET /api/items/{id}/recipes?house=` | Item page (`id` from 1 to 2,147,483,647, else 422; an unknown item answers empty lists): `made_by` and `used_in` recipes with their numbers on the house; `teaches` for a recipe item (`<Prefix>: <recipe name>`, class Recipe): the recipes it teaches, its lowest price on the house and the crafts to pay it back |
 | P10 | `GET /api/trades?sku=&house=&side=&strategy=&from=&to=` (paged, newest first) | the ledger with item fields; per trade `realized` (profit booked by a sale), `craft_cost` (a crafted product's cost) and `cut_computed` (true when the stored cut is the one the API computes from the total and the house, false when the user typed another) |
-| P10 | `POST /api/trades`, `PUT /api/trades/{id}`, `DELETE /api/trades/{id}` | log, edit, delete a trade; every write replays the whole ledger first and a change that breaks it (selling more than held) is a 400 naming the trade. POST: `opp_id` keeps the prediction (`trade_advice`) and fills `strategy`; for a flip the trade must be of the opportunity's sku, and a buy on its buy house, else 400 (the link feeds advice scoring and the units other users no longer see, spec 07 section 6b); `move_to` follows a buy with a move (a route). POST and PUT: a sale without `cut` gets `cut(total)` of its house (spec 05 section 1), so a PUT without `cut` computes the cut again from the new total and house; a `cut` in the body is stored as typed. DELETE of a craft row deletes the whole craft (`batch`) |
-| P10 | `POST /api/trades/craft` | "crafted k of recipe": `craft_in` per reagent, one `craft_out` (body `recipe_id`, `crafts`, optional `product_qty`, `house_id`, `ts`, `opp_id`); a vendor-sold reagent not held is bought first at its vendor price, a missing auction reagent is a 400 |
-| P10 | `GET /api/trades/export`, `POST /api/trades/import?dry_run=` | CSV (columns in `fah.ledger.csvio`); import appends, all rows or none, errors per line; `dry_run` writes nothing |
-| P10 | `GET /api/positions` | open positions with value (liquidation, fair), sell advice (spec 07 section 5), totals, wallet and net worth |
+| P10 | `POST /api/trades`, `PUT /api/trades/{id}`, `DELETE /api/trades/{id}` | log, edit, delete a trade; every write replays the whole ledger first and a change that breaks it (selling more than held) is a 400 naming the trade. POST: `opp_id` keeps the prediction (`trade_advice`) and fills `strategy`; for a flip the trade must be of the opportunity's sku, and a buy on its buy house, else 400 (the link feeds advice scoring and the units other users no longer see, spec 07 section 6b); `move_to` follows a buy with a move (a route); a `move` is at cost and needs no `unit_price` or `total` (the form shows no price for it). Limits, for the form and the CSV import alike: `qty` up to 10^7, `unit_price`, `total` and `cut` up to 10^15 copper (a computed total included); a `unit_price` and a `total` given together must agree (the total is `unit_price * qty`, or the unit price is the total per unit rounded half up), else 400. PUT: an edit keeps the trade's `opp_id`; the body's is ignored. A PUT without `ts` keeps the trade's time (POST without `ts`: now). POST and PUT: a sale without `cut` gets `cut(total)` of its house (spec 05 section 1), so a PUT without `cut` computes the cut again from the new total and house; a `cut` in the body is stored as typed. DELETE of a craft row deletes the whole craft (`batch`) |
+| P10 | `POST /api/trades/craft` | "crafted k of recipe": `craft_in` per reagent, one `craft_out` (body `recipe_id`, `crafts`, optional `product_qty`, `house_id`, `ts`, `opp_id`); a vendor-sold reagent not held is bought first at its vendor price, a missing auction reagent is a 400. `opp_id` is the craft plan the user followed: it must be a craft opportunity of this recipe that the user can see (else 400), and its prediction is kept on the product row (`trade_advice`), as POST `/api/trades` keeps it on a buy |
+| P10 | `GET /api/trades/export`, `POST /api/trades/import?dry_run=` | CSV (columns in `fah.ledger.csvio`); import appends, all rows or none, errors per line, with the limits and checks of the form (quantity, money, a unit price and a total that agree, no time in the future); `dry_run` writes nothing. The answer's `duplicates` counts the rows of the file that the ledger already holds (same time, house, sku, side, quantity and total; a row counts once per matching ledger row); they are appended all the same, and the page shows the count after "Check". Export writes an apostrophe before a text cell (`item_name`, `note`, `source`) that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so that a spreadsheet does not run it as a formula; import takes it off again |
+| P10 | `GET /api/positions` | open positions with value (liquidation, fair), sell advice (spec 07 section 5), totals, wallet and net worth; `snapshots` as in `/api/opportunities`, for the houses that hold a position (the prices, values and advice are built on that book) |
 | P10 | `GET /api/pnl?from=&to=&group=day\|item\|strategy\|house` | realized profit rows and `total` (realm days; default the last 30) |
 | P10 | `GET /api/networth?from=&to=`, `GET/PUT /api/wallet` | net worth per realm day; the wallet gold entered (`{"copper"}`) and its estimate now |
-| P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this", `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / qty`, rounded half up), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P16 reads the same pairs) |
+| P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this" and "I crafted this" from a plan, `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / qty`, rounded half up), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P16 reads the same pairs) |
 | P10 | `?user=` on the GET endpoints above | admins only: another user's ledger, read-only (P09B decision 2) |
 | P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
 | P12 | `GET /api/onboarding` | the user's `onboarding` setting as `state`, `steps` (`id`, `kind` setup or action, `done` computed from the data: see section 2), `open`, `show_wizard`, `show_card` |
@@ -368,7 +368,8 @@ the Crafting table show a badge "in N other plans" when other active users have 
 deal in their plan (`others` > 0, spec 07 section 6b); nothing when N is 0.
 As built in P10 (frontend): Inventory (`/inventory`) shows totals (net worth, wallet
 estimate with "enter"/"update", positions at cost, if sold now, at fair value,
-unrealized), the positions table (held, average cost, cost basis, unrealized, the advice
+unrealized), the positions table (the age of each house's prices as chips above it;
+held, average cost, cost basis, unrealized, the advice
 as "Sell now / List at fair value / Wait for the peak / Vendor it: price · duration" with
 the reason and flags `below cost`, `falling market`, `no history`, `deposit unknown`
 (hover: the sentence the flips show for that flag), expected profit, a
@@ -377,13 +378,18 @@ a row opens every option valued), the net worth chart (net worth, wallet, positi
 realized profit by day (bars; 7, 30, 90 or 365 days) with by-item and by-strategy tables,
 "Advice against outcome" (`/api/advice-scores`), and the ledger (filter by type, paged,
 edit and delete; a craft row deletes the whole craft, craft rows are not edited), with
-Log trade, CSV Import (Check = dry run, then Import) and Export. The trade form (a dialog)
+Log trade, CSV Import (Check = dry run, then Import; after Check a warning names the
+rows that are already in the ledger) and Export. The trade form (a dialog)
 has item search, type, house (and to-house for a move), quantity, price each or total in
 typed gold, cut for sales (empty = computed), time (empty = now), strategy and note.
 Editing a trade prefills the form with the stored values, except the cut: a computed cut
 (`cut_computed`) is left empty, so a changed price, quantity or house gets its cut
-computed again; only a cut the user typed is shown and sent back.
-"I bought this" on a flip row prefills the plan's quantity, cost and buy house, keeps
+computed again; only a cut the user typed is shown and sent back. The time is shown to
+the minute and sent only when the user changed it, so an edit of anything else leaves the
+trade at its stored second (the ledger is ordered by time).
+"I bought this" on a flip row prefills the plan's quantity, the plan's limit as the price
+each (not the plan's cost as a total: a user who bought fewer units changes only the
+quantity; the line under the title names the plan's cost) and the buy house, keeps
 `opp_id` and, for a route, moves the units to the sell house; a craft row and the recipe
 page have "I crafted this" (`POST /api/trades/craft`, the missing reagent named in the
 form). The Item page has "My position" (positions, trades, Log trade) and the average cost
@@ -607,13 +613,22 @@ and `vendor_sell` in, the rest none.
   05) minus the cost of the units sold under first in, first out. Lost deposits are
   charged to the sku and day they occurred.
 - **Unrealized value** of `n` units held: two figures, liquidation
-  (`proceeds(n * (min_price - UNDERCUT))`) and fair (`proceeds(n * fv)`).
+  (`proceeds(n * (min_price - UNDERCUT))`) and fair (`proceeds(n * fv)`). A position
+  that is not listed has no liquidation figure, one without a fair value no fair figure.
+  In the totals of `/api/positions` such a position counts at its cost, and the totals
+  name that part (`liquidation_at_cost`, `fair_at_cost`). The Inventory page writes "of
+  which X at cost" under a total that holds such a part, and shows no number for a total
+  that is only cost ("none of it is listed now", "not enough history"). Example: 10
+  units bought at 100 each with a lowest price of 901 on a 5% house, and 4 units of an
+  unlisted item bought at 50 each: liquidation total `proceeds(10 * 900) + 200` =
+  8,550 + 200 = **8,750**, `liquidation_at_cost` **200**, cost basis 1,200.
 - **Net worth** = wallet gold (a setting the user updates) + liquidation value of
   positions; one point per day. As built: each wallet entry is kept (`wallet_log`); the
   wallet at a time is the last entry before it plus the ledger's cash flows since (before
   the first entry: that entry minus the flows in between). The day's positions are priced
   at `sku_day.close_min` (the last snapshot's lowest price), carried forward up to 7 days;
-  a position without a price counts at cost (`at_cost` in the point).
+  a position without a price counts at cost (`at_cost` in the point; the chart draws it
+  as a dashed line "of which at cost (no price)" when any day has such a part).
 - Entry: a form (item search, side, quantity, unit price or total, time defaulting to
   now); prefilled from an opportunity (which also stores `opp_id`, so advice can be
   scored against what happened); CSV import and export with a documented column layout.

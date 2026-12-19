@@ -175,7 +175,7 @@ export function TradeDialog({ init, onClose, onSaved }: { init: TradeFormInit; o
           </div>
         )}
         <div className={field}>
-          <Label htmlFor="tf-when">Time (empty: now)</Label>
+          <Label htmlFor="tf-when">{edit ? 'Time (empty: unchanged)' : 'Time (empty: now)'}</Label>
           <Input id="tf-when" type="datetime-local" value={f.when} onChange={(e) => set({ when: e.target.value })} />
         </div>
         <div className={field}>
@@ -217,8 +217,10 @@ export function TradeDialog({ init, onClose, onSaved }: { init: TradeFormInit; o
   )
 }
 
-/** Prefill of "I bought this" on an opportunity row: the plan's quantity and cost, the
- * buy house, and for a route the move to the sell house. */
+/** Prefill of "I bought this" on an opportunity row: the plan's quantity, its limit as the
+ * price each, the buy house, and for a route the move to the sell house. The price is
+ * per unit and not the plan's cost as a total, so a user who bought 3 of 5 and changes
+ * only the quantity logs 3 units at the price each, not 3 units at the cost of 5. */
 export function boughtInit(o: {
   opp_id: number
   sku_id: number
@@ -239,12 +241,12 @@ export function boughtInit(o: {
     side: 'buy',
     house_id: o.buy_house,
     qty: String(o.qty),
-    price_mode: 'total',
-    price: formatGold(o.buy_cost),
+    price_mode: 'unit',
+    price: formatGold(o.max_buy_price),
     strategy: o.strategy,
     opp_id: o.opp_id,
     move_to: o.sell_house !== o.buy_house ? o.sell_house : null,
-    context: `Plan: buy up to ${o.qty} at or below ${formatGold(o.max_buy_price)} on ${HOUSE_NAMES[o.buy_house] ?? o.buy_house}. Enter what you actually paid.`,
+    context: `Plan: buy up to ${o.qty} at or below ${formatGold(o.max_buy_price)} each on ${HOUSE_NAMES[o.buy_house] ?? o.buy_house}, ${formatGold(o.buy_cost)} for all of them. Enter how many you bought and what you paid.`,
   }
 }
 

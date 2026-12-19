@@ -1006,7 +1006,11 @@ export interface WalletState {
 export interface PositionsResponse {
   user_id: number
   items: PositionRow[]
-  totals: { cost_basis: number; liquidation: number; fair: number }
+  /** `*_at_cost`: the part of the total that is the cost of positions without a price
+   * (not listed) or without a fair value, which count at their cost. */
+  totals: { cost_basis: number; liquidation: number; fair: number; liquidation_at_cost: number; fair_at_cost: number }
+  /** Per house that holds a position: the time its prices are complete to. */
+  snapshots: HouseSnapshot[]
   wallet: WalletState
   net_worth: number | null
 }

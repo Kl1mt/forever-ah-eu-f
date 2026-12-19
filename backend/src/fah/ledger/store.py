@@ -203,17 +203,19 @@ def latest_prices(
 
 
 def close_min_lookup(
-    conn: psycopg.Connection, skus: list[int], first: date, last: date
+    conn: psycopg.Connection, houses: list[int], skus: list[int], first: date, last: date
 ) -> Callable[[date, int, int], int | None]:
-    """`sku_day.close_min` of (day, house, sku); a day without a price takes the latest
-    earlier day's (from up to `CARRY_DAYS` before `first`)."""
+    """`sku_day.close_min` of (day, house, sku) for these houses and skus; a day without
+    a price takes the latest earlier day's (from up to `CARRY_DAYS` before `first`). The
+    houses are named so that the primary key (house_id, sku_id, day) serves the query:
+    without them it read all of `sku_day` (P15, X-3)."""
     series: dict[tuple[int, int], tuple[list[date], list[int]]] = {}
-    if skus:
+    if skus and houses:
         rows = conn.execute(
             "SELECT day, house_id, sku_id, close_min FROM sku_day"
-            " WHERE sku_id = ANY(%s) AND day BETWEEN %s AND %s AND close_min IS NOT NULL"
-            " ORDER BY day",
-            (skus, first - timedelta(days=CARRY_DAYS), last),
+            " WHERE house_id = ANY(%s) AND sku_id = ANY(%s) AND day BETWEEN %s AND %s"
+            " AND close_min IS NOT NULL ORDER BY day",
+            (houses, skus, first - timedelta(days=CARRY_DAYS), last),
         ).fetchall()
         for d, h, s, p in rows:
             days, prices = series.setdefault((int(h), int(s)), ([], []))

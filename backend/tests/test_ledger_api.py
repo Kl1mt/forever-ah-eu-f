@@ -121,7 +121,14 @@ def test_csv_round_trip_and_dry_run(pair: Two) -> None:
         a,
         "/api/trades",
         _trade(
-            "buy", 5, 0, total=999, ts="2026-12-10T10:30:00Z", house_id=117, sku_id=2, move_to=111
+            "buy",
+            5,
+            None,
+            total=999,
+            ts="2026-12-10T10:30:00Z",
+            house_id=117,
+            sku_id=2,
+            move_to=111,
         ),
     )
     _post(a, "/api/trades", _trade("sell", 4, 150, ts="2026-12-11T10:00:00Z", sku_id=2))
