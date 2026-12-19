@@ -21,6 +21,7 @@ another file is named.
 | g1-10 | An exported text cell does not start a spreadsheet formula. `item_name`, `note` and `source` get one apostrophe in front when they start with `=`, `+`, `-`, `@`, a tab or a carriage return (`csvio.safe_text`); the import takes it off again (`csvio.plain_text`), so export, import and export still give the same text and the ledger keeps the note as typed. The number columns stay numbers (`qty` of an adjustment is `-2`). | `test_g1_10_text_cells_are_escaped_and_read_back`, `test_g1_10_exported_text_cells_do_not_start_a_formula` | (g1-10) |
 | g1-15 | The advice line promises no sale in zero days. For an option without a sale plan (`no_history`: no statistics, no fair value or no sales rate) the line reads "List 10 at 0.09 g: not enough sales history, net 0.85 g if it sells" ("no price history" when the fair value is missing, as before), and the options table of the Inventory page shows a dash for its days, where it showed "0.0". | `tests/test_advisor.py::test_g1_15_no_sales_rate_does_not_promise_a_sale_in_zero_days`; `frontend/src/lib/ledger.test.ts` ("optionDays") | (g1-15) |
 | l-0 | `advisor.peak_candidates` rounds a forecast price half up (`fees.round_half_up`), where `int(v)` cut the fraction off: 1234.5 is 1235. A price under half a copper is no price (0.9 is 1 copper, 0.4 gives no peak option), so nothing is listed at 0 copper. The stored forecast holds whole copper today, so no advice changes. | `tests/test_advisor.py::test_l_0_a_fractional_forecast_price_is_rounded_half_up` | (g1-15) |
+| g1-16 | `GET /api/positions` names the time of the prices it is built on: `snapshots`, the block `/api/opportunities` has (per house: time, age in minutes, `stale`), for the houses that hold a position. The Inventory page shows the age of each house's prices as chips in the head of the positions card (the chip turns to a warning when the data is old, as on the Flips page). | `test_g1_16_positions_carry_the_time_of_the_prices` | (g1-16) |
 
 ## Recorded, not fixed
 
@@ -52,6 +53,9 @@ another file is named.
   predictions kept at "I bought this" and "I crafted this" (`trade_advice`) are not in
   the file, so an imported ledger has no advice scores and `opp_id` is only a label
   there. Added: the apostrophe rule of g1-10.
+- `docs/spec/09-app.md` section 1, row of `GET /api/positions`: it now names `snapshots`.
+  "As built in P10 (frontend)": the positions table has the age of each house's prices
+  as chips above it.
 
 ## To check: results
 
@@ -77,6 +81,9 @@ another file is named.
 - Inventory, sell advice: for an item with too little sales history the advice no longer
   says "for 24 h ... in about 0.0 d". It names the price and what it brings if it sells,
   and the options table shows a dash for the days.
+- Inventory, positions: chips above the table say how old each house's prices are. The
+  values and the sell advice are built on those prices; when a house's data is stuck,
+  the chip shows it.
 
 ## For the lead
 

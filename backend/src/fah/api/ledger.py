@@ -793,8 +793,15 @@ def positions_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
 
 @private.get("/positions")
 def positions(request: Request, conn: Conn, user: int | None = Query(None)) -> Response:
-    """Open positions (first in, first out) with value and sell advice."""
-    return JSON(positions_body(conn, target_user(request, user)))
+    """Open positions (first in, first out) with value and sell advice. `snapshots`: per
+    house that holds a position, the time its prices are complete to, its age and the
+    stale flag (the block of `/api/opportunities`): the lowest prices, the values and the
+    advice are built on that book."""
+    from fah.api.opportunities import snapshots  # late: opportunities imports this module
+
+    body = positions_body(conn, target_user(request, user))
+    body["snapshots"] = snapshots(conn, tuple(sorted({r["house_id"] for r in body["items"]})))
+    return JSON(body)
 
 
 def _floor(last: date) -> date:

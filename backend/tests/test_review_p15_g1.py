@@ -562,3 +562,30 @@ def test_g1_10_exported_text_cells_do_not_start_a_formula(pair: Two) -> None:
     assert a.get("/api/trades/export").text == out
     got = db.execute("SELECT note, source FROM trade WHERE user_id = 1 ORDER BY ts").fetchall()
     assert got == [(note, "form"), ("+1+1", "@SUM(A1)"), ("", "form")]
+
+
+# -- g1-16: the positions carry the time of the prices they are built on -------------------
+
+
+@pytest.mark.db
+def test_g1_16_positions_carry_the_time_of_the_prices(pair: Two) -> None:
+    """Spec 09 section 1: "Every response that depends on market data carries
+    `snapshot_ts`." /api/positions gives the lowest price, the liquidation value and the
+    sell advice from the current book; it now names the time of that book per house, with
+    the block `/api/opportunities` has (time, age, stale)."""
+    a, _, _ = pair
+    assert a.get("/api/positions").json()["snapshots"] == []  # nothing held: no house
+    assert a.post("/api/trades", json=_trade("buy", 5, 600)).status_code == 201
+    assert a.post("/api/trades", json=_trade("buy", 5, 600, house_id=117)).status_code == 201
+    pos = a.get("/api/positions").json()
+    assert pos["items"][0]["advice"]["option"] is not None  # advice from the current book
+    snaps = pos["snapshots"]
+    assert [s["house_id"] for s in snaps] == [111, 117]
+    assert all(set(s) == {"house_id", "ts", "age_minutes", "stale"} for s in snaps)
+    theirs = {s["house_id"]: s for s in a.get("/api/opportunities").json()["snapshots"]}
+    for s in snaps:
+        assert (s["ts"], s["stale"]) == (
+            theirs[s["house_id"]]["ts"],
+            theirs[s["house_id"]]["stale"],
+        )
+    assert snaps[0]["ts"] is not None

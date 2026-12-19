@@ -10,6 +10,7 @@ import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
 import { PageHeader, SectionBar } from '@/components/Layout'
+import { SnapshotAges } from '@/components/OpportunityPlan'
 import { Modal, TradeDialog, type TradeFormInit } from '@/components/TradeForm'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -751,6 +752,11 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
           >
             Positions
           </CardTitle>
+          {d?.snapshots?.length ? (
+            <div className="flex flex-wrap items-center gap-2" data-testid="positions-age">
+              <SnapshotAges snapshots={d.snapshots} />
+            </div>
+          ) : null}
         </CardHeader>
         <CardContent>
           <PositionsTable rows={d?.items ?? []} onSold={readOnly ? undefined : (p) => setForm(soldInit(p))} />

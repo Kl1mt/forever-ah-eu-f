@@ -32,7 +32,9 @@ gold once, then buys and sales move it.
 
 ## Sell advice {#advice}
 
-For each position the tool compares four options and advises the one worth most:
+The chips above the positions say how old each house's prices are; the values and the
+advice are built on them. For each position the tool compares four options and advises
+the one worth most:
 
 - **Sell now**: just under today's lowest listing.
 - **List at fair value**: the [fair value](/help/glossary#fair-value) adjusted for the

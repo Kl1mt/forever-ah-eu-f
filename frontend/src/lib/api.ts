@@ -1003,6 +1003,8 @@ export interface PositionsResponse {
   user_id: number
   items: PositionRow[]
   totals: { cost_basis: number; liquidation: number; fair: number }
+  /** Per house that holds a position: the time its prices are complete to. */
+  snapshots: HouseSnapshot[]
   wallet: WalletState
   net_worth: number | null
 }
