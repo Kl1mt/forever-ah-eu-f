@@ -141,6 +141,29 @@ Finished phases kept their numbers, P09B included.
   yet (session 2 asks before adding any). **Direction: modern fintech** (chosen
   2026-12-18 from the three mockups, no mix asked for).
 
+- **P15 session 3 (2026-12-19), six answers: "everything as proposed except 5"** (the
+  seven questions put to the user at the end of the session; `docs/plan/review-P15.md`,
+  "Questions for the user"). To build in session 4:
+  - **Q1:** a gold amount typed with a decimal comma (`12,5`) is refused with a message
+    to use a point; it is not read as 12.5.
+  - **Q2:** units logged against a deal count for other users at most up to the deal's
+    stored quantity (`opportunity.qty`) per user and opportunity.
+  - **Q3:** the login lock changes in the code so that the spec's "about 20 guesses a
+    day" holds (wrong passwords are also counted over a day); the sentence stays.
+  - **Q4:** the lock stays per login name; an admin command lifts a lock without an
+    api restart.
+  - **Q6:** dips on Blackwater are offered to nobody whose home is another house. No
+    setting is built in this phase (a new feature); the routes between houses stay.
+  - **Q7:** the morning message leaves the limits out when the data is stale (the age
+    at which the pages say "stale") and says why.
+  - **Q5 is open.** The user asked what "password change" meant there. Answered in the
+    session: nobody has to change a password at logout; a password change already ends
+    the user's sessions today. The question is only whether logout and disabling an
+    account should make the server refuse the old login cookie (today it stays valid
+    for its 30 days), with the side effect that logging out on one device logs the
+    user out on all. Waiting for yes or no.
+  - Q8 to Q19 were not put to the user one by one and are not answered; they can wait
+    or be asked again by session 4 where a fix depends on one (Q8 to Q13).
 - **P15 session 1 (2026-12-18):** the `expirable` rule of spec 04 section 4 changes as
   proposed in finding B-1 (**yes**; to be coded in the continuation session, with a
   replay). `RAW_RETENTION_DAYS`: recommended back to 30 until P16 is done, command given;
@@ -605,8 +628,9 @@ what the next session must know, open problems.
     only the "Session 3" part of `docs/plan/review-P15.md` (from the heading "Session 3"
     to the end) and, per fixer, one section of `docs/plan/review-P15-session3.md`; do
     not read either file whole. In this order:
-    1. The user's answers to Q1 to Q7 (they decide how fixes are built), and the pasted
-       output of check 10 if there is one.
+    1. The user's answers: Q1 to Q4, Q6 and Q7 are given ("User answers" above); Q5 is
+       open, ask again before the login fixes. The pasted output of check 10 if there
+       is one.
     2. The fixes of the 59 findings, a failing test first (each finding names its test
        in `docs/plan/review-P15-repro/<area>/`), split by files as the report's "For
        session 4" proposes: (a) ledger and trade form, with X-3; (b) the api's event
