@@ -106,6 +106,33 @@ def test_window_drops_days_older_than_seven() -> None:
     assert out["days_seen"][0] == 9
 
 
+def test_days_seen_counts_the_last_30_days() -> None:
+    """Section 1: `days_seen` = covered days in the last 30 days, the 30 calendar days
+    ending with the current day. (P15: the suite passed with 60.)"""
+    dd = [(1, CUR - timedelta(days=k), 100, 24) for k in (1, 29, 30, 45)]
+    h = hours_frame([])
+    daily = stats.daily_medians(h, days_frame(dd), AS_OF)
+    assert daily["day"].to_list() == [CUR - timedelta(days=29), CUR - timedelta(days=1)]
+    assert stats.fair_value(h, daily, AS_OF)["days_seen"][0] == 2
+    # a caller that has loaded more days still counts 30
+    wide = stats.daily_medians(h, days_frame(dd), AS_OF, window_days=60)
+    assert wide.height == 4
+    assert stats.fair_value(h, wide, AS_OF)["days_seen"][0] == 2
+
+
+def test_mkt_now_is_no_older_than_two_hours() -> None:
+    """Section 7: `mkt_now` (for `z`) is the newest priced row no older than 2 hours;
+    else `z` is NULL. (P15: the suite passed with 9 hours.) The example's newest row is
+    from 11:03, price 85."""
+    hours, days = _example()
+    for minutes, now in ((12 * 60 + 59, 85), (13 * 60 + 10, None)):
+        as_of = day_start(CUR) + timedelta(minutes=minutes)
+        fv = stats.fair_value(hours, stats.daily_medians(hours, days, as_of), as_of)
+        r = fv.row(0, named=True)
+        assert (r["fv"], r["mkt_now"]) == (101, now)
+        assert (r["z"] is None) == (now is None)
+
+
 def _trend_days(ds: list[int], sku: int = 1) -> pl.DataFrame:
     n = len(ds)
     return days_frame((sku, CUR - timedelta(days=n - i), d, 24) for i, d in enumerate(ds))

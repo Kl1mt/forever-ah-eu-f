@@ -117,7 +117,21 @@ def test_profession_filter_on_opportunities(db: psycopg.Connection) -> None:
     runs = {tuple(r["owners"]): r for r in detail["runs"]}
     assert runs[(1,)]["emitted"] == 0 and runs[(0,)]["emitted"] == 1
     assert runs[(1,)]["stops"]["reject: profession not set"] == 1
-    assert PRODUCT and R3  # names used by the seed
+    # The one opportunity is the shared run's (owner 0): the product, from R1 bought on
+    # the auction house and R2 from the vendor. Without the profession nothing is
+    # sub-crafted, so R3 is not on the list. (P15, area F: this line could not fail.)
+    rows = db.execute(
+        "SELECT o.user_id, o.recipe_id, s.item_id, o.details->'shopping'"
+        " FROM opportunity o JOIN sku s USING (sku_id) WHERE o.active"
+    ).fetchall()
+    assert [r[:3] for r in rows] == [(0, RECIPE, PRODUCT)]
+    assert {s["item_id"]: s["source"] for s in rows[0][3]} == {R1: "ah", R2: "vendor"}
+    assert R3 not in {s["item_id"] for s in rows[0][3]}
+    # the user's own run still lists the recipe; it only writes no opportunity
+    assert db.execute(
+        "SELECT best_qty, profit_total FROM craft_calc WHERE user_id = 1 AND recipe_id = %s",
+        (RECIPE,),
+    ).fetchone() == (5, 893)
 
 
 @pytest.mark.db

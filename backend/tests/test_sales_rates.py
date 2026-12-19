@@ -94,3 +94,23 @@ def test_young_sku_and_insufficient_coverage(db: psycopg.Connection) -> None:
     # nothing after as_of is read
     r = _rates(db, 2, as_of=T - timedelta(hours=30))
     assert r["sold_qty"] == 30 and r["covered_hours"] == 29.0
+
+
+def test_covered_hours_come_from_the_sku_s_own_stream(db: psycopg.Connection) -> None:
+    """Section 6: `covered_hours` sums the transitions "of the sku's stream (`snapshot`
+    rows of that house and kind)". (P15, area B: no test with two streams.) The
+    commodities stream has 100 transitions with flows after the sku's first row, the
+    auctions stream of the same house and hours only 50."""
+    migrate(db)
+    com = _snapshots(db, [True] * 101)
+    auc = _snapshots(db, [True, *([True, False] * 50)], kind="auctions")
+    _row(db, com[0], 1, 0, 0)
+    _row(db, com[-1], 1, 10, 1_000)
+    _row(db, auc[0], 2, 0, 0)
+    _row(db, auc[-2], 2, 5, 500)
+    r1, r2 = _rates(db, 1), _rates(db, 2)
+    assert (r1["kind"], r1["covered_hours"]) == ("commodities", 100.0)
+    assert (r2["kind"], r2["covered_hours"]) == ("auctions", 50.0)
+    assert r1["sold_per_day"] == pytest.approx(10 / 100 * 24)
+    assert r2["sold_per_day"] == pytest.approx(5 / 50 * 24)
+    assert (r1["gold_per_day"], r2["gold_per_day"]) == (240.0, 240.0)
