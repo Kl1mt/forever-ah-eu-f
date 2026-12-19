@@ -649,7 +649,7 @@ Rule kinds:
 |---|---|
 | `price_below` / `price_above` | a sku's lowest or market price crosses a level on a house |
 | `z_below` | a watched sku's z falls under a level |
-| `opportunity` | a new opportunity appears with `cons_profit` and `confidence` over given levels |
+| `opportunity` | a new opportunity appears with `cons_profit` and `confidence` at or over the given levels |
 | `position` | a position's liquidation gain or loss crosses a percentage, or its regime turns `falling` |
 | `collector_stale` | a stream's newest processed snapshot is 100 minutes old or older, or it has none (spec 01 section 2; built in, always on) |
 | `disk` | disk use over 80% (built in) |

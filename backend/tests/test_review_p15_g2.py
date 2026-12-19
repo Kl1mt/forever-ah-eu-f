@@ -825,3 +825,22 @@ def test_a_house_of_a_rule_is_a_whole_number() -> None:
             r.validate("price_below", {"house_id": wrong, "sku_id": 7, "price": 5}, HOUSES)
     with pytest.raises(r.RuleError, match="house_id"):
         r.validate("position", {"house_id": 111.0, "sku_id": 7, "loss_pct": 10}, HOUSES)
+
+
+def test_an_opportunity_at_the_levels_of_its_rule_fires() -> None:
+    """Spec 09 section 4, the rule table: "at or over the given levels" (it said "over";
+    the code and the page's "or more" were right)."""
+    rule = r.Rule(1, 5, "opportunity", {"min_profit": 10_000, "min_confidence": 0.6})
+
+    def opp(key: str, profit: int, conf: float) -> r.Opp:
+        return r.Opp(key, "dip", 3041, "Thing", 111, 111, 7, 4, 900, 1500, profit, conf)
+
+    state = r.UserState(
+        market={},
+        opportunities=(
+            opp("at", 10_000, 0.6),
+            opp("poor", 9_999, 0.6),
+            opp("unsure", 10_000, 0.59),
+        ),
+    )
+    assert sorted(r.conditions(rule, state)) == ["at"]
