@@ -469,7 +469,20 @@ opened, which deleted a view saved meanwhile and recalculated the recipes on eve
 A settings save, on Settings and in the wizard, marks every cached answer but the
 settings and the session as out of date (`settingsSaved` in `lib/queries.ts`): the plan
 and the opportunities follow the budget and the profile, the sell advice the profile,
-every request without a house the home house.
+every request without a house the home house. The session gate: only "not signed in"
+leads to the login page, that is a 401 from any request (cache cleared, `next` kept) or a
+first session check that the API refused. A later check of a session that was read once
+may fail (502 while the API restarts, no network) without consequence: the page and the
+cache stay, the check runs again at the next focus. A first check that gets no answer
+shows "The server does not answer" with "Try again", not the login form. The login page
+clears the whole cache on success, so the next user never starts from answers a previous
+user left in an open tab, and it says "Wrong username or password" only on the API's
+answer (no answer or a 5xx: "The server does not answer. Try again in a minute."). Log
+out (the frame and the password page): the cache is cleared and the login page shown only
+after `POST /api/logout` succeeded; when it fails the page stays and says "Could not sign
+out. You are still signed in. Try again."; a 401 from it means the session had ended and
+takes the 401 path. A mutation whose page words its own error carries `meta: OWN_ERROR`
+and gets no global error toast (login, logout).
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

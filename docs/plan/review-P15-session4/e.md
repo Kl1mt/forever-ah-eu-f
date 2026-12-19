@@ -1,7 +1,7 @@
 # P15 session 4, fixer e: the logic of the pages
 
 Written as the work goes; every fix is committed with this file. Tests are in
-`frontend/src/lib/` (`format.test.ts`, `ledger.test.ts`, `pages.test.tsx`); the page tests
+`frontend/src/lib/` (`format.test.ts`, `ledger.test.ts`, `pages.test.tsx`, `app.test.tsx`); the page tests
 use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 ## Fixed
@@ -11,8 +11,10 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 | i-1 (= g1-14), answer Q1 | A gold amount with a decimal comma (`12,5`, `0,07`, `0,500`) is refused; it is not read as 12.5 and no longer as 125 g. The form says "Use a point for decimals (12.5); a comma only groups thousands (1,500)" and saves nothing. `1,500` is still 1,500 g. This holds for the trade form (price and cut), the wallet form (which had no message at all), the rule dialog of Alerts, Settings (budget, digest profit) and the wizard (budget, wallet). | `format.test.ts` "takes a comma only where it groups thousands", "refuses a comma typed as the decimal sign", `goldError`; `ledger.test.ts` "refuses a price or a cut with a decimal comma"; `pages.test.tsx` "a gold amount typed with a decimal comma" (7 tests, one per form) | 7d7e145 |
 | i-7, first half | `parseGold` refuses more than 10^15 copper (100,000,000,000 g, the most the API stores), so it never returns a number that is not exact. The form says "Too much: 100,000,000,000 gold at most". The live preview of Settings and the wizard no longer throws on 13 digits. | `format.test.ts` "refuses more than the largest amount the API stores", `goldError` "says when the amount is too large"; `pages.test.tsx` "Settings: 13 digits show the "too much" message and the page stays" | 7d7e145 |
 | i-7, second half | A page that throws while it renders shows "Something went wrong on this page" with a Reload button and a link to the Dashboard, not a blank screen. The error's own text is not shown. One boundary is around the routes, one around the page inside the frame (the navigation stays); opening another page leaves the message. | `pages.test.tsx` "a page that throws while it renders" (2 tests) | 9a19125 |
-| i-5 | A Settings save marks every cached answer except the settings and the session as out of date, so the Dashboard's plan, Flips, the sell advice of Inventory, Crafting and the readiness card are read again with the new budget, profile and home house. The wizard's saves do the same (its list of keys lacked the ledger, the readiness and the recipe page). | `pages.test.tsx` "saving Settings: marks what depends on the settings as out of date" | this commit |
-| i-6 | The Settings form holds only the user's unsaved changes. Save sends the changed keys only, and never the keys of other pages (`views`, `onboarding`, the Crafting switches). A field the user did not touch follows a change made in another tab and does not make the form "changed". A save that does not touch the characters no longer recalculates all recipes. | `pages.test.tsx` "saving Settings: sends only what the user changed, not the keys of other pages", "keeps a field the user edited when the settings are read again, and Reset drops it" | this commit |
+| i-5 | A Settings save marks every cached answer except the settings and the session as out of date, so the Dashboard's plan, Flips, the sell advice of Inventory, Crafting and the readiness card are read again with the new budget, profile and home house. The wizard's saves do the same (its list of keys lacked the ledger, the readiness and the recipe page). | `pages.test.tsx` "saving Settings: marks what depends on the settings as out of date" | 81af4ae |
+| i-6 | The Settings form holds only the user's unsaved changes. Save sends the changed keys only, and never the keys of other pages (`views`, `onboarding`, the Crafting switches). A field the user did not touch follows a change made in another tab and does not make the form "changed". A save that does not touch the characters no longer recalculates all recipes. | `pages.test.tsx` "saving Settings: sends only what the user changed, not the keys of other pages", "keeps a field the user edited when the settings are read again, and Reset drops it" | 81af4ae |
+| i-9 | A signed-in user stays on the page, with the cache, when a later check of the session fails (502 during a deploy, no network). Only a 401 leads to the login page. When the very first check gets no answer the page says "The server does not answer" with "Try again", not a login form. The login page clears the whole cache on success, so the next user never sees answers of the previous one. It says "Wrong username or password" only when the API said so; on a 502 or without network it says "The server does not answer. Try again in a minute." (before: "Wrong username or password" on a 502). | `app.test.tsx` "the session check fails for a moment" (3 tests), "the login page" (4 tests), "the gates" (4 tests, the review's checks that were right) | this commit |
+| i-10 | Logging out clears the cache and shows the login page only after the server answered that it did it. When the request fails (no network, 502) the page stays and says "Could not sign out. You are still signed in. Try again." A 401 from the logout (the session had ended already) leads to the login page as every 401 does, without a complaint. The same on the password page of a new account. The raw error toast ("Failed to fetch") no longer shows for login and logout. | `app.test.tsx` "logging out" (5 tests) | this commit |
 
 ## Recorded, not fixed
 
@@ -27,6 +29,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 - Same paragraph: what the Settings form holds and sends (i-6) and what a settings save marks as out of date (i-5).
 
+- Same paragraph: the session gate, the login page's cache and messages, and log out (i-9, i-10).
+
 ## To check: results
 
 ## For what's new
@@ -37,6 +41,10 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 - After you save Settings, the Dashboard, Flips, Crafting and Inventory show the plan and the advice for the new budget, risk profile and home house at once. Before, the old plan could stay for up to five minutes.
 - Saving Settings no longer undoes what you changed elsewhere meanwhile (a view saved on Market in another tab, the dismissed "getting started" card).
+
+- When the server restarts for a moment (an update) while you have the app open, you stay on your page. Before, you were sent to the login page although you were still signed in, and a form you were filling in was lost.
+- If you open the app while the server is down, it says "The server does not answer" with a "Try again" button. The login page no longer says "Wrong username or password" when the server is the problem.
+- Log out tells you when it did not work ("Could not sign out. You are still signed in. Try again."). Before, the login page was shown as if you were signed out, although the session was still open. (Help article "Getting started", Settings section, updated.)
 
 ## For the lead
 

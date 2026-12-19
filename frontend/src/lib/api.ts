@@ -10,6 +10,15 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * `meta` of a mutation whose own page says what went wrong, in its own words: the global
+ * error toast (`main.tsx`), which shows the error's text as it is, stays away.
+ */
+export const OWN_ERROR = { ownError: true } as const
+
+/** Said where a logout was asked for and the server did not do it. */
+export const NOT_SIGNED_OUT = 'Could not sign out. You are still signed in. Try again.'
+
 let onUnauthorized: (() => void) | null = null
 export function setUnauthorizedHandler(fn: (() => void) | null): void {
   onUnauthorized = fn
