@@ -50,6 +50,10 @@ export function itemLabel(o: Pick<Opportunity, 'name' | 'item_id' | 'suffix_name
 }
 
 interface ListLine {
+  /** Which item the line buys: lines are merged by this, never by the name (two rolls of
+   * "Bracers of the Bear" read the same and have their own limits). A reagent is a plain
+   * item; a flip of a plain item is the same thing to buy. */
+  key: string
   label: string
   qty: number
   price: number
@@ -57,6 +61,7 @@ interface ListLine {
 
 function shopLines(shop: ShoppingLine[]): { ah: ListLine[]; vendor: ListLine[] } {
   const line = (s: ShoppingLine): ListLine => ({
+    key: `item:${s.item_id}`,
     label: s.name ?? `item ${s.item_id}`,
     qty: s.qty,
     price: s.limit ?? (s.qty ? Math.round(s.cost / s.qty) : 0),
@@ -67,7 +72,7 @@ function shopLines(shop: ShoppingLine[]): { ah: ListLine[]; vendor: ListLine[] }
 /** What a row buys: the item itself, or for a craft the reagents of its shopping list. */
 function purchases(o: Opportunity): { ah: ListLine[]; vendor: ListLine[] } {
   const shop = o.strategy === 'craft' ? o.details.shopping : undefined
-  if (!shop) return { ah: [{ label: itemLabel(o), qty: o.qty, price: o.max_buy_price }], vendor: [] }
+  if (!shop) return { ah: [{ key: o.bonus_key ? `sku:${o.sku_id}` : `item:${o.item_id}`, label: itemLabel(o), qty: o.qty, price: o.max_buy_price }], vendor: [] }
   return shopLines(shop)
 }
 
@@ -84,12 +89,13 @@ export function shoppingText(shop: ShoppingLine[]): string {
 }
 
 /** The same item twice (two crafts sharing a reagent) becomes one line: quantities add,
- * the limit is the higher one. */
+ * the limit is the higher one. Two different items stay two lines, also when they have
+ * the same name. */
 function merge(lines: ListLine[]): ListLine[] {
   const out = new Map<string, ListLine>()
   for (const l of lines) {
-    const had = out.get(l.label)
-    out.set(l.label, had ? { label: l.label, qty: had.qty + l.qty, price: Math.max(had.price, l.price) } : { ...l })
+    const had = out.get(l.key)
+    out.set(l.key, had ? { ...had, qty: had.qty + l.qty, price: Math.max(had.price, l.price) } : { ...l })
   }
   return [...out.values()]
 }

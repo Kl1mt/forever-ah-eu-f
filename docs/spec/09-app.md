@@ -350,7 +350,9 @@ badge on the table and the recipe page. Flips has the Crafting tab; a craft row 
 "Buy the reagents below ..., craft k x recipe, then list u at s each for D" with the
 shopping list table and an "Open recipe" link. "Copy shopping list" expands a craft row
 into its auction-house reagents (one line per item; the same item from several rows is
-merged, quantities added, the higher limit kept) and lists vendor reagents after a
+merged, quantities added, the higher limit kept; P15: "the same item" is the item, not
+its name: a reagent by item id, a flip by its sku when it has a bonus key, so two rolls
+of one name stay two lines, each under its own limit) and lists vendor reagents after a
 `# Vendor` line. `GET /api/opportunities` and `/api/plan` add `name`, `quality`, `icon`
 and `sku_id` to each craft shopping line. The dashboard plan lists crafts in their own
 table under the buys. The Item page's Crafting card lists "Made by" and the best 15 of
