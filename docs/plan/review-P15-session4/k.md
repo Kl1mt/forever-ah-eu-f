@@ -42,6 +42,26 @@ generation test covers them.
 `seas.DAYS` is used in two places (the count of covered days, the hours and cycles that
 are read); each has its own test, and each was mutated alone.
 
+### Item 3: area B's mutation list, `pipeline/lifecycle.py` (spec 04)
+
+All tests are in `test_lifecycle.py`. The source file was mutated by hand and restored;
+nothing in it is changed.
+
+| Mutation | Before | Test that fails under it now |
+|---|---|---|
+| `EPS` 0; `expirable` with `<` | failed already (session 2, B-6) | `test_expirable_examples`, `test_sale_at_the_earliest_end_is_counted` |
+| price guard removed; with `<`; 4 x instead of 3 x | passed | `test_price_guard_alone_decides` (the book of the worked example, all gone: 303 is a sale, 304 and 500 are not) |
+| rule c with `<` | failed already | `test_equal_price_worked_example` |
+| `ITEM_TOL` 0.06 or 0.04 (not on the list, found on the way) | passed | `test_item_tolerance_at_the_limit_of_the_worked_example` (1,092 and 1,093) |
+| D2 with `<=` | passed | `test_d2_does_not_count_an_untouched_survivor_at_the_same_price` |
+| gap minutes cut off instead of rounded | passed | `test_gap_minutes_are_rounded_to_the_nearest_minute` (as built, see "For the lead") |
+| the 75-minute D1 limit (180; 74) | passed | `test_d1_reads_first_sightings_after_gaps_up_to_75_minutes` |
+| crossed bounds never reset (in `transition`; `tighten()` is called by tests only) | passed | `test_crossing_bounds_reset_through_transition` |
+| upper feasibility bound with `<=` | passed | `test_upper_feasibility_bound_is_strict` (SHORT after 90 and after 91 minutes) |
+| a quantity increase counted as new | passed | `test_a_quantity_increase_changes_no_flow` |
+| VERY_LONG bucket up to 2,880 minutes (found on the way) | passed | `test_bucket_bounds_of_a_censored_auction` |
+| the survivor code's `max` / `min` of the bounds | failed already | `test_table_through_transition` |
+
 ## Recorded, not fixed
 
 Nothing so far.
@@ -52,4 +72,7 @@ Nothing so far.
 
 ## For the lead
 
-Nothing so far.
+- **Spec 04 does not say how `gap_minutes` is rounded.** Section 4 says `gap_minutes =
+  ts1 - ts0`; the code rounds to the nearest whole minute, half up (59 min 58 s is 60;
+  180 min 30 s is 181 and so has no flows). The new test pins the code. A sentence in
+  spec 04 section 4 would close it; I did not edit the spec (not my file).
