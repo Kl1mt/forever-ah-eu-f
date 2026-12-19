@@ -428,3 +428,40 @@ def test_g1_8_a_bad_import_row_is_an_error_of_its_line(pair: Two, row: str) -> N
         assert r.status_code == 400, (dry, r.status_code, r.text[:200])
         assert [e["line"] for e in r.json()["errors"]] == [2], r.json()["errors"]
     assert db.execute("SELECT count(*) FROM trade").fetchone() == (0,)
+
+
+# -- g1-11: a unit price and a total that disagree are refused ----------------------------
+
+
+def test_g1_11_money_agrees() -> None:
+    from fah.ledger import core
+
+    assert core.money_agrees(10, 100, 1000)  # the total is unit price x quantity
+    assert core.money_agrees(3, 33, 100)  # the unit price is the total per unit, rounded
+    assert core.money_agrees(2, 3, 5)  # 2.5 rounds half up to 3
+    assert core.money_agrees(-5, 0, 0)  # an adjustment that removes units
+    assert not core.money_agrees(10, 100, 5)
+    assert not core.money_agrees(10, 60, 1000)
+    assert not core.money_agrees(2, 2, 5)
+
+
+@pytest.mark.db
+def test_g1_11_a_unit_price_and_a_total_that_disagree(pair: Two) -> None:
+    """The ledger computes with the total, the table shows the unit price. 10 units at
+    100 each with a total of 5 was stored as given; a file whose unit price was changed
+    in a spreadsheet (100 -> 60, total still 1,000) was imported as "60 each"."""
+    a, b, db = pair
+    r = a.post("/api/trades", json=_trade("buy", 10, 100, total=5))
+    assert r.status_code == 400 and "give one of the two" in r.json()["error"], r.text
+    # the two shapes the form and the export write are accepted
+    assert a.post("/api/trades", json=_trade("buy", 10, 100, total=1000)).status_code == 201
+    assert a.post("/api/trades", json=_trade("buy", 3, 33, total=100)).status_code == 201
+    text = a.get("/api/trades/export").text
+    assert ",buy,10,100,1000," in text and ",buy,3,33,100," in text
+    for dry in (True, False):
+        r = _imp(b, text.replace(",buy,10,100,1000,", ",buy,10,60,1000,"), dry)
+        assert r.status_code == 400, r.text
+        (err,) = r.json()["errors"]
+        assert "give one of the two" in err["message"] and err["line"] in (2, 3)
+    assert db.execute("SELECT count(*) FROM trade WHERE user_id = 2").fetchone() == (0,)
+    assert _imp(b, text).status_code == 200  # the export itself imports again

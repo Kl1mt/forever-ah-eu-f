@@ -97,10 +97,17 @@ def _money(
 ) -> tuple[int, int, int]:
     """`core.complete_money` inside the limits of the ledger, for the form and the CSV
     import alike: the quantity up to `MAX_QTY`, and the unit price, the total and the cut
-    up to `MAX_COPPER`, also when the total is computed from the unit price."""
+    up to `MAX_COPPER`, also when the total is computed from the unit price. A unit price
+    and a total given together must agree (`core.money_agrees`)."""
     if abs(qty) > MAX_QTY:
         raise ApiError(400, f"qty must be a whole number from {-MAX_QTY} to {MAX_QTY}")
+    both = unit_price is not None and total is not None
     unit, total, cut = core.complete_money(side, qty, unit_price, total, cut, cut_bps)
+    if both and not core.money_agrees(qty, unit, total):
+        raise ApiError(
+            400,
+            f"unit price {unit} x {abs(qty)} is not the total {total}; give one of the two",
+        )
     if max(unit, total, cut) > MAX_COPPER:
         raise ApiError(400, "the unit price, the total and the cut must be at most 10^15 copper")
     return unit, total, cut

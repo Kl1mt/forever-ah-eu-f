@@ -193,6 +193,15 @@ def complete_money(
     return unit_price, total, cut
 
 
+def money_agrees(qty: int, unit_price: int, total: int) -> bool:
+    """A unit price and a total entered together must say the same: the total is
+    `unit_price * |qty|`, or the unit price is the total per unit rounded half up (what
+    `complete_money` stores for a typed total, and so what an export holds). The ledger
+    computes with the total and the pages show the unit price."""
+    n = abs(qty)
+    return n > 0 and (unit_price * n == total or unit_price == (2 * total + n) // (2 * n))
+
+
 def order(trades: Iterable[Trade]) -> list[Trade]:
     return sorted(trades, key=lambda t: (t.ts, t.trade_id))
 

@@ -15,6 +15,7 @@ another file is named.
 | g1-6 | The net worth chart walks the ledger once: each day applies its own trades to the state of the day before, where the whole ledger was replayed for every day. Measured with the review's script (pure function): 10,950 trades over 365 days 7.3 s before, 0.11 s now; 21,900 trades 16.8 s before, 0.18 s now (0.45 s with a wallet entry: the wallet of a day is still a sum over the cash flows, a cheap one). The points are equal to the old ones on a ledger with buys, sales, moves and crafts. | `test_g1_6_net_worth_series_applies_every_trade_once` | (g1-6) |
 | g1-7 | The form and the CSV import have the same limits, checked in one helper (`_money` in `api/ledger.py`): a quantity up to 10^7, and a unit price, a total and a cut up to 10^15 copper, also when the total is computed from unit price x quantity. 9,000 x 10^15 is a 400 where it was stored, 10,000 x 10^15 is a 400 where it was an HTTP 500, and an import row of 2,000,000,000 units is refused with its line. | `test_g1_7_a_total_computed_from_the_unit_price_is_bounded`, `test_g1_7_the_import_has_the_limits_of_the_form` | (g1-7) |
 | g1-8 | Bad input is a 400 or an error of its line, never an HTTP 500. Form: a time that a zone carries out of the calendar (`0001-01-01T00:00:00+01:00`, `9999-12-31T23:59:59-01:00`) and a note with a NUL character are a 400. CSV: the same times, a NUL in any cell, an `opp_id` outside 0 to 2^62 and a cell longer than the reader's limit (131,072 characters) are errors of their line, and "Check" gives the same answer as the import (quantity and total out of range: see g1-7). Ranges: `/api/networth` ends on today at the latest, and `to` before 2000-01-01 is a 400 on `/api/networth` and `/api/pnl`. | `test_g1_8_bad_form_input_is_a_400` (3 cases), `test_g1_8_a_date_range_at_the_edge_of_the_calendar_is_no_500` (7), `test_g1_8_a_bad_import_row_is_an_error_of_its_line` (9) | (g1-8) |
+| g1-11 | A unit price and a total given together must agree: the total is unit price x quantity, or the unit price is the total per unit rounded half up (the two shapes the form and the export write; `core.money_agrees`). Anything else is a 400 in the form ("unit price 100 x 10 is not the total 5; give one of the two") and an error of its line in the import, in "Check" too. An exported file still imports again. | `test_g1_11_money_agrees`, `test_g1_11_a_unit_price_and_a_total_that_disagree` | (g1-11) |
 
 ## Recorded, not fixed
 
@@ -35,6 +36,9 @@ another file is named.
   `opp_id` (a craft opportunity of this recipe, else 400; the prediction is kept on the
   product row). Row of `GET /api/advice-scores`: "I bought this" now reads "I bought this"
   and "I crafted this" from a plan.
+- `docs/spec/09-app.md` section 1, row of `POST /api/trades`: new sentence with the limits
+  of g1-7 (quantity, money) and the rule of g1-11 (a unit price and a total given
+  together must agree).
 
 ## To check: results
 
@@ -62,6 +66,12 @@ another file is named.
   `GET /api/trades`) are compared with fixed lists in Python and never reach SQL. When
   fixer b's check lands, the condition in `parse_trade` is redundant and harmless.
 
+- **An existing test's input changed (g1-11).** `tests/test_ledger_api.py::
+  test_csv_round_trip_and_dry_run` posted a buy of 5 with `unit_price: 0` and
+  `total: 999` (the helper's positional `0`). That is the shape g1-11 refuses now. Old
+  input `_trade("buy", 5, 0, total=999, ...)`, new input `_trade("buy", 5, None,
+  total=999, ...)` (no unit price, so the API derives 200). No expected value of the test
+  changed.
 - My worktree started at `d6977f3` (the merge of pull request 50), without fixer b's
   commit. I fast-forwarded my branch to `claude/epic-ride-sk7zbv` (`ea1bb68`) before the
   first change, so my commits sit on top of the lead's branch.
