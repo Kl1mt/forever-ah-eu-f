@@ -235,7 +235,7 @@ sales-derived number, "not enough history" placeholder.
 | Page | Phase | Content |
 |---|---|---|
 | Login | P05 | password form; from P09B username and password |
-| Dashboard | P05, grows | from P14 "Today's plan": the hero (date, home house, snapshot ages; expected profit, capital used against the budget, conservative profit, actions still to do), then the buy, craft and sell lists as action rows (tick box, icon, name and the limit-order sentence, 7-day line, cost or held, profit, confidence; a click opens the full plan; ticking opens the prefilled trade form and the tick is set when it is saved; ticks last the realm day and live in the browser), one "Copy shopping list" for buys and crafts; then profit (today, 7 and 30 days, net worth with its line) and recent alerts; a system strip (collector, streams fresh, and for admins disk, failed jobs and item coverage) that opens to the per-stream list. The "getting started" card shows until it is dismissed, the data-readiness card while a milestone is still ahead |
+| Dashboard | P05, grows | from P14 "Today's plan": the hero (date, home house, snapshot ages; expected profit, capital used against the budget, conservative profit, actions still to do), then the buy, craft and sell lists as action rows (tick box, icon, name and the limit-order sentence, 7-day line, cost or held, profit, confidence; a click opens the full plan; ticking opens the prefilled trade form and the tick is set when it is saved; ticks last the realm day and live in the browser; P15: the tick of a buy is for one offer, see "As built in P15" below), one "Copy shopping list" for buys and crafts; then profit (today, 7 and 30 days, net worth with its line) and recent alerts; a system strip (collector, streams fresh, and for admins disk, failed jobs and item coverage) that opens to the per-stream list. The "getting started" card shows until it is dismissed, the data-readiness card while a milestone is still ahead |
 | Market | P06 | filterable, sortable table of all skus on the chosen house; from P14 a 7-day price line per row (`/api/sparks`, one request for the page) and saved views (the views menu saves, applies and deletes named sets of filters, sort and hidden columns). The page has no search box of its own: the top bar's search finds items |
 | Item | P06, grows | header (prices, fair value, z, tier, regime); price chart (market price, lowest price, fair value band; sold and listed quantity as bars; range 24 h, 7 d, 30 d, all); order book depth chart and table; the three houses side by side; from P07 the hour-by-weekday heat map with best buy and sell windows and the forecast fan; from P08 current opportunities for the item; from P09 "used in" and "made by"; from P10 my position and trades. P14 order: header (icon, name, house, Watch, Alert me, the market price as the display number, chips for the 24 h and 7 d change, tier, z and regime, the facts lowest, fair value, conservative, sold per day, listed, supply, vendor price); the price chart (section 2a); a section bar; the plan cards; weekly pattern and forecast; order book and the three houses; statistics (with median price, hourly volatility and covered days); my position with the trades in the item; crafting |
 | Flips | P08 | opportunities table by strategy with filters; a row expands to the plan: buy up to N at or below X, list at Y for duration D, expected and conservative profit, reasons, flags; button "I bought this" opens the trade form prefilled; from P14 the best-scored plan under the filters said in full above the table, a 7-day line per row (the price where the plan sells) and saved views as on Market; Return and Score start hidden (both are in the row's plan) |
@@ -273,7 +273,17 @@ Gold amounts read `12g 34s 56c`: leading zero units are dropped, later units are
 to two digits (`1s 00c`, `1g 00s 00c`), gold is grouped (`1,234g 00s 00c`), negatives
 lead with `-`; 0 is `0c`. A compact form shows gold only from 1,000 gold. Typed gold
 input accepts `1500`, `1,500`, `12.5` (up to four decimals) or `12g 34s 56c` and is parsed
-to copper without floats. The hidden page `/dev/components` shows every shared component.
+to copper without floats. A comma is read only where it groups thousands (`1,500`,
+`1,234,567.5`, `1,234g 50s`: a first group of 1 to 3 digits that does not start with 0,
+then groups of 3). Any other comma is refused, so a comma typed as the decimal sign is
+neither a decimal nor dropped: `12,5` is not 12.5 gold and not 125 gold, `0,07` and
+`0,500` are refused too (P15, the user's answer Q1; before, every comma was dropped and
+`1,5` was saved as 15 gold). The form then says "Use a point for decimals (12.5); a comma
+only groups thousands (1,500)" and saves nothing: the trade form (price and cut), the
+wallet form, the rule dialog of Alerts (price, minimum profit), Settings (budget, digest
+profit) and the wizard (budget, wallet). An amount above 10^15 copper, the most the API
+stores, is refused as well ("Too much: 100,000,000,000 gold at most"), so every parsed
+amount is an exact integer. The hidden page `/dev/components` shows every shared component.
 
 Charts use ECharts. Series longer than 2,000 points are downsampled by the API (`res`).
 
@@ -444,6 +454,59 @@ Help entry until opened, which stores the newest date in `onboarding.seen_news`.
 problem" (menu and help pages) opens `/help/report?from=<page>`; admins read the reports
 at `/admin/feedback` (a button on Users with the open count) and mark them resolved. The
 "getting started" article shows the card even when dismissed.
+As built in P15 (the code review of the pages' logic): a page that throws while it renders
+shows "Something went wrong on this page" with "Reload" and a link to the Dashboard, not
+a blank screen, and never the error's own text (`components/ErrorBoundary.tsx`: one
+boundary around the routes and one around the page inside the frame, so the navigation
+stays; opening another page leaves the message). Settings: the form holds only the
+user's unsaved changes, laid over the stored settings, so a field the user did not touch
+follows a change made in another tab and does not make the form "changed"; Save sends
+only the changed keys of the ones the page edits (`home_house`, `budget`, `risk_profile`,
+`time_zone`, `characters`, `quiet_hours`, `briefing_times`, `digest`, `digest_min_profit`,
+`digest_min_confidence`, `discord`), never `views`, `onboarding`, `allow_subcraft` or
+`cooldowns_ready` (before, it sent its copy of all keys from the moment the page was
+opened, which deleted a view saved meanwhile and recalculated the recipes on every save).
+A settings save, on Settings and in the wizard, marks every cached answer but the
+settings and the session as out of date (`settingsSaved` in `lib/queries.ts`): the plan
+and the opportunities follow the budget and the profile, the sell advice the profile,
+every request without a house the home house. The session gate: only "not signed in"
+leads to the login page, that is a 401 from any request (cache cleared, `next` kept) or a
+first session check that the API refused. A later check of a session that was read once
+may fail (502 while the API restarts, no network) without consequence: the page and the
+cache stay, the check runs again at the next focus. A first check that gets no answer
+shows "The server does not answer" with "Try again", not the login form. The login page
+clears the whole cache on success, so the next user never starts from answers a previous
+user left in an open tab, and it says "Wrong username or password" only on the API's
+answer (no answer or a 5xx: "The server does not answer. Try again in a minute."). Log
+out (the frame and the password page): the cache is cleared and the login page shown only
+after `POST /api/logout` succeeded; when it fails the page stays and says "Could not sign
+out. You are still signed in. Try again."; a 401 from it means the session had ended and
+takes the 401 path. A mutation whose page words its own error carries `meta: OWN_ERROR`
+and gets no global error toast (login, logout). A ledger write (trade, craft, wallet,
+delete) and an alert rule write also mark `GET /api/onboarding` as out of date, so the
+"getting started" card ticks "Log your first trade", "Enter the gold you have" and "Set
+your first alert" at once. The Dashboard's ticks (the user's answer Q12): the tick of a
+buy row is stored under house, sku and the row's `snapshot_ts`, the three the API matches
+a logged purchase to its row by (spec 07 section 6), so it stays on the row the user
+bought from until the next snapshot, and a row the plan offers for the same item from a
+later snapshot is open. The old tick still counts in "N of M done" (a ticked row that left
+the plan always did). Example: a buy ticked on the row of 05:02; the plan of 06:02 offers
+the item again: that row is open and "1 of 1 done" becomes "1 of 2 done". Craft and sell
+rows keep one tick per house and recipe or item for the realm day, as before (a tick
+stored before this change, without a snapshot, counts as done and is on no row).
+Flips: when `GET /api/opportunities` answers `truncated`, the eyebrow adds "The best N
+are shown." after the count (N = the rows of the answer, 1,000); the count is grouped
+(`1,500 opportunities`). Dashboard: the net worth tile shows "of which X at cost: not
+listed now" under the number when positions without a price are in it
+(`totals.liquidation_at_cost` of `/api/positions` above 0), as the Inventory tile does
+(section 3). Crafting: the Search box writes `q` to the URL at every key and the
+request follows 300 ms after the last one (`useDebounced`). Ages (the snapshot-age badge
+and its 75-minute limit, "next in N min", the chart ranges) are counted on the server's
+clock: every `GET /api/health` answer carries `now`, and the app adds the difference to
+the browser's clock (`syncClock`, `useNow` in `lib/hooks.ts`); before, a browser clock 30
+minutes behind showed data of 80 minutes ago as "50 min old" in green. The CSV import is
+sent through the API client like every other request (401 to the login page; an answer
+that is not JSON reads as its status).
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readDone, realmDay, todoCount } from '@/lib/done'
+import { buyKey, readDone, realmDay, todoCount } from '@/lib/done'
 
 describe('realmDay', () => {
   it('is the day in Europe/Paris', () => {
@@ -27,5 +27,25 @@ describe('todoCount', () => {
     expect(todoCount(['a', 'b', 'c'], [])).toEqual({ done: 0, total: 3 })
     expect(todoCount(['a', 'b', 'c'], ['a'])).toEqual({ done: 1, total: 3 })
     expect(todoCount(['b', 'c'], ['a', 'b'])).toEqual({ done: 2, total: 3 })
+  })
+})
+
+// The user's answer Q12: a tick belongs to the offer it was set on. When the plan later
+// offers a new buy of the same item (a row of a newer snapshot), that row is open.
+describe('buyKey', () => {
+  const at5 = { buy_house: 111, sku_id: 6, snapshot_ts: '2026-12-16T05:02:32Z' }
+  const at6 = { ...at5, snapshot_ts: '2026-12-16T06:02:31Z' }
+  it('is the same for the row the tick was set on, whatever else of it changed', () => {
+    expect(buyKey(at5)).toBe(buyKey({ ...at5 }))
+    expect(buyKey(at5)).toBe('buy:111:6@2026-12-16T05:02:32Z')
+  })
+  it('differs for a new offer of the same item from a later snapshot, and for another house', () => {
+    expect(buyKey(at6)).not.toBe(buyKey(at5))
+    expect(buyKey({ ...at5, buy_house: 114 })).not.toBe(buyKey(at5))
+  })
+  it('the old tick still counts as done beside the new open row', () => {
+    const ticked = [buyKey(at5)]
+    expect(todoCount([buyKey(at5), 'sell:111:3'], ticked)).toEqual({ done: 1, total: 2 })
+    expect(todoCount([buyKey(at6), 'sell:111:3'], ticked)).toEqual({ done: 1, total: 3 })
   })
 })

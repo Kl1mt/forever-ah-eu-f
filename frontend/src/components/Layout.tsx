@@ -19,10 +19,11 @@ import {
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { CommandPalette } from '@/components/CommandPalette'
+import { PageBoundary } from '@/components/ErrorBoundary'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { Dialog } from '@/components/ui/dialog'
 import { helpFor, newestNews } from '@/help'
-import { api, HOUSE_NAMES } from '@/lib/api'
+import { api, ApiError, HOUSE_NAMES, NOT_SIGNED_OUT, OWN_ERROR } from '@/lib/api'
 import { ageMinutes, formatDuration } from '@/lib/format'
 import { hasUnseenNews } from '@/lib/help'
 import { useNow } from '@/lib/hooks'
@@ -139,13 +140,18 @@ export function Layout() {
   const [palette, setPalette] = useState(false)
   const navigate = useNavigate()
   const qc = useQueryClient()
+  // Only an answer of the server ends the session (it ends it on every device). When the
+  // request fails, the cookie is still valid: the page stays and says so. A 401 means the
+  // session had ended already; every 401 leads to the login page (App.tsx).
   const logout = useMutation({
     mutationFn: () => api('/logout', { method: 'POST' }),
-    onSettled: () => {
+    meta: OWN_ERROR,
+    onSuccess: () => {
       qc.clear()
       navigate('/login', { replace: true })
     },
   })
+  const logoutFailed = logout.isError && !(logout.error instanceof ApiError && logout.error.status === 401)
   const username = useSession().data?.user.username
   const { pathname } = useLocation()
 
@@ -181,6 +187,7 @@ export function Layout() {
         <button
           type="button"
           onClick={() => logout.mutate()}
+          disabled={logout.isPending}
           aria-label="Log out"
           title="Log out"
           className="grid size-8 shrink-0 place-items-center rounded-[8px] text-muted hover:bg-surface-2 hover:text-text"
@@ -188,6 +195,11 @@ export function Layout() {
           <LogOut className="size-4" />
         </button>
       </div>
+      {logoutFailed && (
+        <p role="alert" className="px-2.5 pt-1 text-xs text-neg">
+          {NOT_SIGNED_OUT}
+        </p>
+      )}
     </div>
   )
   return (
@@ -216,7 +228,9 @@ export function Layout() {
         </header>
         <main className="mx-auto max-w-[1280px] min-w-0 px-4 pt-4 pb-24 md:px-10 md:pt-7 md:pb-20">
           <div key={pathname} className="animate-rise">
-            <Outlet />
+            <PageBoundary>
+              <Outlet />
+            </PageBoundary>
           </div>
         </main>
       </div>

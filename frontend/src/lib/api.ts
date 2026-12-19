@@ -4,11 +4,23 @@
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** The JSON body of the answer, when it had one (the CSV import reads its line errors). */
+  body: unknown
+  constructor(status: number, message: string, body?: unknown) {
     super(message)
     this.status = status
+    this.body = body
   }
 }
+
+/**
+ * `meta` of a mutation whose own page says what went wrong, in its own words: the global
+ * error toast (`main.tsx`), which shows the error's text as it is, stays away.
+ */
+export const OWN_ERROR = { ownError: true } as const
+
+/** Said where a logout was asked for and the server did not do it. */
+export const NOT_SIGNED_OUT = 'Could not sign out. You are still signed in. Try again.'
 
 let onUnauthorized: (() => void) | null = null
 export function setUnauthorizedHandler(fn: (() => void) | null): void {
@@ -38,15 +50,16 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   })
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`
+    let body: { error?: string } | undefined
     try {
-      const body = (await res.json()) as { error?: string }
-      if (body.error) message = body.error
+      body = (await res.json()) as { error?: string }
+      if (body?.error) message = body.error
     } catch {
       // not JSON (a proxy error page); keep the status text
     }
     if (res.status === 401 && path !== '/login') onUnauthorized?.()
     if (res.status === 403 && message === PASSWORD_CHANGE_REQUIRED) onPasswordRequired?.()
-    throw new ApiError(res.status, message)
+    throw new ApiError(res.status, message, body)
   }
   return (await res.json()) as T
 }

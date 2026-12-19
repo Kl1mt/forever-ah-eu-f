@@ -1,0 +1,551 @@
+// The logic of the pages, tested with the page rendered: what a form shows and sends,
+// what a save marks as out of date (code review, area i).
+import { QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react'
+import { type ReactNode, useState } from 'react'
+import { Link, Route, Routes } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DailyPlan } from '@/components/DailyPlan'
+import { SnapshotAge } from '@/components/SnapshotAge'
+import { PageBoundary } from '@/components/ErrorBoundary'
+import { WizardPage } from '@/components/onboarding/Wizard'
+import { ruleParams, type RuleForm } from '@/lib/alerts'
+import { ApiError, setUnauthorizedHandler } from '@/lib/api'
+import { USE_A_POINT } from '@/lib/format'
+import { syncClock } from '@/lib/hooks'
+import { useAlertWrite, useHealth, useLedgerWrite } from '@/lib/queries'
+import { client, json, mockApi, SETTINGS, show } from '@/lib/testing'
+import { realmDay } from '@/lib/done'
+import { CraftingPage } from '@/pages/Crafting'
+import { ProfitCard } from '@/pages/Dashboard'
+import { FlipsPage } from '@/pages/Flips'
+import { postCsv, WalletForm } from '@/pages/Inventory'
+import { SettingsPage } from '@/pages/Settings'
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+type S = typeof SETTINGS
+
+const ONBOARDING = {
+  state: { wizard_done: false, dismissed: false, confirmed: [], seen_news: null },
+  steps: [],
+  open: 0,
+  show_wizard: true,
+  show_card: false,
+}
+
+/** A server that keeps the settings: GET answers them, PUT merges the body into them. */
+function server(first: S = SETTINGS) {
+  const state = { now: first }
+  const calls = mockApi((url, method, body) => {
+    if (url === '/api/settings' && method === 'GET') return state.now
+    if (url === '/api/settings' && method === 'PUT') {
+      state.now = { ...state.now, settings: { ...state.now.settings, ...(body as object) } }
+      return { settings: state.now.settings, professions: [], recalculated: false }
+    }
+    if (url === '/api/onboarding') return ONBOARDING
+    return {}
+  })
+  const writes = () => calls.filter((c) => c.method !== 'GET')
+  return { state, calls, writes }
+}
+
+const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } })
+
+/** A dip flip of Linen Cloth on house 111, as the plan and Flips get it. */
+const buy = (snapshot_ts: string, qty: number, opp_id = qty) => ({
+  opp_id,
+  generated_at: snapshot_ts,
+  snapshot_ts,
+  strategy: 'dip',
+  buy_house: 111,
+  sell_house: 111,
+  sku_id: 6,
+  item_id: 2589,
+  name: 'Linen Cloth',
+  quality: 1,
+  icon: null,
+  suffix_name: null,
+  qty,
+  max_buy_price: 120,
+  buy_cost: 120 * qty,
+  sell_price: 200,
+  exp_profit: 60 * qty,
+  cons_profit: 30 * qty,
+  roi: 0.5,
+  days_to_sell: 1,
+  confidence: 0.8,
+  score: 1,
+  details: {},
+})
+
+// i-1 (= g1-14): a comma typed as the decimal sign was dropped, so 12,5 was saved as 125
+// gold. Every form that takes gold now refuses it and says to use a point.
+describe('a gold amount typed with a decimal comma', () => {
+  it('Settings: the budget shows the message and cannot be saved', async () => {
+    const { writes } = server()
+    show(<SettingsPage />)
+    type(await screen.findByLabelText('Budget'), '12,5')
+    expect(screen.getByText(USE_A_POINT)).toBeTruthy()
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.submit(save.closest('form')!)
+    expect(writes()).toEqual([])
+  })
+
+  it('Settings: the digest profit shows the message and cannot be saved', async () => {
+    const { writes } = server({ ...SETTINGS, settings: { ...SETTINGS.settings, digest: true } })
+    show(<SettingsPage />)
+    type(await screen.findByLabelText('Conservative profit at least'), '2,5')
+    expect(screen.getByText(`Digest: ${USE_A_POINT}.`)).toBeTruthy()
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.submit(save.closest('form')!)
+    expect(writes()).toEqual([])
+  })
+
+  it('Settings: 1,500 is still 1,500 gold', async () => {
+    const { writes } = server()
+    show(<SettingsPage />)
+    type(await screen.findByLabelText('Budget'), '1,500')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0].body).toMatchObject({ budget: 15_000_000 })
+  })
+
+  it('the wizard: the budget shows the message and is not saved', async () => {
+    const { writes } = server()
+    show(<WizardPage />, { path: '/welcome?step=budget' })
+    type(await screen.findByLabelText('Budget'), '12,5')
+    expect(screen.getByText(USE_A_POINT)).toBeTruthy()
+    const save = screen.getByRole('button', { name: 'Save and continue' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.submit(save.closest('form')!)
+    expect(writes()).toEqual([])
+  })
+
+  it('the wizard: the wallet gold shows the message and is not saved', async () => {
+    const { writes } = server()
+    show(<WizardPage />, { path: '/welcome?step=extras' })
+    type(await screen.findByLabelText('Gold on your characters now'), '250,5')
+    expect(screen.getByText(USE_A_POINT)).toBeTruthy()
+    const save = screen.getByRole('button', { name: 'Save and continue' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.submit(save.closest('form')!)
+    expect(writes()).toEqual([])
+  })
+
+  it('Inventory: the wallet form shows the message and is not saved', () => {
+    const { writes } = server()
+    show(<WalletForm current={null} onClose={() => {}} />)
+    const field = screen.getByRole('textbox', { name: 'Wallet gold' })
+    expect(screen.queryByRole('alert')).toBeNull() // nothing typed yet: no complaint
+    type(field, '12,5')
+    expect(screen.getByRole('alert').textContent).toBe(USE_A_POINT)
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.submit(field.closest('form')!)
+    expect(writes()).toEqual([])
+    type(field, 'abc')
+    expect(screen.getByRole('alert').textContent).toBe('Enter gold, e.g. 1250 or 1250g 30s')
+  })
+
+  it('the alert rule dialog: a price and a minimum profit give the message, not a rule', () => {
+    const form: RuleForm = {
+      kind: 'opportunity',
+      house_id: 111,
+      sku_id: 7,
+      price: '2,5',
+      field: 'min',
+      z: '',
+      min_profit: '2,5',
+      min_confidence: '0,6',
+      strategy: '',
+      gain_pct: '',
+      loss_pct: '',
+      falling: false,
+      note: '',
+    }
+    expect(ruleParams(form)).toEqual({ error: USE_A_POINT })
+    expect(ruleParams({ ...form, kind: 'price_below' })).toEqual({ error: USE_A_POINT })
+    // Confidence is a plain number, where the comma was and is read as the decimal sign.
+    expect(ruleParams({ ...form, min_profit: '2.5' })).toEqual({ params: { min_profit: 25_000, min_confidence: 0.6 } })
+  })
+})
+
+// i-7: no error boundary anywhere, so a page that threw while rendering left a blank
+// screen. (The amount that showed it, 13 digits of gold in a field with a live preview, is
+// refused by parseGold now.)
+describe('a very large amount in a gold field', () => {
+  it('Settings: 13 digits show the "too much" message and the page stays', async () => {
+    server()
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    show(<SettingsPage />)
+    type(await screen.findByLabelText('Budget'), '1000000000000') // 10^16 copper, above 2^53
+    expect(screen.getByText('Too much: 100,000,000,000 gold at most')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(errors).not.toHaveBeenCalled()
+  })
+})
+
+describe('a page that throws while it renders', () => {
+  function Broken(): never {
+    throw new RangeError('not an integer copper amount: 10000000000000000')
+  }
+  function Sometimes() {
+    const [broken, setBroken] = useState(false)
+    if (broken) throw new Error('secret detail of the failure')
+    return <button onClick={() => setBroken(true)}>Break</button>
+  }
+
+  it('shows a message with a way out instead of a blank screen, without the error text', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    show(
+      <PageBoundary>
+        <Broken />
+      </PageBoundary>,
+    )
+    expect(screen.getByRole('alert').textContent).toContain('Something went wrong on this page')
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
+    expect(document.body.textContent).not.toContain('copper amount')
+  })
+
+  it('shows the next page again after a click in the navigation', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    show(
+      <>
+        <Link to="/other">Other page</Link>
+        <PageBoundary>
+          <Routes>
+            <Route path="/" element={<Sometimes />} />
+            <Route path="/other" element={<p>The other page</p>} />
+          </Routes>
+        </PageBoundary>
+      </>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Break' }))
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('secret detail')
+    fireEvent.click(screen.getByText('Other page'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('The other page')).toBeTruthy()
+  })
+})
+
+describe('saving Settings', () => {
+  // i-5: only the crafting queries were refreshed, so the Dashboard kept the plan sized
+  // for the old budget and Flips the old profile's list.
+  it('marks what depends on the settings as out of date', async () => {
+    const { writes } = server()
+    const qc = client()
+    // The Dashboard, Flips and Inventory were open a moment ago: their answers are cached.
+    const depends = [['plan'], ['opportunities', ''], ['onboarding'], ['readiness', null], ['ledger', 'positions', undefined], ['crafting', ''], ['recipe', 5, null]]
+    for (const key of depends) qc.setQueryData(key, {})
+    qc.setQueryData(['onboarding'], ONBOARDING)
+    qc.setQueryData(['session'], { authenticated: true, user: { user_id: 1, username: 'a', is_admin: false } })
+    show(<SettingsPage />, { qc })
+    type(await screen.findByLabelText('Budget'), '100')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(qc.getQueryData<S>(['settings'])?.settings.budget).toBe(1_000_000))
+    expect(writes().map((c) => c.body)).toEqual([{ budget: 1_000_000 }])
+    for (const key of depends) expect(qc.getQueryState(key)?.isInvalidated, String(key[0])).toBe(true)
+    // The settings are set from the answer and the session did not change.
+    expect(qc.getQueryState(['settings'])?.isInvalidated).toBe(false)
+    expect(qc.getQueryState(['session'])?.isInvalidated).toBe(false)
+  })
+
+  // i-6: the form kept a copy of all settings from the moment the page was opened and
+  // Save sent every key of it, so saved views and the onboarding state of that moment
+  // were written back over newer ones.
+  it('sends only what the user changed, not the keys of other pages', async () => {
+    const { state, writes } = server()
+    const qc = client()
+    show(<SettingsPage />, { qc })
+    const budget = (await screen.findByLabelText('Budget')) as HTMLInputElement
+    const save = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+
+    // Meanwhile, in a second tab or on the phone: a view is saved on Market, the "getting
+    // started" card is dismissed and the risk profile is changed. This tab learns of it at
+    // its next refetch (window focus).
+    state.now = {
+      ...SETTINGS,
+      settings: {
+        ...SETTINGS.settings,
+        risk_profile: 'aggressive',
+        views: { market: [{ name: 'Cheap cloth', query: 'class=7&max_z=-1.5', hidden: [] }] as never[], flips: [] },
+        onboarding: { wizard_done: true, dismissed: true, confirmed: ['plan'] as never[], seen_news: '2026-12-17' as never },
+      },
+    }
+    await qc.invalidateQueries({ queryKey: ['settings'] })
+    // The form follows what it did not edit, and is not "changed" by it.
+    await waitFor(() => expect(screen.getByLabelText('Risk profile').textContent).toContain('aggressive'))
+    expect(save().disabled).toBe(true)
+
+    type(budget, '100')
+    fireEvent.click(screen.getByLabelText(/^Send my alerts/))
+    fireEvent.click(save())
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0].body).toEqual({ budget: 1_000_000, discord: true })
+    await waitFor(() => expect(save().disabled).toBe(true))
+    expect(state.now.settings.views.market).toHaveLength(1)
+    expect(state.now.settings.onboarding.dismissed).toBe(true)
+    expect(state.now.settings.risk_profile).toBe('aggressive')
+  })
+
+  it('keeps a field the user edited when the settings are read again, and Reset drops it', async () => {
+    const { state } = server()
+    const qc = client()
+    show(<SettingsPage />, { qc })
+    const budget = (await screen.findByLabelText('Budget')) as HTMLInputElement
+    type(budget, '100')
+    state.now = { ...SETTINGS, settings: { ...SETTINGS.settings, budget: 7_770_000 } }
+    await qc.invalidateQueries({ queryKey: ['settings'] })
+    expect(budget.value).toBe('100')
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    await waitFor(() => expect(budget.value).toBe('777g 00s 00c'))
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+// i-11: the "getting started" card ticks "Log your first trade", "Enter the gold you
+// have" and "Set your first alert" from the ledger, the wallet and the rules, but a write
+// to them did not mark the card's answer as out of date.
+describe('after a write', () => {
+  it('a logged trade, a wallet entry and a new alert rule mark the onboarding card as out of date', async () => {
+    const qc = client()
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    const card = { show_card: true, steps: [{ id: 'trade', kind: 'action', done: false }] }
+
+    qc.setQueryData(['onboarding'], card)
+    qc.setQueryData(['plan'], {})
+    const ledger = renderHook(() => useLedgerWrite(async () => ({ trade_ids: [1] })), { wrapper })
+    ledger.result.current.mutate(undefined)
+    await waitFor(() => expect(qc.getQueryState(['plan'])?.isInvalidated).toBe(true)) // as before
+    expect(qc.getQueryState(['onboarding'])?.isInvalidated).toBe(true)
+
+    qc.setQueryData(['onboarding'], card) // fresh again
+    qc.setQueryData(['alerts', 'rules'], {})
+    expect(qc.getQueryState(['onboarding'])?.isInvalidated).toBe(false)
+    const alert = renderHook(() => useAlertWrite(async () => ({ rule_id: 1 })), { wrapper })
+    alert.result.current.mutate(undefined)
+    await waitFor(() => expect(qc.getQueryState(['alerts', 'rules'])?.isInvalidated).toBe(true)) // as before
+    expect(qc.getQueryState(['onboarding'])?.isInvalidated).toBe(true)
+  })
+})
+
+// The user's answer Q12: a tick on the Dashboard clears when the plan later offers a new
+// buy of the same item on the same day. Before, the tick was kept per house and item for
+// the realm day, so the new offer was shown as done.
+describe('the ticks of the daily plan', () => {
+  const plan = (rows: unknown[]) => ({
+    settings: { profile: 'balanced', budget: 1_000_000, home_house: 111 },
+    snapshots: [],
+    needs_budget: false,
+    buys: rows,
+    crafts: [],
+    sells: [],
+    totals: { budget: 1_000_000, held: 0, used: 2_400, capital: 2_400, exp_profit: 1_200, cons_profit: 600 },
+    skipped: {},
+  })
+
+  it('a tick stays on the row it was set on and is not shown on a new offer of the same item', async () => {
+    const FIVE = '2026-12-16T05:02:32Z'
+    const SIX = '2026-12-16T06:02:31Z'
+    const state = { plan: plan([buy(FIVE, 20)]) }
+    mockApi((url) => {
+      if (url === '/api/plan') return state.plan
+      if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
+      if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
+      return {}
+    })
+    // The buy of the 05:02 plan was logged with "I bought this": its tick is stored.
+    localStorage.setItem('fah.done.v1', JSON.stringify({ user: 1, day: realmDay(), keys: [`buy:111:6@${FIVE}`] }))
+    const { qc } = show(<DailyPlan />)
+    const row = () => screen.getByTestId('action-row')
+    await waitFor(() => expect(row().getAttribute('data-done')).toBe('true'))
+    expect(screen.getByTestId('plan-todo').textContent).toBe('1 of 1 done')
+
+    // The next snapshot: the plan offers the item again (new cheap units were listed).
+    state.plan = plan([buy(SIX, 12)])
+    await qc.invalidateQueries({ queryKey: ['plan'] })
+    await waitFor(() => expect(row().getAttribute('data-done')).toBe('false'))
+    expect((screen.getByRole('checkbox', { name: 'I bought Linen Cloth' }) as HTMLInputElement).checked).toBe(false)
+    // What was done stays counted; the new offer is one more thing to do.
+    expect(screen.getByTestId('plan-todo').textContent).toBe('1 of 2 done')
+    localStorage.clear()
+  })
+})
+
+// A follow-up of h2-7: the API answers with the 1,000 best rows at most and says
+// `truncated` when more matched; the page did not show it.
+describe('the Flips page', () => {
+  const answer = (truncated: boolean) => ({
+    settings: { profile: 'balanced', budget: 1_000_000, home_house: 111, tiers: ['A', 'B'], min_roi: 0.1, min_profit: 5_000, vendor_min_profit: 100, max_position_pct: 0.2 },
+    snapshots: [],
+    counts: { dip: 1_500 },
+    rows: [1, 2, 3].map((id) => buy('2026-12-16T05:02:32Z', 20, id)),
+    truncated,
+  })
+  const open = (truncated: boolean) => {
+    mockApi((url) => {
+      if (url.startsWith('/api/opportunities')) return answer(truncated)
+      if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
+      return url === '/api/settings' ? SETTINGS : {}
+    })
+    show(<FlipsPage />, { path: '/flips' })
+  }
+
+  it('says that only the best rows are shown when the answer was cut', async () => {
+    open(true)
+    await screen.findByText(/balanced profile · 1,500 opportunities/)
+    // The number is the rows of the answer (1,000 from the API; three here).
+    expect(screen.getByTestId('flips-truncated').textContent).toBe('The best 3 are shown.')
+  })
+
+  it('says nothing when the answer holds every row', async () => {
+    open(false)
+    await screen.findByText(/balanced profile · 1,500 opportunities/)
+    expect(screen.queryByTestId('flips-truncated')).toBeNull()
+  })
+})
+
+// A follow-up of l-2: positions without a market price count at what was paid. The
+// Inventory tiles say how much of the net worth that is; the Dashboard's tile did not.
+describe("the Dashboard's net worth", () => {
+  const positions = (liquidation_at_cost: number) => ({
+    user_id: 1,
+    items: [{}, {}],
+    totals: { cost_basis: 900_000, liquidation: 1_100_000, fair: 1_200_000, liquidation_at_cost, fair_at_cost: 0 },
+    snapshots: [],
+    wallet: { set: { copper: 5_000_000, ts: '2026-12-18T10:00:00Z' }, estimated: 5_000_000 },
+    net_worth: 6_100_000,
+  })
+  const open = (liquidation_at_cost: number) => {
+    mockApi((url) => {
+      if (url.startsWith('/api/positions')) return positions(liquidation_at_cost)
+      if (url.startsWith('/api/pnl')) return { group: 'day', from: '2026-11-19', to: '2026-12-18', rows: [], total: 0 }
+      if (url.startsWith('/api/networth')) return { from: '2026-11-19', to: '2026-12-18', wallet_set: true, points: [] }
+      return {}
+    })
+    show(<ProfitCard />)
+  }
+
+  it('says how much of it is positions counted at cost', async () => {
+    open(250_000)
+    const note = await screen.findByTestId('networth-at-cost')
+    expect(note.textContent).toBe('of which 25g 00s 00c at cost: not listed now')
+  })
+
+  it('says nothing when every position has a price', async () => {
+    open(0)
+    await screen.findByText('Net worth · 2 positions')
+    await waitFor(() => expect(screen.getByTestId('dashboard-profit').textContent).toContain('610g'))
+    expect(screen.queryByTestId('networth-at-cost')).toBeNull()
+  })
+})
+
+// "To check" of the review: the Search box of Crafting wrote `q` to the URL on every key
+// press and `q` is a parameter of the request, so typing "mooncloth" sent nine requests,
+// each answered with the whole recipe list.
+describe('the Crafting page', () => {
+  it('asks the API once the typing pauses, not on every key press', async () => {
+    const calls = mockApi((url) => {
+      if (url.startsWith('/api/crafting')) return { house: 111, computed_at: null, professions: [], mine: [], snapshot: null, rows: [] }
+      return url === '/api/settings' ? SETTINGS : {}
+    })
+    const asked = () => calls.filter((c) => c.url.startsWith('/api/crafting')).map((c) => new URLSearchParams(c.url.split('?')[1]).get('q'))
+    show(<CraftingPage />, { path: '/crafting' })
+    const box = (await screen.findByLabelText('Search')) as HTMLInputElement
+    await waitFor(() => expect(asked()).toEqual([null]))
+    const word = 'mooncloth'
+    for (let i = 1; i <= word.length; i++) type(box, word.slice(0, i))
+    expect(box.value).toBe(word) // the field follows the keys at once
+    await waitFor(() => expect(asked()).toContain(word))
+    expect(asked()).toEqual([null, word])
+  })
+})
+
+// "To check" of the review: the CSV import called `fetch` itself, so a 401 did not lead
+// to the login page and a proxy's 502 page showed as a JSON syntax error.
+describe('the CSV import request', () => {
+  const RESULT = { dry_run: true, rows: 2, valid: 1, imported: 0, errors: [{ line: 3, message: 'qty must be a whole number' }] }
+
+  it('sends the text as CSV with the header the API requires', async () => {
+    const seen: RequestInit[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => (seen.push(init), json(200, { ...RESULT, errors: [] }))))
+    await postCsv('ts,house\n', true)
+    expect(seen[0].method).toBe('POST')
+    expect(seen[0].body).toBe('ts,house\n')
+    expect(seen[0].headers).toMatchObject({ 'Content-Type': 'text/csv', 'X-Requested-With': 'fah' })
+  })
+
+  it('a 400 with per-line errors is a result to show', async () => {
+    mockApi(() => json(400, RESULT))
+    expect(await postCsv('x', true)).toEqual(RESULT)
+  })
+
+  it('a 400 without them is an error with the message of the API', async () => {
+    mockApi(() => json(400, { error: 'CSV must be UTF-8' }))
+    await expect(postCsv('x', true)).rejects.toThrow('CSV must be UTF-8')
+  })
+
+  it('a 401 leads to the login page like every other request', async () => {
+    const toLogin = vi.fn()
+    setUnauthorizedHandler(toLogin)
+    mockApi(() => json(401, { error: 'not logged in' }))
+    await expect(postCsv('x', false)).rejects.toBeInstanceOf(ApiError)
+    expect(toLogin).toHaveBeenCalledTimes(1)
+    setUnauthorizedHandler(null)
+  })
+
+  it('a 502 page of the proxy is "502 Bad Gateway", not a JSON syntax error', async () => {
+    mockApi(() => new Response('<html>502 Bad Gateway</html>', { status: 502, statusText: 'Bad Gateway' }))
+    await expect(postCsv('x', false)).rejects.toThrow('502 Bad Gateway')
+  })
+})
+
+// "To check" of the review: ages were computed with the browser's clock against the
+// server's timestamps. A clock that runs behind showed "in 3 min old" in green; one that
+// is half an hour ahead or behind moved the 75-minute limit by half an hour.
+describe('the age of the data on a browser whose clock is wrong', () => {
+  const SERVER_NOW = '2026-12-18T12:00:00Z'
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client()}>{children}</QueryClientProvider>
+  /** The browser's clock is `behind` minutes behind the server's; the health was read. */
+  async function withClock(behindMinutes: number) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse(SERVER_NOW) - behindMinutes * 60_000)
+    mockApi((url) => (url === '/api/health' ? { ok: true, database: true, collector_stale: false, stale_after_minutes: 100, snapshot_ts: null, streams: [], now: SERVER_NOW } : {}))
+    const health = renderHook(() => useHealth(), { wrapper })
+    await waitFor(() => expect(health.result.current.isSuccess).toBe(true))
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+    syncClock(new Date().toISOString())
+  })
+
+  it('a clock 3 minutes behind: a snapshot of 2 minutes ago is "2 min old", not "in 1 min old"', async () => {
+    await withClock(3)
+    show(<SnapshotAge ts="2026-12-18T11:58:00Z" />)
+    expect(screen.getByText(/old$/).textContent).toBe('data 2 min old')
+  })
+
+  it('a clock 30 minutes behind: data of 80 minutes ago is past the 75-minute limit', async () => {
+    await withClock(30)
+    show(<SnapshotAge ts="2026-12-18T10:40:00Z" />)
+    const badge = screen.getByText(/old$/)
+    expect(badge.textContent).toBe('data 1 h 20 min old')
+    expect(badge.className).toContain('warn')
+  })
+
+  it('a clock 30 minutes ahead: data of 50 minutes ago is still fresh', async () => {
+    await withClock(-30)
+    show(<SnapshotAge ts="2026-12-18T11:10:00Z" />)
+    const badge = screen.getByText(/old$/)
+    expect(badge.textContent).toBe('data 50 min old')
+    expect(badge.className).not.toContain('warn')
+  })
+})

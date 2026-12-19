@@ -18,7 +18,7 @@ import { Checkbox } from '@/components/ui/input'
 import { InfoPopover } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Opportunity, PlanResponse, PositionRow } from '@/lib/api'
-import { todoCount, useDone } from '@/lib/done'
+import { buyKey, todoCount, useDone } from '@/lib/done'
 import { formatInt, formatPct } from '@/lib/format'
 import { adviceLabel } from '@/lib/ledger'
 import { useFlash } from '@/lib/motion'
@@ -31,7 +31,6 @@ import { ADVICE_FLAG, AdviceOptions, positionAlert, soldInit } from '@/pages/Inv
 // a sale are rows with a tick box; ticking opens the trade form prefilled, so the action
 // is logged, and the tick is set once the trade was saved.
 
-const buyKey = (o: Opportunity) => `buy:${o.buy_house}:${o.sku_id}`
 /** A share of the budget as a bar width, 0 to 100. */
 const usedPct = (copper: number, budget: number) => (budget > 0 ? Math.max(0, Math.min(100, (100 * copper) / budget)) : 0)
 const craftKey = (o: Opportunity) => `craft:${o.buy_house}:${o.recipe_id ?? o.sku_id}`
@@ -332,7 +331,8 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                     <InfoPopover label="About the buy list" to="/help/how-recommendations-work" linkText="How recommendations work">
                       <p>
                         The best opportunities that fit your budget, each item bought once and no item class over half the budget. Tick a row
-                        when you have bought it: the form opens with the plan's numbers, so the trade is logged.
+                        when you have bought it: the form opens with the plan's numbers, so the trade is logged. If a later snapshot offers the
+                        item again, that is a new row to tick.
                       </p>
                     </InfoPopover>
                   }

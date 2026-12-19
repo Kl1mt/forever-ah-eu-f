@@ -20,6 +20,7 @@ import { Select } from '@/components/ui/select'
 import type { CraftingRow } from '@/lib/api'
 import { formatCooldown, skillText } from '@/lib/crafting'
 import { formatRate } from '@/lib/format'
+import { useDebounced } from '@/lib/hooks'
 import { flagLabel, houseName } from '@/lib/opportunities'
 import { useCrafting } from '@/lib/queries'
 
@@ -212,8 +213,12 @@ export function CraftingPage() {
   const q = get('q')
   const today = get('basis') === 'today'
 
+  // The field and the URL follow every key press; the request waits until the typing
+  // pauses (each answer is the whole recipe list).
+  const qAsked = useDebounced(q, 300)
   const apiParams = new URLSearchParams()
-  for (const k of ['house', 'profession', 'min_sold', 'q', 'basis']) if (get(k)) apiParams.set(k, get(k))
+  for (const k of ['house', 'profession', 'min_sold', 'basis']) if (get(k)) apiParams.set(k, get(k))
+  if (qAsked) apiParams.set('q', qAsked)
   if (mine) apiParams.set('mine', 'true')
   if (profitable) apiParams.set('profitable', 'true')
   const data = useCrafting(apiParams.toString())

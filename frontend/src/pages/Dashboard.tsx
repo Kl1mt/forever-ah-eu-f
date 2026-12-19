@@ -14,10 +14,11 @@ import { BUILTIN_LABEL } from '@/lib/alerts'
 import { streamName } from '@/lib/api'
 import { ageMinutes, formatDuration, formatInt, formatPct, formatTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
-import { daysBefore } from '@/lib/ledger'
+import { daysBefore, valuedPart } from '@/lib/ledger'
 import { useAlertEvents, useHealth, useNetworth, useOnboarding, usePnl, usePositions, useReadiness, useSession, useSystem } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { EventList } from '@/pages/Alerts'
+import { AtCost } from '@/pages/Inventory'
 
 function NextExpected({ ts }: { ts?: string }) {
   const now = useNow()
@@ -78,7 +79,7 @@ function Profit({ label, copper }: { label: string; copper: number | null | unde
 }
 
 /** Realized profit today, 7 and 30 days (realm days) and net worth with its line (P10). */
-function ProfitCard() {
+export function ProfitCard() {
   const pnl = usePnl('day', null)
   const pos = usePositions()
   const worth = useNetworth()
@@ -105,6 +106,13 @@ function ProfitCard() {
               Net worth · {pos.data && !pos.data.wallet.set ? 'enter your wallet gold on the Inventory page' : `${formatInt(pos.data?.items.length ?? 0)} positions`}
             </span>
             <GoldAmount copper={pos.data?.net_worth} compact className="text-[19px] font-semibold tracking-[-0.02em] md:text-big" />
+            {/* Positions without a market price count at what was paid: say how much of the
+                number that is, as the Inventory tile does. */}
+            {pos.data && pos.data.net_worth != null && valuedPart(pos.data.totals.liquidation_at_cost, pos.data.totals.cost_basis) !== 'all' && (
+              <span className="text-xs text-muted" data-testid="networth-at-cost">
+                <AtCost copper={pos.data.totals.liquidation_at_cost} why="not listed now" />
+              </span>
+            )}
           </div>
           {line.length >= 2 && <AreaLine points={line} height={96} label={`Net worth over ${line.length} days`} className="mt-3" />}
         </div>

@@ -16,7 +16,11 @@ function report(error: unknown) {
 
 const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError: report }),
-  mutationCache: new MutationCache({ onError: report }),
+  mutationCache: new MutationCache({
+    onError: (error, _variables, _context, mutation) => {
+      if (!mutation.meta?.ownError) report(error)
+    },
+  }),
   defaultOptions: {
     queries: {
       staleTime: 30_000,

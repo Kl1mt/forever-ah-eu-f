@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
-import { api, type Health, type StreamHealth } from '@/lib/api'
-import { useSettings } from '@/lib/queries'
+import type { StreamHealth } from '@/lib/api'
+import { serverTime } from '@/lib/hooks'
+import { fetchHealth, useSettings } from '@/lib/queries'
 
 // The live data age of the top bar (spec 09 section 2a): the home house's newest snapshot,
 // the next expected one, and a refresh of the open page when a new one was processed.
@@ -38,8 +39,8 @@ export function useLiveData() {
   const home = useSettings().data?.settings.home_house
   const health = useQuery({
     queryKey: ['health'],
-    queryFn: () => api<Health>('/health'),
-    refetchInterval: (q) => healthInterval(homeStream(q.state.data?.streams ?? [], home)?.next_expected_ts, Date.now()),
+    queryFn: fetchHealth,
+    refetchInterval: (q) => healthInterval(homeStream(q.state.data?.streams ?? [], home)?.next_expected_ts, serverTime()),
   })
   const streams = health.data?.streams
   const mark = streams ? processedMark(streams) : null

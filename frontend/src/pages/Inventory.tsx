@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import {
   api,
+  ApiError,
   HOUSE_NAMES,
   SIDE_LABEL,
   type AdviceScore,
@@ -29,7 +30,7 @@ import {
   type Trade,
   type TradeSide,
 } from '@/lib/api'
-import { formatGold, formatInt, formatTime, parseGold } from '@/lib/format'
+import { formatGold, formatInt, formatTime, goldError, parseGold } from '@/lib/format'
 import { ADVICE_LABEL, adviceLabel, daysSince, editCut, importDuplicates, optionDays, rangeStart, toLocalInput, valuedPart } from '@/lib/ledger'
 import { durationLabel, FLAG_LABEL, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
 import { useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
@@ -225,7 +226,7 @@ function Total({ label, children, hint, note }: { label: string; children: React
 }
 
 /** The line under a total that holds positions without a price: they count at cost. */
-function AtCost({ copper, why }: { copper: number; why: string }) {
+export function AtCost({ copper, why }: { copper: number; why: string }) {
   return (
     <>
       of which <GoldAmount copper={copper} /> at cost: {why}
@@ -233,10 +234,12 @@ function AtCost({ copper, why }: { copper: number; why: string }) {
   )
 }
 
-function WalletForm({ current, onClose }: { current: number | null; onClose: () => void }) {
+export function WalletForm({ current, onClose }: { current: number | null; onClose: () => void }) {
   const [text, setText] = useState(current != null ? formatGold(current) : '')
   const save = useLedgerWrite((copper: number) => api('/wallet', { method: 'PUT', json: { copper } }))
   const copper = parseGold(text)
+  // Typed text that is no amount (`12,5`): the button stays off and the line below says why.
+  const bad = copper == null && text.trim() !== ''
   return (
     <Modal title="Wallet gold" onClose={onClose}>
       <p className="mb-3 text-sm text-muted">
@@ -249,11 +252,16 @@ function WalletForm({ current, onClose }: { current: number | null; onClose: () 
           if (copper != null) save.mutate(copper, { onSuccess: onClose })
         }}
       >
-        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. 1250 or 1250g 30s" aria-label="Wallet gold" autoFocus />
+        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. 1250 or 1250g 30s" aria-label="Wallet gold" aria-invalid={bad} autoFocus />
         <Button type="submit" disabled={copper == null || save.isPending}>
           Save
         </Button>
       </form>
+      {bad && (
+        <p className="mt-2 text-xs text-neg" role="alert">
+          {goldError(text, 'Enter gold, e.g. 1250 or 1250g 30s')}
+        </p>
+      )}
     </Modal>
   )
 }
@@ -610,17 +618,19 @@ interface ImportResult {
   errors: { line: number | null; message: string }[]
 }
 
-/** POST the CSV; a 400 with per-line errors is a result to show, not a failure. */
-async function postCsv(text: string, dry: boolean): Promise<ImportResult> {
-  const res = await fetch(`/api/trades/import?dry_run=${dry}`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'text/csv', 'X-Requested-With': 'fah', Accept: 'application/json' },
-    body: text,
-  })
-  const body = (await res.json()) as ImportResult & { error?: string }
-  if (!res.ok && !body.errors) throw new Error(body.error ?? `${res.status} ${res.statusText}`)
-  return body
+/**
+ * POST the CSV; a 400 with per-line errors is a result to show, not a failure. The request
+ * goes through the API client like every other, so a 401 leads to the login page and an
+ * answer that is not JSON (the proxy's 502 page) reads as its status.
+ */
+export async function postCsv(text: string, dry: boolean): Promise<ImportResult> {
+  try {
+    return await api<ImportResult>(`/trades/import?dry_run=${dry}`, { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: text })
+  } catch (e) {
+    const body = e instanceof ApiError ? (e.body as Partial<ImportResult> | undefined) : undefined
+    if (body && Array.isArray(body.errors)) return body as ImportResult
+    throw e
+  }
 }
 
 function CsvImport({ onClose }: { onClose: () => void }) {

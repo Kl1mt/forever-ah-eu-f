@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   type FeedbackResponse,
   type OnboardingResponse,
@@ -35,9 +35,16 @@ import {
   type AlertsResponse,
   type SparksResponse,
 } from '@/lib/api'
+import { syncClock } from '@/lib/hooks'
 
-export const useHealth = () =>
-  useQuery({ queryKey: ['health'], queryFn: () => api<Health>('/health'), refetchInterval: 60_000 })
+/** `GET /api/health`. Its `now` sets the clock the ages on screen are counted with. */
+export async function fetchHealth(): Promise<Health> {
+  const h = await api<Health>('/health')
+  syncClock(h.now)
+  return h
+}
+
+export const useHealth = () => useQuery({ queryKey: ['health'], queryFn: fetchHealth, refetchInterval: 60_000 })
 
 /** Admins only (P09B): other users get 403, so they pass `enabled` false. */
 export const useSystem = (enabled = true) =>
@@ -56,6 +63,18 @@ export const useReadiness = (house?: number) =>
   })
 
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => api<SettingsResponse>('/settings') })
+
+/**
+ * After a settings save: mark every cached answer but the settings themselves and the
+ * session as out of date. Almost every page reads the settings on the server: the budget
+ * and the risk profile size the plan and the opportunities, the profile sets the sell
+ * advice of the positions, the home house is the house of every request that names none
+ * (market, item, crafting, readiness), the characters decide the crafting table. A list
+ * of keys here was incomplete twice; only queries on screen are fetched again at once.
+ */
+export function settingsSaved(qc: QueryClient): void {
+  void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'settings' && q.queryKey[0] !== 'session' })
+}
 
 /** Market data changes hourly; refetch every five minutes so a new snapshot shows up. */
 const MARKET_REFRESH = 5 * 60_000
@@ -217,13 +236,15 @@ export const useAdviceScores = (user?: number) =>
   useQuery({ queryKey: ['ledger', 'scores', user], queryFn: () => api<AdviceScoresResponse>(`/advice-scores?${asUser(user)}`) })
 
 /** A ledger write changes positions, profit, the plan (position caps, sells) and the
- * opportunities (units others bought); refetch all of them. */
+ * opportunities (units others bought); refetch all of them. The "getting started" card
+ * ticks "Log your first trade" and "Enter the gold you have" from the ledger and the
+ * wallet, so its answer is out of date too. */
 export function useLedgerWrite<T, V>(fn: (v: V) => Promise<T>) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: fn,
     onSuccess: () => {
-      for (const key of ['ledger', 'plan', 'opportunities', 'crafting']) void qc.invalidateQueries({ queryKey: [key] })
+      for (const key of ['ledger', 'plan', 'opportunities', 'crafting', 'onboarding']) void qc.invalidateQueries({ queryKey: [key] })
     },
   })
 }
@@ -242,10 +263,16 @@ export const useAlertEvents = (limit: number, before: number | null = null) =>
     refetchInterval: MARKET_REFRESH,
   })
 
-/** A rule write changes the rule list and possibly the events. */
+/** A rule write changes the rule list and possibly the events, and the first rule ticks
+ * "Set your first alert" on the "getting started" card. */
 export function useAlertWrite<T, V>(fn: (v: V) => Promise<T>) {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: fn, onSuccess: () => void qc.invalidateQueries({ queryKey: ['alerts'] }) })
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      for (const key of ['alerts', 'onboarding']) void qc.invalidateQueries({ queryKey: [key] })
+    },
+  })
 }
 
 /** P12: the values the help articles name (the code's constants); they change with a deploy. */

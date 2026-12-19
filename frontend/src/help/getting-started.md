@@ -77,6 +77,8 @@ recipe may use reagents you craft yourself), your password, and the alert settin
 (quiet hours, daily plan times, the digest, Discord). Each user has their own settings;
 nobody else sees them.
 
-Logging out ends your login on every device you use, not only on this one. A new
+Logging out ends your login on every device you use, not only on this one. If the
+server cannot be reached at that moment, the page says "Could not sign out": you are
+still signed in, so try again before you leave a shared computer. A new
 password does the same for the other devices. To set a new password you type the
 current one; after five wrong tries the app refuses more for a while, as at the login.
