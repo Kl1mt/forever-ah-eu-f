@@ -84,7 +84,7 @@ def test_g1_9_an_edit_cannot_set_or_change_the_opportunity(pair: Two) -> None:
     for tid in (plain, linked):
         r = a.put(f"/api/trades/{tid}", json=_trade("buy", 5, 600, opp_id=10**9))
         assert r.status_code == 200, r.text
-    got = dict(db.execute("SELECT trade_id, opp_id FROM trade").fetchall())
+    got: dict[int, int | None] = dict(db.execute("SELECT trade_id, opp_id FROM trade").fetchall())
     assert got == {plain: None, linked: opp_id}
 
 
