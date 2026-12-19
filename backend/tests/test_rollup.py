@@ -79,6 +79,39 @@ def test_rollup_day_in_realm_time(db: psycopg.Connection) -> None:
     assert date(2026, 12, 16) not in {r[2] for r in _days(db)}
 
 
+@pytest.mark.parametrize(
+    ("day", "first", "hours"),
+    [
+        (date(2026, 10, 25), datetime(2026, 10, 24, 22, 3, tzinfo=UTC), 25),  # clocks go back
+        (date(2027, 3, 28), datetime(2027, 3, 27, 23, 3, tzinfo=UTC), 23),  # clocks go forward
+    ],
+)
+def test_rollup_on_a_clock_change_day(
+    db: psycopg.Connection, day: date, first: datetime, hours: int
+) -> None:
+    """Spec 03 section 6: "A day is a calendar day in `Europe/Paris`." (P15, area B: no
+    test of a rollup on a clock-change day.) Such a day has 25 or 23 hourly rows, from
+    00:03 to 23:03 on the realm's clock; the rows an hour before and after belong to the
+    neighbouring days."""
+    migrate(db)
+    _hour(db, first - timedelta(hours=1), 50, 1, 7)  # 23:03 the evening before
+    for i in range(hours):
+        _hour(db, first + timedelta(hours=i), 100 + i, 10, 1)
+    _hour(db, first + timedelta(hours=hours), 500, 1, 9)  # 00:03 the next day
+    assert rollup.rollup_range(db, day, day) == 1  # the day alone: its own 25 or 23 hours
+    alone = _days(db)
+    assert rollup.rollup_range(db, day - timedelta(days=1), day + timedelta(days=1)) == 3
+    rows = {r[2]: r for r in _days(db)}
+    assert [rows[day]] == alone
+    last = 100 + hours - 1
+    # open, close, low, high, median (of 100 .. last), low_min, avg_qty
+    assert rows[day][3:10] == (100, last, 100, last, (100 + last) // 2, 99, 10)
+    # sold_qty, sold_value, expired, cancelled, new, n_snapshots, close_min
+    assert rows[day][10:] == (hours, hours * 100, hours, 2 * hours, 3 * hours, hours, last - 1)
+    assert (rows[day - timedelta(days=1)][3], rows[day - timedelta(days=1)][10]) == (50, 7)
+    assert (rows[day + timedelta(days=1)][3], rows[day + timedelta(days=1)][10]) == (500, 9)
+
+
 def test_retention_drops_only_rolled_up_partitions(db: psycopg.Connection) -> None:
     migrate(db)
     old = datetime(2026, 8, 10, 12, 3, tzinfo=UTC)

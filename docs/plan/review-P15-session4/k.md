@@ -62,6 +62,15 @@ nothing in it is changed.
 | VERY_LONG bucket up to 2,880 minutes (found on the way) | passed | `test_bucket_bounds_of_a_censored_auction` |
 | the survivor code's `max` / `min` of the bounds | failed already | `test_table_through_transition` |
 
+The rest of that paragraph, "no test for":
+
+| Gap | Test now | Mutation it fails under |
+|---|---|---|
+| replay with a missing normalized file | existed already (session 2): `test_replay.py::test_replay_after_a_missing_file_in_the_middle` | |
+| the gate's fail path (spec 04 s5: above 5%) | `test_review_p15_tests.py::test_the_lifecycle_gate_fails_above_5_percent` (5% passes, 6% of D1 or of D2 fails; D4 counts gaps over 75 minutes; the stored `lifecycle_gate`, `D1`, `D2` rows) | `>=`, 50%, D2 left out, D4 with `>=` |
+| a rollup on a clock-change day (spec 03 s6) | `test_rollup.py::test_rollup_on_a_clock_change_day` (2026-10-25 with 25 hours, 2027-03-28 with 23) | a fixed UTC+1 in the SQL, or in the day's bounds |
+| `sales_rates` with two streams (spec 04 s6) | `test_sales_rates.py::test_covered_hours_come_from_the_sku_s_own_stream` | the running sum taken over both streams |
+
 ## Recorded, not fixed
 
 Nothing so far.
