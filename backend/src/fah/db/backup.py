@@ -10,7 +10,9 @@ The daily `backup` job writes into `data/backups/`:
   `born`, the time the database was set up (`check_same_database`).
 - `hourly/sku_hour-<UTC day>.csv.zst`: one file per UTC day of `sku_hour` (CSV with a
   header, zstd). A finished day is written once and re-written while it is among the
-  last `REEXPORT_DAYS` days; the current day is `...<day>.part.csv.zst`, replaced each
+  last `REEXPORT_DAYS` days, or when one of its snapshots was processed since the last
+  successful backup (the poller's recovery works through archived snapshots of earlier
+  days); the current day is `...<day>.part.csv.zst`, replaced each
   run. A file is deleted only when its day is older than the hourly retention plus
   `HOURLY_FILES_EXTRA_DAYS` and older than every `sku_hour` partition still in the
   database, never because the table is empty.
@@ -25,6 +27,11 @@ hourly files hold rows that retention had already dropped), compare the row coun
 the dump's side file. A dump that is not the newest gets nothing after its last snapshot:
 later files are left out, later hours deleted and its last two realm days rolled up again.
 
+After a restore that replaces the configured (live) database with a dump that is not
+the newest state, the day files left out and the dumps made after it belong to the state
+that was replaced: they are moved to `replaced-<UTC stamp>/` in the backup folder, never
+deleted (`_set_aside`).
+
 A restore that replaces the configured (live) database writes `RESTORE_MARK` into the
 backup folder before it drops anything and removes it when it ended with every count
 right. While the file is there no backup is written (`run_backup` fails with a text
@@ -34,12 +41,12 @@ of the last days and rotate away the dump that was restored from.
 
 from __future__ import annotations
 
-import io
 import logging
 import os
 import re
 import shutil
 import subprocess
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -60,6 +67,9 @@ KEEP_DAILY = 7
 KEEP_WEEKLY = 4
 REEXPORT_DAYS = 3
 RETRY_AFTER = timedelta(hours=1)
+# A snapshot whose processing began this long before a backup started may have been
+# committed after that backup read the database.
+REWRITE_SLACK = timedelta(hours=1)
 ZSTD_LEVEL = 6
 # Data left out of the dump: book_level is the latest book only (rebuilt by the next
 # snapshot), sku_hour and sku_day rows go to the per-day files. Definitions stay in.
@@ -350,6 +360,23 @@ def _realm_days(conn: psycopg.Connection) -> list[date]:
     return sorted(r[0] for r in rows)
 
 
+def _changed_from(conn: psycopg.Connection) -> datetime | None:
+    """The oldest snapshot processed since the last successful backup started (less
+    `REWRITE_SLACK`). The day files from the day before it on are written again: after
+    an outage or a restore the poller's recovery fills days that already have a file,
+    and a day older than `REEXPORT_DAYS` would keep the file written before (P15)."""
+    row = conn.execute(
+        "SELECT min(ts) FROM snapshot WHERE processed_at >="
+        " (SELECT max(started_at) FROM job_run WHERE job = 'backup' AND status = 'ok') - %s",
+        (REWRITE_SLACK,),
+    ).fetchone()
+    return None if row is None else row[0]
+
+
+def _earlier(a: date | None, b: date | None) -> date | None:
+    return b if a is None else a if b is None else min(a, b)
+
+
 def _export_day(conn: psycopg.Connection, table: str, day: date, path: Path) -> int:
     if table == "sku_hour":
         lo = datetime.combine(day, time(0), UTC)
@@ -408,6 +435,8 @@ def run_backup(
     rewrite_from: date | None = None,
 ) -> dict[str, Any]:
     """The daily `backup` job (logged to `job_run`)."""
+    from fah.analytics.rollup import realm_day
+
     now = now or datetime.now(UTC)
     root = backup_root(settings)
     db_dir, hourly_dir, daily_dir = root / "db", root / "hourly", root / "daily"
@@ -434,12 +463,20 @@ def run_backup(
                 _run([*args, f"--file={tmp}"], pg_env(url))
                 counts = row_counts(snap)
                 hour_days, oldest = _hourly_days(snap)
+                # The hour before a day's first snapshot can still change with it (its
+                # flows), so the rewrite starts a day earlier.
+                changed = _changed_from(snap)
+                hour_from = day_from = rewrite_from
+                if changed is not None:
+                    one = timedelta(days=1)
+                    hour_from = _earlier(rewrite_from, changed.astimezone(UTC).date() - one)
+                    day_from = _earlier(rewrite_from, realm_day(changed) - one)
                 plan = hourly_plan(
                     hour_days,
                     [p.name for p in hourly_dir.iterdir()],
                     now.astimezone(UTC).date(),
                     settings.hourly_retention_days,
-                    rewrite_from=rewrite_from,
+                    rewrite_from=hour_from,
                     oldest_partition=oldest,
                 )
                 realm_today = snap.execute(
@@ -451,7 +488,7 @@ def run_backup(
                     [p.name for p in daily_dir.iterdir()],
                     realm_today,
                     None,
-                    rewrite_from=rewrite_from,
+                    rewrite_from=day_from,
                 )
                 written = _write_days(snap, "sku_hour", hourly_dir, plan)
                 written_daily = _write_days(snap, "sku_day", daily_dir, day_plan_)
@@ -523,25 +560,99 @@ def _file_day(path: Path) -> date:
     return date.fromisoformat(_FILE_RE.match(path.name).group(2))  # type: ignore[union-attr]
 
 
-def _load_day(conn: psycopg.Connection, table: str, path: Path) -> int:
+def _day_pieces(path: Path) -> Iterator[bytes]:
+    """The content of a day file, decompressed, in pieces. A file that ends before its
+    zstd frame does raises at the end: the library's stream reader would hand back what
+    it could decode and then stop like at the end of a whole file (P15), so a file cut
+    short loaded with fewer rows and no error."""
+    frame = zstandard.ZstdDecompressor().decompressobj()
     with open(path, "rb") as fh:
-        reader = io.BufferedReader(zstandard.ZstdDecompressor().stream_reader(fh))
-        header = reader.readline().decode().strip()
-        if not header:
-            return 0
-        day = _file_day(path)
-        if table == "sku_hour":
-            conn.execute(
-                "SELECT ensure_sku_hour_partition(%s)", (datetime.combine(day, time(12), UTC),)
-            )
-        cols = sql.SQL(", ").join(sql.Identifier(c) for c in header.split(","))
-        n = 0
-        with conn.cursor().copy(
-            sql.SQL("COPY {} ({}) FROM STDIN (FORMAT csv)").format(sql.Identifier(table), cols)
-        ) as copy:
-            while chunk := reader.read(1 << 20):
-                copy.write(chunk)
-                n += chunk.count(b"\n")
+        while raw := fh.read(1 << 20):
+            if out := frame.decompress(raw):
+                yield out
+    if not frame.eof:
+        raise zstandard.ZstdError("the file is cut short (it ends inside its zstd frame)")
+
+
+def _load_day(conn: psycopg.Connection, table: str, path: Path) -> int:
+    pieces = _day_pieces(path)
+    head = b""
+    for piece in pieces:
+        head += piece
+        if b"\n" in head:
+            break
+    first, _, rest = head.partition(b"\n")
+    header = first.decode().strip()
+    if not header:
+        return 0
+    day = _file_day(path)
+    if table == "sku_hour":
+        conn.execute(
+            "SELECT ensure_sku_hour_partition(%s)", (datetime.combine(day, time(12), UTC),)
+        )
+    cols = sql.SQL(", ").join(sql.Identifier(c) for c in header.split(","))
+    n = rest.count(b"\n")
+    with conn.cursor().copy(
+        sql.SQL("COPY {} ({}) FROM STDIN (FORMAT csv)").format(sql.Identifier(table), cols)
+    ) as copy:
+        copy.write(rest)
+        for piece in pieces:
+            copy.write(piece)
+            n += piece.count(b"\n")
+    return n
+
+
+def _set_aside(
+    conn: psycopg.Connection, base: Path, dump: Path, last: datetime | None, stamp: str
+) -> int:
+    """After a live restore of a dump that is not the newest state: the day files of
+    days after the dump's last snapshot `last` are of the state that was replaced, and
+    the files of its last days hold later hours too. The first are moved to
+    `replaced-<stamp>/`; the others are copied there and written again from the restored
+    database. Nothing is deleted: with the files moved back, a newer dump restores as
+    before. Left in place, a later backup keeps the finished days it does not write
+    again, and every later restore loads rows of snapshots the database never had (P15).
+    The dumps made after `dump` go there too, each with its side file: they are of the
+    replaced state as well, and the next backup's rotation keeps one dump per UTC day.
+    Returns the number of files in the folder."""
+    from fah.analytics.rollup import realm_day
+
+    aside = base / f"replaced-{stamp}"
+    # (first day that the restore changed, last day of the dump) per table
+    span: dict[str, tuple[date, date]] = {}
+    if last is not None:
+        utc_day = last.astimezone(UTC).date()
+        span = {
+            "sku_hour": (utc_day, utc_day),
+            "sku_day": (realm_day(last) - timedelta(days=1), realm_day(last)),
+        }
+    n = 0
+    for table, sub in DAY_TABLES:
+        folder = base / sub
+        for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+            m = _FILE_RE.match(path.name)
+            if not m or m.group(1) != table:
+                continue
+            day = date.fromisoformat(m.group(2))
+            if table in span and day < span[table][0]:
+                continue
+            (aside / sub).mkdir(parents=True, exist_ok=True)
+            if table not in span or day > span[table][1]:
+                path.rename(aside / sub / path.name)
+            else:
+                shutil.copy2(path, aside / sub / path.name)
+                _export_day(conn, table, day, path)
+            n += 1
+    restored = parse_stamp(dump.name)
+    db_dir = base / "db"
+    if restored is None or not db_dir.is_dir():
+        return n
+    for path in sorted(db_dir.iterdir()):
+        made = parse_stamp(path.with_suffix(".dump").name)
+        if path.suffix in (".dump", ".json") and made is not None and made > restored:
+            (aside / "db").mkdir(parents=True, exist_ok=True)
+            path.rename(aside / "db" / path.name)
+            n += 1
     return n
 
 
@@ -604,7 +715,8 @@ def restore(
     loaded: dict[str, dict[str, int]] = {"sku_hour": {}, "sku_day": {}}
     skipped: list[str] = []
     newer: list[str] = []
-    cut = 0
+    cut = aside = 0
+    stamp = started.strftime("%Y%m%dT%H%M%SZ")
     base = backups_dir if backups_dir is not None else backup_root(settings)
     with psycopg.connect(target_url, autocommit=True) as conn:
         # Hourly files outlive their partition by up to `HOURLY_FILES_EXTRA_DAYS`: the
@@ -638,6 +750,13 @@ def restore(
             if newer or cut:
                 # The last two realm days came from files that hold later hours too.
                 rollup_range(conn, realm_day(last) - timedelta(days=1), realm_day(last))
+        if live and (newer or cut):
+            try:
+                aside = _set_aside(conn, base, dump, last, stamp)
+            except OSError as exc:
+                raise BackupError(
+                    f"the day files of the replaced state could not be moved aside: {exc}"
+                ) from exc
         conn.execute("ANALYZE")
         counts = row_counts(conn)
         # The upgrade test (P13 task 7): this code's migrations on a copy of production.
@@ -662,6 +781,9 @@ def restore(
         "hourly_skipped": len(skipped),
         "after_dump_files": len(newer),
         "after_dump_rows": cut,
+        # files of the replaced state, moved or copied to this folder (live only)
+        "set_aside_files": aside,
+        "set_aside_dir": f"replaced-{stamp}" if aside else None,
         "daily_files": len(loaded["sku_day"]),
         "daily_rows": sum(loaded["sku_day"].values()),
         "counts": check,
@@ -669,6 +791,57 @@ def restore(
         "ok": ok,
         "backup_held": live and not ok,
     }
+
+
+COPY_DISK_LIMIT_PCT = 80  # the limit of the `disk` alert (maintenance.DISK_WARN_PCT)
+
+
+def copy_fits(used: int, total: int, need: int) -> bool:
+    """True when a copy of `need` bytes leaves the disk (`used` of `total` bytes) at
+    `COPY_DISK_LIMIT_PCT` or less."""
+    return (used + need) * 100 <= COPY_DISK_LIMIT_PCT * total
+
+
+def check_room_for_copy(settings: Settings, into: str, *, replace: bool) -> None:
+    """Raise when a restore into `into` beside the live database would take the disk
+    past `COPY_DISK_LIMIT_PCT`. A test restore builds a second copy of the database in
+    the same PostgreSQL, so on the disk the live one writes to (P15). The copy is taken
+    as large as the live database (it is a little smaller: no `book_level` rows, no
+    bloat), less the target it replaces. A live restore drops the database first and is
+    not checked; nor is anything when the sizes cannot be read."""
+    if is_live(settings, into):
+        return
+    url = settings.database_url.get()
+    live_name = conninfo.conninfo_to_dict(url).get("dbname")
+    try:
+        with psycopg.connect(conninfo.make_conninfo(url, dbname="postgres")) as admin:
+            rows = admin.execute(
+                "SELECT datname, pg_database_size(datname) FROM pg_database"
+                " WHERE datname = ANY(%s)",
+                ([live_name, into],),
+            ).fetchall()
+        disk = shutil.disk_usage(settings.data_dir)
+    except (psycopg.Error, OSError):
+        return
+    sizes = {str(name): int(size) for name, size in rows}
+    need = sizes.get(str(live_name), 0) - (sizes.get(into, 0) if replace else 0)
+    if need <= 0 or disk.total <= 0 or copy_fits(disk.used, disk.total, need):
+        return
+    gb = 1e9
+    raise BackupError(
+        f"not enough free disk for a copy of the database: it needs about {need / gb:.1f} GB,"
+        f" and the disk ({disk.used / gb:.1f} of {disk.total / gb:.1f} GB used) would be"
+        f" {(disk.used + need) * 100 / disk.total:.0f}% full; the limit is"
+        f" {COPY_DISK_LIMIT_PCT}%. Free space first, or run the test where the copy fits"
+        " (docs/operations.md section 4). --no-disk-check runs it anyway."
+    )
+
+
+def database_exists(settings: Settings, name: str) -> bool:
+    url = conninfo.make_conninfo(settings.database_url.get(), dbname="postgres")
+    with psycopg.connect(url) as admin:
+        row = admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone()
+    return row is not None
 
 
 def drop_database(settings: Settings, name: str) -> None:

@@ -11,7 +11,7 @@ PR description ends with those commands.
 | `db` | `postgres:17.12-trixie` (pinned in P13; `docs/operations.md` for upgrades) | database, volume `pgdata` | 1.5 GB |
 | `worker` | backend image | poller, pipeline, hourly and daily jobs | 1.5 GB (1.2 GB until P13) |
 | `api` | backend image | FastAPI on port 8000 (internal) | 400 MB |
-| `caddy` | `caddy:2` + rate-limit module (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve`, or by Caddy itself in public mode (section 3) | 100 MB |
+| `caddy` | `caddy:2.11.9`, built with the rate-limit module `mholt/caddy-ratelimit` at `v0.1.0` (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve`, or by Caddy itself in public mode (section 3) | 100 MB |
 
 - One backend image (multi-stage Dockerfile, `python:3.13.18-slim-trixie`, `uv` 0.11.32, `uv sync --frozen`). The
   frontend is built in a Node stage and copied into the Caddy image.
@@ -58,8 +58,17 @@ It must be safe to run twice. For a new server that gets a restore first (P15):
 `ENV_FROM=FILE` takes a saved `deploy/.env` instead of asking (with this server's
 `FAH_UID` and `FAH_GID`), and `START=no` starts nothing and prints the restore steps.
 
+A later run pulls the newest code and starts the stack again in the mode `deploy/.env`
+names (P15): with `PUBLIC_DOMAIN` set it uses both compose files and does not turn
+`tailscale serve` on. It asks about public SSH only while the firewall is off or has a
+rule for port 22, and never touches the rules for 80 and 443.
+
 Updating later: `cd /opt/fah && git pull && docker compose -f deploy/docker-compose.yml
-up -d --build`. Migrations run automatically when the worker starts (`fah migrate`), before
+up -d --build` in Tailscale mode. In the public-domain mode (section 3, live since
+2026-12-17) every command names both files, `-f deploy/docker-compose.yml -f
+deploy/docker-compose.public.yml`: an `up` with the first alone takes ports 80 and 443
+from Caddy and the public address stops answering. `docs/operations.md` section 2 has
+the steps. Migrations run automatically when the worker starts (`fah migrate`), before
 the poller.
 
 ## 3. HTTPS and access
@@ -165,8 +174,12 @@ maintenance; retried an hour after a failure, never every cycle):
   and decide nothing.
 - `data/backups/hourly/sku_hour-<UTC day>.csv.zst`: `sku_hour` per UTC day (CSV with a
   header, zstd 6), so an off-site pull copies about one new file a day. A finished day
-  is written once and again while it is among the last 3 days (`fah backup
-  --rewrite-from DAY` after a replay of older days); the current day is
+  is written once, again while it is among the last 3 days, and again from the day
+  before the oldest snapshot that was processed since the last successful backup
+  started, less an hour (P15 session 4: the poller's recovery fills earlier days after
+  an outage or a restore, three snapshots a stream and poll, so backups run while days
+  still come back; a day older than 3 days kept the file written before). `fah backup
+  --rewrite-from DAY` writes them again from a day on by hand; the current day is
   `<day>.part.csv.zst`, replaced each run. A file is deleted only when its day is older
   than `HOURLY_RETENTION_DAYS` plus 8 days (a week piece and a day) and older than the
   oldest `sku_hour` partition still in the database, never because the table is empty.
@@ -193,15 +206,34 @@ maintenance; retried an hour after a failure, never every cycle):
   last two realm days of `sku_day` are rolled up again from the restored hours. For the
   newest dump nothing is left out and nothing is rolled up. The command prints a line
   for the skipped hourly files and one for what it left out and deleted after the dump
-  (P15). The files left out stay in the folder: after a **live** restore of an older dump
-  they are of the state that was replaced, and a later backup keeps the finished days it
-  does not write again, so a later restore would load them and fail its count check
-  (reproduced in P15 session 3). Until restore does it itself they are moved away by
-  hand and the days from the dump on are written again with `fah backup --rewrite-from`
+  (P15). After a restore into the configured database (a **live** restore) of a dump
+  that is not the newest state, the files left out are of the state that was replaced:
+  a later backup keeps the finished days it does not write again, so a later restore
+  would load them and fail its count check (reproduced in P15 session 3). The restore
+  moves them to `data/backups/replaced-<UTC stamp>/hourly` and `daily` (the user's
+  answer to Q13, 2026-12-19: moved aside, never deleted). The files of the dump's last
+  UTC day and last two realm days held later hours: they are copied there and written
+  again from the restored database. The dumps made after the restored one go to its
+  `db` folder with their side files: the rotation keeps one dump per UTC day, the
+  newest, so the backup after a restore would remove a newer dump of the same day and
+  with it the way back. A test restore moves nothing. To go back to a newer
+  dump the files are copied back first
   (`docs/operations.md` section 4). A dump without snapshots
   gets no day file. A day file that cannot be read ends the restore with an error that
-  names it (the database then holds the dump and the files loaded before it).
-  `deploy/restore.sh test` does that into `fah_restore` and drops it;
+  names it (the database then holds the dump and the files loaded before it). So does
+  a file that is cut short (P15 session 4): the zstd stream reader hands back what it
+  could decode and then ends as at the end of a whole file, so such a file loaded with
+  fewer rows and only the count check noticed; the loader now checks that the frame
+  was read to its end.
+  `deploy/restore.sh test` does that into `fah_restore` and drops it, also when the
+  restore stopped on an error (P15 session 4: `--drop-after` drops a target the command
+  made or was told to replace, whatever happens). The copy is built in the same
+  PostgreSQL, on the disk the live database writes to, so a restore beside the live
+  database is refused when it would not fit: with `need` = the size of the live
+  database less the size of a target it replaces, it runs while `(used + need) / total`
+  of the disk under `DATA_DIR` is 80% or less (the limit of the `disk` alert). On the
+  62 GB disk with 41.6 GB used: a copy of 8 GB makes 49.6 GB, exactly 80%, and runs; a
+  copy of 9 GB makes 50.6 GB, 81.6%, and is refused. `--no-disk-check` runs it anyway.
   `deploy/restore.sh live DUMP` stops `worker` and `api`, replaces `fah`, and starts them
   again whatever the result (P15); it exits non-zero and prints `restore FAILED` when
   the restore or its count check failed, or when a signal cut it off (the script does
@@ -218,19 +250,23 @@ maintenance; retried an hour after a failure, never every cycle):
   After a live restore the worker processes the snapshots still in the raw archive.
 - The backend image carries `postgresql-client-17` (Debian 13), the server's major.
 - Off-site (the user's choice, 2026-12-17): the user's own computer pulls
-  `data/backups/` over Tailscale; nothing on the VPS holds credentials for another
-  system (`docs/operations.md`).
+  `data/backups/` over Tailscale; for the backups, nothing on the VPS holds credentials
+  for another system (`docs/operations.md`). The VPS does hold one credential for
+  another system: the deploy key of section 6, with write access to the repository.
 
 ## 5. Monitoring
 
-- `GET /api/health` reports per stream: latest snapshot time, age, last error.
+- `GET /api/health` reports per stream the latest snapshot time, its age and its
+  processing state (next expected time, rows, processed time, pipeline version, flows,
+  snapshots in 24 hours); no error text, because the endpoint needs no login.
 - Built-in alerts (spec 09): `collector_stale`, `disk`, `schema_drift`, plus `job_failed`
   when an hourly or daily job fails twice in a row. The `api` service evaluates them on a
   five-minute timer, independent of the worker, so a dead worker cannot silence them.
 - The daily maintenance job creates the `sku_hour` partitions (week pieces) of the coming
   eight days, applies retention (spec 02 section 7; first it rolls up a house-day that
   lacks its daily rows, and it stores the result as the diagnostic `hourly_retention`,
-  spec 03 section 6), prunes the raw archive, deletes the
+  spec 03 section 6), prunes the raw archive (by date; a file not processed yet waits up
+  to 14 days, spec 01 section 3), deletes the
   rows of `job_run`, `diagnostic` and `alert_event` older than 90 days (P15; spec 02
   section 7 lists the rows it keeps; the counts are in the job's detail as
   `logs_pruned`), vacuums, records table sizes and disk use in `diagnostic`.
@@ -256,11 +292,12 @@ Later phases need real history to develop against. Two mechanisms:
 1. **Fixtures in the repository**: small recorded API samples and synthetic series for
    unit tests (always available, tiny).
 2. **Dev dataset from the VPS**: `fah export-dev --days 21 --top 400` writes Parquet files
-   (items, skus, `sku_hour` and `sku_day` for the 400 most traded skus per house plus
-   every sku on the watchlist, statistics, and 48 hours of normalized raw snapshots cut to
-   those skus) into `data/export/dev/`, under 50 MB, with a `manifest.json`. "Most traded"
-   is the estimated gold sold in the window (then listed quantity). Watchlist and
-   statistics join the export when P06 and P07 create them. `deploy/publish-dev-data.sh`
+   (items, skus, `sku_hour` and `sku_day` for the 400 most traded skus per house, the
+   bonus suffixes without Wowhead's tooltip text, the vendor list, the snapshot rows, and
+   48 hours of normalized snapshots cut to those skus) into `data/export/dev/`, under
+   50 MB, with a `manifest.json`. "Most traded" is the estimated gold sold in the window
+   (then listed quantity). No watchlist, no statistics, no account data: a watchlist is
+   a user's data, and the branch is public. `deploy/publish-dev-data.sh`
    commits that folder as a single fresh commit to the orphan branch `dev-data` and
    force-pushes it (the branch never accumulates history). A session loads it with
    `git fetch origin dev-data`, `git archive FETCH_HEAD | tar -x -C data/export/dev` and

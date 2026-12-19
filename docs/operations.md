@@ -36,6 +36,10 @@ is in `docs/plan/STATUS.md` ("Data collection").
   `hourly_retention` as "check" (no alert is sent): its result names the piece and the
   house and day, and `fah rollup --from DAY --to DAY` is the fix. The first drop is the
   December 2026 partition on 2027-03-12.
+- Raw archive: raw bodies are kept 3 days, normalized files `RAW_RETENTION_DAYS`. A
+  file the worker has not processed yet (it is behind, or a stream fails) is kept until
+  it is, at most 14 days. The maintenance job's detail shows the count under
+  `prune_waiting` (System page, Jobs); 0 is the normal value.
 - The job list, the diagnostics and the alert history are kept 90 days (the last two
   runs of each job, the newest diagnostic of each kind and each rule's last event stay
   longer). The first rows go on 2027-03-15.
@@ -54,8 +58,18 @@ $DC exec worker fah status
 checks every row count against the backup, applies the new code's pending migrations to
 the copy, prints them, and drops the copy. Run it before `up` when an update brings a
 migration (`backend/src/fah/db/migrations/`); `restore OK` and no error from the
-migrations means the live database will take them. Migrations run by themselves when
-the `api` and `worker` start.
+migrations means the live database will take them.
+
+Migrations run by themselves when the `worker` starts, before it polls. The `api` does
+not run them and does not wait for them: for a moment it answers on the old tables. If
+a migration fails, the worker restarts in a loop and the api keeps running on the old
+tables, so always end an update with the last line above. It fails on a worker that is
+not running; then:
+
+```bash
+$DC ps                           # worker "restarting" instead of "running"
+$DC logs --tail 50 worker        # the migration and its error
+```
 
 The PR of each phase lists its own deploy commands; they take precedence.
 
@@ -71,7 +85,10 @@ retried an hour after a failure; two failures in a row raise the `job_failed` al
   kept for the retention plus 8 days.
 - `data/backups/daily/sku_day-<realm day>.csv.zst`: one file per day, kept forever.
 
-A backup by hand, or after replaying older days:
+A finished day's file is written once, and again while the day is among the last three
+or when one of its snapshots was processed since the last backup (the worker catching up
+from the archive after an outage or a restore). A backup by hand, or one that writes the
+day files again from a day on:
 
 ```bash
 $DC exec worker fah backup
@@ -81,8 +98,8 @@ ls -lh data/backups/db | tail
 
 ### Off-site copy (your computer pulls)
 
-Nothing on the VPS holds credentials for another system: your own computer, on your
-Tailscale network, copies `data/backups/` over SSH. Changed or new files only; a day file
+For the backups, nothing on the VPS holds credentials for another system: your own
+computer, on your Tailscale network, copies `data/backups/` over SSH. Changed or new files only; a day file
 is written once, so a daily pull moves about 50 MB plus one dump.
 
 Once, on the VPS: a pull-only account that can read the backups and nothing else.
@@ -131,7 +148,13 @@ bash deploy/restore.sh test                  # latest dump; or name one from dat
 ```
 
 It prints each table's count in the backup and in the copy, `restore OK` when all
-match, the migrations it applied, and drops the copy.
+match, the migrations it applied, and drops the copy (also when it stops on an error).
+
+The copy is built inside the same PostgreSQL, so the test needs about as much free disk
+as the database is large. It refuses to start when the copy would take the disk past
+80% ("not enough free disk for a copy of the database") and changes nothing then. By
+the projection in `docs/plan/STATUS.md` ("Data collection") that happens from about
+February 2027; how the test is done from then on is still to decide.
 
 **Disaster, same VPS** (database lost or corrupt):
 
@@ -142,7 +165,15 @@ $DC exec worker fah status
 ```
 
 Run it inside `tmux` (`apt-get install -y tmux`, then `tmux`): a restore takes minutes,
-and a lost SSH session would cut it off in the middle.
+and a lost SSH session would cut it off in the middle. If the session was lost anyway:
+
+```bash
+docker ps --no-trunc | grep 'fah restore'      # a line: the restore still runs, wait
+ls data/backups/restore-unfinished.json        # the file is there: it did not end well
+```
+
+While that file is there, run the same `restore.sh live` again (inside `tmux`). No
+backup is written in the meantime, as described below.
 
 The script starts worker and api again whatever happens. When the restore or its count
 check fails it prints `restore FAILED` and exits non-zero: read the lines above it. A
@@ -168,32 +199,45 @@ files of days that retention had already dropped are skipped. `fah restore` prin
 line for each of the two when it happened ("... were not loaded"); for the newest dump
 before the first retention drop it prints neither.
 
-**After a live restore of a dump that is not the newest, clean the day files once.**
-The day files of the days after that dump stay in `data/backups/`, and they belong to
-the state the restore replaced. The next backup removes the unfinished file of the old
-"today" and writes the last three days again, but a finished day's file that it does
-not write again stays, and every later restore would load it: the restore check then
-reports FAILED (more `sku_hour` and `sku_day` rows than the backup counted, hourly rows
-of snapshots the database does not have). So, right after `restore.sh live` of an older
-dump (`D` is the date in the dump's name):
+**After a live restore of a dump that is not the newest**, the day files of the days
+after that dump belong to the state the restore replaced. The restore moves them by
+itself into `data/backups/replaced-<UTC time of the restore>/` and prints the folder's
+name; it deletes nothing. The files of the dump's own last days (one hourly file, two
+daily files) are copied there too and written again from the restored database, because
+they held later hours. The dumps made after the one you restored go to its `db/` folder,
+each with its `.json` file: the next backup keeps one dump per day, the newest, and would
+otherwise remove a dump of the same day. The next backups write the days that come back
+from the archive.
+
+`replaced-<time>/` is then the only copy on the server of the newer dumps you did not
+restore and of their days (your off-site copy has them too, until its next sync). It
+takes as much disk as those dumps and files did, and nothing removes it. Keep it until
+you are sure you will not go back to one of them, then delete it:
 
 ```bash
-D=2026-12-16
-mkdir -p data/backups/replaced
-for f in data/backups/hourly/sku_hour-* data/backups/daily/sku_day-*; do
-  d=${f##*/}; d=${d#*-}; d=${d:0:10}
-  if [[ "$d" > "$D" ]]; then mv "$f" data/backups/replaced/; fi
-done
-$DC exec worker fah backup --rewrite-from $D
-bash deploy/restore.sh test
+ls data/backups/replaced-*/db data/backups/replaced-*/hourly | head -20
+rm -r data/backups/replaced-20261219T101500Z          # when you no longer need it
 ```
 
-Move the files at once; run the `fah backup` line when the worker has worked through
-the archive (`fah status`: every stream's latest snapshot is of this hour), so that
-the files it writes hold the recovered hours too.
-`data/backups/replaced/` is then the only copy of those days for the newer dumps you
-did not restore: keep it until you are sure you will not go back to one of them (to do
-so, move the files back first), then delete it. Your off-site copy still has them too.
+Your off-site copy is pulled without deleting, so the files moved aside here stay in
+`hourly/` and `daily/` on your computer. The worker writes most of those days again as
+it recovers them, and the next pull replaces the files. A day that did not come back
+keeps its old file on your computer, and a restore from that copy would end with a count
+`MISMATCH`. Two days after the restore, list those files on the VPS and delete the same
+names on your computer:
+
+```bash
+cd /opt/fah/data/backups
+ls replaced-*/hourly/* replaced-*/daily/* 2>/dev/null | while read -r f; do
+  [ -e "${f#*/}" ] || echo "${f#*/}"; done; cd /opt/fah
+```
+
+To go back to a newer dump after all, copy the files back first, then restore it:
+
+```bash
+cp -a data/backups/replaced-20261219T101500Z/. data/backups/
+bash deploy/restore.sh live fah-20261218T040012Z.dump
+```
 
 The worker then processes the snapshots still in the archive since the dump (up to
 3 days of raw JSON; normalized files for `RAW_RETENTION_DAYS`, 30 on the VPS since
@@ -232,8 +276,8 @@ backups of another database"). Run `restore.sh live` as above and backups go on.
 
 | Symptom | Check | Fix |
 |---|---|---|
-| `collector_stale` alert (no new snapshot for 100 minutes) | `$DC exec worker fah status`; `$DC logs --tail 100 worker` | Blizzard's weekly maintenance (Wednesday about 01:00 to 04:00 UTC) skips snapshots: wait. Worker exited: `$DC up -d worker`. Blizzard 401: section 6. |
-| `disk` alert (over 80%) | System page, Storage; `df -h /`; `docker system df` | `docker builder prune -f` (build cache); `docker image prune -f`; see STATUS "Data collection" for the retention and the `sku_day` decision. |
+| `collector_stale` alert (no new snapshot for 100 minutes) | `$DC ps` first (the worker "running", "restarting" or "unhealthy"); `$DC logs --tail 100 worker`; `$DC exec worker fah status` (works only while the worker runs) | Blizzard's weekly maintenance (Wednesday about 01:00 to 04:00 UTC) skips snapshots: wait. Worker exited: `$DC up -d worker`. Worker "unhealthy" (it hangs; Docker does not restart it for that, and `up -d` does nothing to a running container): `$DC restart worker`. Worker "restarting": the log names the cause (a failed migration: section 2). Blizzard 401: section 6. |
+| `disk` alert (over 80%) | System page, Storage; `df -h /`; `docker system df` | `docker builder prune -f` (build cache); `docker image prune -f`; `du -sh data/backups/replaced-*` (folders a live restore left, section 4: delete them when you no longer need them); see STATUS "Data collection" for the retention and the `sku_day` decision. |
 | `job_failed` (a job failed twice in a row) | System page, Jobs, its error; `$DC logs worker` | Fix the cause; the job reruns on its own schedule. |
 | `schema_drift` (Blizzard changed a field) | System page, Diagnostics; the raw body stays in `data/raw/json` | Collection of that stream stops until the format returns or the code is changed. Open a session with the diagnostic. |
 | Worker restarts repeatedly | `$DC ps`; `docker inspect --format '{{.State.OOMKilled}}' $( $DC ps -q worker )` | Out of memory: note the `memory.peak` (`$DC exec worker cat /sys/fs/cgroup/memory.peak`) in a session; `mem_limit` is in `docker-compose.yml`. |
@@ -253,9 +297,19 @@ apart (section 3).
   `$DC exec worker fah status` after the next poll (3 minutes).
 - **Session secret** (logs everyone out): `SESSION_SECRET=$(openssl rand -hex 32)` in
   `.env`, then `$DC up -d api`.
-- **Database password**: `$DC exec db psql -U fah -d fah -c "ALTER USER fah PASSWORD 'new one'"`,
-  set `POSTGRES_PASSWORD` to the same, then `$DC up -d worker api`. (The `db` service
-  reads `POSTGRES_PASSWORD` only when it creates an empty volume.)
+- **Database password**: letters and digits only. The password becomes part of an
+  address (`DATABASE_URL`), where a space, `@`, `:`, `/`, `%` or `$` changes its
+  meaning: worker and api would not start, with the old password already gone. Make
+  one as `bootstrap.sh` does, then set it in the database and in `.env`:
+
+  ```bash
+  NEW=$(openssl rand -hex 24)
+  $DC exec db psql -U fah -d fah -c "ALTER USER fah PASSWORD '$NEW'"
+  sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$NEW/" deploy/.env
+  $DC up -d worker api && $DC exec worker fah status
+  ```
+
+  (The `db` service reads `POSTGRES_PASSWORD` only when it creates an empty volume.)
 - **Discord webhook**: delete the webhook in Discord (channel settings, Integrations),
   create a new one, set `DISCORD_WEBHOOK_URL`, `$DC up -d api worker`, then "Send a test
   message" on the Alerts page.
