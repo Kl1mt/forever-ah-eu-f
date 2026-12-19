@@ -223,7 +223,8 @@ def _level_forecast(ys: np.ndarray) -> np.ndarray:
     profile and no trend: the level at every horizon, or NaN."""
     rows = series_hours(1, slot_time(slot_of(AS_OF) - len(ys) + 1), ys)
     grid = build_grid(hours_frame(rows), np.array([1]), AS_OF, 48)
-    return fc.point_forecast(grid, np.full((1, 168), np.nan), np.zeros(1))[0]
+    out: np.ndarray = fc.point_forecast(grid, np.full((1, 168), np.nan), np.zeros(1))[0]
+    return out
 
 
 def test_level_reads_the_last_24_hours() -> None:

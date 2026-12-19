@@ -355,3 +355,62 @@ def test_replay_lock_pauses_live_processing(
         assert run.recover(mdb, root, 111, "commodities")[-1].status == "paused"
         run.unlock_stream(other, 111, "commodities")
     assert [r.status for r in run.recover(mdb, root, 111, "commodities")] == ["processed"]
+
+
+def _both_streams(conn: psycopg.Connection, root: Path, auction_price: int) -> tuple[Any, Any]:
+    """Item 700 in the commodities stream at 40 and, at the same time, in the auctions
+    stream at `auction_price`; items 701 and 702 in one stream each."""
+    com = _com([(1, 700, 40, 5, "LONG"), (2, 701, 9, 1, "LONG")])
+    auc = _auc([(11, 700, auction_price, None, "LONG"), (12, 702, 80, None, "LONG")])
+    return _ingest(conn, root, "commodities", com), _ingest(conn, root, "auctions", auc)
+
+
+def _levels(conn: psycopg.Connection) -> list[tuple[Any, ...]]:
+    return conn.execute(
+        "SELECT b.kind, s.item_id, b.unit_price FROM book_level b JOIN sku s USING (sku_id)"
+        " ORDER BY 1, 2, 3"
+    ).fetchall()
+
+
+def test_an_item_in_both_streams_is_stored_once_and_counted(
+    mdb: psycopg.Connection, root: Path
+) -> None:
+    """Spec 02 section 2: "If an item ever appears in both streams of a house at the
+    same `ts`, the second stream's `sku_hour` and `book_level` rows for it are skipped
+    (`ON CONFLICT DO NOTHING`) and counted in the pipeline job's `conflicts`." (P15,
+    area K: the only test had no such item.) Here the two streams list it at the same
+    price."""
+    r1, r2 = _both_streams(mdb, root, auction_price=40)
+    assert (r1.status, r1.conflicts, r2.status, r2.conflicts) == ("processed", 0, "processed", 1)
+    hours = mdb.execute(
+        "SELECT s.item_id, h.min_price, h.qty FROM sku_hour h JOIN sku s USING (sku_id)"
+        " WHERE h.ts = %s ORDER BY 1",
+        (TS,),
+    ).fetchall()
+    assert hours == [(700, 40, 5), (701, 9, 1), (702, 80, 1)]
+    assert _levels(mdb) == [
+        ("auctions", 702, 80),
+        ("commodities", 700, 40),
+        ("commodities", 701, 9),
+    ]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="P15 area K, for the lead: spec 02 section 2 says the second stream's book_level"
+    " rows of such an item are skipped; the key of book_level is (house, sku, price), so"
+    " a level at another price is stored (here auctions, item 700 at 55)",
+)
+def test_an_item_in_both_streams_at_two_prices_keeps_one_stream_s_book(
+    mdb: psycopg.Connection, root: Path
+) -> None:
+    """The same sentence of spec 02 section 2, with the item at another price in the
+    second stream: its `book_level` rows are skipped too. The code stores the level:
+    the conflict is found by price level, not by item. Never seen on the live data
+    (an item is in one stream of a house)."""
+    _both_streams(mdb, root, auction_price=55)
+    assert _levels(mdb) == [
+        ("auctions", 702, 80),
+        ("commodities", 700, 40),
+        ("commodities", 701, 9),
+    ]

@@ -193,3 +193,24 @@ def test_prune(db: psycopg.Connection) -> None:
     generate.run_house(db, 111, NOW)
     assert generate.prune(db, NOW) == 7
     assert len(_active(db)) == 3
+
+
+def test_inactive_opportunities_are_kept_90_days(db: psycopg.Connection) -> None:
+    """Spec 02 section 3: "Inactive rows are kept 90 days: they are the record of what
+    the tool advised". (P15, area K: tested with 100 days against none; the suite passed
+    with 9 and with 99.) Sets generated an hour more and an hour less than 90 days ago:
+    the first goes, the second stays."""
+    _seed(db)
+    old, kept = NOW - timedelta(days=90, hours=1), NOW - timedelta(days=89, hours=23)
+    for at in (old, kept, NOW):
+        generate.run_house(db, 111, at)
+
+    def left() -> dict[datetime, int]:
+        rows = db.execute("SELECT generated_at, count(*) FROM opportunity GROUP BY 1")
+        return dict(rows.fetchall())
+
+    before = left()
+    assert before[old] > 0 and before[kept] > 0 and before[NOW] > 0
+    assert generate.prune(db, NOW) == before[old]
+    assert left() == {kept: before[kept], NOW: before[NOW]}
+    assert len(_active(db)) == 3  # the newest set is the active one

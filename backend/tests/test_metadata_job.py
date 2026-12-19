@@ -367,3 +367,18 @@ def test_the_hourly_caps_are_2000_and_600() -> None:
     t0 = datetime(2026, 12, 15, 10, 5, tzinfo=UTC)
     b = HourlyCaps().budget(t0, t0)
     assert (b.blizzard, b.wowhead) == (2000, 600)
+
+
+@pytest.mark.db
+def test_an_item_is_due_again_when_older_than_30_days(
+    mdb: psycopg.Connection, net: Net, clients: Any, tmp_path: Path
+) -> None:
+    """Spec 01 section 5: an item "whose row is older than 30 days, is queued". (P15,
+    area K: tested with 31 days only; the suite passed with 29.)"""
+    seed(mdb, {3041: 10})
+    run(mdb, clients, tmp_path)
+    assert (metadata.queue_size(mdb), metadata.due_items(mdb, 10)) == (0, [])
+    mdb.execute("UPDATE item SET fetched_at = now() - interval '29 days 23 hours'")
+    assert (metadata.queue_size(mdb), metadata.due_items(mdb, 10)) == (0, [])
+    mdb.execute("UPDATE item SET fetched_at = now() - interval '30 days 1 hour'")
+    assert (metadata.queue_size(mdb), metadata.due_items(mdb, 10)) == (1, [3041])
