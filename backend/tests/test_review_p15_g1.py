@@ -346,3 +346,85 @@ def test_g1_7_the_import_has_the_limits_of_the_form(pair: Two) -> None:
     assert db.execute("SELECT count(*) FROM trade").fetchone() == (0,)
     ok = "2026-12-10T12:00:00Z,111,1,buy,10000000,100000000,,,,,\n"
     assert _imp(a, HEAD + ok).status_code == 200
+
+
+# -- g1-8: bad input is a 400 or an error of its line, never an HTTP 500 -------------------
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    "body",
+    [
+        _trade("buy", 1, 1, ts="0001-01-01T00:00:00+01:00"),
+        _trade("buy", 1, 1, ts="9999-12-31T23:59:59-01:00"),
+        _trade("buy", 1, 1, note="a\x00b"),
+    ],
+    ids=["ts-before-year-1", "ts-after-year-9999", "note-with-NUL"],
+)
+def test_g1_8_bad_form_input_is_a_400(pair: Two, body: dict[str, Any]) -> None:
+    a, _, db = pair
+    r = _soft(a).post("/api/trades", json=body)
+    assert r.status_code == 400, r.text  # was: 500
+    assert db.execute("SELECT count(*) FROM trade").fetchone() == (0,)
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/api/networth?to=9999-12-31",
+        "/api/networth?to=0001-01-01",
+        "/api/networth?from=0001-01-01",
+        "/api/pnl?to=0001-01-01",
+        "/api/pnl?to=9999-12-31",
+        "/api/pnl?from=0001-01-01&to=9999-12-31",
+        "/api/trades?from=0001-01-01&to=9999-12-31",
+    ],
+)
+def test_g1_8_a_date_range_at_the_edge_of_the_calendar_is_no_500(pair: Two, url: str) -> None:
+    a, _, _ = pair
+    a.post("/api/trades", json=_trade("buy", 1, 1))
+    r = _soft(a).get(url)
+    assert r.status_code in (200, 400), r.text  # was: 500 OverflowError
+    if "networth" in url and r.status_code == 200:
+        assert len(r.json()["points"]) <= 400
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    "row",
+    [
+        "2026-12-10T12:00:00Z,111,1,buy,1000000000000,1,,,,,",
+        "2026-12-10T12:00:00Z,111,1,buy,1,,1000000000000000000000,,,,",
+        "2026-12-10T12:00:00Z,111,1,buy,1,1,,,1000000000000000000000,,",
+        "2026-12-10T12:00:00Z,111,1,buy,1,1,,,-1,,",
+        "0001-01-01T00:00:00+01:00,111,1,buy,1,1,,,,,",
+        "9999-12-31T23:59:59-01:00,111,1,buy,1,1,,,,,",
+        "2026-12-10T12:00:00Z,111,1,buy,1,1,,,,a\x00b,",
+        "2026-12-10T12:00:00Z,111,1,buy,1,1,,,,,a\x00b",
+        '2026-12-10T12:00:00Z,111,1,buy,1,1,,,,"' + "x" * 140_000 + '",',
+    ],
+    ids=[
+        "qty-10^12",
+        "total-10^21",
+        "opp-10^21",
+        "opp-negative",
+        "ts-before-year-1",
+        "ts-after-year-9999",
+        "note-NUL",
+        "source-NUL",
+        "cell-140k",
+    ],
+)
+def test_g1_8_a_bad_import_row_is_an_error_of_its_line(pair: Two, row: str) -> None:
+    """ "Check" (the dry run) and the import give the same answer: a 400 that names line
+    2. Before, "Check" said "1 rows are fine" for four of these and the import then
+    answered "internal error"."""
+    a, _, db = pair
+    c = _soft(a)
+    good = "2026-12-10T11:00:00Z,111,1,buy,1,1,,,,,\n"
+    for dry in (True, False):
+        r = _imp(c, HEAD + row + "\n" + good, dry)
+        assert r.status_code == 400, (dry, r.status_code, r.text[:200])
+        assert [e["line"] for e in r.json()["errors"]] == [2], r.json()["errors"]
+    assert db.execute("SELECT count(*) FROM trade").fetchone() == (0,)

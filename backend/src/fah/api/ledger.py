@@ -39,6 +39,7 @@ MAX_COPPER = 10**15
 MAX_QTY = 10**7
 NOTE_MAX = 500
 NETWORTH_MAX_DAYS = 400
+RANGE_FLOOR = date(2000, 1, 1)  # no trade is older; keeps day arithmetic inside the calendar
 
 
 # -- helpers -----------------------------------------------------------------------------
@@ -158,7 +159,7 @@ def parse_trade(
     if strategy is not None and strategy not in STRATEGIES:
         raise ApiError(400, f"strategy must be one of: {', '.join(STRATEGIES)}")
     note = body.get("note") or ""
-    if not isinstance(note, str) or len(note) > NOTE_MAX:
+    if not isinstance(note, str) or len(note) > NOTE_MAX or "\x00" in note:
         raise ApiError(400, f"note must be text of at most {NOTE_MAX} characters")
     try:
         unit, total, cut = _money(
@@ -536,6 +537,8 @@ def import_csv(
                 raise ApiError(400, f"unknown sku {sku}")
             if r.strategy is not None and r.strategy not in STRATEGIES:
                 raise ApiError(400, f"strategy must be one of: {', '.join(STRATEGIES)}")
+            if r.opp_id is not None and not 0 <= r.opp_id <= 2**62:
+                raise ApiError(400, "opp_id must be a whole number from 0 to 2^62")
             unit, total, cut = _money(
                 r.side, r.qty, r.unit_price, r.total, r.cut, cuts.get(r.house_id, 500)
             )
@@ -777,9 +780,16 @@ def positions(request: Request, conn: Conn, user: int | None = Query(None)) -> R
     return JSON(positions_body(conn, target_user(request, user)))
 
 
+def _floor(last: date) -> date:
+    """`to`, refused before `RANGE_FLOOR`: the ranges count days back from it."""
+    if last < RANGE_FLOOR:
+        raise ApiError(400, f"to must not be before {RANGE_FLOOR}")
+    return last
+
+
 def _range(first: date | None, last: date | None, days: int) -> tuple[date, date]:
     today = core.realm_day(utc_now())
-    last = last or today
+    last = _floor(last or today)
     first = first or last - timedelta(days=days - 1)
     if first > last:
         raise ApiError(400, "from must not be after to")
@@ -912,7 +922,7 @@ def networth_body(
     today = core.realm_day(utc_now())
     if first is None:
         first = min(starts) if starts else today
-    last = last or today
+    last = _floor(min(last or today, today))  # no point lies after today
     first = max(first, last - timedelta(days=NETWORTH_MAX_DAYS - 1))
     if first > last:
         raise ApiError(400, "from must not be after to")

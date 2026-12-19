@@ -96,9 +96,10 @@ def parse_ts(v: str) -> datetime:
         raise CsvError("ts is required")
     try:
         ts = datetime.fromisoformat(v.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise CsvError(f"ts must be ISO 8601, got {v!r}") from exc
-    return ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts.astimezone(UTC)
+        # a zone can carry year 1 or year 9999 out of the calendar: OverflowError
+        return ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts.astimezone(UTC)
+    except (ValueError, OverflowError) as exc:
+        raise CsvError(f"ts must be ISO 8601, got {v[:40]!r}") from exc
 
 
 def format_ts(ts: datetime) -> str:
@@ -112,6 +113,8 @@ def parse(text: str) -> tuple[list[Row], list[dict[str, Any]]]:
         header = [h.strip().lower() for h in next(reader)]
     except StopIteration:
         return [], [{"line": 1, "message": "empty file"}]
+    except csv.Error as exc:
+        return [], [{"line": 1, "message": f"not readable as CSV: {exc}"}]
     missing = [c for c in REQUIRED if c not in header]
     if missing:
         return [], [{"line": 1, "message": f"missing columns: {', '.join(missing)}"}]
@@ -120,7 +123,16 @@ def parse(text: str) -> tuple[list[Row], list[dict[str, Any]]]:
     idx = {c: header.index(c) for c in COLUMNS if c in header}
     rows: list[Row] = []
     errors: list[dict[str, Any]] = []
-    for n, rec in enumerate(reader, start=2):
+    n = 1
+    while True:
+        n += 1
+        try:
+            rec = next(reader)
+        except StopIteration:
+            break
+        except csv.Error as exc:  # e.g. a cell longer than the reader's limit
+            errors.append({"line": n, "message": f"not readable as CSV: {exc}"})
+            break
         if not any(x.strip() for x in rec):
             continue
         if len(rows) + len(errors) >= MAX_ROWS:
@@ -132,6 +144,8 @@ def parse(text: str) -> tuple[list[Row], list[dict[str, Any]]]:
             return rec[i] if i is not None and i < len(rec) else ""
 
         try:
+            if any("\x00" in x for x in rec):
+                raise CsvError("the row holds a NUL character")
             qty = _int(get("qty"), "qty")
             house = _int(get("house_id"), "house_id")
             if qty is None or house is None:

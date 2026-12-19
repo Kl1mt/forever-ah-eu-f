@@ -14,6 +14,7 @@ another file is named.
 | g1-5, g1-9 (craft) | A craft logged from a craft plan is scored. "Crafted k" with the plan's `opp_id` keeps the prediction (`trade_advice`) on the product row, and the craft shows in "Advice against outcome" once the product sells. The id must be a craft plan of this recipe that the user can see: an id that does not exist, a flip's id or another recipe's plan is a 400 and nothing is stored (before, any number was stored). | `test_g1_5_a_craft_logged_from_a_craft_plan_is_scored`, `test_g1_5_a_craft_takes_only_a_craft_plan_of_its_recipe` | (g1-5) |
 | g1-6 | The net worth chart walks the ledger once: each day applies its own trades to the state of the day before, where the whole ledger was replayed for every day. Measured with the review's script (pure function): 10,950 trades over 365 days 7.3 s before, 0.11 s now; 21,900 trades 16.8 s before, 0.18 s now (0.45 s with a wallet entry: the wallet of a day is still a sum over the cash flows, a cheap one). The points are equal to the old ones on a ledger with buys, sales, moves and crafts. | `test_g1_6_net_worth_series_applies_every_trade_once` | (g1-6) |
 | g1-7 | The form and the CSV import have the same limits, checked in one helper (`_money` in `api/ledger.py`): a quantity up to 10^7, and a unit price, a total and a cut up to 10^15 copper, also when the total is computed from unit price x quantity. 9,000 x 10^15 is a 400 where it was stored, 10,000 x 10^15 is a 400 where it was an HTTP 500, and an import row of 2,000,000,000 units is refused with its line. | `test_g1_7_a_total_computed_from_the_unit_price_is_bounded`, `test_g1_7_the_import_has_the_limits_of_the_form` | (g1-7) |
+| g1-8 | Bad input is a 400 or an error of its line, never an HTTP 500. Form: a time that a zone carries out of the calendar (`0001-01-01T00:00:00+01:00`, `9999-12-31T23:59:59-01:00`) and a note with a NUL character are a 400. CSV: the same times, a NUL in any cell, an `opp_id` outside 0 to 2^62 and a cell longer than the reader's limit (131,072 characters) are errors of their line, and "Check" gives the same answer as the import (quantity and total out of range: see g1-7). Ranges: `/api/networth` ends on today at the latest, and `to` before 2000-01-01 is a 400 on `/api/networth` and `/api/pnl`. | `test_g1_8_bad_form_input_is_a_400` (3 cases), `test_g1_8_a_date_range_at_the_edge_of_the_calendar_is_no_500` (7), `test_g1_8_a_bad_import_row_is_an_error_of_its_line` (9) | (g1-8) |
 
 ## Recorded, not fixed
 
@@ -51,6 +52,15 @@ another file is named.
   Crafts logged before this change have no prediction and stay out of the list.
 
 ## For the lead
+
+- **NUL characters (g1-8).** Fixer b's central check (a NUL in a query string or a JSON
+  body is a 400) was not in my history when I worked: `api/common.py` at `ea1bb68` has
+  none. So the ledger refuses a NUL itself in the two places where one reached the
+  database: the note of the trade form (one condition in `parse_trade`) and every cell of
+  a CSV row (`csvio.parse`; the central check cannot cover these, the import body is not
+  JSON). The other text inputs of the ledger (`side`, `strategy`, the filters of
+  `GET /api/trades`) are compared with fixed lists in Python and never reach SQL. When
+  fixer b's check lands, the condition in `parse_trade` is redundant and harmless.
 
 - My worktree started at `d6977f3` (the merge of pull request 50), without fixer b's
   commit. I fast-forwarded my branch to `claude/epic-ride-sk7zbv` (`ea1bb68`) before the
