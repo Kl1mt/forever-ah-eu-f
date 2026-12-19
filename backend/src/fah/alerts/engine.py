@@ -488,27 +488,33 @@ def run_briefings(
 def run_digests(
     conn: psycopg.Connection, houses: tuple[int, ...], now: datetime, *, webhook: bool
 ) -> int:
-    """After a new snapshot of a user's home house: one message with the opportunities
-    above the user's digest thresholds that the previous digest did not list."""
+    """After a new snapshot of a stream of a user's home house: one message with the
+    opportunities above the user's digest thresholds that the previous digest did not
+    list."""
     sent = 0
     for uid in _active_users(conn):
         try:
             s = users.read_settings(conn, uid, houses)
             if not s["digest"]:
                 continue
-            row = conn.execute(
-                "SELECT max(ts) FROM snapshot WHERE house_id = %s AND processed_at IS NOT NULL",
-                (s["home_house"],),
-            ).fetchone()
-            snap = None if row is None else row[0]
-            if snap is None:
+            # the newest processed snapshot of each stream: the two streams of a house
+            # carry the same time and may be processed in two poll cycles (P15, G2-2)
+            subject = ",".join(
+                f"{k}:{ts.isoformat()}"
+                for k, ts in conn.execute(
+                    "SELECT kind, max(ts) FROM snapshot WHERE house_id = %s"
+                    " AND processed_at IS NOT NULL GROUP BY kind ORDER BY kind",
+                    (s["home_house"],),
+                )
+            )
+            if not subject:
                 continue
             last = conn.execute(
                 "SELECT subject, payload->'keys' FROM alert_event WHERE user_id = %s"
-                " AND kind = 'digest' ORDER BY fired_at DESC LIMIT 1",
+                " AND kind = 'digest' ORDER BY fired_at DESC, event_id DESC LIMIT 1",
                 (uid,),
             ).fetchone()
-            if last is not None and last[0] == snap.isoformat():
+            if last is not None and last[0] == subject:
                 continue
             seen = set(last[1] or []) if last is not None else set()
             opps = [
@@ -526,7 +532,7 @@ def run_digests(
                 uid,
                 "digest",
                 payload,
-                subject=snap.isoformat(),
+                subject=subject,
                 discord=webhook and bool(s["discord"]) and bool(new),
                 now=now,
             ):

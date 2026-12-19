@@ -671,8 +671,11 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
   events go as one message, split only at Discord's 2,000 characters.
 - Briefing: sent by the api timer within two hours after each time, once per time
   (unique index), to enabled users seen in the last seven days. A digest is a `digest`
-  event per home-house snapshot listing at most ten opportunities that the previous
-  digest did not list; an empty one is stored but neither sent nor listed.
+  event per new processed snapshot of a stream of the home house (its subject is the
+  newest processed snapshot time of each of the house's streams, so the second stream
+  of an hour, processed in a later poll cycle, gets its own digest) listing at most ten
+  opportunities that the previous digest did not list; an empty one is stored but
+  neither sent nor listed.
 - Endpoints: `GET /api/alerts` (rules with item name and `active` subject count,
   `discord` = webhook configured, options, defaults; admins also `builtin`),
   `POST /api/alerts` `{kind, params, enabled?}`, `PUT /api/alerts/{id}` `{params?,
