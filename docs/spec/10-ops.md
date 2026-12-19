@@ -195,7 +195,17 @@ maintenance; retried an hour after a failure, never every cycle):
   `deploy/restore.sh test` does that into `fah_restore` and drops it;
   `deploy/restore.sh live DUMP` stops `worker` and `api`, replaces `fah`, and starts them
   again whatever the result (P15); it exits non-zero and prints `restore FAILED` when
-  the restore or its count check failed.
+  the restore or its count check failed, or when a signal cut it off (the script does
+  not read `$?` in its exit trap, which is 0 then).
+  A restore into the configured database writes `data/backups/restore-unfinished.json`
+  just before it drops that database and removes the file when it ended with `restore
+  OK`. While the file is there `run_backup` writes and rotates nothing and fails with a
+  text that says what to do (P15 session 4: the worker that `restore.sh` starts after a
+  failed restore found a backup due, wrote one of the half-restored database over the
+  day files of the last three days, and the rotation removed the dump of the same day,
+  the one restored from). The job is retried hourly, so `job_failed` reports it after
+  two tries. It ends with a good live restore, or when the user deletes the file (a
+  count mismatch that the user accepts).
   After a live restore the worker processes the snapshots still in the raw archive.
 - The backend image carries `postgresql-client-17` (Debian 13), the server's major.
 - Off-site (the user's choice, 2026-12-17): the user's own computer pulls

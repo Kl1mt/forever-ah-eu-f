@@ -158,6 +158,11 @@ def _cmd_restore(args: argparse.Namespace) -> int:
             " deleted, the last two days rolled up again"
         )
     print("restore OK: every count matches" if result["ok"] else "restore check FAILED")
+    if result.get("backup_held"):
+        print(
+            "the worker writes no backup of this database until a live restore ends with"
+            " 'restore OK', or until you delete restore-unfinished.json in data/backups/"
+        )
     if args.migrate:
         applied = result["migrated"]
         print(f"migrations applied to the copy: {applied or 'none pending'}")

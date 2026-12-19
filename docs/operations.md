@@ -141,9 +141,25 @@ bash deploy/restore.sh live fah-20261218T040012Z.dump   # asks first; stops work
 $DC exec worker fah status
 ```
 
+Run it inside `tmux` (`apt-get install -y tmux`, then `tmux`): a restore takes minutes,
+and a lost SSH session would cut it off in the middle.
+
 The script starts worker and api again whatever happens. When the restore or its count
 check fails it prints `restore FAILED` and exits non-zero: read the lines above it. A
 dump that is missing or cut short is refused before the old database is touched.
+
+**After `restore FAILED` no backup is written** until a live restore ends with `restore
+OK`. The database may be incomplete then, and a backup of it would replace the day files
+of the last three days and the dump of the same day. The worker runs and collects, the
+`backup` job fails every hour with a text that says this (System page, Jobs), and the
+`job_failed` alert comes after two tries. Nothing in `data/backups/` changes meanwhile.
+What to do:
+
+- An error (`restore failed: ...`): fix what the line names (a damaged day file: take a
+  good copy from your off-site backup) and run the same `restore.sh live` again.
+- A count `MISMATCH` that you accept (the database holds what the backup could give):
+  `rm data/backups/restore-unfinished.json`, and the next backup is written within an
+  hour.
 
 Restoring a dump that is not the newest gives the database as it was at that dump's
 last snapshot: day files of later days are left out, later hours are deleted and the

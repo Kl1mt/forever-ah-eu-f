@@ -23,6 +23,12 @@ files and the hourly files from the oldest `sku_hour` partition of the dump on (
 hourly files hold rows that retention had already dropped), compare the row counts with
 the dump's side file. A dump that is not the newest gets nothing after its last snapshot:
 later files are left out, later hours deleted and its last two realm days rolled up again.
+
+A restore that replaces the configured (live) database writes `RESTORE_MARK` into the
+backup folder before it drops anything and removes it when it ended with every count
+right. While the file is there no backup is written (`run_backup` fails with a text
+that says what to do): a backup of a half-restored database would replace the day files
+of the last days and rotate away the dump that was restored from.
 """
 
 from __future__ import annotations
@@ -86,6 +92,8 @@ _DUMP_RE = re.compile(r"^fah-(\d{8}T\d{6}Z)\.dump$")
 _FILE_RE = re.compile(r"^(sku_hour|sku_day)-(\d{4}-\d{2}-\d{2})(\.part)?\.csv\.zst$")
 # (table, folder): the tables written as one file per day
 DAY_TABLES = (("sku_hour", "hourly"), ("sku_day", "daily"))
+# In the backup folder from the drop of a live restore until that restore ended well.
+RESTORE_MARK = "restore-unfinished.json"
 
 
 class BackupError(RuntimeError):
@@ -241,6 +249,28 @@ def _run(args: list[str], env: dict[str, str]) -> None:
         raise BackupError(f"{Path(args[0]).name} exited {proc.returncode}: {tail}")
 
 
+def is_live(settings: Settings, database: str) -> bool:
+    """True when `database` is the configured one: the database the worker backs up."""
+    return database == conninfo.conninfo_to_dict(settings.database_url.get()).get("dbname")
+
+
+def check_not_held(root: Path) -> None:
+    """Raise while a live restore has not ended well (`RESTORE_MARK`)."""
+    mark = root / RESTORE_MARK
+    if not mark.exists():
+        return
+    try:
+        dump = str(orjson.loads(mark.read_bytes()).get("dump", "a dump"))
+    except (OSError, orjson.JSONDecodeError, AttributeError):
+        dump = "a dump"
+    raise BackupError(
+        f"no backup written: the live restore of {dump} did not end with 'restore OK',"
+        " so the database may be incomplete. Run the restore again"
+        " (bash deploy/restore.sh live DUMP). If the database is right as it is, delete"
+        f" the file {RESTORE_MARK} in data/backups/ and the next backup is written."
+    )
+
+
 def backup_due(conn: psycopg.Connection, now: datetime, slot: datetime) -> bool:
     """True when no backup succeeded since `slot` and none was tried in the last hour
     (a failing dump is retried hourly, not every cycle)."""
@@ -354,6 +384,7 @@ def run_backup(
     pg_dump = _tool("pg_dump")
     url = settings.database_url.get()
     with job(conn, "backup") as jr:
+        check_not_held(root)
         _sweep_tmp((db_dir, hourly_dir, daily_dir))
         name = stamp_name(now)
         dump = db_dir / f"{name}.dump"
@@ -495,6 +526,8 @@ def restore(
     admin_url = conninfo.make_conninfo(url, dbname="postgres")
     target_url = conninfo.make_conninfo(url, dbname=into)
     pg_restore = _tool("pg_restore")
+    live = is_live(settings, into)
+    mark = backup_root(settings) / RESTORE_MARK
     with psycopg.connect(admin_url, autocommit=True) as admin:
         exists = admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (into,)).fetchone()
         if exists and not replace:
@@ -503,6 +536,16 @@ def restore(
         # nowhere. `--list` would read the table of contents only: a dump cut short
         # in its data passes that and fails after the target is gone (P15).
         _run([pg_restore, f"--file={os.devnull}", str(dump)], pg_env(target_url))
+        if live:
+            # From here until every count is right the live database is not one to
+            # back up: an error, a kill or Ctrl-C leaves the file where it is (P15).
+            try:
+                mark.parent.mkdir(parents=True, exist_ok=True)
+                mark.write_bytes(
+                    orjson.dumps({"dump": dump.name, "started_at": datetime.now(UTC).isoformat()})
+                )
+            except OSError as exc:
+                raise BackupError(f"cannot write {mark}: {exc}; nothing was changed") from exc
         if exists:
             admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(into)))
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(into)))
@@ -568,6 +611,9 @@ def restore(
         t: {"expected": expected.get(t), "restored": counts.get(t)}
         for t in sorted(set(expected) | set(counts))
     }
+    ok = bool(expected) and all(v["expected"] == v["restored"] for v in check.values())
+    if live and ok:
+        mark.unlink(missing_ok=True)
     return {
         "dump": str(dump),
         "into": into,
@@ -581,7 +627,8 @@ def restore(
         "daily_rows": sum(loaded["sku_day"].values()),
         "counts": check,
         "migrated": migrated,
-        "ok": bool(expected) and all(v["expected"] == v["restored"] for v in check.values()),
+        "ok": ok,
+        "backup_held": live and not ok,
     }
 
 
