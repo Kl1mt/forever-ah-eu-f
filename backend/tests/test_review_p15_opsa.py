@@ -4,12 +4,14 @@ pipeline and the statistics job. Each test failed before its fix."""
 from __future__ import annotations
 
 import argparse
+import math
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
+import polars as pl
 import psycopg
 import pytest
 
@@ -19,6 +21,7 @@ from fah.analytics import rollup, stats_job
 from fah.blizzard.client import RESPONSE_DEADLINE_SECONDS, BlizzardClient, BlizzardError
 from fah.collector import archive, poller
 from fah.config import Secret, Settings
+from fah.db.migrate import migrate
 from fah.metadata import job as metadata
 from tests.synth_house import SkuSpec, seed
 from tests.test_review_p15_collector import (  # noqa: F401 - `cycle`, `root`, `url`: fixtures
@@ -332,3 +335,42 @@ def test_a28_items_command_waits_for_the_running_metadata_run(
         assert "waiting" in capsys.readouterr().out  # and says so
     command.join(10)  # the worker's run ended (its connection closed)
     assert ran.is_set() and not command.is_alive()
+
+
+# ---------------------------------------------------------------- E-6
+
+
+@pytest.mark.db
+def test_e6_stored_price_of_zero_is_no_price(db: psycopg.Connection, tmp_path: Path) -> None:
+    """A price of 0 is no price since P15 (finding A-13), but rows stored before could
+    hold one. Its logarithm is -inf: z = -inf without a flag, -inf residuals for 28
+    days and, with enough of them, a NaN quantile that made `forecast.band` raise and
+    failed the statistics of the whole house."""
+    migrate(db)
+    seed(db, MONDAY, 41 * 24, [SkuSpec(i, 40, 2_000_000, sold_per_hour=2) for i in (1, 2, 3)])
+    rollup.rollup_range(db, (MONDAY - timedelta(days=42)).date(), MONDAY.date(), pad_days=1)
+    # sku 1: the newest hour and every fifth before it; sku 2: the median of four days
+    db.execute(
+        "UPDATE sku_hour SET mkt_price = 0 WHERE sku_id = 1"
+        " AND (extract(epoch FROM %s - ts) / 3600)::int %% 5 = 0",
+        (MONDAY,),
+    )
+    db.execute(
+        "UPDATE sku_day SET median_mkt = 0 WHERE sku_id = 2 AND day >= %s",
+        ((MONDAY - timedelta(days=4)).date(),),
+    )
+    detail = stats_job.run_house(db, 111, tmp_path)  # Monday: the full recompute too
+    assert detail["skus"] == 3
+    rows = db.execute(
+        "SELECT sku_id, fv, vol, z, slope_7d, slope_14d, flags->'insufficient'"
+        " FROM sku_stats ORDER BY sku_id"
+    ).fetchall()
+    assert [r[0] for r in rows] == [1, 2, 3]
+    for r in (rows[0], rows[2]):  # sku 1 from its real prices, sku 3 untouched
+        assert all(v is not None and math.isfinite(v) for v in r[1:6]), r
+        assert abs(r[3]) < 5 and not {"fv", "vol", "z"} & set(r[6])
+    # sku 2 has three days with a median left in the week: no fair value, and it says so
+    assert rows[1][1] is None and rows[1][3] is None
+    assert {"fv", "z"} <= set(rows[1][6])
+    cache = stats_job.load_cache(tmp_path, 111)
+    assert cache.filter(pl.col("r").is_infinite() | pl.col("rn").is_infinite()).height == 0

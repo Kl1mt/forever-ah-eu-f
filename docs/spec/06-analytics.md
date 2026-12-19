@@ -25,6 +25,10 @@ Conventions:
   rounded half up (100, 104, 98, 103 gives 101.5, stored 102). Medians of logs and
   ratios stay floats.
 - "First non-NULL of a, b, c" means exactly that: a value of 0 is a value.
+- A stored `mkt_price` or `median_mkt` of 0 or less is no price (P15, finding E-6): the
+  job reads it as NULL. Nothing stores one since P15 (spec 03: a price of 0 is no
+  price); an older row would otherwise put `ln(0)` into `z`, the trend and the
+  residuals and fail the house's run.
 
 ## 1. Fair value and volatility
 

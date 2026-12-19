@@ -50,6 +50,11 @@ SEAS_HOUR = 5  # realm time of the daily run
 FULL_ALL_WEEKDAY = 0  # Monday: residuals of every sku; other days tiers A and B
 CANDIDATE_PAST_DAYS = 2
 
+# A stored price of 0 or less is no price (P15, findings A-13 and E-6): it is read as
+# NULL, which every statistic already leaves out. Its logarithm, -inf, gave z = -inf,
+# -inf residuals and a NaN quantile that failed the house's whole run.
+_PRICE = "CASE WHEN {0} > 0 THEN {0} END"
+
 HOURS_SCHEMA = {"sku_id": pl.Int64, "us": pl.Int64, "mkt_price": pl.Int64, "qty": pl.Int64}
 DAYS_SCHEMA = {"sku_id": pl.Int64, "day": pl.Date, "median_mkt": pl.Int64, "n_snapshots": pl.Int64}
 
@@ -94,7 +99,8 @@ def load_hours(
 ) -> pl.DataFrame:
     df = read_frame(
         conn,
-        "SELECT sku_id, (extract(epoch FROM ts) * 1000000)::bigint, mkt_price, qty"
+        f"SELECT sku_id, (extract(epoch FROM ts) * 1000000)::bigint,"  # noqa: S608
+        f" {_PRICE.format('mkt_price')}, qty"
         " FROM sku_hour WHERE house_id = %s AND ts > %s AND ts <= %s AND sku_id = ANY(%s)",
         (house_id, lo, hi, skus),
         HOURS_SCHEMA,
@@ -108,7 +114,8 @@ def load_days(
     conn: psycopg.Connection, house_id: int, skus: list[int] | None, first: Any, last: Any
 ) -> pl.DataFrame:
     q = (
-        "SELECT sku_id, day, median_mkt, n_snapshots FROM sku_day"
+        f"SELECT sku_id, day, {_PRICE.format('median_mkt')}, n_snapshots"  # noqa: S608
+        " FROM sku_day"
         " WHERE house_id = %s AND day >= %s AND day <= %s"
     )
     params: tuple[Any, ...] = (house_id, first, last)
