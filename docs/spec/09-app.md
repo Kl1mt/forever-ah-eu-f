@@ -494,6 +494,9 @@ the plan always did). Example: a buy ticked on the row of 05:02; the plan of 06:
 the item again: that row is open and "1 of 1 done" becomes "1 of 2 done". Craft and sell
 rows keep one tick per house and recipe or item for the realm day, as before (a tick
 stored before this change, without a snapshot, counts as done and is on no row).
+Flips: when `GET /api/opportunities` answers `truncated`, the eyebrow adds "The best N
+are shown." after the count (N = the rows of the answer, 1,000); the count is grouped
+(`1,500 opportunities`).
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

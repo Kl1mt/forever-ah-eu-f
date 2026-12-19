@@ -13,6 +13,7 @@ import { USE_A_POINT } from '@/lib/format'
 import { useAlertWrite, useLedgerWrite } from '@/lib/queries'
 import { client, mockApi, SETTINGS, show } from '@/lib/testing'
 import { realmDay } from '@/lib/done'
+import { FlipsPage } from '@/pages/Flips'
 import { WalletForm } from '@/pages/Inventory'
 import { SettingsPage } from '@/pages/Settings'
 
@@ -49,6 +50,33 @@ function server(first: S = SETTINGS) {
 }
 
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } })
+
+/** A dip flip of Linen Cloth on house 111, as the plan and Flips get it. */
+const buy = (snapshot_ts: string, qty: number, opp_id = qty) => ({
+  opp_id,
+  generated_at: snapshot_ts,
+  snapshot_ts,
+  strategy: 'dip',
+  buy_house: 111,
+  sell_house: 111,
+  sku_id: 6,
+  item_id: 2589,
+  name: 'Linen Cloth',
+  quality: 1,
+  icon: null,
+  suffix_name: null,
+  qty,
+  max_buy_price: 120,
+  buy_cost: 120 * qty,
+  sell_price: 200,
+  exp_profit: 60 * qty,
+  cons_profit: 30 * qty,
+  roi: 0.5,
+  days_to_sell: 1,
+  confidence: 0.8,
+  score: 1,
+  details: {},
+})
 
 // i-1 (= g1-14): a comma typed as the decimal sign was dropped, so 12,5 was saved as 125
 // gold. Every form that takes gold now refuses it and says to use a point.
@@ -308,31 +336,6 @@ describe('after a write', () => {
 // buy of the same item on the same day. Before, the tick was kept per house and item for
 // the realm day, so the new offer was shown as done.
 describe('the ticks of the daily plan', () => {
-  const buy = (snapshot_ts: string, qty: number) => ({
-    opp_id: qty,
-    generated_at: snapshot_ts,
-    snapshot_ts,
-    strategy: 'dip',
-    buy_house: 111,
-    sell_house: 111,
-    sku_id: 6,
-    item_id: 2589,
-    name: 'Linen Cloth',
-    quality: 1,
-    icon: null,
-    suffix_name: null,
-    qty,
-    max_buy_price: 120,
-    buy_cost: 120 * qty,
-    sell_price: 200,
-    exp_profit: 60 * qty,
-    cons_profit: 30 * qty,
-    roi: 0.5,
-    days_to_sell: 1,
-    confidence: 0.8,
-    score: 1,
-    details: {},
-  })
   const plan = (rows: unknown[]) => ({
     settings: { profile: 'balanced', budget: 1_000_000, home_house: 111 },
     snapshots: [],
@@ -369,5 +372,38 @@ describe('the ticks of the daily plan', () => {
     // What was done stays counted; the new offer is one more thing to do.
     expect(screen.getByTestId('plan-todo').textContent).toBe('1 of 2 done')
     localStorage.clear()
+  })
+})
+
+// A follow-up of h2-7: the API answers with the 1,000 best rows at most and says
+// `truncated` when more matched; the page did not show it.
+describe('the Flips page', () => {
+  const answer = (truncated: boolean) => ({
+    settings: { profile: 'balanced', budget: 1_000_000, home_house: 111, tiers: ['A', 'B'], min_roi: 0.1, min_profit: 5_000, vendor_min_profit: 100, max_position_pct: 0.2 },
+    snapshots: [],
+    counts: { dip: 1_500 },
+    rows: [1, 2, 3].map((id) => buy('2026-12-16T05:02:32Z', 20, id)),
+    truncated,
+  })
+  const open = (truncated: boolean) => {
+    mockApi((url) => {
+      if (url.startsWith('/api/opportunities')) return answer(truncated)
+      if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
+      return url === '/api/settings' ? SETTINGS : {}
+    })
+    show(<FlipsPage />, { path: '/flips' })
+  }
+
+  it('says that only the best rows are shown when the answer was cut', async () => {
+    open(true)
+    await screen.findByText(/balanced profile · 1,500 opportunities/)
+    // The number is the rows of the answer (1,000 from the API; three here).
+    expect(screen.getByTestId('flips-truncated').textContent).toBe('The best 3 are shown.')
+  })
+
+  it('says nothing when the answer holds every row', async () => {
+    open(false)
+    await screen.findByText(/balanced profile · 1,500 opportunities/)
+    expect(screen.queryByTestId('flips-truncated')).toBeNull()
   })
 })

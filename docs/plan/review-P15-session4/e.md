@@ -16,7 +16,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 | i-9 | A signed-in user stays on the page, with the cache, when a later check of the session fails (502 during a deploy, no network). Only a 401 leads to the login page. When the very first check gets no answer the page says "The server does not answer" with "Try again", not a login form. The login page clears the whole cache on success, so the next user never sees answers of the previous one. It says "Wrong username or password" only when the API said so; on a 502 or without network it says "The server does not answer. Try again in a minute." (before: "Wrong username or password" on a 502). | `app.test.tsx` "the session check fails for a moment" (3 tests), "the login page" (4 tests), "the gates" (4 tests, the review's checks that were right) | 2f1db66 |
 | i-10 | Logging out clears the cache and shows the login page only after the server answered that it did it. When the request fails (no network, 502) the page stays and says "Could not sign out. You are still signed in. Try again." A 401 from the logout (the session had ended already) leads to the login page as every 401 does, without a complaint. The same on the password page of a new account. The raw error toast ("Failed to fetch") no longer shows for login and logout. | `app.test.tsx` "logging out" (5 tests) | 2f1db66 |
 | i-11 | A logged trade, a craft, a wallet entry, a deleted trade and a written alert rule mark the answer of the "getting started" card as out of date, so the card on the same page ticks its step at once. | `pages.test.tsx` "after a write" | 2c66969 |
-| Answer Q12 | A tick on a buy row of the Dashboard is for that one offer of the plan. It is stored with the snapshot the row was planned from (house, item, snapshot: what the API matches a logged purchase to its row by). When a later snapshot makes the plan offer the same item again, the new row is open; the buy that was ticked still counts in "N of M done". | `done.test.ts` "buyKey" (3 tests); `pages.test.tsx` "the ticks of the daily plan" | this commit |
+| Answer Q12 | A tick on a buy row of the Dashboard is for that one offer of the plan. It is stored with the snapshot the row was planned from (house, item, snapshot: what the API matches a logged purchase to its row by). When a later snapshot makes the plan offer the same item again, the new row is open; the buy that was ticked still counts in "N of M done". | `done.test.ts` "buyKey" (3 tests); `pages.test.tsx` "the ticks of the daily plan" | 2f69187 |
+| h2-7, follow-up | When more plans match than the API sends (`truncated`), the Flips page says "The best 1,000 are shown." after the count above the title (the number is the rows of the answer). The count is written with a thousands separator. | `pages.test.tsx` "the Flips page" (2 tests) | this commit |
 
 ## Recorded, not fixed
 
@@ -36,6 +37,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 - Same paragraph: ledger and alert writes refresh the "getting started" card (i-11).
 
 - Same paragraph, and a pointer in the Dashboard row of the page table ("ticks last the realm day"): the tick of a buy is for one offer (Q12), with an example.
+
+- Same paragraph: the "best N are shown" line of Flips.
 
 ## To check: results
 
@@ -58,6 +61,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 - The "getting started" card ticks "Log your first trade", "Enter the gold you have" and "Set your first alert" as soon as you have done it. Before, the tick came only after you left the page and came back.
 
 - On the Dashboard, a tick on a buy is for that one offer. If the plan offers the same item again after a later snapshot, the new row is open and can be ticked again; what you ticked before still counts as done. (Help article "Dashboard and the daily plan" updated.)
+
+- Flips says "The best 1,000 are shown." when more than 1,000 plans match. (Help article "Flips" updated.)
 
 ## For the lead
 
