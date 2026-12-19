@@ -185,7 +185,11 @@ before the poll. A call is one item, media or tooltip request with its retries (
 tries at Blizzard, up to 3 at Wowhead); icon downloads are not counted. A call that is
 already running is not cut short, so a slow one (retries, a read timeout of up to 120 s)
 can still delay the poll. `fah items backfill` drains the queue at once, without the
-hourly caps.
+hourly caps. Only one metadata run works at a time (P15, finding A-28; a PostgreSQL
+advisory lock): `fah items backfill` and `fah items tooltips` wait for a run that is
+at work and say so (the worker's ends before its next poll), and while a command
+holds the lock the worker skips its own metadata run, without a `job_run` row; polling
+and the pipeline go on.
 
 1. **Blizzard** `GET /data/wow/item/{id}`. On 200 store name (all locales), quality,
    class and subclass ids and names, item level, required level, inventory type,

@@ -83,20 +83,24 @@ def run_metadata(
     if budget.blizzard <= 0:
         return
     left = (budget.blizzard, budget.wowhead)
-    try:
-        with job(conn, "metadata") as jr:
-            jr.detail = metadata.run(
-                conn, client, wowhead, http, settings.data_dir / "icons", budget, should_stop
-            )
-    except Exception:
-        # A failed run made its calls too, and has no result: charge what left the
-        # budget, or every failing cycle starts with the full hourly caps again.
-        spent = {
-            "blizzard_calls": left[0] - budget.blizzard,
-            "wowhead_calls": left[1] - budget.wowhead,
-        }
-        caps.spend(spent)
-        raise
+    with metadata.lock(conn, wait=False) as mine:
+        if not mine:  # `fah items backfill` or `fah items tooltips`, run by hand
+            log.info("metadata run skipped: a `fah items` command is at work")
+            return
+        try:
+            with job(conn, "metadata") as jr:
+                jr.detail = metadata.run(
+                    conn, client, wowhead, http, settings.data_dir / "icons", budget, should_stop
+                )
+        except Exception:
+            # A failed run made its calls too, and has no result: charge what left the
+            # budget, or every failing cycle starts with the full hourly caps again.
+            spent = {
+                "blizzard_calls": left[0] - budget.blizzard,
+                "wowhead_calls": left[1] - budget.wowhead,
+            }
+            caps.spend(spent)
+            raise
     caps.spend(jr.detail)
 
 

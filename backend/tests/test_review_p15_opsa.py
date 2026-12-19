@@ -3,6 +3,8 @@ pipeline and the statistics job. Each test failed before its fix."""
 
 from __future__ import annotations
 
+import argparse
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -11,12 +13,13 @@ import httpx
 import psycopg
 import pytest
 
-from fah import worker
+from fah import cli, worker
 from fah.analytics import forecast as fc
 from fah.analytics import rollup, stats_job
 from fah.blizzard.client import RESPONSE_DEADLINE_SECONDS, BlizzardClient, BlizzardError
 from fah.collector import archive, poller
-from fah.config import Secret
+from fah.config import Secret, Settings
+from fah.metadata import job as metadata
 from tests.synth_house import SkuSpec, seed
 from tests.test_review_p15_collector import (  # noqa: F401 - `cycle`, `root`, `url`: fixtures
     BODIES,
@@ -266,3 +269,66 @@ def test_trickling_response_is_cut_off() -> None:
     # four tries, each cut off at the first piece after the deadline (its second, at 200 s)
     assert RESPONSE_DEADLINE_SECONDS == 120.0
     assert clock[0] == 4 * 200.0
+
+
+# ---------------------------------------------------------------- A-28
+
+
+def _hold_metadata_lock(conn: psycopg.Connection) -> None:
+    conn.execute("SELECT pg_advisory_lock(%s, 0)", (metadata.METADATA_LOCK,))
+
+
+@pytest.mark.db
+def test_a28_worker_skips_its_metadata_run_while_a_command_holds_the_lock(
+    url: str,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`fah items backfill` run by hand and the worker's own metadata run worked on the
+    same queue at once: the same items fetched twice, the same rows written by both."""
+    settings = Settings(database_url=Secret(url), data_dir=tmp_path, houses=(111,))
+    ran: list[str] = []
+
+    def run(*a: Any, **kw: Any) -> dict[str, int]:
+        ran.append("run")
+        return {}
+
+    monkeypatch.setattr(metadata, "run", run)
+    caps = worker.HourlyCaps()
+    deadline = datetime.now(UTC) + timedelta(minutes=10)
+    with (
+        psycopg.connect(url, autocommit=True) as command,
+        psycopg.connect(url, autocommit=True) as conn,
+    ):
+        _hold_metadata_lock(command)
+        worker.run_metadata(conn, None, None, None, settings, caps, deadline, lambda: False)  # type: ignore[arg-type]
+        assert ran == []  # skipped, and not a job that ran
+        assert conn.execute("SELECT count(*) FROM job_run WHERE job = 'metadata'").fetchone() == (
+            0,
+        )
+        command.close()  # the command is done: the next cycle's run is the worker's again
+        worker.run_metadata(conn, None, None, None, settings, caps, deadline, lambda: False)  # type: ignore[arg-type]
+        assert ran == ["run"]
+
+
+@pytest.mark.db
+def test_a28_items_command_waits_for_the_running_metadata_run(
+    url: str,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The other way round: the command started while the worker's run was at work."""
+    ran = threading.Event()
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.setattr(metadata, "run_suffixes", lambda *a, **kw: None)
+    monkeypatch.setattr(metadata, "run_tooltips", lambda *a, **kw: ran.set())
+    with psycopg.connect(url, autocommit=True) as worker_conn:
+        _hold_metadata_lock(worker_conn)
+        command = threading.Thread(
+            target=cli._cmd_items_tooltips, args=(argparse.Namespace(max_wowhead=10),)
+        )
+        command.start()
+        assert not ran.wait(1.5)  # it waits for the lock
+        assert "waiting" in capsys.readouterr().out  # and says so
+    command.join(10)  # the worker's run ended (its connection closed)
+    assert ran.is_set() and not command.is_alive()

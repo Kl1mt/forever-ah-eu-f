@@ -168,6 +168,16 @@ def _cmd_maintenance(args: argparse.Namespace) -> int:
     return 0
 
 
+def _metadata_waits() -> None:
+    """Said by `fah items backfill` and `fah items tooltips` when they have to wait."""
+    print(
+        "another metadata run is at work: waiting for it to end (the worker's stops before"
+        " its next poll, within about 3 minutes; the worker then leaves the queue to this"
+        " command until it is done)",
+        flush=True,
+    )
+
+
 def _cmd_items_backfill(args: argparse.Namespace) -> int:
     import httpx
     import orjson
@@ -195,7 +205,7 @@ def _cmd_items_backfill(args: argparse.Namespace) -> int:
             print(orjson.dumps(vendor.load(conn, client)).decode())
         print(f"queue: {metadata.queue_size(conn):,} items due")
         budget = metadata.Budget(blizzard=args.max_blizzard, wowhead=args.max_wowhead)
-        with job(conn, "metadata") as jr:
+        with metadata.lock(conn, wait=True, waiting=_metadata_waits), job(conn, "metadata") as jr:
             jr.detail = metadata.run(
                 conn, client, wowhead, http, settings.data_dir / "icons", budget
             )
@@ -224,7 +234,7 @@ def _cmd_items_tooltips(args: argparse.Namespace) -> int:
         )
         budget = metadata.Budget(blizzard=0, wowhead=args.max_wowhead)
         c = metadata.Counters()
-        with job(conn, "metadata") as jr:
+        with metadata.lock(conn, wait=True, waiting=_metadata_waits), job(conn, "metadata") as jr:
             metadata.run_suffixes(conn, wowhead, budget, c, lambda: False)
             metadata.run_tooltips(conn, wowhead, budget, c, lambda: False)
             jr.detail = c.as_dict()
