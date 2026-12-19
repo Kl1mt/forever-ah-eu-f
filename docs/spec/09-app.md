@@ -71,7 +71,8 @@ needs no count: the hash is in the fingerprint. Wrong username and wrong passwor
 both answer 401 `wrong username or password` (an unknown name still costs one argon2
 check); a disabled user with the right password gets 403 `this account is disabled`.
 Usernames are 1 to 32 of `A-Z a-z 0-9 . _ -`, unique ignoring case; passwords at least
-12 characters. `APP_PASSWORD_HASH` is optional since P09B: at the API start, at each
+12 characters and at most 1024 bytes (also the first admin password of
+`fah set-password`, P15). `APP_PASSWORD_HASH` is optional since P09B: at the API start, at each
 login and at `fah migrate` it fills the password of an admin whose hash is still empty
 (the account migration 0011 creates) and renames it from `admin` to `ADMIN_USERNAME`
 (default `admin`); once that account has a password it is never read again. Admins get
@@ -146,7 +147,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P05 | `GET/PUT /api/settings` | all settings, defaults and options; PUT takes a partial object, validates every key and writes all or nothing (422 on a bad value). P12: `options.profiles` gives each risk profile's `min_roi`, `tiers`, `max_position_pct`, `min_profit` as generation runs it (defaults plus the installation's overrides). P14: the key `views` holds the saved views of Market and Flips, `{market: [...], flips: [...]}`, per page up to 12 of `{name, query, hidden}`: a name of 1 to 40 characters (unique per page, case ignored), the page's URL query (filters and sort, up to 400 characters, stored as text) and the ids of the hidden columns |
 | P05 | `POST /api/logout`, `GET /api/session` | clear the cookie; `{"authenticated": true, "user": {user_id, username, is_admin}}` for the frontend's session check (P09B adds `user`) |
 | P09B | `POST /api/password` | body `{"current", "new"}`: 403 on a wrong current password, 422 under 12 characters; ends the user's other sessions and sets a new cookie. P15 (h1-3): a wrong `current` counts on the username's lockout key like a failed login (the same five in 15 minutes and twenty a day, the same `login_lockout` event); while the username is locked the answer is 429 `too many wrong passwords; try again later` with `Retry-After`, also for the right password; a right `current` clears the record |
-| P09B | `GET/POST /api/admin/users`, `PATCH /api/admin/users/{id}`, `GET /api/admin/users/{id}` | admin only. List (user fields, `budget`, `risk_profile`, `home_house`, number of `characters`; never the hash); create `{"username", "password", "is_admin"?}` (201, 409 when taken); change any of `disabled`, `is_admin`, `password` (422 for the admin's own disable or demotion and for the last enabled admin); one user's `settings`, `professions`, `options` and today's `plan`, read-only |
+| P09B | `GET/POST /api/admin/users`, `PATCH /api/admin/users/{id}`, `GET /api/admin/users/{id}` | admin only. List (user fields, `budget`, `risk_profile`, `home_house`, number of `characters`; never the hash); create `{"username", "password", "is_admin"?}` (201, 409 when taken); change any of `disabled`, `is_admin`, `password` (422 for the admin's own disable or demotion and for the last enabled admin). An admin who sends `password` for their own account is not asked for the current one, gets no `must_change_password`, and ends their own session with it like every other session of theirs: the response sets no new cookie and the next request is a 401 (as built; P15 review). The own-password form of Settings uses `POST /api/password`, which keeps the session; one user's `settings`, `professions`, `options` and today's `plan`, read-only |
 | P05 | `GET /api/system` (admin only from P09B) | pipeline version, snapshots per pipeline version, disk, archive and database size, table sizes, last run per job with failures in 24 h, item coverage (cached 10 min), retention |
 | P05 | `GET /api/jobs?job=&status=` (admin only from P09B) | `job_run` rows, paged; sort `started_at`, `job`, `status`, `duration` |
 | P06 | `GET /api/items/search?q=&house=&limit=` | items by name (substring or trigram) or id, at most 50; each with the sku to open |
@@ -214,7 +215,10 @@ Settings keys (P05; later phases add theirs): `home_house` (one of `FAH_HOUSES`,
 `Europe/Berlin`). A stored value that stops validating reads as its default. P09 adds
 `characters` (list of at most 50 `{name, house_id, professions}`: name 1 to 40 characters
 after trimming, unique ignoring case; `house_id` one of `FAH_HOUSES`; `professions` at most
-20 `{id, skill}` with skill 1 to 300 or null, merged per id; default empty) and
+20 `{id, skill}` with id 1 to 2^31-1 and skill 1 to 300 or null, merged per id; default
+empty; P15: the check compares names with Python's `casefold()` and the table's unique
+index with `lower(name)`, and two names only the index takes for one, such as `İ` and
+`i`, are a 422 `two characters have the same name` with nothing written) and
 `allow_subcraft` (boolean, default true) and `cooldowns_ready` (boolean, default false; spec 08
 section 2). P12 adds `onboarding`: `{wizard_done, dismissed, confirmed, seen_news}`, two
 booleans, a list of the steps the user ticked by hand (only `house`, `risk_profile`,

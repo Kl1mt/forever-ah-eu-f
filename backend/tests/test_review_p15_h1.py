@@ -632,3 +632,55 @@ def test_feedback_inputs_are_refused_not_a_500(api: TestClient, db: psycopg.Conn
     _refused(api.post("/api/feedback", json={"body": "x", "page": "/a\x00b"}), 400)
     _refused(api.patch("/api/admin/feedback/99999999999999999999999", json={"resolved": True}))
     assert db.execute("SELECT count(*) FROM feedback").fetchone() == (0,)
+
+
+# ---------------------------------------------------------------- the "To check" list
+
+
+@pytest.mark.db
+def test_two_characters_the_database_takes_for_one_name(
+    api: TestClient, db: psycopg.Connection
+) -> None:
+    """h1 "To check": the check compares names with Python's `casefold()`, the table's
+    unique index with `lower(name)`. "\u0130" (a capital I with a dot) and "i" differ for
+    the first and are one name for the second: the index refused them, a 500."""
+    assert db.execute("SELECT lower('\u0130') = 'i'").fetchone() == (True,)
+    assert "\u0130".casefold() != "i"
+    two = [
+        {"name": "\u0130", "house_id": 111, "professions": []},
+        {"name": "i", "house_id": 111, "professions": []},
+    ]
+    assert api.put("/api/settings", json=_char("Keeper")).status_code == 200
+    r = api.put("/api/settings", json={"characters": two})
+    assert _refused(r, 422) == "two characters have the same name"
+    # nothing of the refused request was written
+    assert db.execute("SELECT name FROM character").fetchall() == [("Keeper",)]
+
+
+def test_set_password_refuses_a_password_the_login_would_never_take(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """h1 "To check": `fah set-password` printed a hash for a first admin password of
+    more than 1024 bytes, which `auth.verify_password` refuses at every login."""
+    from fah import cli
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("x" * 1025 + "\n"))
+    assert cli.main(["set-password", "--stdin"]) == 1
+    out = capsys.readouterr()
+    assert "APP_PASSWORD_HASH" not in out.out and "too long" in out.err
+    monkeypatch.setattr("sys.stdin", io.StringIO("x" * 11 + "\n"))
+    assert cli.main(["set-password", "--stdin"]) == 1
+    monkeypatch.setattr("sys.stdin", io.StringIO("x" * 1024 + "\n"))
+    assert cli.main(["set-password", "--stdin"]) == 0
+    assert "APP_PASSWORD_HASH='$argon2id$" in capsys.readouterr().out
+
+
+@pytest.mark.db
+def test_an_admin_who_resets_their_own_password_is_logged_out(api: TestClient) -> None:
+    """Spec 09 section 1, `PATCH /api/admin/users/{id}` (h1 "Spec to correct"): no current
+    password is asked, the flag is not set, and the admin's own session ends too."""
+    r = api.patch("/api/admin/users/1", json={"password": "another admin password"})
+    assert r.status_code == 200 and r.json()["user"]["must_change_password"] is False
+    assert "set-cookie" not in r.headers
+    assert api.get("/api/session").status_code == 401
+    assert _login(api, "admin", "another admin password").status_code == 200

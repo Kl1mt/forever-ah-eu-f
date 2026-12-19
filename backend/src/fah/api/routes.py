@@ -436,7 +436,12 @@ def put_settings(request: Request, raw: RawBody, conn: Conn) -> Response:
         values = usersettings.validate_update(body, houses_)
     except usersettings.SettingError as exc:
         raise ApiError(422, str(exc)) from exc
-    users.write_settings(conn, uid, values)
+    try:
+        users.write_settings(conn, uid, values)
+    except psycopg.errors.UniqueViolation as exc:
+        # The table's index compares names with lower(), the check with casefold():
+        # a capital I with a dot and "i" are two names for the check and one for the index.
+        raise ApiError(422, "two characters have the same name") from exc
     settings = users.read_settings(conn, uid, houses_)
     recalculated = False
     if (
