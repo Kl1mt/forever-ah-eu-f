@@ -176,6 +176,24 @@ $DC exec worker fah backup          # writes a dump whose side file has "born"
   deadline fix, which changes behaviour the spec describes.
 - Nothing else. `config.py`, `api/`, `alerts/`, the frontend and STATUS are untouched.
 
+**Added at the coordinator's request** (text for fixer b's work, in `docs/operations.md`).
+
+- Section 5: the row "Everyone locked out of login" is now two rows: one user locked out
+  (`fah users unlock <name>`, and how the lock grows), and everyone locked out (restart
+  the api).
+- Section 6: a bullet "Log a user out everywhere" (`fah users disable`, then `enable`; a
+  logout in the app does the same).
+- Section 2: a sentence on a migration that adds something the new api reads (0019): the
+  new api cannot answer until the worker has applied it, a few seconds.
+- `fah users unlock` and migration 0019 are fixer b's and are not in my branch. I wrote
+  the text as given and could not run it. After the merge, check that the command has
+  that name.
+- For the deploy commands of this phase: `$DC up -d` starts the new api while the worker
+  still applies 0019, so the pages show an error for a few seconds. `$DC up -d worker`
+  first and `$DC up -d` after the worker's log says "applied migrations" would avoid
+  that for a migration that only adds columns. Not run here (no Docker), so it is not in
+  the guide.
+
 **Existing tests whose expectation changed.** None.
 
 **For the next phase.**
