@@ -144,6 +144,10 @@ value that chose the window. `details` carries the sell window as a time.
 
 As built (P08): houses per strategy. Dip and cycle trades run on the home house. Vendor
 flips run on the home house and on Blackwater (both open to the user's character).
+This rule decides what a user is offered (P15, h2-8; the user's decision of 2026-12-19):
+a dip or cycle trade on Blackwater is offered to the users whose home house is Blackwater
+and to nobody else, although every character can use that house. There is no setting
+for it. Section 6b step 2 applies the rule.
 Routes run home -> Blackwater and Blackwater -> home. Nothing is generated on the other
 faction's house. A plan that is not emitted is returned as a reason (`Reject`), counted
 in the job's detail.
@@ -252,7 +256,14 @@ shared, so generation runs once per house, not once per user:
 2. **Selection** (the API, per request): the user's rows are the active flips of the
    user's profile (and the vendor flips) whose buy and sell houses are both reachable
    from the user's home house (home and Blackwater), plus the user's crafts (spec 08
-   section 4).
+   section 4). Of these, a dip or cycle row is the user's only when it is on the user's
+   home house (section 4). Dips and cycle trades on Blackwater are stored when some
+   user's home is Blackwater (step 1); selecting by reachable houses alone showed them to
+   every user, so what one user was offered depended on another account's home house
+   (P15, h2-8). Routes and vendor flips on the reachable houses are every user's, as
+   before. Example (`test_a_dip_on_blackwater_is_for_users_whose_home_it_is`): the
+   admin's home is 111, bob's is 117; the dip on 117 is in bob's list and not in the
+   admin's, and the route 111 to 117 is in the admin's.
 3. **Sizing**: a dip, route or cycle row whose `buy_cost` exceeds the user's room
    `floor(MAX_POSITION_PCT * budget)` minus the cost basis of the user's open positions in
    the sku on every house (P10; section 2 step 4) is re-planned with the user's settings

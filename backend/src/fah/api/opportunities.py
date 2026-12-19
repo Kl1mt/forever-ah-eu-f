@@ -75,6 +75,7 @@ def _rows(
     *,
     profile: str,
     owner: int,
+    home: int,
     reach: tuple[int, ...],
     strategy: str | None = None,
     house: int | None = None,
@@ -84,15 +85,19 @@ def _rows(
     """Stored candidates for one user: flips of the user's profile (vendor flips fit
     every profile) and the crafts of the user's crafting owner, on houses the user's home
     house reaches (P09B). All of them: a cut here would be made before the user's craft
-    filter and sizing, and the plan would depend on it (P15, h2-7)."""
+    filter and sizing, and the plan would depend on it (P15, h2-7). Dip and cycle trades
+    are the home house's only (spec 07 section 4): those on Blackwater exist when another
+    user's home is Blackwater, and one user's list must not follow another's setting (P15,
+    h2-8)."""
     where = [
         "o.active",
         "o.buy_house = ANY(%s)",
         "o.sell_house = ANY(%s)",
         "((o.strategy <> 'craft' AND (o.profile IS NULL OR o.profile = %s))"
         " OR (o.strategy = 'craft' AND o.user_id = %s))",
+        "(o.strategy NOT IN ('dip', 'cycle') OR o.buy_house = %s)",
     ]
-    args: list[Any] = [list(reach), list(reach), profile, owner]
+    args: list[Any] = [list(reach), list(reach), profile, owner, home]
     if strategy:
         where.append("o.strategy = %s")
         args.append(strategy)
@@ -136,7 +141,14 @@ def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
     settings, owner = user_settings(conn, uid)
     houses = generate.load_houses(conn)
     reach = generate.reachable(settings.home_house, generate.blackwater(houses))
-    rows = _rows(conn, profile=settings.profile, owner=owner, reach=reach, **filters)
+    rows = _rows(
+        conn,
+        profile=settings.profile,
+        owner=owner,
+        home=settings.home_house,
+        reach=reach,
+        **filters,
+    )
     rp = generate.Replanner(conn)
     picked: list[tuple[dict[str, Any], Opportunity]] = []
     cands: list[tuple[dict[str, Any], Opportunity]] = []

@@ -13,7 +13,8 @@ named.
 | h2-5 | `GET /api/items/{id}/recipes` takes an id from 1 to 2,147,483,647 and answers 422 for anything else, where an id over 64 bits was an HTTP 500. An unknown item still answers empty lists. | `test_an_item_id_no_item_can_have_is_a_422`, `test_an_item_without_recipes_still_answers_empty_lists` | 305160f |
 | h2-11 | The item search orders items of one name by item id, so the short list of the search box is the start of the full result list. | `test_search_with_a_smaller_limit_is_the_start_of_the_longer_list` | 5a7decb |
 | h2-7 | The opportunity list is selected and sized from all the user's stored rows, and so is the plan. The counts per strategy are of all the user's rows, with or without a filter. The answer holds the 1,000 best rows at most and says `truncated: true` when more matched. | `test_counts_are_of_all_the_users_rows`, `test_rows_a_user_is_never_shown_do_not_use_up_the_list` | 62ed23d |
-| g1-1 (answer Q2) | Units a user logs on a deal come off the other users' book up to the deal's stored quantity, per user and deal. 1,050 typed for a deal of 160 takes 160; an edit to 10,000,000 takes 160. | `test_units_logged_on_a_deal_count_up_to_the_deals_quantity` | (g1-1) |
+| g1-1 (answer Q2) | Units a user logs on a deal come off the other users' book up to the deal's stored quantity, per user and deal. 1,050 typed for a deal of 160 takes 160; an edit to 10,000,000 takes 160. | `test_units_logged_on_a_deal_count_up_to_the_deals_quantity` | 1c4db45 |
+| h2-8 (answer Q6) | A user is shown dips and cycle trades on the home house only. A dip on Blackwater (117) is for the users whose home is Blackwater. Another user's home house no longer changes my list or my plan. Routes and vendor flips are as before. | `test_a_dip_on_blackwater_is_for_users_whose_home_it_is` | (h2-8) |
 
 ## Recorded, not fixed
 
@@ -29,6 +30,7 @@ named.
 - `docs/spec/09-app.md` section 1, endpoint table, `/api/items/search`: the order is written out (exact id, exact name, prefix, similarity, name, item id).
 - `docs/spec/09-app.md` section 1, endpoint table, `/api/opportunities`: the counts are of all the user's rows, the answer holds 1,000 rows at most, `truncated` says when more matched, the plan is not cut.
 - `docs/spec/07-strategies.md` section 6b, "Units other users bought": the cap per user and deal is written out, with a worked example (the test above).
+- `docs/spec/07-strategies.md` section 4 ("As built (P08): houses per strategy") and section 6b step 2: section 4 decides. Step 2 now says that a dip or cycle row is the user's only on the home house; section 4 says that a Blackwater dip is offered to users whose home is Blackwater and to nobody else, with no setting.
 
 ## To check: results
 
@@ -39,6 +41,9 @@ named.
 - Flips and Dashboard: a quantity typed too high on "I bought this" no longer removes the deal for
   everyone else. A purchase counts for the others up to the size of the plan it was logged on.
   (Help: one sentence added to the Flips article.)
+- Flips, Dashboard and alerts: dip and cycle trades are shown for your home house only. Before, a dip on the
+  neutral house (Blackwater) appeared in everybody's list as soon as one user chose that house as home.
+  Trades between the houses and vendor flips are unchanged.
 
 ## For the lead
 

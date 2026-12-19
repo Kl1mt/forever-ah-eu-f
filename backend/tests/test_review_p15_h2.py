@@ -14,7 +14,7 @@ from psycopg.types.json import Jsonb
 from fah.api.opportunities import taken_by_others
 from fah.strategy import generate
 from tests.test_api_market import _get, mapi  # noqa: F401  (the fixture)
-from tests.test_generate import NOW, SNAP
+from tests.test_generate import BOOK, GOOD, NOW, SNAP
 from tests.test_users import two  # noqa: F401  (the fixture: admin and bob)
 
 pytestmark = pytest.mark.db
@@ -226,3 +226,43 @@ def test_units_logged_on_a_deal_count_up_to_the_deals_quantity(two: Two) -> None
     assert b.post("/api/trades", json=_buy(100, 750, opp[0])).status_code == 201
     assert taken_by_others(db, 0, {opp[2]}) == {(111, 1, opp[2]): 260}
     assert taken_by_others(db, 2, {opp[2]}) == {(111, 1, opp[2]): 160}
+
+
+# ---------------------------------------------------------------- h2-8: dips on Blackwater
+
+
+def test_a_dip_on_blackwater_is_for_users_whose_home_it_is(two: Two) -> None:  # noqa: F811
+    """Spec 07 section 4: "Dip and cycle trades run on the home house" (the user's answer
+    Q6). The admin's home is 111. Dips on Blackwater (117) are generated as soon as some
+    user has 117 as home house, and the list selected by reachable houses only: the admin
+    was shown them or not by bob's setting."""
+    a, b, db = two
+    db.execute(
+        "INSERT INTO item (item_id, name, vendor_sell, class_id) VALUES (7, 'Item 7', 225, 7)"
+    )
+    db.execute("INSERT INTO sku (sku_id, item_id) VALUES (7, 7)")
+    db.execute(
+        "INSERT INTO sku_stats (house_id, sku_id, computed_at, as_of, tier, fv, fv_cons, vol,"
+        " slope_7d, sold_per_day, days_seen) VALUES (117, 7, %s, %s, 'A', %s, %s, %s, %s, %s, %s)",
+        (NOW, SNAP, *(GOOD[k] for k in ("fv", "fv_cons", "vol", "slope_7d", "sold_per_day")), 14),
+    )
+    for price, qty in BOOK:
+        db.execute("INSERT INTO book_level VALUES (117, 'auctions', 7, %s, %s, 1)", (price, qty))
+
+    def deals(c: TestClient) -> set[tuple[str, int, int, int]]:
+        rows = _get(c, "/api/opportunities")["rows"]
+        return {(r["strategy"], r["buy_house"], r["sell_house"], r["sku_id"]) for r in rows}
+
+    generate.run_house(db, 117, NOW)
+    before = deals(a)
+    assert ("route", 111, 117, 6) in before  # the routes between the houses stay
+    assert not {d for d in before if d[0] == "dip" and d[1] == 117}  # every home is 111
+    assert b.put("/api/settings", json={"home_house": 117}).status_code == 200
+    generate.run_house(db, 117, NOW)
+    assert deals(a) == before, "the admin's list changed with bob's home house"
+    assert ("dip", 117, 117, 7) in deals(b)  # bob's home is Blackwater: the dip is his
+    assert not {d for d in deals(b) if d[1] != 117 or d[2] != 117}
+    # the plan reads the same rows
+    assert a.put("/api/settings", json={"budget": 10_000_000}).status_code == 200
+    plan = _get(a, "/api/plan")
+    assert not [r for r in plan["buys"] if r["strategy"] == "dip" and r["buy_house"] == 117]
