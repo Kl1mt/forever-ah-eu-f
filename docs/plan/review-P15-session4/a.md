@@ -74,6 +74,15 @@ another file is named.
   the plan's limit as the price each, where the spec said the plan's cost (Q11).
 - `docs/spec/09-app.md` section 1, row of `POST /api/trades/craft`: new sentence on what
   "held" means for a back-dated craft.
+- `docs/spec/07-strategies.md` section 5, "As built": two sentences for the advisor
+  fixes. `peak`: a `p25` with a fraction of a copper is rounded half up, and under half
+  a copper there is no `peak` (l-0). `no_history`: the reason line names no duration and
+  no number of days (g1-15).
+- The three items of the G1 "Spec to correct" list: (1) spec 09, the row of `PUT
+  /api/trades/{id}` and `opp_id`: done, first entry above. (2) Spec 07 section 6b, the
+  cap per user and deal: already there, written by fixer c with g1-1 ("Per user and deal
+  at most the deal's stored quantity counts"). (3) The `csvio.py` docstring: done, see
+  above.
 
 ## To check: results
 
@@ -184,6 +193,9 @@ The five items of the G1 section, in its order.
   the lead or the user prefers the plan's average price each (`buy_cost / qty`, rounded
   half up), it is one line in `boughtInit` (`components/TradeForm.tsx`) and one expected
   value in `inventory.test.tsx`.
+- **A spec file outside my list.** `docs/spec/07-strategies.md` section 5 (the sell
+  advisor, "As built"): two sentences added for l-0 and g1-15, at lines 200 to 206.
+  Fixer c edited section 6b of the same file (line 328); the two edits do not touch.
 - My worktree started at `d6977f3` (the merge of pull request 50), without fixer b's
   commit. I fast-forwarded my branch to `claude/epic-ride-sk7zbv` (`ea1bb68`) before the
   first change, so my commits sit on top of the lead's branch.

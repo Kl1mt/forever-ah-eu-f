@@ -197,9 +197,12 @@ As built (P10, `fah.strategy.advisor`, pure; `GET /api/positions` and the plan's
   at or after the next sell window opens, waiting until the window; none when the window
   is more than 168 h away. Without one, every horizon whose tier has forecast skill
   (`sku_stats.flags.forecast_skill`) is tried, waiting the horizon, and the best value
-  is the `peak` option. `ahead` is the current book below the price.
+  is the `peak` option. `ahead` is the current book below the price. A `p25` with a
+  fraction of a copper is rounded half up; under half a copper there is no `peak`.
 - `no_history` (no statistics, no `fv` or no sales rate): `now` is valued at
-  `proceeds(n * price)`, no sale plan; the vendor option is still offered.
+  `proceeds(n * price)`, no sale plan; the vendor option is still offered. The reason
+  line then names no duration and no number of days ("List 10 at 0.09 g: not enough
+  sales history, net 0.85 g if it sells"; "no price history" without `fv`).
 - The `falling` flag is set whenever the rule applies, also when `now` wins anyway.
 - `deposit_unknown` (spec 05 section 3) is set when the item has no vendor price and the
   listings are valued by a sale plan, which then counts the deposit as 0; not with
