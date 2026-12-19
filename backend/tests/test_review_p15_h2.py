@@ -16,7 +16,7 @@ from fah.api import opportunities
 from fah.api.opportunities import taken_by_others
 from fah.strategy import generate
 from fah.strategy import strategies as st
-from tests.test_api_market import _get, mapi  # noqa: F401  (the fixture)
+from tests.test_api_market import T, _get, mapi  # noqa: F401  (the fixture)
 from tests.test_generate import BOOK, GOOD, NOW, SNAP
 from tests.test_users import two  # noqa: F401  (the fixture: admin and bob)
 
@@ -319,3 +319,52 @@ def test_a_cycle_row_ends_for_every_user_when_its_buy_window_ends(
         assert cycle_rows(b) == ([True] if shown else []), hours  # sized to bob's cap
         counts = _get(a, "/api/opportunities?strategy=dip")["counts"]
         assert ("cycle" in counts) is shown, (hours, counts)
+
+
+# ---------------------------------------------------------------- X-4: a time without a zone
+
+
+@pytest.mark.parametrize("res", ["auto", "hour", "day"])
+def test_history_reads_a_time_without_a_zone_as_utc(mapi: TestClient, res: str) -> None:  # noqa: F811
+    """`from=2026-12-20T07:03:00` and the date-only `from=2026-12-19` were an HTTP 500: the
+    value was compared with the times of the database, which carry a zone. T is
+    2026-12-20T12:03Z and sku 1 has a row every hour."""
+    aware = _get(mapi, f"/api/sku/1/history?from=2026-12-20T07:03:00Z&res={res}")
+    naive = _get(mapi, f"/api/sku/1/history?from=2026-12-20T07:03:00&res={res}")
+    assert naive == aware and naive["from"] == "2026-12-20T07:03:00Z"
+    day = _get(mapi, f"/api/sku/1/history?from=2026-12-19&to=2026-12-20&res={res}")
+    assert (day["from"], day["to"]) == ("2026-12-19T00:00:00Z", "2026-12-20T00:00:00Z")
+    if res != "day":
+        assert len(naive["points"]) == 6
+        assert [p["ts"] for p in day["points"]] == [f"2026-12-19T{h:02d}:03:00Z" for h in range(24)]
+    until = _get(mapi, f"/api/sku/1/history?to=2026-12-18T02:03:00&res={res}")
+    assert until["to"] == "2026-12-18T02:03:00Z"
+    if res != "day":
+        assert [p["ts"] for p in until["points"]][-1] == "2026-12-18T02:03:00Z"
+    _get(mapi, f"/api/sku/1/history?from=2026-12-20&to=2026-12-19T23:00:00Z&res={res}", 400)
+
+
+def test_history_answers_every_time_in_utc(mapi: TestClient) -> None:  # noqa: F811
+    """A `from` with another offset was echoed as given, the one time that left the API
+    without a `Z`."""
+    body = _get(mapi, "/api/sku/1/history?from=2026-12-20T09:03:00%2B02:00")
+    assert body["from"] == "2026-12-20T07:03:00Z" and len(body["points"]) == 6
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "from=0001-01-01T00:00:00Z&to=9999-12-31T23:59:59Z",
+        "from=0001-01-01T00:00:00",
+        "to=9999-12-31T23:59:59",
+        "from=0001-01-01T00:00:00%2B14:00",  # before year 1 in UTC
+        "to=9999-12-31T23:59:59-14:00",  # after year 9999 in UTC
+        "from=2026-12-16T00:00:00&to=2026-12-15",  # from after to
+        "from=2026-12-15&to=2026-12-15T00:00:00Z",  # an empty range
+        "from=1766000000",  # Unix seconds
+    ],
+)
+def test_history_extreme_times_are_no_server_error(mapi: TestClient, query: str) -> None:  # noqa: F811
+    for res in ("auto", "hour", "day"):
+        r = mapi.get(f"/api/sku/1/history?{query}&res={res}")
+        assert r.status_code in (200, 400), (query, res, r.status_code, r.text)

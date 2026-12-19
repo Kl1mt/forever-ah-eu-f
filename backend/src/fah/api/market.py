@@ -7,7 +7,7 @@ for history and `book_level` for the order book. Money is integer copper.
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 import psycopg
@@ -476,6 +476,21 @@ _HOUR_FIELDS = (
 )
 
 
+def _utc(name: str, t: datetime | None) -> datetime | None:
+    """A time of the query, in UTC. A value without a zone (`2026-12-15T10:00:00`, or the
+    date `2026-12-15`, which the parser reads as its midnight) is read as UTC: it was
+    compared with the database's times as it came, an HTTP 500 (P15, X-4). A value with
+    another offset becomes UTC too, so every time in the answer ends in `Z`."""
+    if t is None:
+        return None
+    if t.tzinfo is None:
+        return t.replace(tzinfo=UTC)
+    try:
+        return t.astimezone(UTC)
+    except OverflowError:  # year 1 or 9999 with an offset that leaves the calendar
+        raise ApiError(400, f"{name} is out of range") from None
+
+
 @private.get("/sku/{sku_id}/history")
 def sku_history(
     request: Request,
@@ -492,6 +507,7 @@ def sku_history(
     unless the range spans more than 2,000 hours or starts before the hourly data."""
     h = _house(request, conn, house)
     _sku_meta(conn, sku_id)
+    from_, to = _utc("from", from_), _utc("to", to)
     if from_ and to and from_ >= to:
         raise ApiError(400, "from must be before to")
     first = conn.execute(

@@ -92,6 +92,11 @@ As built in P06 (`fah.api.market`):
   `day`, `low_mkt`, `high_mkt`; market = close). `auto` (default) is `hour` unless the
   range is over 2,000 hours or starts more than a day before the hourly rows and
   `sku_day` has days there. No `from`/`to`: the sku's whole hourly range.
+  `from` and `to` are ISO 8601 times or Unix seconds. A value without a zone
+  (`2026-12-15T10:00:00`, or the date `2026-12-15`, read as its midnight) is UTC, and
+  a value with another offset is turned into UTC, so `from` and `to` of the answer end
+  in `Z` like every other time (P15, X-4: a value without a zone was an HTTP 500). A
+  value whose offset takes it out of the years 1 to 9999 is a 400.
 - `book`: `limit` max 200, `order` defaults to `asc`, the only sort is `price`;
   cumulative figures always count from the cheapest level. Also `total_qty`, `min_price`.
 - `houses`: `net_*` = `proceeds(price, cut_bps)` of spec 05 section 1 for one unit.
