@@ -1,10 +1,18 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChangePct } from '@/components/Change'
 import { iconUrl, PLACEHOLDER_ICON } from '@/components/ItemLink'
 import { formatDays, formatRate } from '@/lib/format'
+import { mockApi, SETTINGS, show } from '@/lib/testing'
 import { depthOption } from '@/pages/Item'
 import { historyOption, realmDay, soldPerHour } from '@/pages/ItemChart'
+import { MarketPage } from '@/pages/Market'
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 describe('market formatting', () => {
   it('formats rates and days of supply', () => {
@@ -136,5 +144,70 @@ describe('item charts', () => {
     ])
     const ml = (opt.series as { markLine?: { data: { xAxis: number }[] } }[])[0].markLine
     expect(ml?.data.map((m) => m.xAxis)).toEqual([106])
+  })
+})
+
+// The Market page, rendered (code review: a page the review of area i had not read).
+describe('the Market page', () => {
+  const ROW = {
+    sku_id: 7, item_id: 14047, name: 'Runecloth', suffix_name: null, bonus_key: '', quality: 1, icon: null, icon_status: null, item_level: 50,
+    class_name: 'Trade Goods', subclass_name: 'Cloth', min_price: 900, mkt_price: 1000, median_price: 1000, qty: 500, n_auctions: 40,
+    chg_24h: 0.01, chg_7d: -0.02, sold_per_day: 120, days_supply: 4.2, fv: 1050, fv_cons: 1000, z: -0.4, tier: 'A', regime: 'flat',
+    tradable: true, seas_kind: 'weekly', seas_amp: 0.2, seas_consistency: 0.8, watched: false,
+  }
+  function market() {
+    const calls = mockApi((url) => {
+      if (url === '/api/settings') return SETTINGS
+      if (url.startsWith('/api/market/classes')) return { items: [] }
+      if (url.startsWith('/api/market')) return { items: [ROW], total: 1, limit: 50, offset: 0, house_id: 111, snapshot_ts: '2026-12-19T10:02:00Z' }
+      if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
+      return {}
+    })
+    const asked = () =>
+      calls.filter((c) => c.url.startsWith('/api/market?')).map((c) => new URLSearchParams(c.url.split('?')[1]).get('q'))
+    show(<MarketPage />, { path: '/market' })
+    return { calls, asked }
+  }
+
+  it('gives the swing of a tradable cycle as the same figure as the Cycle column and the Item page', async () => {
+    market()
+    // exp(0.2) - 1 = 22.1%: the share the price swings by, not the logarithm behind it
+    const mark = await screen.findByText('∿')
+    expect(mark.title).toContain('swing 22.1%')
+    expect(mark.title).not.toContain('log')
+  })
+
+  it('keeps a key typed while the name filter is being written to the address', async () => {
+    const { asked } = market()
+    const box = (await screen.findByLabelText('Name')) as HTMLInputElement
+    await waitFor(() => expect(asked()).toEqual([null]))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fireEvent.change(box, { target: { value: 'rune' } })
+    // the pause is over and "rune" goes to the address; the next key arrives before the page has drawn that
+    act(() => {
+      vi.advanceTimersByTime(300)
+      fireEvent.change(box, { target: { value: 'runec' } })
+    })
+    expect(box.value).toBe('runec')
+    act(() => {
+      vi.advanceTimersByTime(300)
+    })
+    vi.useRealTimers()
+    await waitFor(() => expect(asked()).toContain('runec'))
+    expect(box.value).toBe('runec')
+  })
+
+  it('takes the name from the address when a preset or Reset changes it', async () => {
+    const { asked } = market()
+    const box = (await screen.findByLabelText('Name')) as HTMLInputElement
+    fireEvent.change(box, { target: { value: 'rune' } })
+    await waitFor(() => expect(asked()).toContain('rune'))
+    fireEvent.click(screen.getByRole('button', { name: /Reset/ }))
+    await waitFor(() => expect(box.value).toBe(''))
+    // typing the same word again after Reset is written again
+    fireEvent.change(box, { target: { value: 'rune' } })
+    await waitFor(() => expect(asked().filter((q) => q === 'rune').length).toBe(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: /Reset/ })).toBeTruthy())
+    expect(box.value).toBe('rune')
   })
 })

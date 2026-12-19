@@ -516,7 +516,12 @@ Help: opening "What's new" writes `seen_news` once per visit; a write the server
 is not repeated until the page is opened again (before, each refused write was followed
 by a read of the old state and the next write, without end). "Back to the page" on the
 report page follows `from` only when it is a path of the app (`/market`; not `//host`,
-`/\host` or a full address, which lead to the Dashboard).
+`/\host` or a full address, which lead to the Dashboard). Market: the Name filter
+keeps a key that is typed while the value before it is on its way into the URL (the page
+took the URL's value back into the field, and the key was gone); a preset, Reset or a
+saved view still sets the field. The hover of the ∿ mark gives the swing as
+`exp(seas_amp) - 1`, the figure of the Cycle column and of the Item page ("22.1%"; it
+read "20.0% (log)").
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

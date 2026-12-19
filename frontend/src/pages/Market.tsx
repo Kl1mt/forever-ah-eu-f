@@ -44,6 +44,12 @@ function StatCell({ row, value }: { row: MarketRow; value: React.ReactNode | nul
   return <NotEnoughHistory className="px-1.5 whitespace-normal leading-tight" />
 }
 
+/** The swing of a price cycle as a share of the price: exp(amplitude) - 1, the figure
+ * the Item page shows. The amplitude itself is in log units and is not shown. */
+function swing(amp: number | null): string {
+  return amp == null ? '–' : `${((Math.exp(amp) - 1) * 100).toFixed(1)}%`
+}
+
 function SoldPerDay({ row }: { row: MarketRow }) {
   if (row.sold_per_day == null) return <NotEnoughHistory className="px-1.5 whitespace-normal leading-tight" />
   return (
@@ -155,7 +161,7 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
             <Chip variant={r.tier === 'A' || r.tier === 'B' ? 'ok' : 'outline'}>{r.tier}</Chip>
           </GlossaryLink>
           {r.tradable && (
-            <span className="text-xs text-muted" title={`tradable ${r.seas_kind} cycle, swing ${formatPct(r.seas_amp)} (log), consistency ${formatPct(r.seas_consistency, 0)}`}>
+            <span className="text-xs text-muted" title={`tradable ${r.seas_kind} cycle, swing ${swing(r.seas_amp)}, consistency ${formatPct(r.seas_consistency, 0)}`}>
               ∿
             </span>
           )}
@@ -172,7 +178,7 @@ const columns: ColumnDef<MarketRow, unknown>[] = [
         <span className="text-muted">–</span>
       ) : (
         <span className={cn('tabular', r.tradable ? 'text-pos' : undefined)} title={`${r.seas_kind} pattern, consistency ${formatPct(r.seas_consistency, 0)}`}>
-          {((Math.exp(r.seas_amp) - 1) * 100).toFixed(1)}%
+          {swing(r.seas_amp)}
         </span>
       ),
   },
@@ -199,17 +205,24 @@ export function MarketPage() {
   // The name filter is typed into local state and written to the URL after a pause.
   const [qText, setQText] = useState(params.get('q') ?? '')
   const urlQ = params.get('q') ?? ''
+  /** What the pause wrote to the URL and the page has not drawn yet. */
+  const [written, setWritten] = useState<string | null>(null)
   useEffect(() => {
     if (qText.trim() === urlQ) return
-    const id = window.setTimeout(() => update({ q: qText.trim() || null }), 300)
+    const id = window.setTimeout(() => {
+      setWritten(qText.trim())
+      update({ q: qText.trim() || null })
+    }, 300)
     return () => window.clearTimeout(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- update is stable enough; urlQ re-syncs below
   }, [qText])
-  // Presets and Reset change the URL: take its value (state adjusted during render).
+  // Presets and Reset change the URL: take its value (state adjusted during render). Not
+  // the value the pause wrote itself: a key typed since then would be taken back.
   const [seenUrlQ, setSeenUrlQ] = useState(urlQ)
   if (urlQ !== seenUrlQ) {
     setSeenUrlQ(urlQ)
-    if (urlQ !== qText.trim()) setQText(urlQ)
+    setWritten(null)
+    if (urlQ !== written && urlQ !== qText.trim()) setQText(urlQ)
   }
 
   const sort = params.get('sort') ?? DEFAULT_SORT
