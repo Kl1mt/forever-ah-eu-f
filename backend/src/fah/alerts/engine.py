@@ -651,7 +651,7 @@ def after_snapshot(
                 out = run_user_rules(conn, settings.houses, now, channels=channels)
                 out["digests"] = run_digests(conn, settings.houses, now, channels=channels)
                 jr.detail = out
-                if n := out["failed"]:
+                if n := out.get("failed"):
                     # Everything else of the run is done and kept. The job is logged as
                     # failed, so a failure that repeats reaches `job_failed` (P15).
                     users = "1 user" if n == 1 else f"{n} users"
