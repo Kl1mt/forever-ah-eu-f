@@ -1,7 +1,7 @@
 # P15 session 4, fixer e: the logic of the pages
 
 Written as the work goes; every fix is committed with this file. Tests are in
-`frontend/src/lib/` (`format.test.ts`, `ledger.test.ts`, `pages.test.tsx`, `app.test.tsx`); the page tests
+`frontend/src/lib/` (`format.test.ts`, `ledger.test.ts`, `done.test.ts`, `pages.test.tsx`, `app.test.tsx`); the page tests
 use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 ## Fixed
@@ -15,7 +15,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 | i-6 | The Settings form holds only the user's unsaved changes. Save sends the changed keys only, and never the keys of other pages (`views`, `onboarding`, the Crafting switches). A field the user did not touch follows a change made in another tab and does not make the form "changed". A save that does not touch the characters no longer recalculates all recipes. | `pages.test.tsx` "saving Settings: sends only what the user changed, not the keys of other pages", "keeps a field the user edited when the settings are read again, and Reset drops it" | 81af4ae |
 | i-9 | A signed-in user stays on the page, with the cache, when a later check of the session fails (502 during a deploy, no network). Only a 401 leads to the login page. When the very first check gets no answer the page says "The server does not answer" with "Try again", not a login form. The login page clears the whole cache on success, so the next user never sees answers of the previous one. It says "Wrong username or password" only when the API said so; on a 502 or without network it says "The server does not answer. Try again in a minute." (before: "Wrong username or password" on a 502). | `app.test.tsx` "the session check fails for a moment" (3 tests), "the login page" (4 tests), "the gates" (4 tests, the review's checks that were right) | 2f1db66 |
 | i-10 | Logging out clears the cache and shows the login page only after the server answered that it did it. When the request fails (no network, 502) the page stays and says "Could not sign out. You are still signed in. Try again." A 401 from the logout (the session had ended already) leads to the login page as every 401 does, without a complaint. The same on the password page of a new account. The raw error toast ("Failed to fetch") no longer shows for login and logout. | `app.test.tsx` "logging out" (5 tests) | 2f1db66 |
-| i-11 | A logged trade, a craft, a wallet entry, a deleted trade and a written alert rule mark the answer of the "getting started" card as out of date, so the card on the same page ticks its step at once. | `pages.test.tsx` "after a write" | this commit |
+| i-11 | A logged trade, a craft, a wallet entry, a deleted trade and a written alert rule mark the answer of the "getting started" card as out of date, so the card on the same page ticks its step at once. | `pages.test.tsx` "after a write" | 2c66969 |
+| Answer Q12 | A tick on a buy row of the Dashboard is for that one offer of the plan. It is stored with the snapshot the row was planned from (house, item, snapshot: what the API matches a logged purchase to its row by). When a later snapshot makes the plan offer the same item again, the new row is open; the buy that was ticked still counts in "N of M done". | `done.test.ts` "buyKey" (3 tests); `pages.test.tsx` "the ticks of the daily plan" | this commit |
 
 ## Recorded, not fixed
 
@@ -34,7 +35,12 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 - Same paragraph: ledger and alert writes refresh the "getting started" card (i-11).
 
+- Same paragraph, and a pointer in the Dashboard row of the page table ("ticks last the realm day"): the tick of a buy is for one offer (Q12), with an example.
+
 ## To check: results
+
+- `components/DailyPlan.tsx:34-38` (a tick is kept per house and item for the realm day): it was as the review read it; it is the user's question Q12 and is fixed above for buys. Craft and sell rows are unchanged, see "For the lead".
+
 
 ## For what's new
 
@@ -51,6 +57,10 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 - The "getting started" card ticks "Log your first trade", "Enter the gold you have" and "Set your first alert" as soon as you have done it. Before, the tick came only after you left the page and came back.
 
+- On the Dashboard, a tick on a buy is for that one offer. If the plan offers the same item again after a later snapshot, the new row is open and can be ticked again; what you ticked before still counts as done. (Help article "Dashboard and the daily plan" updated.)
+
 ## For the lead
 
 - **Edit in fixer d's file (i-1):** `frontend/src/lib/alerts.ts`, three lines: the import of line 3 (`goldError` added to the import from `@/lib/format`), and the two error lines of `ruleParams` where the dialog reads an amount: `return { error: goldError(f.price, 'Enter a price, e.g. 12.5 or 12g 50s.') }` (price rules) and `return { error: goldError(f.min_profit, 'Enter the minimum conservative profit in gold.') }` (opportunity rules). The texts in quotes are unchanged; `goldError` gives the "use a point" message when the text has a decimal comma. If the merge loses these lines, `pages.test.tsx` "the alert rule dialog: ..." fails.
+- **Q12, what I did not decide:** the answer names buys. A craft row and a sell row still keep their tick for the whole realm day (per house and recipe, per house and item). A craft row comes back every hour while the craft stays profitable, because the plan does not know how many the user already crafted; clearing its tick at every snapshot would make "N of M done" never finish. A sell row of a position that was sold in part stays ticked although units are left. If the user wants the same rule there, it is one line each in `frontend/src/lib/done.ts`; I propose to ask in P16.
+- **Q12, on the day of the deploy:** a buy tick stored before this change has no snapshot in its key. It counts as done but is on no row, so a buy ticked earlier that day shows as open again once. It is gone the next day.

@@ -235,7 +235,7 @@ sales-derived number, "not enough history" placeholder.
 | Page | Phase | Content |
 |---|---|---|
 | Login | P05 | password form; from P09B username and password |
-| Dashboard | P05, grows | from P14 "Today's plan": the hero (date, home house, snapshot ages; expected profit, capital used against the budget, conservative profit, actions still to do), then the buy, craft and sell lists as action rows (tick box, icon, name and the limit-order sentence, 7-day line, cost or held, profit, confidence; a click opens the full plan; ticking opens the prefilled trade form and the tick is set when it is saved; ticks last the realm day and live in the browser), one "Copy shopping list" for buys and crafts; then profit (today, 7 and 30 days, net worth with its line) and recent alerts; a system strip (collector, streams fresh, and for admins disk, failed jobs and item coverage) that opens to the per-stream list. The "getting started" card shows until it is dismissed, the data-readiness card while a milestone is still ahead |
+| Dashboard | P05, grows | from P14 "Today's plan": the hero (date, home house, snapshot ages; expected profit, capital used against the budget, conservative profit, actions still to do), then the buy, craft and sell lists as action rows (tick box, icon, name and the limit-order sentence, 7-day line, cost or held, profit, confidence; a click opens the full plan; ticking opens the prefilled trade form and the tick is set when it is saved; ticks last the realm day and live in the browser; P15: the tick of a buy is for one offer, see "As built in P15" below), one "Copy shopping list" for buys and crafts; then profit (today, 7 and 30 days, net worth with its line) and recent alerts; a system strip (collector, streams fresh, and for admins disk, failed jobs and item coverage) that opens to the per-stream list. The "getting started" card shows until it is dismissed, the data-readiness card while a milestone is still ahead |
 | Market | P06 | filterable, sortable table of all skus on the chosen house; from P14 a 7-day price line per row (`/api/sparks`, one request for the page) and saved views (the views menu saves, applies and deletes named sets of filters, sort and hidden columns). The page has no search box of its own: the top bar's search finds items |
 | Item | P06, grows | header (prices, fair value, z, tier, regime); price chart (market price, lowest price, fair value band; sold and listed quantity as bars; range 24 h, 7 d, 30 d, all); order book depth chart and table; the three houses side by side; from P07 the hour-by-weekday heat map with best buy and sell windows and the forecast fan; from P08 current opportunities for the item; from P09 "used in" and "made by"; from P10 my position and trades. P14 order: header (icon, name, house, Watch, Alert me, the market price as the display number, chips for the 24 h and 7 d change, tier, z and regime, the facts lowest, fair value, conservative, sold per day, listed, supply, vendor price); the price chart (section 2a); a section bar; the plan cards; weekly pattern and forecast; order book and the three houses; statistics (with median price, hourly volatility and covered days); my position with the trades in the item; crafting |
 | Flips | P08 | opportunities table by strategy with filters; a row expands to the plan: buy up to N at or below X, list at Y for duration D, expected and conservative profit, reasons, flags; button "I bought this" opens the trade form prefilled; from P14 the best-scored plan under the filters said in full above the table, a 7-day line per row (the price where the plan sells) and saved views as on Market; Return and Score start hidden (both are in the row's plan) |
@@ -485,7 +485,15 @@ takes the 401 path. A mutation whose page words its own error carries `meta: OWN
 and gets no global error toast (login, logout). A ledger write (trade, craft, wallet,
 delete) and an alert rule write also mark `GET /api/onboarding` as out of date, so the
 "getting started" card ticks "Log your first trade", "Enter the gold you have" and "Set
-your first alert" at once.
+your first alert" at once. The Dashboard's ticks (the user's answer Q12): the tick of a
+buy row is stored under house, sku and the row's `snapshot_ts`, the three the API matches
+a logged purchase to its row by (spec 07 section 6), so it stays on the row the user
+bought from until the next snapshot, and a row the plan offers for the same item from a
+later snapshot is open. The old tick still counts in "N of M done" (a ticked row that left
+the plan always did). Example: a buy ticked on the row of 05:02; the plan of 06:02 offers
+the item again: that row is open and "1 of 1 done" becomes "1 of 2 done". Craft and sell
+rows keep one tick per house and recipe or item for the realm day, as before (a tick
+stored before this change, without a snapshot, counts as done and is on no row).
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

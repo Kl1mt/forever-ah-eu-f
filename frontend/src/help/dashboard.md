@@ -49,7 +49,9 @@ than it began), the cost, the expected and the conservative profit, and the
 Click a row for the whole plan and the reasons behind it. Tick a row when you have done
 it: the trade form opens, filled with the plan's quantity, price and house, and the row is
 ticked once you save it, so your inventory follows. "To do" counts the rows not ticked yet.
-Ticks are kept in this browser and start again each day. "Copy shopping list" copies
+Ticks are kept in this browser and start again each day. A tick on a buy is for that
+one offer: when a later snapshot makes the plan offer the same item again, the new row
+is open, and the buy you ticked still counts as done. "Copy shopping list" copies
 `item; quantity; max price` lines for everything to buy. Plans are refreshed after every
 hourly snapshot.
 

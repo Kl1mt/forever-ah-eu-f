@@ -5,12 +5,14 @@ import { cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-librar
 import { type ReactNode, useState } from 'react'
 import { Link, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DailyPlan } from '@/components/DailyPlan'
 import { PageBoundary } from '@/components/ErrorBoundary'
 import { WizardPage } from '@/components/onboarding/Wizard'
 import { ruleParams, type RuleForm } from '@/lib/alerts'
 import { USE_A_POINT } from '@/lib/format'
 import { useAlertWrite, useLedgerWrite } from '@/lib/queries'
 import { client, mockApi, SETTINGS, show } from '@/lib/testing'
+import { realmDay } from '@/lib/done'
 import { WalletForm } from '@/pages/Inventory'
 import { SettingsPage } from '@/pages/Settings'
 
@@ -299,5 +301,73 @@ describe('after a write', () => {
     alert.result.current.mutate(undefined)
     await waitFor(() => expect(qc.getQueryState(['alerts', 'rules'])?.isInvalidated).toBe(true)) // as before
     expect(qc.getQueryState(['onboarding'])?.isInvalidated).toBe(true)
+  })
+})
+
+// The user's answer Q12: a tick on the Dashboard clears when the plan later offers a new
+// buy of the same item on the same day. Before, the tick was kept per house and item for
+// the realm day, so the new offer was shown as done.
+describe('the ticks of the daily plan', () => {
+  const buy = (snapshot_ts: string, qty: number) => ({
+    opp_id: qty,
+    generated_at: snapshot_ts,
+    snapshot_ts,
+    strategy: 'dip',
+    buy_house: 111,
+    sell_house: 111,
+    sku_id: 6,
+    item_id: 2589,
+    name: 'Linen Cloth',
+    quality: 1,
+    icon: null,
+    suffix_name: null,
+    qty,
+    max_buy_price: 120,
+    buy_cost: 120 * qty,
+    sell_price: 200,
+    exp_profit: 60 * qty,
+    cons_profit: 30 * qty,
+    roi: 0.5,
+    days_to_sell: 1,
+    confidence: 0.8,
+    score: 1,
+    details: {},
+  })
+  const plan = (rows: unknown[]) => ({
+    settings: { profile: 'balanced', budget: 1_000_000, home_house: 111 },
+    snapshots: [],
+    needs_budget: false,
+    buys: rows,
+    crafts: [],
+    sells: [],
+    totals: { budget: 1_000_000, held: 0, used: 2_400, capital: 2_400, exp_profit: 1_200, cons_profit: 600 },
+    skipped: {},
+  })
+
+  it('a tick stays on the row it was set on and is not shown on a new offer of the same item', async () => {
+    const FIVE = '2026-12-16T05:02:32Z'
+    const SIX = '2026-12-16T06:02:31Z'
+    const state = { plan: plan([buy(FIVE, 20)]) }
+    mockApi((url) => {
+      if (url === '/api/plan') return state.plan
+      if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
+      if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
+      return {}
+    })
+    // The buy of the 05:02 plan was logged with "I bought this": its tick is stored.
+    localStorage.setItem('fah.done.v1', JSON.stringify({ user: 1, day: realmDay(), keys: [`buy:111:6@${FIVE}`] }))
+    const { qc } = show(<DailyPlan />)
+    const row = () => screen.getByTestId('action-row')
+    await waitFor(() => expect(row().getAttribute('data-done')).toBe('true'))
+    expect(screen.getByTestId('plan-todo').textContent).toBe('1 of 1 done')
+
+    // The next snapshot: the plan offers the item again (new cheap units were listed).
+    state.plan = plan([buy(SIX, 12)])
+    await qc.invalidateQueries({ queryKey: ['plan'] })
+    await waitFor(() => expect(row().getAttribute('data-done')).toBe('false'))
+    expect((screen.getByRole('checkbox', { name: 'I bought Linen Cloth' }) as HTMLInputElement).checked).toBe(false)
+    // What was done stays counted; the new offer is one more thing to do.
+    expect(screen.getByTestId('plan-todo').textContent).toBe('1 of 2 done')
+    localStorage.clear()
   })
 })
