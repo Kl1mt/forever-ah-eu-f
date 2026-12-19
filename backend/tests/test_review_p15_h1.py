@@ -443,3 +443,44 @@ def test_a_password_change_still_ends_the_other_sessions(app_db: Any) -> None:
         assert r.status_code == 200 and c.cookies.get(auth.COOKIE_NAME) != old
         assert c.get("/api/session").status_code == 200  # this one goes on with a new cookie
         assert other.get("/api/session").status_code == 401
+
+
+# ---------------------------------------------------------------- h1-3: the current password
+
+
+@pytest.mark.db
+def test_the_current_password_cannot_be_guessed_without_limit(
+    app_db: Any, db: psycopg.Connection
+) -> None:
+    """h1-3 (`test_inputs.py::test_current_password_can_be_guessed_without_limit`): with a
+    session (a stolen cookie, an unlocked browser) `POST /api/password` took any number
+    of wrong values of `current`: 403 each time, nothing counted, nobody told. A wrong
+    `current` now counts on the username's lock like a wrong login."""
+    clock = [1_000_000.0]
+    app_db.state.lockout = auth.Lockout(now=lambda: clock[0])
+
+    def change(c: TestClient, current: Any, new: str = "another long password") -> Any:
+        return c.post("/api/password", json={"current": current, "new": new})
+
+    with _client(app_db) as c, _client(app_db) as fresh:
+        assert _login(c, "bob", BOB_PW).status_code == 200
+        rs = [change(c, f"guess number {i:04d}") for i in range(12)]
+        assert [r.status_code for r in rs] == [403] * 4 + [429] * 8
+        assert rs[4].headers["retry-after"] == "900"
+        assert rs[4].json() == {"error": "too many wrong passwords; try again later"}
+        ev = db.execute("SELECT subject, payload->>'text' FROM alert_event").fetchall()
+        assert len(ev) == 1 and ev[0][0] == "bob" and "locked for 15 min" in ev[0][1]
+        # locked: the right current password is refused too, and so is a login by name;
+        # the open session goes on
+        assert change(c, BOB_PW).status_code == 429
+        assert _login(fresh, "bob", BOB_PW).status_code == 429
+        assert c.get("/api/session").status_code == 200
+        hashed = db.execute("SELECT password_hash FROM app_user WHERE username = 'bob'").fetchone()
+        assert hashed is not None and auth.verify_password(hashed[0], BOB_PW)  # unchanged
+        clock[0] += 901
+        # a right password clears the count: four wrong, one right, four wrong again
+        assert [change(c, "wrong " * 3).status_code for _ in range(4)] == [403] * 4
+        assert change(c, BOB_PW, "short").status_code == 422
+        assert [change(c, "wrong " * 3).status_code for _ in range(4)] == [403] * 4
+        assert change(c, BOB_PW).status_code == 200
+        assert _login(fresh, "bob", "another long password").status_code == 200

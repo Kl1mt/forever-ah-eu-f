@@ -190,8 +190,8 @@ def _json_body(raw: bytes, hint: str) -> Any:
         raise ApiError(400, f"body must be JSON: {hint}") from exc
 
 
-def _locked(wait: int) -> ApiError:
-    return ApiError(429, "too many failed logins; try again later", {"Retry-After": str(wait)})
+def _locked(wait: int, what: str = "failed logins") -> ApiError:
+    return ApiError(429, f"too many {what}; try again later", {"Retry-After": str(wait)})
 
 
 @public.post("/login")
@@ -305,13 +305,26 @@ def _session_user(user: users.User) -> dict[str, Any]:
 @private.post("/password")
 def change_password(request: Request, user: UserDep, raw: RawBody) -> Response:
     """Body `{"current", "new"}`. Ends every other session of the user; this one gets a
-    new cookie."""
+    new cookie. A wrong `current` counts on the username's lock like a wrong login
+    (P15 h1-3): whoever holds a session cannot guess the password without limit."""
     st = _state(request)
     body = _json_body(raw, '{"current": "...", "new": "..."}')
     body = body if isinstance(body, dict) else {}
     current, new = body.get("current"), body.get("new")
+    name_key = _name_key(user.username)
+    if user.unlock_requested:
+        with st.pool.connection() as conn:
+            _lift_on_request(st, conn, user)
+    wait, (locked,) = st.lockout.attempt(name_key)
+    if wait:
+        raise _locked(wait, "wrong passwords")
     if not isinstance(current, str) or not auth.verify_password(user.password_hash, current):
+        if locked:
+            with st.pool.connection() as conn:
+                _lockout_alert(request, conn, user.username, locked, name_key)
+            raise _locked(locked, "wrong passwords")
         raise ApiError(403, "the current password is wrong")
+    st.lockout.succeed(name_key)
     try:
         new = users.check_password(new)
     except users.UserError as exc:
