@@ -146,3 +146,15 @@ def test_maintenance_and_status(mdb: psycopg.Connection, tmp_path: Path) -> None
 
     text = render(gather(mdb, settings))
     assert "111/auctions" in text and "collector_stale:" in text
+
+
+def test_raw_bodies_are_kept_3_days(mdb: psycopg.Connection, tmp_path: Path) -> None:
+    """Spec 01 section 3: the untouched body is "Kept 3 days". (P15, area K: the suite
+    passed with 2.) The bodies of 2026-12-15 are still there on the 18th and go on the
+    19th."""
+    settings = replace(Settings(), data_dir=tmp_path)
+    _poll(mdb, FakeClient(TS), tmp_path / "raw")
+    day3 = datetime(2026, 12, 18, 4, 30, tzinfo=UTC)
+    assert maintenance.run_daily(mdb, settings, day3)["prune_json"] == {"files": 0, "dirs": 0}
+    day4 = maintenance.run_daily(mdb, settings, day3 + timedelta(days=1))
+    assert day4["prune_json"] == {"files": 2, "dirs": 2}

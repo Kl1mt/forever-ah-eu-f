@@ -177,3 +177,15 @@ def test_empty_list() -> None:
     assert frame.height == 0
     with pytest.raises(SchemaDriftError, match="empty"):
         normalize({"auctions": []}, "auctions", prev_n_rows=1200)
+
+
+def test_bonus_key_examples_of_the_spec() -> None:
+    """Spec 03 section 1: the `bonus_lists` integers "sorted ascending and joined with
+    `.` (for example `12722`, or `101.12722`); empty string when absent". (P15, area K:
+    the one-number example had no test.)"""
+    assert bonus_key([12722]) == "12722"
+    assert bonus_key([12722, 101]) == "101.12722"
+    frame, _ = normalize({"auctions": [_auc(item={"id": 5, "bonus_lists": [12722]})]}, "auctions")
+    assert frame["bonus_key"].to_list() == ["12722"]
+    frame, _ = normalize({"auctions": [_auc(item={"id": 5})]}, "auctions")
+    assert frame["bonus_key"].to_list() == [""]

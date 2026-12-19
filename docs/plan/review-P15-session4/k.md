@@ -119,9 +119,66 @@ passes the suite at 38 days. It is a load size, no spec value; a test needs a da
 series of 68 days through the whole job. The pure walk-forward is tested against the
 live forecast (`test_walk_forward_matches_live_forecast`).
 
+### Item 7: the worked examples of specs 01, 02, 03, 09 and 10
+
+For each example or concrete value: the test that holds the spec's value, or "none"
+before this session and the test written for it. "new" marks a test of this session.
+Where a test existed I also changed the value in the code by hand; a value the suite
+did not notice is listed with what it passed with.
+
+#### Spec 01 (data sources)
+
+| Section | Example or value | Test |
+|---|---|---|
+| 1 | token refreshed when under 10 minutes remain | `test_blizzard_client.py::test_token_refreshed_when_under_ten_minutes_left` (601 s kept, 599 s refreshed) |
+| 1 | up to 4 tries, waits of 2, 5 and 15 s | `test_blizzard_client.py::test_gives_up_after_four_tries` |
+| 1 | `Retry-After` replaces the wait, up to 300 s | none at the limit (passed with 3,000 s); new: `test_blizzard_client.py::test_retry_after_replaces_the_wait_up_to_300_s` |
+| 2 | at most 3 archived snapshots a poll | the session 3 test reads the constant (passed with 2 and 4); new: `test_review_p15_tests.py::test_poller_limits_have_the_values_of_spec_01` |
+| 2 | a `Last-Modified` more than 5 minutes ahead is refused | as above (passed with 1 and 50 minutes); same new test |
+| 2 | poll timing, the seven rows of the table | `test_poll_timing.py::test_next_poll_at` (all seven, and three more) |
+| 2 | `collector_stale` after 100 minutes | `test_collector.py::test_collector_stale` (99 and 101 minutes) |
+| 3 | the raw body is kept 3 days | one side only (passed with 2); new: `test_collector.py::test_raw_bodies_are_kept_3_days` |
+| 4 | under half the rows within 180 minutes is drift | `test_review_p15.py::test_a_snapshot_with_under_half_the_rows_is_drift` and `..._a_cut_off_snapshot_is_refused_and_a_lasting_low_count_is_accepted` |
+| 4 | required keys of each kind | `test_normalize.py::test_every_required_key_is_required` (item 5) |
+| 5 | an item is refreshed after 30 days | `test_review_p15_metadata.py::test_a_blizzard_404_at_the_refresh_keeps_the_blizzard_item` and the queue tests (fail with 60 days) |
+| 5 | 2,000 Blizzard and 600 Wowhead calls per clock hour | none (the caps test sets its own; passed with 3,000 and 900); new: `test_metadata_job.py::test_the_hourly_caps_are_2000_and_600` |
+| 5 | nothing new from 30 s before the poll | none (passed with 5 s); new: `test_review_p15_tests.py::test_metadata_takes_nothing_new_from_30_s_before_the_poll` |
+| 5 | Wowhead: one request a second, a failure tried twice more | `test_metadata_job.py::test_wowhead_client_paces_and_retries` |
+| 5 | Wowhead: a whole response within 20 s | `test_review_p15_deploy.py::test_a_trickling_tooltip_response_is_cut_off` |
+| 5 | Wowhead pause: 10 minutes when none is named, at most an hour | the session 3 test reads the constants (passed with 5 minutes and two hours); new: `test_review_p15_metadata.py::test_a_wowhead_pause_is_10_minutes_and_at_most_an_hour` |
+| 5 | quality 0 POOR to 5 LEGENDARY | 0, 1, 2 and 5 from recorded items; new: `test_metadata_parse.py::test_blizzard_quality_numbers` (all six) |
+| 5 | sell price = gold x 10000 + silver x 100 + copper | `test_metadata_parse.py::test_wowhead_gold_silver_copper` (25 g 53 s 55 c), `::test_sell_price_variants` |
+| 5 | item 3041 sells for 3769 | `test_metadata_parse.py::test_blizzard_3041_sell_price_is_3769`, `::test_wowhead_weapon_3041_is_3769` |
+| 5 | unknown at both sources: retry after 7 days | one side only (more than 6 days; passed with 14); new: `test_metadata_job.py::test_an_unknown_item_is_tried_again_after_7_days` |
+| 5 | after three failed icon downloads the step ends | the session 3 test reads the constant (passed with 4); new: `test_review_p15_metadata.py::test_the_icon_step_ends_after_three_failed_downloads` |
+| 5 | bonus 12742 gives "of Frost Protection" | `test_metadata_parse.py::test_suffix_from_bonus_tooltip` |
+| 5 | a failed tooltip is retried after a day, a suffix after 7 days | `test_tooltip.py::test_tooltip_failure_retries_and_budget`, `test_review_p15_metadata.py::test_a_failed_bonus_tooltip_refetch_is_tried_again_after_a_week` (fail with 2 and 14 days) |
+| 6 | Empty Vial: 20 for 5, so 4 each, rounded half up | `test_metadata_job.py::test_unit_price_rounds_half_up` |
+| 6 | more than 20 search pages is a load error | the session 3 test sets the limit to 1 (passed with 21); new: `test_review_p15_metadata.py::test_a_name_search_reads_up_to_20_pages` |
+
+#### Spec 03 (market metrics)
+
+| Section | Example or value | Test |
+|---|---|---|
+| 1 | `bonus_key` `12722`, `101.12722`, empty | `test_normalize.py::test_bonus_lists_sorted` had the second and third; new: `::test_bonus_key_examples_of_the_spec` |
+| 1 | `quantity > 1`: `buyout // quantity`, counted | `test_normalize.py::test_qty_gt1_auction` |
+| 1 | neither buyout nor bid: dropped and counted | `test_normalize.py::test_no_buyout_and_bid_only` |
+| 1 | a price of 0 is no price | `test_review_p15.py::test_a_price_of_zero_is_no_price` |
+| 1 | `time_left` 0 SHORT to 3 VERY_LONG | `test_normalize.py::test_time_left_codes` (item 5) |
+| 2 | levels; bid-only rows in `n_bid_only` only | `test_metrics.py::test_levels_and_bid_only` |
+| 3 | the seven books of the table (n15, n30, taken, m, s, mkt, median, qty_5/10/25) | `test_metrics.py::test_spec_examples` (ex1 to ex7, every column but "Dropped", which the market price follows from in six of seven; the seventh gives 98 either way) and `::test_outlier_boundary_is_exact` |
+| 4 | `buy_cost(4)` = 410 at 105; `buy_up_to(105)` = 5 units, 515; `buy_cost(11)` incomplete (10 units, 1,065) | `test_metrics.py::test_buy_cost_and_up_to` |
+| 6 | median of an even count rounded half up; `n_snapshots` counts priced rows | `test_rollup.py::test_rollup_day_in_realm_time` (103, 104 gives 104; 4 of 5) |
+| 6 | a day is a day in `Europe/Paris` | `test_rollup.py::test_rollup_day_in_realm_time`, `::test_rollup_on_a_clock_change_day` (item 3) |
+| 6 | covered when `n_snapshots >= 12` | `test_analytics_stats.py::test_fair_value_example` and `::test_fv_needs_three_covered_days` (fail with 11 and with 13) |
+| 6 | the drop waits at most 10 s for its lock | `test_review_p15_opsb.py` (the lock test reads the constant; the wait itself is tested with 300 ms). Left: the value 10 s is not pinned, see "Recorded, not fixed" |
+
 ## Recorded, not fixed
 
-Nothing so far.
+- Spec 03 section 6, "The drop waits at most 10 s for its lock": `rollup.DROP_LOCK_TIMEOUT`
+  is not pinned to 10 s by a test. Two tests use it (one sets it to 300 ms, one reads
+  it). A test at the real value would wait 10 s; I left it.
+- `stats_job.FULL_SLOTS` (item 6): a load size, no spec value.
 
 ## Tests that cannot fail
 

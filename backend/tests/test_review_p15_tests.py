@@ -16,7 +16,7 @@ from psycopg.types.json import Jsonb
 
 from fah import worker
 from fah.analytics import diagnostics
-from fah.collector import maintenance
+from fah.collector import maintenance, poller
 from fah.config import Secret, Settings
 from fah.db.migrate import migrate
 from tests.test_drills import Blizzard, url  # noqa: F401 - the fake API and a migrated database
@@ -152,3 +152,39 @@ def test_daily_slot_is_five_on_the_realm_clock(now: tuple[int, ...], slot: tuple
     got = maintenance.daily_slot(datetime(*now, tzinfo=UTC))  # type: ignore[misc]
     assert got == datetime(*slot, tzinfo=UTC)  # type: ignore[misc]
     assert got.astimezone(maintenance.REALM_TZ).hour == 5
+
+
+# -- spec 01: limits whose tests read the constant they test ------------------------------
+
+
+def test_metadata_takes_nothing_new_from_30_s_before_the_poll() -> None:
+    """Spec 01 section 5: the worker's metadata job "takes no new item, bonus key,
+    tooltip or icon from 30 s before the poll". (The suite passed with 5 s.) 25 s
+    before the poll nothing is asked, not even the budget; 35 s before it the job gets
+    the time up to 30 s before the poll."""
+    seen: list[datetime] = []
+
+    class Caps(worker.HourlyCaps):
+        def budget(self, now: datetime, deadline: datetime) -> worker.metadata.Budget:
+            seen.append(deadline)
+            return worker.metadata.Budget(blizzard=0, wowhead=0, deadline=deadline)  # spent
+
+    def go(seconds: int) -> datetime:
+        poll = datetime.now(UTC) + timedelta(seconds=seconds)
+        worker.run_metadata(None, None, None, None, Settings(), Caps(), poll, lambda: False)  # type: ignore[arg-type]
+        return poll
+
+    go(25)
+    assert seen == []
+    poll = go(35)
+    assert seen == [poll - timedelta(seconds=30)]
+
+
+def test_poller_limits_have_the_values_of_spec_01() -> None:
+    """Spec 01 section 2: "at most 3 snapshots a poll" (step 0) and "a `Last-Modified`
+    more than 5 minutes ahead of the worker's clock" (step 3). The tests of the two
+    rules (`test_review_p15_opsa.py`, the backlog and A-9) read these constants, so
+    they hold for any value; the suite passed with 2 and 4 snapshots and with 1 and 50
+    minutes. With this the rules are tested at the spec's values."""
+    assert poller.RECOVER_PER_POLL == 3
+    assert poller.CLOCK_TOLERANCE.total_seconds() == 5 * 60

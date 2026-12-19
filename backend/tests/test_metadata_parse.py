@@ -166,3 +166,16 @@ def test_blizzard_recipe_item_skill() -> None:
     assert (row["skill_profession_id"], row["skill_level"]) == (197, 230)
     plain = parse_blizzard_item(load("item_3041.json"))
     assert (plain["skill_profession_id"], plain["skill_level"]) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("name", "number"),
+    [("POOR", 0), ("COMMON", 1), ("UNCOMMON", 2), ("RARE", 3), ("EPIC", 4), ("LEGENDARY", 5)],
+)
+def test_blizzard_quality_numbers(name: str, number: int) -> None:
+    """Spec 01 section 5: "`quality` (0 POOR, 1 COMMON, 2 UNCOMMON, 3 RARE, 4 EPIC, 5
+    LEGENDARY)": Blizzard's type names stored as Wowhead's numbers. (P15, area K: the
+    recorded items give POOR and UNCOMMON only.)"""
+    doc = load("item_3041.json")
+    doc["quality"] = {**doc["quality"], "type": name}
+    assert parse_blizzard_item(doc)["quality"] == number

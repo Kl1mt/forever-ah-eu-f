@@ -629,3 +629,71 @@ def test_a_set_piece_keeps_its_own_sell_price() -> None:
     assert first_link < tooltip.index("whtt-sellprice")
     assert tooltip.count("whtt-sellprice") == 1
     assert parse_wowhead_tooltip(16680, fixture("wowhead_16680.json"))["vendor_sell"] == 13535
+
+
+# ---------------------------------------------------------------- area K: spec 01 values
+
+
+@pytest.mark.parametrize(
+    ("answer", "pause"),
+    [
+        (httpx.Response(429), 600.0),
+        (httpx.Response(403), 600.0),
+        (httpx.Response(429, headers={"Retry-After": "3600"}), 3600.0),
+        (httpx.Response(429, headers={"Retry-After": "3601"}), 3600.0),
+        (httpx.Response(503, headers={"Retry-After": "86400"}), 3600.0),
+    ],
+)
+def test_a_wowhead_pause_is_10_minutes_and_at_most_an_hour(
+    answer: httpx.Response, pause: float
+) -> None:
+    """Spec 01 section 5, step 2: "the client pauses for the time named (10 minutes
+    when none is named, at most an hour)". (Area K: the test of A-27 reads the two
+    constants it tests; the suite passed with 5 minutes and with two hours.)"""
+    wh, t, asked = _wowhead([answer])
+    with pytest.raises(WowheadError):
+        wh.tooltip(1)
+    t[0] = pause - 1
+    assert wh.paused()
+    t[0] = pause + 1
+    assert not wh.paused() and len(asked) == 1
+
+
+@pytest.mark.parametrize(("pages", "error"), [(20, False), (21, True)])
+def test_a_name_search_reads_up_to_20_pages(net: Net, pages: int, error: bool) -> None:
+    """Spec 01 section 6: "A later page that does not answer 200, or more than 20
+    pages, is a load error too". (Area K: the test of A-32 sets the limit to 1; the
+    suite passed with 21.)"""
+    body = {
+        str(p): {"pageCount": pages, "results": [{"data": {"id": p, "name": {"en_US": "X"}}}]}
+        for p in range(1, pages + 1)
+    }
+    if error:
+        with pytest.raises(vendor.VendorListError, match="more than 20 search pages"):
+            _search(net, body)("X")
+    else:
+        assert [d["id"] for d in _search(net, body)("X")] == list(range(1, 21))
+
+
+@pytest.mark.db
+def test_the_icon_step_ends_after_three_failed_downloads(
+    mdb: psycopg.Connection, net: Net, tmp_path: Path
+) -> None:
+    """Spec 01 section 5: "after three such downloads the icon step ends for the run".
+    (Area K: the test of A-24 reads the constant it tests; the suite passed with 4.)
+    Ten items wait for an icon and the host answers 503: the placeholder and three
+    icons are asked for."""
+    ids = range(90001, 90011)
+    seed(mdb, dict.fromkeys(ids, 1))
+    for i in ids:
+        net.wowhead[str(i)] = {**fixture("wowhead_2589.json"), "icon": f"icon_{i}"}
+    asked: list[str] = []
+
+    def special(request: httpx.Request) -> httpx.Response | None:
+        if request.url.host not in ICON_HOSTS:
+            return None
+        asked.append(request.url.path)
+        return httpx.Response(503)
+
+    run(mdb, clients_with(net, special), tmp_path)
+    assert len(asked) == 4
