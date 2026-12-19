@@ -141,6 +141,30 @@ Finished phases kept their numbers, P09B included.
   yet (session 2 asks before adding any). **Direction: modern fintech** (chosen
   2026-12-18 from the three mockups, no mix asked for).
 
+- **P15 session 4 (2026-12-19), the answers to Q8 to Q13 and Q18** (asked at the start
+  of the session; Q14 to Q17 and Q19 are not answered and block nothing):
+  - **Q8 yes:** the CSV "Check" says how many rows of the file are already in the
+    ledger. Import still appends.
+  - **Q10 yes:** the digest respects the user's quiet hours.
+  - **Q11 yes:** "I bought this" opens the trade form with the price each, not the total.
+  - **Q12 yes:** a tick on the Dashboard clears when the plan offers a new buy of the
+    same item on the same day.
+  - **Q13 yes:** a live restore of an older dump moves the day files of the replaced
+    state into a dated folder by itself; it never deletes them.
+  - **Q9, the user's own answer** (none of the three options offered): "I want a
+    separate channel for the admin alerts ... I don't want all alerts for all users to
+    be in the same channel." Asked how each user gets a channel, the user chose
+    **"you list them in `.env`"**: the admin creates one private Discord channel per
+    user, each with its webhook, and lists them in `.env` (login name = webhook). A
+    user's rule alerts, digest and morning message go to that user's channel only; a
+    user without an entry gets them in the app only. Built-in alerts go only to a
+    second webhook, `DISCORD_ADMIN_WEBHOOK_URL`; without it they stay in the app. The
+    shared `DISCORD_WEBHOOK_URL` is no longer used. Secrets stay in `.env` (hard rule).
+  - **Q18: keep rule c** of spec 04 section 4. The user ran check 10 (the exceptions
+    to "newest first" sit in the hours after the weekly maintenance of 2026-12-16 and
+    in a second burst on 2026-12-19 00:02 UTC; `FACTS.md`); check 11 was added, to be
+    run after the reset of 2026-12-23. P16 decides whether the hours after a restart
+    need a special case.
 - **P15 session 3 (2026-12-19), seven answers: "everything as proposed except 5", then
   5 as well** (the
   seven questions put to the user at the end of the session; `docs/plan/review-P15.md`,
