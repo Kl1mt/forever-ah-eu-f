@@ -24,6 +24,29 @@ cd /opt/fah && DC="docker compose -f deploy/docker-compose.yml -f deploy/docker-
 | configuration and secrets | `deploy/.env` (mode 600) | **by hand**, kept apart from the backups (section 3) |
 | backups | `data/backups/` | pulled off the VPS by your computer (section 3) |
 
+**Discord channels.** There is no shared channel. Make one private Discord channel for
+the admins and one for each user who wants Discord messages (in Discord: create the
+channel, let only that person and the admins see it, then channel settings,
+Integrations, Webhooks, New Webhook, Copy Webhook URL). In `deploy/.env`:
+
+```
+DISCORD_ADMIN_WEBHOOK_URL=https://discord.com/api/webhooks/ID/TOKEN
+DISCORD_USER_WEBHOOKS=login1=https://discord.com/api/webhooks/ID/TOKEN,login2=https://discord.com/api/webhooks/ID/TOKEN
+```
+
+The names before `=` are the login names of the app, in any case; the pairs stand on one
+line, separated by commas, without spaces or quotes. System alerts (a stale collector, a
+failed job, a login lockout, a problem report) go to the admins' channel only; a user's
+alerts, daily plan and digest go to that user's channel only. A user without a pair gets
+them in the app only, and the Alerts page says "No Discord channel is set up for your
+account. Ask the admin." To add or change a channel, edit the line and run
+`$DC up -d api worker`; test with `$DC exec api fah discord-test` (the admins' channel)
+and `$DC exec api fah discord-test --user NAME`. A wrong line stops the worker and the
+api at start with a message that names the variable and the login, never the webhook.
+The old `DISCORD_WEBHOOK_URL` is no longer read; while it is the only Discord variable
+the worker and the api say so once in their log at each start. The webhook URLs are
+secrets: they live in `deploy/.env` only.
+
 Daily jobs run at 05:00 Paris time: maintenance (partitions, retention, archive pruning,
 vacuum, sizes), then the backup. Retention (`deploy/.env`): `HOURLY_RETENTION_DAYS=70`
 (chosen 2026-12-17) and `RAW_RETENTION_DAYS=30` (2026-12-18; 14 before). The projection
@@ -33,8 +56,9 @@ is in `docs/plan/STATUS.md` ("Data collection").
   from the clock, so nothing is dropped while nothing is collected. A piece goes only
   when every day in it has its daily rows; the maintenance first fills a day that lacks
   them. If a piece is still refused, the System page shows the diagnostic
-  `hourly_retention` as "check" (no alert is sent): its result names the piece and the
-  house and day, and `fah rollup --from DAY --to DAY` is the fix. The first drop is the
+  `hourly_retention` as "check" and the admins get the alert "Retention refused", once
+  per piece (in the app and in the admins' Discord channel): the result names the piece
+  and the house and day, and `fah rollup --from DAY --to DAY` is the fix. The first drop is the
   December 2026 partition on 2027-03-12.
 - Raw archive: raw bodies are kept 3 days, normalized files `RAW_RETENTION_DAYS`. A
   file the worker has not processed yet (it is behind, or a stream fails) is kept until
@@ -279,8 +303,9 @@ backups of another database"). Run `restore.sh live` as above and backups go on.
 
 | Symptom | Check | Fix |
 |---|---|---|
-| `collector_stale` alert (no new snapshot for 100 minutes) | `$DC ps` first (the worker "running", "restarting" or "unhealthy"); `$DC logs --tail 100 worker`; `$DC exec worker fah status` (works only while the worker runs) | Blizzard's weekly maintenance (Wednesday about 01:00 to 04:00 UTC) skips snapshots: wait. Worker exited: `$DC up -d worker`. Worker "unhealthy" (it hangs; Docker does not restart it for that, and `up -d` does nothing to a running container): `$DC restart worker`. Worker "restarting": the log names the cause (a failed migration: section 2). Blizzard 401: section 6. |
+| `collector_stale` alert (a stream has no processed snapshot newer than 100 minutes; `fah status` and `/api/health`, field `stale_streams`, name the streams) | `$DC ps` first (the worker "running", "restarting" or "unhealthy"); `$DC logs --tail 100 worker`; `$DC exec worker fah status` (works only while the worker runs) | Blizzard's weekly maintenance (Wednesday about 01:00 to 04:00 UTC) skips snapshots: wait. Worker exited: `$DC up -d worker`. Worker "unhealthy" (it hangs; Docker does not restart it for that, and `up -d` does nothing to a running container): `$DC restart worker`. Worker "restarting": the log names the cause (a failed migration: section 2). Blizzard 401: section 6. |
 | `disk` alert (over 80%) | System page, Storage; `df -h /`; `docker system df` | `docker builder prune -f` (build cache); `docker image prune -f`; `du -sh data/backups/replaced-*` (folders a live restore left, section 4: delete them when you no longer need them); see STATUS "Data collection" for the retention and the `sku_day` decision. |
+| `retention_refused` alert (the daily clean-up kept a piece of old hourly history) | System page, Diagnostics, `hourly_retention`: the piece, the house and the day | `$DC exec worker fah rollup --from DAY --to DAY`. For "no lock": a session holds `sku_hour` (a dump, a transaction left open); the next daily run tries again. |
 | `job_failed` (a job failed twice in a row) | System page, Jobs, its error; `$DC logs worker` | Fix the cause; the job reruns on its own schedule. |
 | `schema_drift` (Blizzard changed a field) | System page, Diagnostics; the raw body stays in `data/raw/json` | Collection of that stream stops until the format returns or the code is changed. Open a session with the diagnostic. |
 | Worker restarts repeatedly | `$DC ps`; `docker inspect --format '{{.State.OOMKilled}}' $( $DC ps -q worker )` | Out of memory: note the `memory.peak` (`$DC exec worker cat /sys/fs/cgroup/memory.peak`) in a session; `mem_limit` is in `docker-compose.yml`. |
@@ -314,9 +339,13 @@ apart (section 3).
   ```
 
   (The `db` service reads `POSTGRES_PASSWORD` only when it creates an empty volume.)
-- **Discord webhook**: delete the webhook in Discord (channel settings, Integrations),
-  create a new one, set `DISCORD_WEBHOOK_URL`, `$DC up -d api worker`, then "Send a test
-  message" on the Alerts page.
+- **Discord webhooks**: delete the webhook in Discord (channel settings, Integrations,
+  Webhooks) and create a new one. Put it in `deploy/.env`: the admins' channel in
+  `DISCORD_ADMIN_WEBHOOK_URL`, a user's channel in that user's pair of
+  `DISCORD_USER_WEBHOOKS`. `$DC up -d api worker`, then `$DC exec api fah discord-test`
+  (the admins' channel) or `$DC exec api fah discord-test --user NAME`; the user can also
+  press "Send test message" on the Alerts page. Section 1 says how the channels are set
+  up.
 - **App passwords**: each user under Settings; an admin on the Users page or
   `$DC exec worker fah users reset <name>` (ends that user's sessions). A reset account
   must choose a new password at its next login.
