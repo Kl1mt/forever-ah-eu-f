@@ -287,7 +287,9 @@ recipe table but writes no opportunity; the return of 893 / 1,950 = 0.458 would 
 
 `craft_calc.details` (what the UI reads): `product` (item, sku, price `s`, `fv`, tier,
 `sold_per_day`, units at `best_qty`), `reagents` (per reagent: source, quantity, cost,
-unit cost, limit price, `options` = cost per available source for the make-or-buy
+unit cost = cost / quantity in whole copper, rounded half up: 1,700 for 15 units is 113,
+1,705 for 2 is 853 (P15, h2-12: it was written as a float, 113.33333333333333); limit
+price, `options` = cost per available source for the make-or-buy
 comparison, sub-craft tree), `shopping` (leaf purchases merged per item and source),
 `sale` (duration, `q`, days to sell, deposit), `curve` (`[k, cost, revenue, profit]` for
 k = 1 up to the first failing step, at most 100 points), `stop` (why the walk ended:

@@ -14,8 +14,11 @@ from psycopg.types.json import Jsonb
 
 from fah.api import opportunities
 from fah.api.opportunities import taken_by_others
+from fah.strategy import crafting as cr
 from fah.strategy import generate
 from fah.strategy import strategies as st
+from tests.craft_seed import RECIPE
+from tests.test_api_crafting import ctx  # noqa: F401  (the fixture)
 from tests.test_api_market import T, _get, mapi  # noqa: F401  (the fixture)
 from tests.test_generate import BOOK, GOOD, NOW, SNAP
 from tests.test_users import two  # noqa: F401  (the fixture: admin and bob)
@@ -468,3 +471,35 @@ def test_hourly_history_carries_the_minutes_its_flows_cover(
     )
     last = _get(mapi, f"/api/sku/1/history?from={frm}&res=hour")["points"][-2]
     assert (last["sold_qty"], last["gap_minutes"]) == (2, 60)
+
+
+# ---------------------------------------------------------------- h2-12: a price as a float
+
+
+@pytest.mark.parametrize(
+    ("cost", "n", "unit"),
+    [(1_700, 15, 113), (100, 2, 50), (1_705, 2, 853), (5, 2, 3), (1, 3, 0), (0, 4, 0)],
+)
+def test_the_unit_cost_of_a_reagent_is_whole_copper(cost: int, n: int, unit: int) -> None:
+    """Money is integer copper, rounded half up: 1,700 for 15 units was stored and sent as
+    113.33333333333333, 100 for 2 as 50.0."""
+    got = cr.part_json(cr.Acquired(item=1, n=n, source="ah", cost=cost))["unit_cost"]
+    assert got == unit and type(got) is int
+
+
+def test_a_reagent_without_a_source_has_no_unit_cost() -> None:
+    assert cr.part_json(cr.Acquired(item=1, n=3, source=None, cost=None))["unit_cost"] is None
+    assert cr.part_json(cr.Acquired(item=1, n=0, source="ah", cost=0))["unit_cost"] is None
+
+
+def test_the_recipe_page_gets_no_price_as_a_float(
+    ctx: tuple[TestClient, psycopg.Connection],  # noqa: F811
+) -> None:
+    """`GET /api/recipes/{id}` on the seeded crafting example (the job computed it)."""
+
+    def units(parts: list[dict[str, Any]]) -> list[Any]:
+        return [x for p in parts for x in (p["unit_cost"], *units(p.get("parts") or []))]
+
+    c, _ = ctx
+    got = units(_get(c, f"/api/recipes/{RECIPE}")["calc"]["details"]["reagents"])
+    assert got and all(type(u) is int for u in got if u is not None), got

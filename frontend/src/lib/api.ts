@@ -756,6 +756,7 @@ export interface CraftPart {
   qty: number
   source: 'ah' | 'vendor' | 'craft' | null
   cost: number | null
+  /** `cost / qty` in whole copper, rounded half up. */
   unit_cost: number | null
   limit: number | null
   /** Cost of all `qty` units per available source: the make-or-buy comparison. */

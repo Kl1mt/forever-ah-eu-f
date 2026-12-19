@@ -530,13 +530,15 @@ def shopping_list(parts: Sequence[Acquired]) -> list[dict[str, Any]]:
 
 def part_json(a: Acquired) -> dict[str, Any]:
     """A reagent line for `details`: source, quantity, cost, unit cost, the other
-    sources' costs (make or buy) and the sub-craft tree."""
+    sources' costs (make or buy) and the sub-craft tree. The unit cost is whole copper,
+    `cost / n` rounded half up in integers: it was a float (1,700 for 15 units stored
+    and sent as 113.33333333333333; P15, h2-12)."""
     d: dict[str, Any] = {
         "item_id": a.item,
         "qty": a.n,
         "source": a.source,
         "cost": a.cost,
-        "unit_cost": None if a.cost is None or a.n == 0 else a.cost / a.n,
+        "unit_cost": None if a.cost is None or a.n <= 0 else (2 * a.cost + a.n) // (2 * a.n),
         "limit": a.limit,
         "options": a.options,
     }
