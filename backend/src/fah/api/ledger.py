@@ -327,6 +327,9 @@ def create_trade(request: Request, raw: RawBody, conn: Conn) -> Response:
 
 @private.put("/trades/{trade_id}")
 def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> Response:
+    """Edit a trade: the body replaces the row, except the link to its opportunity. The
+    trade keeps its `opp_id` and the body's is ignored (the prediction was kept when the
+    trade was logged; an edit that dropped the link would empty the deal's score)."""
     body = _body(raw)
     uid = _uid(request)
     old = next((t for t in store.load_trades(conn, uid) if t.trade_id == trade_id), None)
@@ -334,13 +337,14 @@ def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> R
         raise ApiError(404, "no such trade")
     t = parse_trade(
         conn,
-        body,
+        {**body, "opp_id": None},
         _st(request).settings.houses,
         store.cut_map(conn),
         trade_id=trade_id,
         batch=old.batch,
         source=old.source,
     )
+    t = replace(t, opp_id=old.opp_id)
     if old.batch is not None and t.side != old.side:
         raise ApiError(400, "a craft row keeps its side; delete the craft instead")
     try:
