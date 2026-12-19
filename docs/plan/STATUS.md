@@ -141,7 +141,8 @@ Finished phases kept their numbers, P09B included.
   yet (session 2 asks before adding any). **Direction: modern fintech** (chosen
   2026-12-18 from the three mockups, no mix asked for).
 
-- **P15 session 3 (2026-12-19), six answers: "everything as proposed except 5"** (the
+- **P15 session 3 (2026-12-19), seven answers: "everything as proposed except 5", then
+  5 as well** (the
   seven questions put to the user at the end of the session; `docs/plan/review-P15.md`,
   "Questions for the user"). To build in session 4:
   - **Q1:** a gold amount typed with a decimal comma (`12,5`) is refused with a message
@@ -156,12 +157,12 @@ Finished phases kept their numbers, P09B included.
     setting is built in this phase (a new feature); the routes between houses stay.
   - **Q7:** the morning message leaves the limits out when the data is stale (the age
     at which the pages say "stale") and says why.
-  - **Q5 is open.** The user asked what "password change" meant there. Answered in the
-    session: nobody has to change a password at logout; a password change already ends
-    the user's sessions today. The question is only whether logout and disabling an
-    account should make the server refuse the old login cookie (today it stays valid
-    for its 30 days), with the side effect that logging out on one device logs the
-    user out on all. Waiting for yes or no.
+  - **Q5: yes ("End sessions on logout"), answered after an explanation.** The user
+    had asked whether "password change" meant a new password at every logout; it does
+    not (a password change already ends the user's sessions). Decided: logout and
+    disabling an account make the server refuse every login cookie issued to that user
+    before (one counter per user in the cookie's fingerprint, a migration). Accepted
+    side effect, told to the user: logging out on one device logs the user out on all.
   - Q8 to Q19 were not put to the user one by one and are not answered; they can wait
     or be asked again by session 4 where a fix depends on one (Q8 to Q13).
 - **P15 session 1 (2026-12-18):** the `expirable` rule of spec 04 section 4 changes as
@@ -628,9 +629,8 @@ what the next session must know, open problems.
     only the "Session 3" part of `docs/plan/review-P15.md` (from the heading "Session 3"
     to the end) and, per fixer, one section of `docs/plan/review-P15-session3.md`; do
     not read either file whole. In this order:
-    1. The user's answers: Q1 to Q4, Q6 and Q7 are given ("User answers" above); Q5 is
-       open, ask again before the login fixes. The pasted output of check 10 if there
-       is one.
+    1. The user's answers to Q1 to Q7 are given ("User answers" above). The pasted
+       output of check 10 if there is one.
     2. The fixes of the 59 findings, a failing test first (each finding names its test
        in `docs/plan/review-P15-repro/<area>/`), split by files as the report's "For
        session 4" proposes: (a) ledger and trade form, with X-3; (b) the api's event

@@ -1025,12 +1025,13 @@ against the spec, not a decision.
 | S1 to S8 | the eight decisions of session 2 above ("Decisions for the user") | with P16 and P17, as proposed there |
 
 **Answered by the user on 2026-12-19:** Q1 to Q4, Q6 and Q7 as proposed (for Q6: no
-setting is built in this phase, so a user sees dips on the home house only). Q5 is open:
-the user asked what it means and has the explanation. Q8 to Q19 are not answered.
+setting is built in this phase, so a user sees dips on the home house only). Q5: yes,
+logout and disabling end the user's sessions on the server; logging out on one device
+then logs the user out on all, which the user accepted. Q8 to Q19 are not answered.
 
 ### For session 4
 
-1. Q5, and Q8 to Q13 where a fix depends on one (Q1 to Q4, Q6 and Q7 are answered).
+1. Q8 to Q13 where a fix depends on one (Q1 to Q7 are answered).
 2. Fix the 59 findings, a failing test first: each has one in `docs/plan/review-P15-repro/`.
    Suggested split, by files so that fixers do not collide: (a) the ledger and the trade
    form (G1, with i-2, i-3, i-4, X-3); (b) the api's event loop and input checks, the
