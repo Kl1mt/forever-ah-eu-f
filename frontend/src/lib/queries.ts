@@ -229,13 +229,15 @@ export const useAdviceScores = (user?: number) =>
   useQuery({ queryKey: ['ledger', 'scores', user], queryFn: () => api<AdviceScoresResponse>(`/advice-scores?${asUser(user)}`) })
 
 /** A ledger write changes positions, profit, the plan (position caps, sells) and the
- * opportunities (units others bought); refetch all of them. */
+ * opportunities (units others bought); refetch all of them. The "getting started" card
+ * ticks "Log your first trade" and "Enter the gold you have" from the ledger and the
+ * wallet, so its answer is out of date too. */
 export function useLedgerWrite<T, V>(fn: (v: V) => Promise<T>) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: fn,
     onSuccess: () => {
-      for (const key of ['ledger', 'plan', 'opportunities', 'crafting']) void qc.invalidateQueries({ queryKey: [key] })
+      for (const key of ['ledger', 'plan', 'opportunities', 'crafting', 'onboarding']) void qc.invalidateQueries({ queryKey: [key] })
     },
   })
 }
@@ -254,10 +256,16 @@ export const useAlertEvents = (limit: number, before: number | null = null) =>
     refetchInterval: MARKET_REFRESH,
   })
 
-/** A rule write changes the rule list and possibly the events. */
+/** A rule write changes the rule list and possibly the events, and the first rule ticks
+ * "Set your first alert" on the "getting started" card. */
 export function useAlertWrite<T, V>(fn: (v: V) => Promise<T>) {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: fn, onSuccess: () => void qc.invalidateQueries({ queryKey: ['alerts'] }) })
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      for (const key of ['alerts', 'onboarding']) void qc.invalidateQueries({ queryKey: [key] })
+    },
+  })
 }
 
 /** P12: the values the help articles name (the code's constants); they change with a deploy. */

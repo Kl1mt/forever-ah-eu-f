@@ -482,7 +482,10 @@ out (the frame and the password page): the cache is cleared and the login page s
 after `POST /api/logout` succeeded; when it fails the page stays and says "Could not sign
 out. You are still signed in. Try again."; a 401 from it means the session had ended and
 takes the 401 path. A mutation whose page words its own error carries `meta: OWN_ERROR`
-and gets no global error toast (login, logout).
+and gets no global error toast (login, logout). A ledger write (trade, craft, wallet,
+delete) and an alert rule write also mark `GET /api/onboarding` as out of date, so the
+"getting started" card ticks "Log your first trade", "Enter the gold you have" and "Set
+your first alert" at once.
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

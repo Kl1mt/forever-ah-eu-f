@@ -13,8 +13,9 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 | i-7, second half | A page that throws while it renders shows "Something went wrong on this page" with a Reload button and a link to the Dashboard, not a blank screen. The error's own text is not shown. One boundary is around the routes, one around the page inside the frame (the navigation stays); opening another page leaves the message. | `pages.test.tsx` "a page that throws while it renders" (2 tests) | 9a19125 |
 | i-5 | A Settings save marks every cached answer except the settings and the session as out of date, so the Dashboard's plan, Flips, the sell advice of Inventory, Crafting and the readiness card are read again with the new budget, profile and home house. The wizard's saves do the same (its list of keys lacked the ledger, the readiness and the recipe page). | `pages.test.tsx` "saving Settings: marks what depends on the settings as out of date" | 81af4ae |
 | i-6 | The Settings form holds only the user's unsaved changes. Save sends the changed keys only, and never the keys of other pages (`views`, `onboarding`, the Crafting switches). A field the user did not touch follows a change made in another tab and does not make the form "changed". A save that does not touch the characters no longer recalculates all recipes. | `pages.test.tsx` "saving Settings: sends only what the user changed, not the keys of other pages", "keeps a field the user edited when the settings are read again, and Reset drops it" | 81af4ae |
-| i-9 | A signed-in user stays on the page, with the cache, when a later check of the session fails (502 during a deploy, no network). Only a 401 leads to the login page. When the very first check gets no answer the page says "The server does not answer" with "Try again", not a login form. The login page clears the whole cache on success, so the next user never sees answers of the previous one. It says "Wrong username or password" only when the API said so; on a 502 or without network it says "The server does not answer. Try again in a minute." (before: "Wrong username or password" on a 502). | `app.test.tsx` "the session check fails for a moment" (3 tests), "the login page" (4 tests), "the gates" (4 tests, the review's checks that were right) | this commit |
-| i-10 | Logging out clears the cache and shows the login page only after the server answered that it did it. When the request fails (no network, 502) the page stays and says "Could not sign out. You are still signed in. Try again." A 401 from the logout (the session had ended already) leads to the login page as every 401 does, without a complaint. The same on the password page of a new account. The raw error toast ("Failed to fetch") no longer shows for login and logout. | `app.test.tsx` "logging out" (5 tests) | this commit |
+| i-9 | A signed-in user stays on the page, with the cache, when a later check of the session fails (502 during a deploy, no network). Only a 401 leads to the login page. When the very first check gets no answer the page says "The server does not answer" with "Try again", not a login form. The login page clears the whole cache on success, so the next user never sees answers of the previous one. It says "Wrong username or password" only when the API said so; on a 502 or without network it says "The server does not answer. Try again in a minute." (before: "Wrong username or password" on a 502). | `app.test.tsx` "the session check fails for a moment" (3 tests), "the login page" (4 tests), "the gates" (4 tests, the review's checks that were right) | 2f1db66 |
+| i-10 | Logging out clears the cache and shows the login page only after the server answered that it did it. When the request fails (no network, 502) the page stays and says "Could not sign out. You are still signed in. Try again." A 401 from the logout (the session had ended already) leads to the login page as every 401 does, without a complaint. The same on the password page of a new account. The raw error toast ("Failed to fetch") no longer shows for login and logout. | `app.test.tsx` "logging out" (5 tests) | 2f1db66 |
+| i-11 | A logged trade, a craft, a wallet entry, a deleted trade and a written alert rule mark the answer of the "getting started" card as out of date, so the card on the same page ticks its step at once. | `pages.test.tsx` "after a write" | this commit |
 
 ## Recorded, not fixed
 
@@ -31,6 +32,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 - Same paragraph: the session gate, the login page's cache and messages, and log out (i-9, i-10).
 
+- Same paragraph: ledger and alert writes refresh the "getting started" card (i-11).
+
 ## To check: results
 
 ## For what's new
@@ -45,6 +48,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 - When the server restarts for a moment (an update) while you have the app open, you stay on your page. Before, you were sent to the login page although you were still signed in, and a form you were filling in was lost.
 - If you open the app while the server is down, it says "The server does not answer" with a "Try again" button. The login page no longer says "Wrong username or password" when the server is the problem.
 - Log out tells you when it did not work ("Could not sign out. You are still signed in. Try again."). Before, the login page was shown as if you were signed out, although the session was still open. (Help article "Getting started", Settings section, updated.)
+
+- The "getting started" card ticks "Log your first trade", "Enter the gold you have" and "Set your first alert" as soon as you have done it. Before, the tick came only after you left the page and came back.
 
 ## For the lead
 

@@ -1,13 +1,15 @@
 // The logic of the pages, tested with the page rendered: what a form shows and sends,
 // what a save marks as out of date (code review, area i).
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
-import { useState } from 'react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react'
+import { type ReactNode, useState } from 'react'
 import { Link, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PageBoundary } from '@/components/ErrorBoundary'
 import { WizardPage } from '@/components/onboarding/Wizard'
 import { ruleParams, type RuleForm } from '@/lib/alerts'
 import { USE_A_POINT } from '@/lib/format'
+import { useAlertWrite, useLedgerWrite } from '@/lib/queries'
 import { client, mockApi, SETTINGS, show } from '@/lib/testing'
 import { WalletForm } from '@/pages/Inventory'
 import { SettingsPage } from '@/pages/Settings'
@@ -271,5 +273,31 @@ describe('saving Settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     await waitFor(() => expect(budget.value).toBe('777g 00s 00c'))
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+// i-11: the "getting started" card ticks "Log your first trade", "Enter the gold you
+// have" and "Set your first alert" from the ledger, the wallet and the rules, but a write
+// to them did not mark the card's answer as out of date.
+describe('after a write', () => {
+  it('a logged trade, a wallet entry and a new alert rule mark the onboarding card as out of date', async () => {
+    const qc = client()
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    const card = { show_card: true, steps: [{ id: 'trade', kind: 'action', done: false }] }
+
+    qc.setQueryData(['onboarding'], card)
+    qc.setQueryData(['plan'], {})
+    const ledger = renderHook(() => useLedgerWrite(async () => ({ trade_ids: [1] })), { wrapper })
+    ledger.result.current.mutate(undefined)
+    await waitFor(() => expect(qc.getQueryState(['plan'])?.isInvalidated).toBe(true)) // as before
+    expect(qc.getQueryState(['onboarding'])?.isInvalidated).toBe(true)
+
+    qc.setQueryData(['onboarding'], card) // fresh again
+    qc.setQueryData(['alerts', 'rules'], {})
+    expect(qc.getQueryState(['onboarding'])?.isInvalidated).toBe(false)
+    const alert = renderHook(() => useAlertWrite(async () => ({ rule_id: 1 })), { wrapper })
+    alert.result.current.mutate(undefined)
+    await waitFor(() => expect(qc.getQueryState(['alerts', 'rules'])?.isInvalidated).toBe(true)) // as before
+    expect(qc.getQueryState(['onboarding'])?.isInvalidated).toBe(true)
   })
 })
