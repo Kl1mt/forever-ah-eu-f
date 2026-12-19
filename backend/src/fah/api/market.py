@@ -91,6 +91,12 @@ def _like(q: str) -> str:
     return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+def _is_id(q: str) -> bool:
+    """A search text that is an item id: ASCII digits only. `str.isdigit` alone is true
+    for "²" and "①", which `int()` refuses (an HTTP 500; P15, h2-2)."""
+    return q.isascii() and q.isdigit() and len(q) < 10
+
+
 def _snapshot_ts(conn: psycopg.Connection, house: int) -> datetime | None:
     row = conn.execute("SELECT max(ts) FROM snapshot WHERE house_id = %s", (house,)).fetchone()
     return row[0] if row else None
@@ -113,7 +119,7 @@ def item_search(
     q = q.strip()
     if not q:
         raise ApiError(400, "q must not be blank")
-    item_id = int(q) if q.isdigit() and len(q) < 10 else None
+    item_id = int(q) if _is_id(q) else None
     rows = conn.execute(
         """
         WITH m AS (
@@ -226,7 +232,7 @@ def market(
         args.append(quality)
     if q and q.strip():
         qs = q.strip()
-        if qs.isdigit() and len(qs) < 10:
+        if _is_id(qs):
             where.append("(i.item_id = %s OR i.name ILIKE %s)")
             args += [int(qs), _like(qs)]
         else:

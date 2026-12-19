@@ -74,7 +74,8 @@ As built in P06 (`fah.api.market`):
   is a 400. An unknown sku is a 404 `no sku N`.
 - `market`: rows of `sku_latest` (spec 02 section 2) joined to item and sku. `kind` is
   `commodity` or `gear` (the auctions stream); `q` matches name or suffix (substring,
-  `%` and `_` literal), or the item id when all digits; `min_sold` compares `sold_per_day`
+  `%` and `_` literal), or the item id when it is 1 to 9 ASCII digits (other digit
+  characters such as `²` are a name search; P15); `min_sold` compares `sold_per_day`
   (rows without enough history drop out); `watch=true` keeps the house's watchlist.
   Sorts: `value` (default, `mkt_price x qty`), `name`, `min_price`, `mkt_price`, `qty`,
   `chg_24h`, `chg_7d`, `sold_per_day`, `days_supply` (`qty / sold_per_day`, NULL when

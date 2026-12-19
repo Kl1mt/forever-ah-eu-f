@@ -8,7 +8,8 @@ named.
 
 | Id | What holds now | Test | Commit |
 |---|---|---|---|
-| h2-1 | A sorted list ends with the rows that have no value, ascending and descending. | `test_ascending_sort_keeps_rows_without_the_value_last` | this commit |
+| h2-1 | A sorted list ends with the rows that have no value, ascending and descending. | `test_ascending_sort_keeps_rows_without_the_value_last` | 94fd936 |
+| h2-2 | A search text is read as an item id only when it is 1 to 9 ASCII digits. `²` or `①` is a name search and answers 200, where it was an HTTP 500. | `test_a_search_text_of_non_ascii_digits_is_a_name_search`, `test_ascii_digits_still_find_the_item_by_id` | (h2-2) |
 
 ## Recorded, not fixed
 
@@ -19,6 +20,7 @@ named.
 
 - `docs/spec/09-app.md` section 1, market sorts: "NULLs last" now reads "NULLs last in
   both directions" and says it holds for every paged list.
+- `docs/spec/09-app.md` section 1, `market`: "the item id when all digits" now reads "when it is 1 to 9 ASCII digits".
 
 ## To check: results
 

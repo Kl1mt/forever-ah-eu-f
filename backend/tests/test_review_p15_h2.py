@@ -27,3 +27,29 @@ def test_ascending_sort_keeps_rows_without_the_value_last(mapi: TestClient) -> N
             known = [v for v in values if v is not None]
             assert values == known + [None] * (len(values) - len(known)), (sort, order, values)
             assert known == sorted(known, reverse=order == "desc")
+
+
+# ---------------------------------------------------------------- h2-2: digits int() refuses
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/api/market?q=%C2%B2",  # "²": str.isdigit() is true, int() refuses it
+        "/api/market?q=%E2%91%A0",  # "①"
+        "/api/items/search?q=%C2%B2",
+        "/api/items/search?q=%E2%91%A0",
+        "/api/items/search?q=%D9%A1%D9%A0%D9%A0",  # Arabic-Indic "١٠٠": int() reads it as 100
+    ],
+)
+def test_a_search_text_of_non_ascii_digits_is_a_name_search(mapi: TestClient, url: str) -> None:  # noqa: F811
+    """`q.isdigit()` is true for superscripts and circled digits, which `int()` refuses:
+    the request ended as an HTTP 500. Only ASCII digits are an item id (the last case was
+    read as item 100)."""
+    body = _get(mapi, url)
+    assert body["items"] == []
+
+
+def test_ascii_digits_still_find_the_item_by_id(mapi: TestClient) -> None:  # noqa: F811
+    assert [r["item_id"] for r in _get(mapi, "/api/items/search?q=100")["items"]] == [100]
+    assert [r["sku_id"] for r in _get(mapi, "/api/market?q=100")["items"]] == [1]
