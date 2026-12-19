@@ -7,9 +7,10 @@ functions of `stats`, `seasonality` and `forecast` on all its skus at once and w
 Loads, to keep the hourly run small:
 
 - `sku_day` of the last 38 days for the skus of the newest snapshots;
-- `sku_hour` of the last 8 days for the skus that can have a fair value (two covered
-  days in the last six, so that today can make the third), of the last 26 hours (and the
-  current realm day) for the others;
+- `sku_hour` of the last 8 days for the skus that can have a volatility or a fair value
+  (a covered day in the last six: with today it can hold the 48 points `vol` needs; a
+  fair value needs two, so that today can make the third), of the last 26 hours (and
+  the current realm day) for the others;
 - for the daily seasonality run and the full residual recompute, 68 days of `sku_hour`
   in chunks of skus.
 
@@ -57,7 +58,7 @@ SEAS_SLOTS = (30 + 8) * 24
 FULL_SLOTS = (fc.KEEP_DAYS + 30 + 10) * 24
 SEAS_HOUR = 5  # realm time of the daily run
 FULL_ALL_WEEKDAY = 0  # Monday: residuals of every sku; other days tiers A and B
-CANDIDATE_PAST_DAYS = 2
+CANDIDATE_PAST_DAYS = 1  # 2 until P15 (finding E-8): `vol` of yesterday and today was lost
 
 # A stored price of 0 or less is no price (P15, findings A-13 and E-6): it is read as
 # NULL, which every statistic already leaves out. Its logarithm, -inf, gave z = -inf,

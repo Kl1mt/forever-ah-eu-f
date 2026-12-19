@@ -423,3 +423,30 @@ def test_e7_sell_window_of_the_cycle_across_a_clock_change(
     _how, hod, _day = realm_bins(slots)
     y = np.where(np.isin(hod, high), 1.0, 0.0)
     assert seas._consistency(y, hod, 0, 0, 12, 24, 0.5) == 1.0
+
+
+# ---------------------------------------------------------------- E-8
+
+
+@pytest.mark.db
+def test_e8_volatility_of_a_sku_with_two_covered_days(
+    db: psycopg.Connection, tmp_path: Path
+) -> None:
+    """`vol` needs 48 hourly points on covered days of the last 7 (spec 06 section 1),
+    not a fair value. The job loaded a sku's week of hours only when two covered days
+    lay before today; with yesterday and today alone it saw 26 hours and stored NULL."""
+    migrate(db)
+    end = datetime(2026, 12, 20, 22, 3, tzinfo=UTC)  # Sunday 23:03 realm time
+    seed(db, end, 20 * 24, [SkuSpec(1, 20, 2_000_000), SkuSpec(2, 2, 50_000, noise=0.0)])
+    rollup.rollup_range(db, (end - timedelta(days=21)).date(), end.date(), pad_days=1)
+    points = db.execute(
+        "SELECT (ts AT TIME ZONE 'Europe/Paris')::date, count(*) FROM sku_hour"
+        " WHERE sku_id = 2 GROUP BY 1 ORDER BY 1"
+    ).fetchall()
+    assert [n for _day, n in points] == [24, 24]  # yesterday and today, each covered
+    stats_job.run_house(db, 111, tmp_path, seasonal=False, full="none")
+    fv, vol, flags = db.execute(
+        "SELECT fv, vol, flags->'insufficient' FROM sku_stats WHERE sku_id = 2"
+    ).fetchone()  # type: ignore[misc]
+    assert vol == 0.02  # a flat price: the floor
+    assert fv is None and "fv" in flags and "vol" not in flags  # two days are no fair value

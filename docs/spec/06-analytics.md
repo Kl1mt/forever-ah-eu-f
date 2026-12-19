@@ -220,5 +220,7 @@ runs; `fah stats`, `fah model-quality`). Decisions the sections above left open:
   half-width on that side (clipped to 0.5 to 3), applied around the median by the next
   live forecasts. Each week's factor is measured on the raw quantiles.
 - **Loads.** The hourly run reads `sku_day` for 38 days and `sku_hour` for 8 days for skus
-  with two covered days in the last six (the rest: 26 hours), all through COPY. The daily
+  with a covered day in the last six (the rest: 26 hours), all through COPY. Until P15
+  it took two such days, the least a fair value needs; a sku with yesterday and today
+  covered and 48 points then had `vol` NULL against section 1 (finding E-8). The daily
   runs read 38 or 68 days of `sku_hour` in chunks of 100 skus.
