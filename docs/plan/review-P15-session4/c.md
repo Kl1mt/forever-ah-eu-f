@@ -16,7 +16,8 @@ named.
 | g1-1 (answer Q2) | Units a user logs on a deal come off the other users' book up to the deal's stored quantity, per user and deal. 1,050 typed for a deal of 160 takes 160; an edit to 10,000,000 takes 160. | `test_units_logged_on_a_deal_count_up_to_the_deals_quantity` | 1c4db45 |
 | h2-8 (answer Q6) | A user is shown dips and cycle trades on the home house only. A dip on Blackwater (117) is for the users whose home is Blackwater. Another user's home house no longer changes my list or my plan. Routes and vendor flips are as before. | `test_a_dip_on_blackwater_is_for_users_whose_home_it_is` | 6e213b9 |
 | h2-9 | A cycle trade is listed while its buy window is open, for every user alike. The window is checked against the clock when the list is read, not only for rows that are re-planned. After the window the row is gone for the user without a budget too, and from the plan, the counts and the alerts. | `test_a_cycle_row_ends_for_every_user_when_its_buy_window_ends` | 5ccfdc4 |
-| X-4 | `GET /api/sku/{id}/history` reads a `from` or `to` without a time zone as UTC (`2026-12-15T10:00:00`, and the date `2026-12-15` as its midnight), where it was an HTTP 500. A value with another offset is turned into UTC, so the answer's `from` and `to` end in `Z`. Year 1, year 9999, `from` after `to` and an empty range still answer 200 or 400. | `test_history_reads_a_time_without_a_zone_as_utc`, `test_history_answers_every_time_in_utc`, `test_history_extreme_times_are_no_server_error` | (X-4) |
+| X-4 | `GET /api/sku/{id}/history` reads a `from` or `to` without a time zone as UTC (`2026-12-15T10:00:00`, and the date `2026-12-15` as its midnight), where it was an HTTP 500. A value with another offset is turned into UTC, so the answer's `from` and `to` end in `Z`. Year 1, year 9999, `from` after `to` and an empty range still answer 200 or 400. | `test_history_reads_a_time_without_a_zone_as_utc`, `test_history_answers_every_time_in_utc`, `test_history_extreme_times_are_no_server_error` | d8b91ab |
+| h2-10 | The chart's "All" range is the whole history. Without `from`, the history endpoint answers the daily rows as soon as there is a day older than the hourly rows, and for an item whose hourly rows are gone. While the hourly rows hold everything, the answer is hourly as before. | `test_all_range_shows_the_days_before_the_hourly_rows`, `test_all_range_stays_hourly_while_the_hourly_rows_hold_every_day`, `test_a_sku_with_daily_history_only_has_a_chart` | (h2-10) |
 
 ## Recorded, not fixed
 
@@ -35,6 +36,7 @@ named.
 - `docs/spec/07-strategies.md` section 4 ("As built (P08): houses per strategy") and section 6b step 2: section 4 decides. Step 2 now says that a dip or cycle row is the user's only on the home house; section 4 says that a Blackwater dip is offered to users whose home is Blackwater and to nobody else, with no setting.
 - `docs/spec/07-strategies.md` section 4, cycle trade: a new "As built (P15)" paragraph says that the buy window is checked again when a user's rows are read, with an example (the test above).
 - `docs/spec/09-app.md` section 1, `history`: how `from` and `to` are read (no zone means UTC, another offset is turned into UTC, out of range is a 400).
+- `docs/spec/09-app.md` section 1, `history`: "No `from`/`to`: the sku's whole hourly range" now reads "No `from`: the sku's whole history", with the rule for `auto` and what `from` and `to` of the answer are. It agrees with section 2 ("range 24 h, 7 d, 30 d, all").
 
 ## To check: results
 
@@ -51,6 +53,9 @@ named.
 - Flips: a cycle trade leaves the list when its cheap hours are over, for everyone. Before, it stayed for a user
   without a budget until the next snapshot was processed, while a user with a budget no longer saw it.
   (Help: the Flips article says so, and says that dip buys and cycle trades are for the home house.)
+- Item page, price chart: "All" shows the whole history of the item, as daily values once the history is
+  longer than the hourly data that is kept (about 70 days). An item that was last listed longer ago than
+  that has a chart again. Nothing changes on the server before the end of February 2027.
 
 ## For the lead
 

@@ -91,7 +91,15 @@ As built in P06 (`fah.api.market`):
   quantity, sums of flows. `day` reads `sku_day` (`ts` = the realm day's start, plus
   `day`, `low_mkt`, `high_mkt`; market = close). `auto` (default) is `hour` unless the
   range is over 2,000 hours or starts more than a day before the hourly rows and
-  `sku_day` has days there. No `from`/`to`: the sku's whole hourly range.
+  `sku_day` has days there. No `from`: the sku's whole history (the chart's range
+  "all", section 2). `hour` then answers all its hourly rows; `auto` answers `day` over
+  all its days as soon as `sku_day` has a day before the realm day of the first hourly
+  row, or the sku has no hourly row: the hourly rows are kept about 70 days and the days
+  for ever (spec 02 section 7), so "all" showed the last 70 to 77 days only, and no
+  chart for a sku not listed within them (P15, h2-10). While `sku_day` holds no older
+  day the answer is hourly as before. The answer's `from` and `to` are the bounds asked
+  for; a bound not given is the first hourly row and the newest hourly row, or in a
+  `day` answer the start of the first day answered and, without hourly rows, of the last.
   `from` and `to` are ISO 8601 times or Unix seconds. A value without a zone
   (`2026-12-15T10:00:00`, or the date `2026-12-15`, read as its midnight) is UTC, and
   a value with another offset is turned into UTC, so `from` and `to` of the answer end

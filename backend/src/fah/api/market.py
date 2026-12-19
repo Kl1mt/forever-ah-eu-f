@@ -504,7 +504,11 @@ def sku_history(
     """Series of the sku on one house. `hour` reads `sku_hour` and downsamples to at
     most 2,000 buckets (min of lowest prices, rounded means of the other prices and of
     quantity, sums of flows); `day` reads `sku_day` (realm days); `auto` picks `hour`
-    unless the range spans more than 2,000 hours or starts before the hourly data."""
+    unless the range spans more than 2,000 hours or starts before the hourly data. No
+    `from` is the whole history: the hourly rows are kept about 70 days and the days for
+    ever, so `auto` answers the days once `sku_day` has one from before the hourly rows
+    (P15, h2-10: the chart's "All" showed the hourly rows only, and nothing at all for a
+    sku whose hourly rows were gone)."""
     h = _house(request, conn, house)
     _sku_meta(conn, sku_id)
     from_, to = _utc("from", from_), _utc("to", to)
@@ -514,12 +518,14 @@ def sku_history(
         "SELECT min(ts), max(ts) FROM sku_hour WHERE house_id = %s AND sku_id = %s",
         (h, sku_id),
     ).fetchone()
-    lo = from_ or (first[0] if first else None)
+    start: datetime | None = first[0] if first else None
+    lo = from_ or start
     hi = to or (first[1] if first else None)
     if res == "auto":
         res = "hour"
-        if first and first[0] and from_ and from_ < first[0] - timedelta(days=1):
-            res = "day" if _has_days(conn, h, sku_id, from_, first[0]) else "hour"
+        before = from_ is None or start is None or from_ < start - timedelta(days=1)
+        if before and _has_days(conn, h, sku_id, from_, start):
+            res = "day"
         if lo and hi and (hi - lo).total_seconds() / 3600 > MAX_POINTS:
             res = "day"
     points: list[dict[str, Any]] = []
@@ -562,6 +568,9 @@ def sku_history(
                 " ORDER BY day",
                 (h, sku_id, from_, from_, to, to),
             ).fetchall()
+        if points:  # a bound that was not given is that of the days answered
+            lo = points[0]["ts"] if from_ is None else lo
+            hi = points[-1]["ts"] if hi is None else hi
     return JSON(
         {
             "sku_id": sku_id,
@@ -577,13 +586,17 @@ def sku_history(
 
 
 def _has_days(
-    conn: psycopg.Connection, house: int, sku_id: int, lo: datetime, hi: datetime
+    conn: psycopg.Connection, house: int, sku_id: int, lo: datetime | None, hi: datetime | None
 ) -> bool:
+    """`sku_day` has a realm day from the day of `lo` on (None: from its start) and before
+    the day of `hi` (None: no end; `hi` is the first hourly row, None when there is none)."""
     row = conn.execute(
         "SELECT 1 FROM sku_day WHERE house_id = %s AND sku_id = %s"
-        " AND day >= (%s AT TIME ZONE 'Europe/Paris')::date"
-        " AND day < (%s AT TIME ZONE 'Europe/Paris')::date LIMIT 1",
-        (house, sku_id, lo, hi),
+        " AND (%s::timestamptz IS NULL"
+        " OR day >= (%s::timestamptz AT TIME ZONE 'Europe/Paris')::date)"
+        " AND (%s::timestamptz IS NULL"
+        " OR day < (%s::timestamptz AT TIME ZONE 'Europe/Paris')::date) LIMIT 1",
+        (house, sku_id, lo, lo, hi, hi),
     ).fetchone()
     return row is not None
 

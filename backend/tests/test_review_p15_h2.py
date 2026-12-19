@@ -368,3 +368,62 @@ def test_history_extreme_times_are_no_server_error(mapi: TestClient, query: str)
     for res in ("auto", "hour", "day"):
         r = mapi.get(f"/api/sku/1/history?{query}&res={res}")
         assert r.status_code in (200, 400), (query, res, r.status_code, r.text)
+
+
+# ---------------------------------------------------------------- h2-10: the chart's "All"
+
+
+def _days(db: psycopg.Connection, sku: int, n: int) -> None:
+    """`n` realm days in `sku_day`, ending on the day of T: the daily rows are kept for
+    ever, the hourly rows about 70 days (spec 02 section 7)."""
+    db.execute(
+        "INSERT INTO sku_day (house_id, sku_id, day, open_mkt, close_mkt, low_mkt, high_mkt,"
+        " median_mkt, low_min, avg_qty, sold_qty, sold_value, expired_qty, cancelled_qty,"
+        " new_qty, n_snapshots) SELECT 111, %s, %s::date - k, 100, 100, 90, 110, 100, 90, 5, 1,"
+        " 100, 0, 0, 1, 24 FROM generate_series(0, %s) k",
+        (sku, T.date(), n - 1),
+    )
+
+
+def test_all_range_shows_the_days_before_the_hourly_rows(
+    mapi: TestClient,  # noqa: F811
+    db: psycopg.Connection,
+) -> None:
+    """Sku 1 has 61 hourly rows (2.5 days) and 200 days in `sku_day`. The chart's "All"
+    sends no `from`: the answer was the hourly rows only, so "All" meant "what the
+    hourly table still holds"."""
+    _days(db, 1, 200)
+    body = _get(mapi, "/api/sku/1/history")
+    assert (body["res"], body["bucket_hours"], len(body["points"])) == ("day", 24, 200)
+    assert body["points"][0]["day"] == "2026-06-04" and body["points"][-1]["day"] == "2026-12-20"
+    # the answer's range is that of its rows: the first day's start, the newest snapshot
+    assert body["from"] == body["points"][0]["ts"] == "2026-06-03T22:00:00Z"
+    assert body["to"] == "2026-12-20T12:03:00Z"
+    # a range inside the hourly rows is still hourly, and so is an explicit `res=hour`
+    assert _get(mapi, "/api/sku/1/history?from=2026-12-19T00:00:00Z")["res"] == "hour"
+    assert len(_get(mapi, "/api/sku/1/history?res=hour")["points"]) == 61
+
+
+def test_all_range_stays_hourly_while_the_hourly_rows_hold_every_day(
+    mapi: TestClient,  # noqa: F811
+    db: psycopg.Connection,
+) -> None:
+    """`sku_day` has only the days the hourly rows cover (the first weeks of an
+    installation): nothing older to show, the hourly series is the whole history."""
+    _days(db, 1, 3)  # 2026-12-18 to 2026-12-20, the days of the 61 hourly rows
+    body = _get(mapi, "/api/sku/1/history")
+    assert (body["res"], len(body["points"]), body["from"]) == ("hour", 61, "2026-12-18T00:03:00Z")
+
+
+def test_a_sku_with_daily_history_only_has_a_chart(
+    mapi: TestClient,  # noqa: F811
+    db: psycopg.Connection,
+) -> None:
+    """Sku 6 was listed months ago: its hourly rows are gone, 200 days are in `sku_day`.
+    The answer was `points: []` on every range."""
+    _days(db, 6, 200)
+    body = _get(mapi, "/api/sku/6/history")
+    assert (body["res"], len(body["points"])) == ("day", 200)
+    assert (body["from"], body["to"]) == ("2026-06-03T22:00:00Z", "2026-12-19T23:00:00Z")
+    part = _get(mapi, "/api/sku/6/history?from=2026-12-01T00:00:00Z")
+    assert (part["res"], part["points"][0]["day"], len(part["points"])) == ("day", "2026-12-01", 20)
