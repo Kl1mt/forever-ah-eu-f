@@ -9,8 +9,8 @@ message.
 
 from __future__ import annotations
 
-import contextlib
 import logging
+import math
 import re
 import threading
 import time
@@ -263,6 +263,16 @@ def _shared_client() -> httpx.Client:
         return _shared
 
 
+def _retry_after(r: httpx.Response, default: float) -> float:
+    """How long to wait after a 429: Discord's `retry_after` in seconds, held between 0
+    and 30. `default` when the body is no JSON object or has no finite number there."""
+    try:
+        seconds = float(r.json().get("retry_after"))
+    except (ValueError, TypeError, AttributeError):
+        return default
+    return min(max(seconds, 0.0), 30.0) if math.isfinite(seconds) else default
+
+
 class DiscordChannel:
     """POST to a Discord webhook with retries (429 honours `retry_after`; 5xx and
     transport errors back off 1, 2 s). Logs status codes only, never the URL."""
@@ -290,8 +300,7 @@ class DiscordChannel:
                 if r.status_code < 300:
                     return True
                 if r.status_code == 429:
-                    with contextlib.suppress(ValueError):
-                        wait = min(float(r.json().get("retry_after", wait)), 30.0)
+                    wait = _retry_after(r, wait)
                 elif r.status_code < 500:
                     log.warning("discord: refused with %d; not retried", r.status_code)
                     return False

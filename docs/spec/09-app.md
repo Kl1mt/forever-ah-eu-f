@@ -764,8 +764,9 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
   back. Examples (`test_an_alert_that_waited_over_two_hours_is_not_sent_any_more`): an
   event fired at 20:05 is still sent by a run at 22:05 and not by a run at 22:06; an
   event given up after five tries leaves the queue the same way.
-  Links use `APP_URL` (`/item/<sku>?house=<house>`). Sending retries 429 (its
-  `retry_after`), 5xx and transport errors three times; any other 4xx is not retried.
+  Links use `APP_URL` (`/item/<sku>?house=<house>`). Sending retries 429 (after its
+  `retry_after` seconds, held between 0 and 30; after the usual 1 or 2 s when the answer
+  has no usable number), 5xx and transport errors three times; any other 4xx is not retried.
   A failed event is retried by the next run, at most five times. More than five waiting
   events go as one message, split only at Discord's 2,000 characters: between two
   events, and inside one event (a digest, a briefing) only when it is too long by

@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -18,6 +19,7 @@ from fah.api import alerts as alerts_api
 from fah.api.app import create_app
 from fah.collector import poller
 from fah.config import Settings
+from tests.test_alerts import _discord
 from tests.test_api import BASE
 from tests.test_users import two  # noqa: F401 - the fixture: admin, bob, a P08 house
 
@@ -790,3 +792,24 @@ def test_a_users_evaluation_that_fails_twice_reaches_job_failed(
     assert engine.after_snapshot(db, st.settings, NOW + timedelta(hours=1), NOBODY)["failed"] == 1
     failed = engine.system_state(db, st.settings, NOW + timedelta(hours=1)).failed_jobs
     assert failed["alerts"] == "EvaluationError: the rules of 1 user could not be evaluated"
+
+
+def test_a_429_without_a_usable_wait_does_not_raise() -> None:
+    """Discord answers 429 with `retry_after` in seconds. A null, a text, a negative
+    number or a body that is no object raised (`TypeError`, or `ValueError` from the
+    sleep), the delivery rolled back and no try was counted."""
+    for body, waited in [
+        ({"retry_after": None}, 1.0),
+        ({"retry_after": "soon"}, 1.0),
+        ({"retry_after": "NaN"}, 1.0),
+        ({"message": "slow down"}, 1.0),
+        ([1, 2], 1.0),
+        ({"retry_after": -5}, 0.0),
+        ({"retry_after": 0.25}, 0.25),
+        ({"retry_after": 120}, 30.0),
+    ]:
+        d, calls, sleeps = _discord([httpx.Response(429, json=body), httpx.Response(204)])
+        assert d.send("x") is True and len(calls) == 2, body
+        assert sleeps == [waited], (body, sleeps)
+    d, _, sleeps = _discord([httpx.Response(429, text="<html>"), httpx.Response(204)])
+    assert d.send("x") is True and sleeps == [1.0]
