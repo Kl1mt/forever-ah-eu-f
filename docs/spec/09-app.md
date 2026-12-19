@@ -512,6 +512,11 @@ that is not JSON reads as its status). Item: the price chart names a daily value
 realm day, as a date with no hour (`realmDay` in `pages/ItemChart.tsx`); the row's `ts`
 is the realm's midnight, which read "15/12/2026, 23:00" for the realm day 16 December in
 a browser on UTC or London time. Hourly values keep their time in the browser's zone.
+Help: opening "What's new" writes `seen_news` once per visit; a write the server refuses
+is not repeated until the page is opened again (before, each refused write was followed
+by a read of the old state and the next write, without end). "Back to the page" on the
+report page follows `from` only when it is a path of the app (`/market`; not `//host`,
+`/\host` or a full address, which lead to the Dashboard).
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

@@ -102,9 +102,10 @@ export function HelpArticlePage() {
     return () => el.classList.remove('help-target')
   }, [hash, slug])
 
-  // Opening "what's new" clears the dot on the Help entry.
+  // Opening "what's new" clears the dot on the Help entry. One try per visit (`isIdle`): a
+  // refused write brings the old state back, and trying again on it never ended.
   useEffect(() => {
-    if (slug === NEWS_SLUG && state && newestNews && hasUnseenNews(newestNews, state.seen_news) && !write.isPending) {
+    if (slug === NEWS_SLUG && state && newestNews && hasUnseenNews(newestNews, state.seen_news) && write.isIdle) {
       write.mutate({ ...state, seen_news: newestNews })
     }
   }, [slug, state, write])
@@ -129,6 +130,10 @@ export function HelpArticlePage() {
     </div>
   )
 }
+
+/** A path of this app. `//host` and `/\host` are another site to a browser: "Back to the
+ * page" must not lead there (the page comes from the link's `from`, or is typed). */
+const OWN_PAGE = /^\/(?![/\\])/
 
 /** `/help/report`: a problem report for the admin (text and the page it is about). */
 export function HelpReportPage() {
@@ -165,7 +170,7 @@ export function HelpReportPage() {
                   Send another
                 </Button>
                 <Button variant="ghost" size="sm" asChild>
-                  <Link to={page.startsWith('/') ? page : '/'}>Back to the page</Link>
+                  <Link to={OWN_PAGE.test(page) ? page : '/'}>Back to the page</Link>
                 </Button>
               </div>
             </div>
