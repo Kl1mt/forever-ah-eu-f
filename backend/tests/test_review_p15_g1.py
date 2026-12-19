@@ -117,3 +117,35 @@ def test_g1_4_an_edit_without_a_time_keeps_the_trades_time(pair: Two) -> None:
     assert a.put(f"/api/trades/{s['trade_ids'][0]}", json=edit).status_code == 200
     got = db.execute("SELECT ts FROM trade ORDER BY ts DESC LIMIT 1").fetchone()
     assert got is not None and f"{got[0]:%d %H:%M:%S}" == "11 09:30:00"
+
+
+# -- g1-3 = i-4: the type "Move" can be saved ----------------------------------------------
+
+
+def test_g1_3_a_move_needs_no_price() -> None:
+    from fah.ledger import core
+
+    assert core.complete_money("move", 5, None, None, None, 500) == (0, 0, 0)
+    assert core.complete_money("craft_in", 5, None, None, None, 500) == (0, 0, 0)
+    for side in ("buy", "sell", "vendor_sell", "craft_out", "deposit_lost", "adjust"):
+        with pytest.raises(core.LedgerError, match="unit price or a total"):
+            core.complete_money(side, 5, None, None, None, 500)
+
+
+@pytest.mark.db
+def test_g1_3_a_move_as_the_form_sends_it(pair: Two) -> None:
+    """The form shows no price field for a move and sends neither `unit_price` nor
+    `total` (`tradeBody`). The move is stored, and the move that "I bought this" writes
+    for a route can be edited."""
+    a, _, _ = pair
+    assert a.post("/api/trades", json=_trade("buy", 5, 600, house_id=117)).status_code == 201
+    body = {"side": "move", "house_id": 117, "sku_id": 1, "qty": 5, "to_house": 111}
+    r = a.post("/api/trades", json=body)
+    assert r.status_code == 201, r.text  # was: 400 "give a unit price or a total"
+    ids = a.post("/api/trades", json=_trade("buy", 5, 600, house_id=117, move_to=111)).json()[
+        "trade_ids"
+    ]
+    r = a.put(f"/api/trades/{ids[1]}", json={**body, "qty": 4})
+    assert r.status_code == 200, r.text
+    held = {(p["house_id"], p["qty"]) for p in a.get("/api/positions").json()["items"]}
+    assert held == {(111, 9), (117, 1)}

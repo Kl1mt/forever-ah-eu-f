@@ -174,12 +174,15 @@ def complete_money(
 ) -> tuple[int, int, int]:
     """`(unit_price, total, cut)` from what was entered: the total is `unit_price * |qty|`
     when not given, the unit price the total per unit rounded half up, and a sale's cut
-    `cut(total)` of the house when not given (spec 05 section 1; 0 for other sides)."""
+    `cut(total)` of the house when not given (spec 05 section 1; 0 for other sides). A
+    move and a reagent row are at cost: they need no price (0 when none is given)."""
     n = abs(qty)
     if n == 0:
         raise LedgerError(None, "quantity must not be 0")
     if total is None and unit_price is None:
-        raise LedgerError(None, "give a unit price or a total")
+        if side not in ("move", "craft_in"):
+            raise LedgerError(None, "give a unit price or a total")
+        total = 0
     if total is None:
         assert unit_price is not None
         total = unit_price * n

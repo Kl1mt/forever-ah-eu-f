@@ -10,6 +10,7 @@ another file is named.
 |---|---|---|---|
 | g1-2 = i-2, g1-9 (edit) | An edit keeps the trade's link to its opportunity. `PUT /api/trades/{id}` ignores the body's `opp_id`, so the edit form (which sends none) no longer empties the deal's row in "Advice against outcome", and an edit cannot set an id that does not exist. | `test_g1_2_an_edit_keeps_the_opportunity_of_the_trade`, `test_g1_9_an_edit_cannot_set_or_change_the_opportunity` | (g1-2) |
 | g1-4 = i-3 | An edit that names no time keeps the trade's time, seconds included. The edit form sends a time only when the user changed the field (or nothing when it is emptied), and `PUT /api/trades/{id}` without `ts` keeps the stored time instead of taking "now". So saving a note no longer reorders two trades of one minute, a sale edited in the minute of its buy is no longer refused, and the second 02:30 of the day the clocks go back stays where it was. | `test_g1_4_an_edit_without_a_time_keeps_the_trades_time`; `frontend/src/lib/inventory.test.tsx` ("the edit form of a trade", 5 tests) | (g1-4) |
+| g1-3 = i-4 | The type "Move" can be saved. A move (and a reagent row) is at cost, so `core.complete_money` takes a missing price as 0 for these two types; every other type still needs a unit price or a total. The body the form sends (`side`, houses, item, quantity, no money) is stored, and the move that "I bought this" writes for a route can be edited. | `test_g1_3_a_move_needs_no_price`, `test_g1_3_a_move_as_the_form_sends_it` | (g1-3) |
 
 ## Recorded, not fixed
 
@@ -24,6 +25,8 @@ another file is named.
 - `docs/spec/09-app.md` section 1, same row: new sentence "A PUT without `ts` keeps the
   trade's time (POST without `ts`: now)." Section 1, "As built in P10 (frontend)": new
   sentence "The time is shown to the minute and sent only when the user changed it".
+- `docs/spec/09-app.md` section 1, row of `POST /api/trades`: new clause "a `move` is at
+  cost and needs no `unit_price` or `total` (the form shows no price for it)".
 
 ## To check: results
 
@@ -34,6 +37,8 @@ another file is named.
   in the same minute or be refused). It also keeps the plan it was logged from, so a
   corrected trade stays in "Advice against outcome". The time field of the edit form
   reads "Time (empty: unchanged)".
+- Log trade, type "Move": it can be saved now. Before, the form offered the type and the
+  server refused every move ("give a unit price or a total").
 
 ## For the lead
 
