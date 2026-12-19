@@ -22,6 +22,7 @@ another file is named.
 | g1-15 | The advice line promises no sale in zero days. For an option without a sale plan (`no_history`: no statistics, no fair value or no sales rate) the line reads "List 10 at 0.09 g: not enough sales history, net 0.85 g if it sells" ("no price history" when the fair value is missing, as before), and the options table of the Inventory page shows a dash for its days, where it showed "0.0". | `tests/test_advisor.py::test_g1_15_no_sales_rate_does_not_promise_a_sale_in_zero_days`; `frontend/src/lib/ledger.test.ts` ("optionDays") | (g1-15) |
 | l-0 | `advisor.peak_candidates` rounds a forecast price half up (`fees.round_half_up`), where `int(v)` cut the fraction off: 1234.5 is 1235. A price under half a copper is no price (0.9 is 1 copper, 0.4 gives no peak option), so nothing is listed at 0 copper. The stored forecast holds whole copper today, so no advice changes. | `tests/test_advisor.py::test_l_0_a_fractional_forecast_price_is_rounded_half_up` | (g1-15) |
 | g1-16 | `GET /api/positions` names the time of the prices it is built on: `snapshots`, the block `/api/opportunities` has (per house: time, age in minutes, `stale`), for the houses that hold a position. The Inventory page shows the age of each house's prices as chips in the head of the positions card (the chip turns to a warning when the data is old, as on the Flips page). | `test_g1_16_positions_carry_the_time_of_the_prices` | (g1-16) |
+| l-2 | The totals of `/api/positions` name the part that is only a cost: `liquidation_at_cost` and `fair_at_cost` (positions that are not listed, or have no fair value, count at their cost). The Inventory tiles "Net worth", "If sold now" and "At fair value" write "of which X at cost" under the number when there is such a part. When the whole total would be cost, "If sold now" reads "none of it is listed now", "At fair value" shows the "not enough history" mark and "Unrealized" a dash. The net worth chart draws `at_cost` as a dashed line when any day has such a part (the field was sent and never read). | `test_l_2_totals_say_which_part_is_only_the_cost`; `frontend/src/lib/ledger.test.ts` ("valuedPart") | (l-2) |
 
 ## Recorded, not fixed
 
@@ -56,6 +57,10 @@ another file is named.
 - `docs/spec/09-app.md` section 1, row of `GET /api/positions`: it now names `snapshots`.
   "As built in P10 (frontend)": the positions table has the age of each house's prices
   as chips above it.
+- `docs/spec/09-app.md` section 3, "Unrealized value": new sentences on the totals
+  (`liquidation_at_cost`, `fair_at_cost`), what the page shows, and a worked example
+  (8,750 with 200 at cost; the test `test_l_2_totals_say_which_part_is_only_the_cost`
+  holds the same numbers). "Net worth": the chart draws `at_cost`.
 
 ## To check: results
 
@@ -84,6 +89,10 @@ another file is named.
 - Inventory, positions: chips above the table say how old each house's prices are. The
   values and the sell advice are built on those prices; when a house's data is stuck,
   the chip shows it.
+- Inventory, totals: an item that is not listed now, or has no fair value yet, counts at
+  what it cost. The tiles now say so ("of which 12g at cost: not listed now") and show
+  no number when the whole figure would be cost. The net worth chart shows that part as
+  a dashed line.
 
 ## For the lead
 
@@ -102,6 +111,10 @@ another file is named.
   input `_trade("buy", 5, 0, total=999, ...)`, new input `_trade("buy", 5, None,
   total=999, ...)` (no unit price, so the API derives 200). No expected value of the test
   changed.
+- **Dashboard net worth (l-2), fixer e's file.** `pages/Dashboard.tsx:107` shows
+  `net_worth` from the same endpoint. `totals.liquidation_at_cost` is in the answer now
+  (type in `lib/api.ts`); the Dashboard does not say "of which X at cost" yet. One line
+  there, with `valuedPart` from `lib/ledger.ts`, if the lead wants it.
 - My worktree started at `d6977f3` (the merge of pull request 50), without fixer b's
   commit. I fast-forwarded my branch to `claude/epic-ride-sk7zbv` (`ea1bb68`) before the
   first change, so my commits sit on top of the lead's branch.

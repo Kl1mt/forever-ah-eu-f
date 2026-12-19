@@ -111,6 +111,17 @@ export function optionDays(o: Pick<AdviceOption, 'name' | 'q' | 'expected_days'>
   return o.q == null ? '–' : o.expected_days.toFixed(1)
 }
 
+/**
+ * How much of a value total of the Inventory page is a price. Positions without a price
+ * count at their cost (`atCost`, of a cost basis of `costBasis`): `none` when every
+ * position does, so the page shows no number (insufficient data means no number), `part`
+ * when some do, so the page says how much of the number is only the cost.
+ */
+export function valuedPart(atCost: number | null | undefined, costBasis: number | null | undefined): 'all' | 'part' | 'none' {
+  if (!atCost || atCost <= 0) return 'all'
+  return costBasis != null && atCost >= costBasis ? 'none' : 'part'
+}
+
 /** Days since an ISO time, at least 0. */
 export function daysSince(iso: string | null | undefined, now: number = Date.now()): number | null {
   if (!iso) return null

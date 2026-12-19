@@ -756,12 +756,15 @@ def positions_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
     )
     rows = []
     liq_total = fair_total = cost_total = 0
+    liq_at_cost = fair_at_cost = 0  # the part of each total that is a cost, not a price
     for p in opens:
         pr = prices.get((p.house_id, p.sku_id)) or {}
         v = core.value(p.qty, pr.get("min_price"), pr.get("fv"), cuts.get(p.house_id, 500))
         cost_total += p.cost_basis
         liq_total += p.cost_basis if v.liquidation is None else v.liquidation
         fair_total += p.cost_basis if v.fair is None else v.fair
+        liq_at_cost += p.cost_basis if v.liquidation is None else 0
+        fair_at_cost += p.cost_basis if v.fair is None else 0
         rows.append(
             {
                 **(items.get(p.sku_id) or {}),
@@ -785,7 +788,15 @@ def positions_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
     return {
         "user_id": uid,
         "items": rows,
-        "totals": {"cost_basis": cost_total, "liquidation": liq_total, "fair": fair_total},
+        # A position that is not listed (no fair value) counts at its cost, as in the net
+        # worth series; `*_at_cost` is that part, so a page never shows it as a price.
+        "totals": {
+            "cost_basis": cost_total,
+            "liquidation": liq_total,
+            "fair": fair_total,
+            "liquidation_at_cost": liq_at_cost,
+            "fair_at_cost": fair_at_cost,
+        },
         "wallet": wallet,
         "net_worth": None if wallet["estimated"] is None else wallet["estimated"] + liq_total,
     }

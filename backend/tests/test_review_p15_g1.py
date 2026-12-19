@@ -589,3 +589,38 @@ def test_g1_16_positions_carry_the_time_of_the_prices(pair: Two) -> None:
             theirs[s["house_id"]]["stale"],
         )
     assert snaps[0]["ts"] is not None
+
+
+# -- l-2: the totals say which part of them is only the cost -------------------------------
+
+
+@pytest.mark.db
+def test_l_2_totals_say_which_part_is_only_the_cost(pair: Two) -> None:
+    """Rule "insufficient data means no number". A position that is not listed, or has no
+    fair value, counts at its cost in the totals of the Inventory page ("If sold now",
+    "At fair value", "Net worth"). The totals now name that part, so the page can say so
+    instead of showing the cost as if it were a price."""
+    a, _, db = pair
+    a.post("/api/trades", json=_trade("buy", 10, 100))  # sku 1: a fair value in the seed
+    a.post("/api/trades", json=_trade("buy", 4, 50, sku_id=2))
+    db.execute("DELETE FROM sku_latest WHERE house_id = 111 AND sku_id = 2")
+    db.execute("DELETE FROM sku_stats WHERE house_id = 111 AND sku_id = 2")
+    db.execute("UPDATE sku_latest SET min_price = 901 WHERE house_id = 111 AND sku_id = 1")
+    pos = a.get("/api/positions").json()
+    by_sku = {p["sku_id"]: p for p in pos["items"]}
+    assert by_sku[2]["liquidation"] is None and by_sku[2]["fair"] is None
+    assert by_sku[1]["liquidation"] == 8550 and by_sku[1]["fair"] is not None
+    t = pos["totals"]
+    assert (t["cost_basis"], t["liquidation_at_cost"], t["fair_at_cost"]) == (1200, 200, 200)
+    assert t["liquidation"] == 8550 + 200 and t["fair"] == by_sku[1]["fair"] + 200
+    # nothing has a price: both totals are the cost, and the answer says so
+    db.execute("DELETE FROM sku_latest WHERE house_id = 111")
+    db.execute("DELETE FROM sku_stats WHERE house_id = 111")
+    t = a.get("/api/positions").json()["totals"]
+    assert t == {
+        "cost_basis": 1200,
+        "liquidation": 1200,
+        "fair": 1200,
+        "liquidation_at_cost": 1200,
+        "fair_at_cost": 1200,
+    }

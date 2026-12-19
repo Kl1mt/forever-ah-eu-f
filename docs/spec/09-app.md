@@ -571,13 +571,22 @@ and `vendor_sell` in, the rest none.
   05) minus the cost of the units sold under first in, first out. Lost deposits are
   charged to the sku and day they occurred.
 - **Unrealized value** of `n` units held: two figures, liquidation
-  (`proceeds(n * (min_price - UNDERCUT))`) and fair (`proceeds(n * fv)`).
+  (`proceeds(n * (min_price - UNDERCUT))`) and fair (`proceeds(n * fv)`). A position
+  that is not listed has no liquidation figure, one without a fair value no fair figure.
+  In the totals of `/api/positions` such a position counts at its cost, and the totals
+  name that part (`liquidation_at_cost`, `fair_at_cost`). The Inventory page writes "of
+  which X at cost" under a total that holds such a part, and shows no number for a total
+  that is only cost ("none of it is listed now", "not enough history"). Example: 10
+  units bought at 100 each with a lowest price of 901 on a 5% house, and 4 units of an
+  unlisted item bought at 50 each: liquidation total `proceeds(10 * 900) + 200` =
+  8,550 + 200 = **8,750**, `liquidation_at_cost` **200**, cost basis 1,200.
 - **Net worth** = wallet gold (a setting the user updates) + liquidation value of
   positions; one point per day. As built: each wallet entry is kept (`wallet_log`); the
   wallet at a time is the last entry before it plus the ledger's cash flows since (before
   the first entry: that entry minus the flows in between). The day's positions are priced
   at `sku_day.close_min` (the last snapshot's lowest price), carried forward up to 7 days;
-  a position without a price counts at cost (`at_cost` in the point).
+  a position without a price counts at cost (`at_cost` in the point; the chart draws it
+  as a dashed line "of which at cost (no price)" when any day has such a part).
 - Entry: a form (item search, side, quantity, unit price or total, time defaulting to
   now); prefilled from an opportunity (which also stores `opp_id`, so advice can be
   scored against what happened); CSV import and export with a documented column layout.

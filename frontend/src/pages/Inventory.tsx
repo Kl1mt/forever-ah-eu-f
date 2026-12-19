@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AlertRuleDialog, type AlertRuleInit } from '@/components/AlertRuleDialog'
 import { Chart, CHART_COLORS } from '@/components/Chart'
+import { tok } from '@/lib/theme'
 import { Estimated, NotEnoughHistory } from '@/components/Confidence'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
@@ -29,7 +30,7 @@ import {
   type TradeSide,
 } from '@/lib/api'
 import { formatGold, formatInt, formatTime, parseGold } from '@/lib/format'
-import { ADVICE_LABEL, adviceLabel, daysSince, editCut, optionDays, toLocalInput } from '@/lib/ledger'
+import { ADVICE_LABEL, adviceLabel, daysSince, editCut, optionDays, toLocalInput, valuedPart } from '@/lib/ledger'
 import { durationLabel, FLAG_LABEL, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
 import { useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
 
@@ -213,12 +214,22 @@ export function PositionsTable({ rows, onSold }: { rows: PositionRow[]; onSold?:
   )
 }
 
-function Total({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+function Total({ label, children, hint, note }: { label: string; children: React.ReactNode; hint?: string; /** A muted line under the number. */ note?: React.ReactNode }) {
   return (
     <div className="flex flex-col" title={hint}>
       <span className="text-xs text-muted">{label}</span>
       <span className="text-lg font-semibold">{children}</span>
+      {note && <span className="text-xs text-muted">{note}</span>}
     </div>
+  )
+}
+
+/** The line under a total that holds positions without a price: they count at cost. */
+function AtCost({ copper, why }: { copper: number; why: string }) {
+  return (
+    <>
+      of which <GoldAmount copper={copper} /> at cost: {why}
+    </>
   )
 }
 
@@ -258,7 +269,7 @@ function NetWorthChart({ user }: { user?: number }) {
       <Chart
         height={260}
         option={{
-          color: [CHART_COLORS[0], CHART_COLORS[1], CHART_COLORS[2]],
+          color: [CHART_COLORS[0], CHART_COLORS[1], CHART_COLORS[2], tok('muted')],
           tooltip: { trigger: 'axis', valueFormatter: (v) => (typeof v === 'number' ? formatGold(Math.round(v * 10_000)) : '–') },
           legend: { top: 0 },
           grid: { left: 60, right: 16, top: 32, bottom: 28 },
@@ -268,6 +279,10 @@ function NetWorthChart({ user }: { user?: number }) {
             { name: 'Net worth', type: 'line', showSymbol: false, data: pts.map((p) => (p.total == null ? null : p.total / 10_000)) },
             { name: 'Wallet', type: 'line', showSymbol: false, data: pts.map((p) => (p.wallet == null ? null : p.wallet / 10_000)) },
             { name: 'Positions', type: 'line', showSymbol: false, data: pts.map((p) => p.positions / 10_000) },
+            // the part of "Positions" that is a cost, not a price (no price that day)
+            ...(pts.some((p) => p.at_cost > 0)
+              ? [{ name: 'of which at cost (no price)', type: 'line' as const, showSymbol: false, lineStyle: { type: 'dashed' as const, width: 1 }, data: pts.map((p) => p.at_cost / 10_000) }]
+              : []),
           ],
         }}
       />
@@ -692,6 +707,10 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
   const [csv, setCsv] = useState(false)
   const d = pos.data
   const unrealized = d ? d.totals.liquidation - d.totals.cost_basis : null
+  // Positions without a price count at cost: the tiles say so instead of showing the cost
+  // as a value (insufficient data means no number).
+  const liq = valuedPart(d?.totals.liquidation_at_cost, d?.totals.cost_basis)
+  const fair = valuedPart(d?.totals.fair_at_cost, d?.totals.cost_basis)
   return (
     <div className="flex flex-col gap-4" data-testid="inventory">
       <PageHeader title={owner ? `Inventory of ${owner}` : 'Inventory'}>
@@ -714,7 +733,11 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
       <SectionBar sections={SECTIONS} />
       <Card id="inv-totals" className="scroll-mt-28">
         <CardContent className="flex flex-wrap items-end gap-x-10 gap-y-3 pt-6" data-testid="inventory-totals">
-          <Total label="Net worth" hint="Wallet gold plus the positions at today's lowest price, after the cut">
+          <Total
+            label="Net worth"
+            hint="Wallet gold plus the positions at today's lowest price, after the cut"
+            note={d && d.net_worth != null && liq !== 'all' ? <AtCost copper={d.totals.liquidation_at_cost} why="not listed now" /> : undefined}
+          >
             <GoldAmount copper={d?.net_worth} />
           </Total>
           <Total label="Wallet (estimated)" hint="The last gold you entered, moved by the ledger's buys and sales since">
@@ -728,14 +751,22 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
           <Total label="Positions, cost">
             <GoldAmount copper={d?.totals.cost_basis} />
           </Total>
-          <Total label="If sold now" hint="Every position listed just under today's lowest price, after the cut">
-            <GoldAmount copper={d?.totals.liquidation} />
+          <Total
+            label="If sold now"
+            hint="Every position listed just under today's lowest price, after the cut"
+            note={d && liq === 'part' ? <AtCost copper={d.totals.liquidation_at_cost} why="not listed now" /> : undefined}
+          >
+            {liq === 'none' ? <span className="text-sm font-normal text-muted">none of it is listed now</span> : <GoldAmount copper={d?.totals.liquidation} />}
           </Total>
-          <Total label="At fair value">
-            <GoldAmount copper={d?.totals.fair} />
+          <Total
+            label="At fair value"
+            hint="Every position at its fair value, after the cut"
+            note={d && fair === 'part' ? <AtCost copper={d.totals.fair_at_cost} why="not enough history" /> : undefined}
+          >
+            {fair === 'none' ? <NotEnoughHistory /> : <GoldAmount copper={d?.totals.fair} />}
           </Total>
-          <Total label="Unrealized">
-            <GoldAmount copper={unrealized} signed />
+          <Total label="Unrealized" hint="If sold now minus the cost; a position that is not listed counts 0">
+            {liq === 'none' ? <span className="text-muted">–</span> : <GoldAmount copper={unrealized} signed />}
           </Total>
         </CardContent>
       </Card>

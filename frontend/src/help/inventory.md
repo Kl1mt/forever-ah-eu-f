@@ -28,7 +28,10 @@ A position is what you hold of one item on one house: the quantity, the average 
 the cost basis. Sales take the oldest units first. Realized profit is what a sale brought
 after the [cut](/help/glossary#cut), minus what those units cost, minus lost deposits.
 Net worth is the gold you entered plus what your goods would bring if sold now; enter your
-gold once, then buys and sales move it.
+gold once, then buys and sales move it. An item that is not listed now, or has no fair
+value yet, counts at what it cost. The totals then say "of which … at cost", and show no
+number when it would be the cost alone. In the net worth chart a dashed line shows that
+part.
 
 ## Sell advice {#advice}
 

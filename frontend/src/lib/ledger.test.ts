@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adviceLabel, daysBefore, editCut, optionDays, tradeBody, type TradeFormState } from './ledger'
+import { adviceLabel, daysBefore, editCut, optionDays, tradeBody, valuedPart, type TradeFormState } from './ledger'
 
 const base: TradeFormState = {
   sku_id: 7,
@@ -82,5 +82,16 @@ describe('optionDays', () => {
     expect(optionDays({ name: 'fair', q: 0.8, expected_days: 1.26 })).toBe('1.3')
     expect(optionDays({ name: 'vendor', q: null, expected_days: 0 })).toBe('now')
     expect(optionDays({ name: 'now', q: null, expected_days: 0 })).toBe('–')
+  })
+})
+
+describe('valuedPart', () => {
+  // Review finding l-2: the Inventory tiles showed the cost of unpriced positions as a value.
+  it('says whether a total is a price, partly the cost, or only the cost', () => {
+    expect(valuedPart(0, 1000)).toBe('all')
+    expect(valuedPart(undefined, 1000)).toBe('all')
+    expect(valuedPart(200, 1200)).toBe('part')
+    expect(valuedPart(1000, 1000)).toBe('none')
+    expect(valuedPart(0, 0)).toBe('all')
   })
 })
