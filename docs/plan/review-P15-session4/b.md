@@ -74,12 +74,13 @@
   defect. Run on the test database (locale C.UTF-8): `lower('İ') = 'i'` is true and
   `'İ'.casefold() == 'i'` is false, so two characters named `İ` and `i` passed the check
   and the unique index refused them: 500 `UniqueViolation`. Fixed: 422 `two characters
-  have the same name`, nothing written.
+  have the same name`, nothing written (commit e61eac5).
   `test_review_p15_h1.py::test_two_characters_the_database_takes_for_one_name`.
 - **`fah set-password` with a password over 1024 bytes**: a defect. Run: it printed an
   `APP_PASSWORD_HASH` line for 1025 characters, which the login refuses for ever.
   Fixed: the command applies the rules of every other password (12 characters at least,
-  1024 bytes at most). `::test_set_password_refuses_a_password_the_login_would_never_take`.
+  1024 bytes at most), commit e61eac5.
+  `::test_set_password_refuses_a_password_the_login_would_never_take`.
 - **The Caddyfile** (a forged `X-Real-IP`, Caddy's login limit): not run, there is no
   Caddy here. It stays a check for the server, see "For the lead".
 - **`POST /api/alerts/test` answers 200 to a normal user**: the alerts area's (fixer of
@@ -170,6 +171,16 @@ lock); the eleventh login post within a minute must get Caddy's own 429.
 
 **Other.**
 
+- Results at the end: the whole backend suite 794 passed, 3 skipped (the dev dataset is
+  not on this machine); `ruff check`, `ruff format --check` and `mypy` clean; frontend
+  `typecheck` and `lint` clean, `npm test` 102 passed. The new tests are in
+  `backend/tests/test_review_p15_h1.py` (40 tests; the H2 input cases are in it too).
+- The lock counts a try before its password is checked. A right password takes the try
+  back (`succeed`), so users see no difference; a request that fails for another reason
+  after the count (the database down) leaves one failure counted.
+- The api takes a pooled connection for the user's row before it looks at the lock (it
+  needs the unlock flag), so a request during a lock costs one small query. Before, it
+  cost none.
 - `tests/test_alerts.py::test_discord_retries_and_never_logs_the_url` fails when it runs
   after `tests/test_users.py` in one pytest run (the command line's `main` sets the
   `httpx` logger to WARNING and the test reads httpx's INFO line). It passes in the
