@@ -242,6 +242,24 @@ def test_net_worth_series() -> None:
     assert pts[1].total == 10_450
 
 
+def test_net_worth_values_a_blackwater_position_at_15_percent() -> None:
+    """P15 D1-3: the suite passed with the 5% cut on every house in `positions_value`.
+    10 units held on Blackwater with the lowest listing at 2,001: proceeds(10 x 2,000) =
+    20,000 - 3,000 = 17,000 (spec 05 section 1); on the faction house 19,000."""
+    d0 = core.realm_day(T0)
+    pts = core.net_worth_series(
+        [tr("buy", 10, 100, house=BW), tr("buy", 10, 100)],
+        [],
+        lambda d, h, s: 2001,
+        CUT,
+        d0,
+        d0,
+    )
+    assert (pts[0].positions, pts[0].at_cost) == (17_000 + 19_000, 0)
+    led = core.replay([tr("buy", 10, 100, house=BW)])
+    assert core.positions_value(led.open_positions(), lambda h, s: 2001, CUT) == (17_000, 0)
+
+
 def test_outcomes_by_opportunity() -> None:
     trades = [
         tr("buy", 10, 100, opp_id=42, strategy="dip"),

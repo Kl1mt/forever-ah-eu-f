@@ -75,6 +75,15 @@ def test_advisor_flags_an_unknown_deposit() -> None:
     assert _advise(stats=None, vendor_sell=None).flags == ("no_history",)
 
 
+def test_advisor_on_blackwater_uses_its_deposit_and_cut() -> None:
+    """D1-3: the suite passed with deposit multiplier 1 in the advisor's sale plans. The
+    listing of the test above on Blackwater: q(24 h) = 0.8511 as there; deposit
+    225 x 10 x 60% x 5 = 6,750; net = proceeds(10,000) at 15% = 8,500, less
+    6,750 x 0.1489 / 0.8511 = 1,180.52."""
+    fair = {o.name: o for o in _advise(house=House(117, 1500, 5)).options}["fair"]
+    assert (fair.price, fair.duration, fair.net) == (1000, 1440, 7_319)
+
+
 # -- the ledger API (D1-1) ---------------------------------------------------------------
 
 
@@ -125,3 +134,37 @@ def test_an_edited_sale_gets_its_cut_computed_again(two: Two) -> None:  # noqa: 
     _edit(a, typed, total=200_000, cut=typed["cut"])  # the form shows a typed cut and sends it
     typed = _sales(a)[1]
     assert (typed["total"], typed["cut"], typed["cut_computed"]) == (200_000, 4_000, False)
+
+
+@pytest.mark.db
+def test_blackwater_takes_15_percent_on_every_ledger_path(two: Two) -> None:  # noqa: F811
+    """D1-3: the suite passed with the 5% cut on every house in the CSV import and in the
+    value of the positions, and only the test of an edited sale saw it on a new sale.
+    Spec 05 section 1: Blackwater keeps 15% (20,000 -> 3,000; 100,000 -> 15,000)."""
+    a, b, db = two
+    bw = {"house_id": 117, "sku_id": 6}
+    # a sale typed into the form
+    _log(a, "buy", 30_000, 10, qty=30, **bw)
+    _log(a, "sell", 20_000, 12, qty=10, **bw)
+    sale = _sales(a)[0]
+    assert (sale["cut"], sale["cut_computed"], sale["realized"]) == (3_000, True, 7_000)
+    # the same sale from a CSV file without a cut column value
+    rows = [
+        "ts,house_id,sku_id,side,qty,total",
+        "2026-12-10T10:00:00Z,117,6,buy,30,30000",
+        "2026-12-10T12:00:00Z,117,6,sell,10,100000",
+    ]
+    r = b.post("/api/trades/import", content="\n".join(rows).encode())
+    assert r.status_code == 200 and r.json()["imported"] == 2, r.text
+    sale = _sales(b)[0]
+    assert (sale["cut"], sale["realized"]) == (15_000, 75_000)
+    # the 20 units left, valued: lowest listing 2,001, fair value 3,000 (the seed)
+    db.execute(
+        "INSERT INTO sku_latest (house_id, sku_id, kind, ts, snapshot_id, qty, n_auctions,"
+        " min_price, qty_5pct, qty_10pct, qty_25pct)"
+        " VALUES (117, 6, 'auctions', now(), 1, 5, 1, 2001, 5, 5, 5)"
+    )
+    (pos,) = a.get("/api/positions").json()["items"]
+    assert (pos["house_id"], pos["qty"], pos["cost_basis"]) == (117, 20, 20_000)
+    assert pos["liquidation"] == 34_000  # proceeds(20 x 2,000) = 40,000 - 6,000
+    assert pos["fair"] == 51_000  # proceeds(20 x 3,000) = 60,000 - 9,000

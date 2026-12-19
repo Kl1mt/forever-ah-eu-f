@@ -120,6 +120,56 @@ def test_worked_example_outputs() -> None:
     assert s3 is not None and s3.q == 0.98
 
 
+def test_a_product_sold_on_blackwater_pays_its_deposit_and_cut() -> None:
+    """P15 D1-3: the suite passed with deposit multiplier 1 in the crafting sale plans.
+    The worked example sold on Blackwater (spec 05 sections 1, 3 and 8): 15% cut, five
+    times the deposit of row k = 5 (40), the same `q` (0.9305)."""
+    bw = House(117, 1500, 5)
+    calc = run_example(house=bw)
+    assert calc.best_qty == 5 and calc.revenue_one == 510  # proceeds(599) at 15%
+    sale = calc.sale
+    assert sale is not None
+    assert (sale.duration, sale.deposit) == (480, 200)
+    assert round(sale.deposit_loss, 2) == 14.93  # 200 x 0.0695 / 0.9305
+    assert sale.net_revenue == 2531  # proceeds(2,995) = 2,546, less 14.93
+    assert calc.profit_total == 2531 - 1950
+    cons, rev_c, cost_c = cr.conservative(
+        calc,
+        s_cons=615,
+        house=bw,
+        product_book=PRODUCT_BOOK,
+        stats=stats(),
+        vendor_sell=40,
+        settings=SETTINGS,
+    )
+    assert (rev_c, cost_c, cons) == (2531, 2035, 496)
+
+
+def test_both_crafting_sale_plans_use_the_competition_setting() -> None:
+    """P15 D1-3: the suite passed with `competition` not handed to the sale plans. The
+    worked example with COMPETITION 3.0: 5 units behind nobody at 30 a day take 0.25 days
+    (0.125 at the default 1.5); 8 h then sells with q 0.7364 only, so 24 h wins (q
+    clipped at 0.98, deposit 120, loss 2.45)."""
+    slow = StrategySettings(competition=3.0)
+    calc = run_example(settings=slow)
+    assert calc.best_qty == 5
+    sale = calc.sale
+    assert sale is not None
+    assert sale.days_to_sell == pytest.approx(0.25)
+    assert (sale.duration, sale.deposit, sale.q) == (1440, 120, 0.98)
+    assert sale.net_revenue == 2844  # proceeds(2,995) = 2,846, less 2.45
+    cons, rev_c, cost_c = cr.conservative(
+        calc,
+        s_cons=615,
+        house=FACTION,
+        product_book=PRODUCT_BOOK,
+        stats=stats(),
+        vendor_sell=40,
+        settings=slow,
+    )
+    assert (rev_c, cost_c, cons) == (2844, 2035, 809)
+
+
 def test_worked_example_conservative() -> None:
     calc = run_example()
     cons, rev_c, cost_c = cr.conservative(
