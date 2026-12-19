@@ -158,6 +158,7 @@ class Opp:
     sell_price: int
     cons_profit: int
     confidence: float
+    buy_cost: int | None = None  # a craft: what its reagents cost in all
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +232,7 @@ def opp_payload(o: Opp) -> Payload:
         "sell_price": o.sell_price,
         "cons_profit": o.cons_profit,
         "confidence": round(o.confidence, 2),
+        **({} if o.buy_cost is None else {"buy_cost": o.buy_cost}),
     }
 
 

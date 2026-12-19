@@ -187,6 +187,7 @@ def load_opportunities(conn: psycopg.Connection, uid: int) -> tuple[r.Opp, ...]:
                 int(x["sell_price"]),
                 int(x["cons_profit"]),
                 float(x["confidence"]),
+                int(x["buy_cost"]) if x["strategy"] == "craft" else None,
             )
         )
     return tuple(out)
@@ -409,7 +410,11 @@ def briefing_text(username: str, plan: Mapping[str, Any], profit: int) -> str:
             plan.get("buys") or [],
             lambda x: (
                 f"{x['qty']} x {name(x)} at or below {ch.gold(x['max_buy_price'])},"
-                f" list at {ch.gold(x['sell_price'])}"
+                + (
+                    f" sell to a vendor for {ch.gold(x['sell_price'])} each"
+                    if x.get("strategy") == "vendor"  # never listed (P15, l-3)
+                    else f" list at {ch.gold(x['sell_price'])}"
+                )
             ),
         ),
         (

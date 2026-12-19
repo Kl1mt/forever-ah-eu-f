@@ -297,3 +297,57 @@ def test_an_account_name_is_escaped_in_every_discord_text(two: Two) -> None:  # 
     assert _get(b, "/api/alerts/events")["events"][0]["text"].endswith(f"sent by {name}.")
     lock = next(e for e in _get(a, "/api/alerts/events")["events"] if e["kind"] == "login_lockout")
     assert lock["text"].startswith(f"Login lockout: the account {name} is locked for 15 min")
+
+
+# ------------------------------------------------------------------ l-3
+
+
+def test_a_vendor_flip_and_a_craft_are_not_told_to_buy_and_list() -> None:
+    """A vendor flip is sold to a vendor and never listed; for a craft the reagents are
+    bought and the product is crafted (`qty` products, `limit` the highest reagent limit)."""
+    base = {
+        "house_id": 111,
+        "sell_house": 111,
+        "sku_id": 1,
+        "item_id": 2589,
+        "name": "Linen Cloth",
+        "qty": 20,
+        "limit": 12,
+        "sell_price": 13,
+        "cons_profit": 20,
+        "confidence": 1.0,
+    }
+
+    def text(**more: Any) -> str:
+        return ch.line(ch.Event(1, "opportunity", {**base, **more}), "", {111: "Alliance"})
+
+    tail = "; profit 20c (conservative), confidence 1.0"
+    assert text(strategy="vendor") == (
+        "New vendor: **Linen Cloth** on Alliance: buy up to 20 at or below 12c,"
+        " sell to a vendor for 13c each" + tail
+    )
+    assert text(strategy="craft", buy_cost=180) == (
+        "New craft: **Linen Cloth** on Alliance: craft 20, reagents up to 1s 80c in all,"
+        " list at 13c" + tail
+    )
+    # an event stored before the reagent cost was in the payload
+    assert text(strategy="craft") == (
+        "New craft: **Linen Cloth** on Alliance: craft 20, list at 13c" + tail
+    )
+    assert text(strategy="dip") == (
+        "New dip: **Linen Cloth** on Alliance: buy up to 20 at or below 12c, list at 13c" + tail
+    )
+    # the payload of a craft carries what its reagents cost
+    craft = r.Opp("k", "craft", 2589, "Bolt", 111, 111, 1, 20, 12, 13, 20, 1.0, buy_cost=180)
+    assert r.opp_payload(craft)["buy_cost"] == 180
+    assert "buy_cost" not in r.opp_payload(_opp("A"))
+
+
+def test_the_daily_plan_sends_a_vendor_flip_to_the_vendor() -> None:
+    row = {"qty": 3, "name": "Wool", "item_id": 1, "max_buy_price": 120, "sell_price": 300}
+    plan = {"buys": [{**row, "strategy": "vendor"}, {**row, "strategy": "dip"}]}
+    assert engine.briefing_text("bob", plan, 0).splitlines()[1:4] == [
+        "__Buy__",
+        "- 3 x Wool at or below 1s 20c, sell to a vendor for 3s each",
+        "- 3 x Wool at or below 1s 20c, list at 3s",
+    ]

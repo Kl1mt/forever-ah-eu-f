@@ -115,11 +115,18 @@ def line(ev: Event, app_url: str, houses: Mapping[int, str]) -> str:
         route = (
             "" if p.get("sell_house") == p.get("house_id") else f", sell on {house('sell_house')}"
         )
+        buy = f"buy up to {p.get('qty')} at or below {gold(p.get('limit'))}"
+        sell = f"list at {gold(p.get('sell_price'))}{route}"
+        if p.get("strategy") == "vendor":  # sold to a vendor, never listed (P15, l-3)
+            sell = f"sell to a vendor for {gold(p.get('sell_price'))} each"
+        elif p.get("strategy") == "craft":  # qty products; limit is one reagent's
+            cost = p.get("buy_cost")
+            buy = f"craft {p.get('qty')}"
+            buy += "" if cost is None else f", reagents up to {gold(cost)} in all"
         return who + (
-            f"New {p.get('strategy')}: {item_link(p, app_url)} on {house()}: buy up to"
-            f" {p.get('qty')} at or below {gold(p.get('limit'))}, list at"
-            f" {gold(p.get('sell_price'))}{route}; profit {gold(p.get('cons_profit'))}"
-            f" (conservative), confidence {p.get('confidence')}"
+            f"New {p.get('strategy')}: {item_link(p, app_url)} on {house()}: {buy}, {sell};"
+            f" profit {gold(p.get('cons_profit'))} (conservative),"
+            f" confidence {p.get('confidence')}"
         )
     if k == "position":
         trigger = p.get("what")

@@ -10,7 +10,8 @@ Written as the work goes; every fix is committed with this file.
 | G2-2 | The digest looks at the newest processed snapshot of each stream of the home house. When the second stream of an hour is processed in a later poll cycle and brings a new opportunity, a digest lists it then, not an hour later. | `test_review_p15_g2.py::test_the_digest_follows_the_second_stream_of_an_hour` | ef7f3ce |
 | G2-3 | When Discord accepts one message of a run and refuses the next, the alerts of the accepted message are marked as sent and are not posted again. The run stops at the first message that fails; only its alerts count a try. A run with Discord down now waits for one message (about 33 s), not for all of them. | `test_review_p15_g2.py::test_a_batch_cut_in_two_messages_is_not_sent_twice`, `::test_delivery_stops_at_the_first_message_that_fails` | 2872e3a |
 | G2-4 | A digest or a daily plan that is longer than Discord's 2,000 characters is split between two of its rows and sent whole, in two messages. Nothing is cut off. An alert that fits into one message is never torn apart. | `test_review_p15_g2.py::test_a_digest_of_ten_opportunities_is_sent_whole`, `::test_long_text_is_split_between_events_and_rows` | 2872e3a |
-| G2-6 | An error text or an account name with `_` or `*` in it reads the same in Discord and in the app. The app no longer swallows `__` and `**` that belong to the text ("Foo.__init__()" stays), and Discord no longer underlines an account name like `__bob__` in the test message and the lockout line. | `test_review_p15_g2.py::test_plain_text_keeps_underscores_and_stars_of_the_payload`, `::test_an_account_name_is_escaped_in_every_discord_text` | this commit |
+| G2-6 | An error text or an account name with `_` or `*` in it reads the same in Discord and in the app. The app no longer swallows `__` and `**` that belong to the text ("Foo.__init__()" stays), and Discord no longer underlines an account name like `__bob__` in the test message and the lockout line. | `test_review_p15_g2.py::test_plain_text_keeps_underscores_and_stars_of_the_payload`, `::test_an_account_name_is_escaped_in_every_discord_text` | 51a16a2 |
+| l-3 | The Discord line of a new opportunity says what to do for its kind. A vendor flip: "buy up to 20 at or below 12c, sell to a vendor for 13c each". A craft: "craft 20, reagents up to 1s 80c in all, list at 13c" (the payload of a craft now carries the reagent cost). The "Buy" part of the daily plan sends a vendor flip to the vendor too. | `test_review_p15_g2.py::test_a_vendor_flip_and_a_craft_are_not_told_to_buy_and_list`, `::test_the_daily_plan_sends_a_vendor_flip_to_the_vendor` | this commit |
 
 ## Recorded, not fixed
 
@@ -32,6 +33,7 @@ Written as the work goes; every fix is committed with this file.
 - A long digest in Discord (nine or ten opportunities) arrives whole, in two messages. Before, the last items were cut off.
 - When Discord has a hiccup in the middle of several messages, the ones that arrived are no longer posted a second time.
 - In the alert history, error messages and account names with underscores or stars are shown as they are (before, `__init__` was shown as `init`).
+- Discord messages about a vendor flip now say "sell to a vendor", and messages about a craft say "craft N, reagents up to ...". Before, both said "buy ... list at ...", which was wrong for these two.
 
 ## For the lead
 
