@@ -123,7 +123,17 @@ def test_pg_env_keeps_the_password_out_of_arguments() -> None:
 # ---------------------------------------------------------------- round trip
 
 
-SCRATCH = "fah_restore_test"
+def _scratch(db_url: str) -> str:
+    """The scratch database of this test database alone."""
+    return f"{psycopg.conninfo.conninfo_to_dict(db_url)['dbname']}_restore_test"
+
+
+def test_the_scratch_database_is_named_after_the_test_database() -> None:
+    """Two test runs on one server (two working copies, each with its own test
+    database) both restored into `fah_restore_test`: one dropped the other's copy."""
+    a = _scratch("postgresql://postgres@127.0.0.1:54329/fah_fix_a")
+    b = _scratch("postgresql://postgres@127.0.0.1:54329/fah_fix_b")
+    assert a == "fah_fix_a_restore_test" and b != a
 
 
 @pytest.mark.db
@@ -167,11 +177,12 @@ def test_backup_and_restore_round_trip(db: psycopg.Connection, db_url: str, tmp_
     assert status == ("ok",)
 
     dump = backup.latest_dump(settings)
+    scratch = _scratch(db_url)
     try:
-        result = backup.restore(settings, dump, SCRATCH, replace=True)
+        result = backup.restore(settings, dump, scratch, replace=True)
         assert result["ok"], result["counts"]
         assert result["hourly_rows"] == n_hour and result["daily_rows"] == n_day
-        scratch_url = psycopg.conninfo.make_conninfo(db_url, dbname=SCRATCH)
+        scratch_url = psycopg.conninfo.make_conninfo(db_url, dbname=scratch)
         q = "SELECT md5(string_agg(t::text, '|' ORDER BY house_id, sku_id, ts)) FROM sku_hour t"
         qd = "SELECT md5(string_agg(t::text, '|' ORDER BY house_id, sku_id, day)) FROM sku_day t"
         with psycopg.connect(scratch_url) as other:
@@ -186,9 +197,9 @@ def test_backup_and_restore_round_trip(db: psycopg.Connection, db_url: str, tmp_
             assert migrate(other) == []
         # an existing target is refused without replace
         with pytest.raises(backup.BackupError, match="exists"):
-            backup.restore(settings, dump, SCRATCH)
+            backup.restore(settings, dump, scratch)
     finally:
-        backup.drop_database(settings, SCRATCH)
+        backup.drop_database(settings, scratch)
 
 
 @pytest.mark.db
