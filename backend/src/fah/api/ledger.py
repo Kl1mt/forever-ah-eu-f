@@ -91,6 +91,20 @@ def _ts(v: Any) -> datetime:
     return ts
 
 
+def _money(
+    side: str, qty: int, unit_price: int | None, total: int | None, cut: int | None, cut_bps: int
+) -> tuple[int, int, int]:
+    """`core.complete_money` inside the limits of the ledger, for the form and the CSV
+    import alike: the quantity up to `MAX_QTY`, and the unit price, the total and the cut
+    up to `MAX_COPPER`, also when the total is computed from the unit price."""
+    if abs(qty) > MAX_QTY:
+        raise ApiError(400, f"qty must be a whole number from {-MAX_QTY} to {MAX_QTY}")
+    unit, total, cut = core.complete_money(side, qty, unit_price, total, cut, cut_bps)
+    if max(unit, total, cut) > MAX_COPPER:
+        raise ApiError(400, "the unit price, the total and the cut must be at most 10^15 copper")
+    return unit, total, cut
+
+
 def _base_sku(conn: psycopg.Connection, item_id: int) -> int | None:
     row = conn.execute(
         "SELECT sku_id FROM sku WHERE item_id = %s ORDER BY (bonus_key <> ''), sku_id LIMIT 1",
@@ -147,7 +161,7 @@ def parse_trade(
     if not isinstance(note, str) or len(note) > NOTE_MAX:
         raise ApiError(400, f"note must be text of at most {NOTE_MAX} characters")
     try:
-        unit, total, cut = core.complete_money(
+        unit, total, cut = _money(
             side,
             qty,
             _int(body, "unit_price"),
@@ -522,7 +536,7 @@ def import_csv(
                 raise ApiError(400, f"unknown sku {sku}")
             if r.strategy is not None and r.strategy not in STRATEGIES:
                 raise ApiError(400, f"strategy must be one of: {', '.join(STRATEGIES)}")
-            unit, total, cut = core.complete_money(
+            unit, total, cut = _money(
                 r.side, r.qty, r.unit_price, r.total, r.cut, cuts.get(r.house_id, 500)
             )
             batch = None

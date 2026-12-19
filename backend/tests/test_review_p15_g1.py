@@ -299,3 +299,50 @@ def test_g1_6_net_worth_series_applies_every_trade_once(monkeypatch: pytest.Monk
     monkeypatch.setattr(core, "apply", real_apply)
     mid = first + timedelta(days=30)
     assert core.net_worth_series(trades, anchors, price, cuts, mid, last) == want[30:]
+
+
+# -- g1-7: one set of limits for the form and the import -----------------------------------
+
+HEAD = "ts,house_id,sku_id,side,qty,unit_price,total,cut,opp_id,note,source\n"
+
+
+def _imp(c: TestClient, text: str, dry: bool = False) -> Any:
+    return c.post(f"/api/trades/import?dry_run={'true' if dry else 'false'}", content=text.encode())
+
+
+@pytest.mark.db
+def test_g1_7_a_total_computed_from_the_unit_price_is_bounded(pair: Two) -> None:
+    """The total was checked against 10^15 copper only when it was typed. Computed from
+    unit price x quantity it has the same limit: 9,000 x 10^15 was stored, 10,000 x 10^15
+    was an HTTP 500, and three such rows broke /api/positions and /api/plan."""
+    a, _, db = pair
+    c = _soft(a)
+    for qty in (9000, 10**4):
+        r = c.post("/api/trades", json=_trade("buy", qty, 10**15))
+        assert r.status_code == 400 and "10^15" in r.json()["error"], (qty, r.text)
+    assert db.execute("SELECT count(*) FROM trade").fetchone() == (0,)
+    # the limit itself is allowed, on both paths
+    assert c.post("/api/trades", json=_trade("buy", 10**7, 10**8)).status_code == 201
+    assert c.post("/api/trades", json=_trade("buy", 1, None, total=10**15)).status_code == 201
+    for u in ("/api/positions", "/api/plan", "/api/trades"):
+        assert c.get(u).status_code == 200, u
+
+
+@pytest.mark.db
+def test_g1_7_the_import_has_the_limits_of_the_form(pair: Two) -> None:
+    """Quantity up to 10^7, money up to 10^15 copper, as in the form. "Check" (the dry
+    run) names the same line as the import."""
+    a, _, db = pair
+    rows = [
+        "2026-12-10T12:00:00Z,111,1,buy,2000000000,4000000000,,,,,",  # was stored
+        "2026-12-10T12:00:00Z,111,1,buy,10000001,1,,,,,",
+        "2026-12-10T12:00:00Z,111,1,buy,10,,1000000000000001,,,,",
+        "2026-12-10T12:00:00Z,111,1,sell,1,1,1,1000000000000001,,,",
+    ]
+    for row in rows:
+        for dry in (True, False):
+            r = _imp(_soft(a), HEAD + row + "\n", dry)
+            assert r.status_code == 400 and r.json()["errors"][0]["line"] == 2, (row, r.text)
+    assert db.execute("SELECT count(*) FROM trade").fetchone() == (0,)
+    ok = "2026-12-10T12:00:00Z,111,1,buy,10000000,100000000,,,,,\n"
+    assert _imp(a, HEAD + ok).status_code == 200
