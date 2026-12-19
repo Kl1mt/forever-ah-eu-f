@@ -201,7 +201,7 @@ def check_feedback(body: dict[str, Any]) -> tuple[str, str]:
 @private.post("/feedback")
 def post_feedback(request: Request, raw: RawBody, conn: Conn) -> Response:
     """Store a problem report; admins see it in the admin panel, and Discord gets one
-    line without the text (the channel is shared by every user)."""
+    line without the text, in the admins' channel."""
     text, page = check_feedback(_body(raw))
     uid = user_id(request)
     row = conn.execute(
@@ -219,8 +219,7 @@ def post_feedback(request: Request, raw: RawBody, conn: Conn) -> Response:
     ).fetchone()
     assert row is not None
     st = request.app.state
-    channel = getattr(st, "alert_channel", None)
-    webhook = channel is not None or bool(st.settings.discord_webhook_url)
+    webhook = engine.channels_of(st).admin is not None
     open_n = conn.execute("SELECT count(*) FROM feedback WHERE NOT resolved").fetchone()
     n = int(open_n[0]) if open_n else 1
     link = f" {st.settings.app_url}/admin/feedback" if st.settings.app_url else ""

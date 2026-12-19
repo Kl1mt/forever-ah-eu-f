@@ -8,11 +8,17 @@ Who runs what (spec 09 section 4, spec 10 section 5):
   reported;
 - both deliver waiting events to Discord afterwards (`deliver_pending`), one sender at a
   time per event (row locks).
+
+Discord has no shared channel (`channels.Channels`): a built-in event is queued for the
+admins' channel, a user's event for that user's own channel, and an event whose
+destination has no channel is not queued at all: it stays in the app.
 """
 
 from __future__ import annotations
 
 import logging
+import re
+import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -27,14 +33,18 @@ from fah.alerts import channels as ch
 from fah.alerts import rules as r
 from fah.analytics import stats as astats
 from fah.collector.maintenance import disk_use
+from fah.collector.poller import newest_processed
 from fah.config import Settings
 from fah.db import users
 from fah.db.jobs import job
 
 log = logging.getLogger(__name__)
 
-KINDS_OF_STREAM = ("auctions", "commodities")
 MAX_ATTEMPTS = 5  # Discord deliveries tried per event (each with its own retries)
+RUN_BUDGET_S = 60.0  # one delivery run starts no further destination after this long
+# An event that waited longer than this for Discord is not sent any more: it stays in
+# the app (the same span after which a missed briefing is skipped).
+MAX_DISCORD_AGE = timedelta(hours=2)
 BRIEFING_LATE = timedelta(hours=2)  # a briefing missed by more than this is skipped
 EVAL_KEY = "alerts_evaluated"  # `setting`: the newest snapshots the user rules last saw
 
@@ -264,18 +274,23 @@ def _put_setting(conn: psycopg.Connection, key: str, value: Any) -> None:
 
 
 def run_user_rules(
-    conn: psycopg.Connection, houses: tuple[int, ...], now: datetime, *, webhook: bool
+    conn: psycopg.Connection, houses: tuple[int, ...], now: datetime, *, channels: ch.Channels
 ) -> dict[str, int]:
-    """Evaluate every enabled user rule once (worker, after a new snapshot)."""
+    """Evaluate every enabled user rule once (worker, after a new snapshot). An event is
+    queued for Discord only when its user has a channel and has not turned Discord off."""
     rules = load_rules(conn, builtin=False)
     active = load_active(conn, [x.rule_id for x in rules])
     by_user: dict[int, list[r.Rule]] = {}
     for x in rules:
         by_user.setdefault(int(x.user_id or 0), []).append(x)
-    disabled = {int(u) for (u,) in conn.execute("SELECT user_id FROM app_user WHERE disabled")}
+    accounts = {
+        int(u): (str(n), bool(d))
+        for u, n, d in conn.execute("SELECT user_id, username, disabled FROM app_user")
+    }
     fired = held = failed = 0
     for uid, urules in by_user.items():
-        if uid in disabled:
+        username, disabled = accounts.get(uid, ("", True))
+        if disabled:
             # not evaluated: forget what held, so the rules start afresh when the account
             # is enabled again (P15, G2-1)
             conn.execute(
@@ -284,11 +299,17 @@ def run_user_rules(
             continue
         try:
             p = prefs(conn, uid, houses)
+            discord = p.discord and channels.of(username) is not None
             hold = r.in_quiet_hours(now, p.quiet_hours, p.time_zone)
             state = user_state(conn, uid, urules)
             for x in urules:
                 fires, new = r.step(r.conditions(x, state), active[x.rule_id], hold=hold)
-                fired += apply(conn, x, fires, new, discord=webhook and p.discord, now=now)
+                try:
+                    fired += apply(conn, x, fires, new, discord=discord, now=now)
+                except psycopg.errors.ForeignKeyViolation:
+                    # the user deleted the rule while it was evaluated: nothing of it is
+                    # stored, and the user's other rules go on (P15)
+                    log.info("alert rule %d was deleted during its evaluation", x.rule_id)
             held += hold
         except Exception:  # one user's broken state must not silence the others
             failed += 1
@@ -306,15 +327,7 @@ def run_user_rules(
 
 
 def system_state(conn: psycopg.Connection, settings: Settings, now: datetime) -> r.SystemState:
-    newest: dict[str, datetime | None] = {
-        f"{h}:{k}": None for h in settings.houses for k in KINDS_OF_STREAM
-    }
-    for h, k, ts in conn.execute(
-        "SELECT house_id, kind, max(ts) FROM snapshot WHERE house_id = ANY(%s)"
-        " AND processed_at IS NOT NULL GROUP BY house_id, kind",
-        (list(settings.houses),),
-    ):
-        newest[f"{h}:{k}"] = ts
+    newest = newest_processed(conn, settings.houses)
     drift = {}
     for h, k, ts, err in conn.execute(
         "SELECT DISTINCT ON (house_id, result->>'kind') house_id, result->>'kind',"
@@ -339,13 +352,38 @@ def system_state(conn: psycopg.Connection, settings: Settings, now: datetime) ->
         pct = disk_use(settings.data_dir)["used_pct"]
     except OSError:
         pct = None
-    return r.SystemState(now, newest, pct, drift, failed)
+    return r.SystemState(now, newest, pct, drift, failed, refused_retention(conn))
+
+
+_HOUSE_DAY = re.compile(r"\A\d+/\d{4}-\d{2}-\d{2}\Z")
+
+
+def refused_retention(conn: psycopg.Connection) -> dict[str, str]:
+    """The `sku_hour` pieces the newest daily retention did not drop, each with the
+    reason in words: the diagnostic `hourly_retention` with `ok` false
+    (`rollup.apply_hourly_retention`: the house-days without daily rows, or the lock it
+    did not get). Empty when the newest run dropped all it wanted to."""
+    row = conn.execute(
+        "SELECT ok, result->'refused' FROM diagnostic WHERE name = 'hourly_retention'"
+        " ORDER BY run_at DESC, diagnostic_id DESC LIMIT 1"
+    ).fetchone()
+    if row is None or row[0] is not False or not isinstance(row[1], dict):
+        return {}
+    out = {}
+    for piece, why in row[1].items():
+        items = [str(x) for x in why] if isinstance(why, list) else [str(why)]
+        text = ", ".join(items)
+        if items and all(_HOUSE_DAY.match(x) for x in items):
+            text = "no daily rows for house/day " + text
+        out[str(piece)] = text[:300]
+    return out
 
 
 def run_builtin(
     conn: psycopg.Connection, settings: Settings, now: datetime, *, webhook: bool
 ) -> dict[str, int]:
-    """Evaluate the built-in rules (api timer). Quiet hours do not apply."""
+    """Evaluate the built-in rules (api timer). Quiet hours do not apply. `webhook`: the
+    admins' Discord channel is set up; without it the events stay in the app."""
     rules = load_rules(conn, builtin=True)
     active = load_active(conn, [x.rule_id for x in rules])
     s = system_state(conn, settings, now)
@@ -370,12 +408,13 @@ def active_builtin(conn: psycopg.Connection) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------- briefing and digest
 
 
-def _active_users(conn: psycopg.Connection) -> list[int]:
-    """Enabled users seen within a week (the briefing and digest audience)."""
+def _active_users(conn: psycopg.Connection) -> list[tuple[int, str]]:
+    """Enabled users seen within a week (the briefing and digest audience), with their
+    login names."""
     return [
-        int(u)
-        for (u,) in conn.execute(
-            "SELECT user_id FROM app_user WHERE NOT disabled"
+        (int(u), str(n))
+        for u, n in conn.execute(
+            "SELECT user_id, username FROM app_user WHERE NOT disabled"
             " AND last_seen_at > now() - interval '7 days' ORDER BY user_id"
         )
     ]
@@ -485,7 +524,7 @@ def briefing_text(
 
 
 def run_briefings(
-    conn: psycopg.Connection, houses: tuple[int, ...], now: datetime, *, webhook: bool
+    conn: psycopg.Connection, houses: tuple[int, ...], now: datetime, *, channels: ch.Channels
 ) -> int:
     from fah.api.ledger import pnl_body  # late: heavy API modules
     from fah.api.opportunities import build_plan
@@ -493,7 +532,7 @@ def run_briefings(
 
     sent = 0
     names = house_names(conn)
-    for uid in _active_users(conn):
+    for uid, username in _active_users(conn):
         try:
             s = users.read_settings(conn, uid, houses)
             at = due_briefing(now, s["briefing_times"], s["time_zone"])
@@ -506,13 +545,10 @@ def run_briefings(
                 (uid, subject),
             ).fetchone():
                 continue
-            user = users.get_user(conn, uid)
             yesterday = realm_day(now) - timedelta(days=1)
             profit = int(pnl_body(conn, uid, "day", yesterday, yesterday)["total"])
             plan = build_plan(conn, houses, uid)
-            text = briefing_text(
-                user.username if user else str(uid), plan, profit, stale_houses(plan, now), names
-            )
+            text = briefing_text(username, plan, profit, stale_houses(plan, now), names)
             if (
                 add_event(
                     conn,
@@ -520,7 +556,7 @@ def run_briefings(
                     "briefing",
                     {"text": text},
                     subject=subject,
-                    discord=webhook and bool(s["discord"]),
+                    discord=bool(s["discord"]) and channels.of(username) is not None,
                     now=now,
                 )
                 is not None
@@ -532,13 +568,13 @@ def run_briefings(
 
 
 def run_digests(
-    conn: psycopg.Connection, houses: tuple[int, ...], now: datetime, *, webhook: bool
+    conn: psycopg.Connection, houses: tuple[int, ...], now: datetime, *, channels: ch.Channels
 ) -> int:
     """After a new snapshot of a stream of a user's home house: one message with the
     opportunities above the user's digest thresholds that the previous digest did not
     list."""
     sent = 0
-    for uid in _active_users(conn):
+    for uid, username in _active_users(conn):
         try:
             s = users.read_settings(conn, uid, houses)
             if not s["digest"]:
@@ -583,7 +619,7 @@ def run_digests(
                 "digest",
                 payload,
                 subject=subject,
-                discord=webhook and bool(s["discord"]) and bool(new),
+                discord=bool(new) and bool(s["discord"]) and channels.of(username) is not None,
                 now=now,
             ):
                 sent += bool(new)
@@ -592,56 +628,111 @@ def run_digests(
     return sent
 
 
-def after_snapshot(conn: psycopg.Connection, settings: Settings, now: datetime) -> dict[str, Any]:
+class EvaluationError(Exception):
+    """The rules of at least one user raised in a run of the `alerts` job."""
+
+
+def after_snapshot(
+    conn: psycopg.Connection,
+    settings: Settings,
+    now: datetime,
+    channels: ch.Channels | None = None,
+) -> dict[str, Any]:
     """Worker hook, once per cycle: user rules and digests when a stream has a processed
-    snapshot that the last evaluation did not see, then delivery."""
+    snapshot that the last evaluation did not see, then delivery. `channels` replaces
+    the Discord channels of the settings (tests)."""
+    channels = channels or channels_for(settings)
     newest = newest_snapshots(conn)
     done = _get_setting(conn, EVAL_KEY)
     out: dict[str, Any] = {}
-    webhook = bool(settings.discord_webhook_url)
     if newest and done != newest:
-        with job(conn, "alerts") as jr:
-            out = run_user_rules(conn, settings.houses, now, webhook=webhook)
-            out["digests"] = run_digests(conn, settings.houses, now, webhook=webhook)
-            jr.detail = out
+        try:
+            with job(conn, "alerts") as jr:
+                out = run_user_rules(conn, settings.houses, now, channels=channels)
+                out["digests"] = run_digests(conn, settings.houses, now, channels=channels)
+                jr.detail = out
+                if n := out.get("failed"):
+                    # Everything else of the run is done and kept. The job is logged as
+                    # failed, so a failure that repeats reaches `job_failed` (P15).
+                    users = "1 user" if n == 1 else f"{n} users"
+                    raise EvaluationError(f"the rules of {users} could not be evaluated")
+        except EvaluationError:
+            pass
         _put_setting(conn, EVAL_KEY, newest)
-    if webhook:
-        out["delivered"] = deliver_pending(conn, channel_for(settings), settings)
+    out["delivered"] = deliver_pending(conn, channels, settings, now)
     return out
 
 
 # ---------------------------------------------------------------- delivery
 
 
-def channel_for(settings: Settings) -> ch.Channel:
-    return ch.DiscordChannel(settings.discord_webhook_url)
+def channels_for(settings: Settings) -> ch.Channels:
+    """The Discord channels of the settings: `DISCORD_ADMIN_WEBHOOK_URL` and one per
+    login name of `DISCORD_USER_WEBHOOKS`."""
+    admin = settings.discord_admin_webhook_url
+    return ch.Channels(
+        ch.DiscordChannel(admin) if admin else None,
+        {name: ch.DiscordChannel(url) for name, url in settings.discord_user_webhooks.items()},
+    )
+
+
+def channels_of(state: Any) -> ch.Channels:
+    """The Discord channels of the api (`app.state`): those of its settings, made once.
+    A test puts its own on `state.alert_channels`."""
+    found: ch.Channels | None = getattr(state, "alert_channels", None)
+    if found is None:
+        found = state.alert_channels = channels_for(state.settings)
+    return found
 
 
 def house_names(conn: psycopg.Connection) -> dict[int, str]:
     return {int(h): str(n) for h, n in conn.execute("SELECT house_id, name FROM house")}
 
 
-def deliver_pending(
-    conn: psycopg.Connection, channel: ch.Channel, settings: Settings, limit: int = 50
+def deliver_to(
+    conn: psycopg.Connection,
+    user_id: int | None,
+    username: str | None,
+    channel: ch.Channel | None,
+    settings: Settings,
+    now: datetime,
+    limit: int = 50,
 ) -> int:
-    """Send waiting events, oldest first. Rows stay locked while they are sent, so the
-    worker and the api never send one twice. Returns the number delivered.
+    """Send the waiting events of one destination (a user, or with None the built-in
+    ones), oldest first, in one transaction. Rows stay locked while they are sent, so
+    the worker and the api never send one twice. Returns the number delivered.
+
+    An event that has waited longer than `MAX_DISCORD_AGE` at `now` is taken off the
+    queue first, tried or not: advice of hours ago must not arrive as news when a
+    webhook comes back. It stays in the app.
 
     The events of each accepted message are marked as sent; the run stops at the first
     message that fails (P15, G2-3). Its events count a try and are retried by the next
-    run; the events after it were not tried."""
-    houses = house_names(conn)
+    run; the events after it were not tried. Without a channel (the entry was removed
+    after the events were queued) the events are taken off the queue: they stay in the
+    app and are never sent to another channel."""
     sent = 0
     with conn.transaction():
+        conn.execute(
+            "UPDATE alert_event SET delivered = NULL WHERE event_id IN ("
+            " SELECT event_id FROM alert_event WHERE delivered = false AND fired_at < %s"
+            " AND user_id IS NOT DISTINCT FROM %s FOR UPDATE SKIP LOCKED)",
+            (now - MAX_DISCORD_AGE, user_id),
+        )
         rows = conn.execute(
-            "SELECT e.event_id, e.kind, e.payload, u.username FROM alert_event e"
-            " LEFT JOIN app_user u ON u.user_id = e.user_id"
-            " WHERE e.delivered = false AND e.attempts < %s ORDER BY e.event_id"
-            " LIMIT %s FOR UPDATE OF e SKIP LOCKED",
-            (MAX_ATTEMPTS, limit),
+            "SELECT event_id, kind, payload FROM alert_event WHERE delivered = false"
+            " AND attempts < %s AND user_id IS NOT DISTINCT FROM %s ORDER BY event_id"
+            " LIMIT %s FOR UPDATE SKIP LOCKED",
+            (MAX_ATTEMPTS, user_id, limit),
         ).fetchall()
-        events = [ch.Event(int(i), k, p or {}, u) for i, k, p, u in rows]
-        msgs = ch.plan(events, settings.app_url, houses)
+        if channel is None:
+            conn.execute(
+                "UPDATE alert_event SET delivered = NULL WHERE event_id = ANY(%s)",
+                ([int(i) for i, _, _ in rows],),
+            )
+            return 0
+        events = [ch.Event(int(i), k, p or {}, username) for i, k, p in rows]
+        msgs = ch.plan(events, settings.app_url, house_names(conn))
         for n, m in enumerate(msgs):
             if channel.send(m.text):
                 conn.execute(
@@ -659,4 +750,34 @@ def deliver_pending(
                 (list(tried),),
             )
             break
+    return sent
+
+
+def deliver_pending(
+    conn: psycopg.Connection,
+    channels: ch.Channels,
+    settings: Settings,
+    now: datetime,
+    limit: int = 50,
+    clock: Callable[[], float] = time.monotonic,
+) -> int:
+    """Send the waiting events, each to its own destination (`deliver_to`): built-in
+    events to the admins' channel, a user's events to that user's channel. Each
+    destination is its own batch and its own transaction, so a webhook that fails holds
+    back nobody else's events. When Discord is slow, a run starts no further
+    destination after `RUN_BUDGET_S`; the rest waits for the next run. Returns the
+    number delivered."""
+    # also the destinations whose events were given up: they leave the queue by age
+    waiting = conn.execute(
+        "SELECT DISTINCT e.user_id, u.username FROM alert_event e"
+        " LEFT JOIN app_user u ON u.user_id = e.user_id"
+        " WHERE e.delivered = false ORDER BY e.user_id NULLS FIRST"
+    ).fetchall()
+    sent = 0
+    started = clock()
+    for uid, username in waiting:
+        if clock() - started > RUN_BUDGET_S:
+            log.warning("discord: slow; the other waiting alerts go out with the next run")
+            break
+        sent += deliver_to(conn, uid, username, channels.of(username), settings, now, limit)
     return sent

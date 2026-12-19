@@ -134,7 +134,7 @@ function SystemStrip() {
         <span className="font-semibold">{isAdmin ? 'System' : 'Market data'}</span>
         <Item>
           <span className={cn('mr-2 inline-block size-1.5 rounded-full align-middle', h.collector_stale ? 'bg-neg' : 'bg-pos')} />
-          Collector <b>{h.collector_stale ? `stale: no new snapshot for ${h.stale_after_minutes} min` : 'healthy'}</b>
+          Collector <b>{h.collector_stale ? `stale: ${h.stale_streams.length} of ${h.streams.length} streams without a new snapshot for ${h.stale_after_minutes} min` : 'healthy'}</b>
         </Item>
         <Item>
           <b>

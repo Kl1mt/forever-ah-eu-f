@@ -30,7 +30,7 @@ DEFAULTS: dict[str, Any] = {
     "digest": False,  # one message of new opportunities after each home-house snapshot
     "digest_min_profit": 10_000,  # copper (conservative profit)
     "digest_min_confidence": 0.6,
-    "discord": True,  # my alerts also go to the shared Discord channel
+    "discord": True,  # my alerts also go to my Discord channel (if the admin set one up)
     # P12: the setup wizard and the "getting started" card (fah.api.onboarding)
     "onboarding": {"wizard_done": False, "dismissed": False, "confirmed": [], "seen_news": None},
     # P14 saved views of the Market and Flips pages: per page a list of

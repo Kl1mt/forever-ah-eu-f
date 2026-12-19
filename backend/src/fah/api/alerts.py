@@ -7,6 +7,7 @@ visible to admins only; every user sees whether the collector is stale (the bann
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
@@ -23,7 +24,7 @@ from fah.api.common import JSON, ApiError, RawBody, parse_json
 from fah.api.market import _st, _uid
 from fah.api.routes import Conn, private
 
-TESTS_PER_MINUTE = 1  # test messages per user (P13: the Discord channel is shared)
+TESTS_PER_MINUTE = 1  # test messages per user (P13)
 
 MAX_RULES = 200  # per user
 MAX_EVENTS = 200  # per page
@@ -81,7 +82,8 @@ def list_rules(request: Request, conn: Conn) -> Response:
     uid = _uid(request)
     body: dict[str, Any] = {
         "rules": _rules(conn, uid),
-        "discord": bool(_st(request).settings.discord_webhook_url),
+        # a Discord channel is set up for my account (the admin lists them in `.env`)
+        "discord": engine.channels_of(_st(request)).of(request.state.user.username) is not None,
         "options": {
             "kinds": list(r.USER_KINDS),
             "fields": list(r.PRICE_FIELDS),
@@ -216,10 +218,10 @@ def events(
 
 @private.post("/alerts/test")
 def send_test(request: Request, conn: Conn) -> Response:
-    """An in-app test event, and a Discord message when the webhook is configured."""
+    """An in-app test event, and a Discord message to the caller's own channel when the
+    account has one."""
     st = _st(request)
     user = request.state.user
-    # P13: the Discord channel is shared, so tests are limited per user
     if not hasattr(st, "test_rate"):
         st.test_rate = auth.RateLimit(TESTS_PER_MINUTE)
     wait = st.test_rate.hit(user.user_id)
@@ -227,13 +229,14 @@ def send_test(request: Request, conn: Conn) -> Response:
         raise ApiError(
             429, "one test message a minute; try again shortly", headers={"Retry-After": str(wait)}
         )
-    channel = getattr(st, "alert_channel", None)
-    webhook = channel is not None or bool(st.settings.discord_webhook_url)
+    channel = engine.channels_of(st).of(user.username)
     text = f"Test message from Forever AH Trader, sent by {ch.escape(user.username)}."
-    eid = engine.add_event(conn, user.user_id, "test", {"text": text}, discord=webhook)
+    eid = engine.add_event(conn, user.user_id, "test", {"text": text}, discord=channel is not None)
     result = "off"
-    if webhook:
-        engine.deliver_pending(conn, channel or engine.channel_for(st.settings), st.settings)
+    if channel is not None:
+        engine.deliver_to(
+            conn, user.user_id, user.username, channel, st.settings, datetime.now(UTC)
+        )
         row = conn.execute(
             "SELECT delivered FROM alert_event WHERE event_id = %s", (eid,)
         ).fetchone()

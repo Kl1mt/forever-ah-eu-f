@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 import { CharactersEditor, characterErrors } from '@/components/CharactersEditor'
+import { DiscordSwitch } from '@/components/DiscordSwitch'
 import { GoldAmount } from '@/components/GoldAmount'
 import { PageHeader } from '@/components/Layout'
 import { PasswordForm } from '@/components/PasswordForm'
@@ -76,10 +77,7 @@ function AlertSettings({
         <p className="text-label text-muted">Times are in your time zone ({form.time_zone}).</p>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={form.discord} onChange={(e) => setForm({ ...form, discord: e.target.checked })} />
-          Send my alerts, daily plan and digest to the shared Discord channel
-        </label>
+        <DiscordSwitch checked={form.discord} onChange={(discord) => setForm({ ...form, discord })} label="Send my alerts, daily plan and digest to my Discord channel" />
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <label className="flex items-center gap-2 text-sm font-medium">

@@ -6,20 +6,35 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from fah import status as fah_status
 from fah.alerts import channels as ch
-from fah.alerts import engine
+from fah.alerts import engine, timer
 from fah.alerts import rules as r
 from fah.api import alerts as alerts_api
+from fah.api.app import create_app
+from fah.collector import poller
 from fah.config import Settings
+from tests.test_alerts import _discord
+from tests.test_api import BASE
 from tests.test_users import two  # noqa: F401 - the fixture: admin, bob, a P08 house
 
 Two = tuple[TestClient, TestClient, psycopg.Connection]
 NOW = datetime(2026, 12, 16, 20, 5, tzinfo=UTC)
 HOUSES = (111, 114, 117)
+
+
+def _all(channel: ch.Channel) -> ch.Channels:
+    """Every destination of the tests (the admins, admin, bob) on one test channel."""
+    return ch.Channels(channel, {"admin": channel, "bob": channel})
+
+
+EVERYONE = _all(ch.FakeChannel())  # every account has a Discord channel
+NOBODY = ch.Channels()  # no Discord channel is set up
 
 
 def _send(c: TestClient, method: str, url: str, body: Any, status: int) -> Any:
@@ -50,19 +65,19 @@ def test_a_rule_turned_off_while_holding_rearms(two: Two) -> None:  # noqa: F811
     a, _, db = two
     db.execute("UPDATE sku_latest SET min_price = 1500, mkt_price = 1800 WHERE sku_id = 1")
     rid = _price_rule(a)
-    assert engine.run_user_rules(db, HOUSES, NOW, webhook=False)["fired"] == 1
+    assert engine.run_user_rules(db, HOUSES, NOW, channels=NOBODY)["fired"] == 1
     # the same value again changes nothing: the rule keeps holding and does not fire twice
     assert _send(a, "PUT", f"/api/alerts/{rid}", {"enabled": True}, 200)["active"] == 1
-    assert engine.run_user_rules(db, HOUSES, NOW, webhook=False)["fired"] == 0
+    assert engine.run_user_rules(db, HOUSES, NOW, channels=NOBODY)["fired"] == 0
     _send(a, "PUT", f"/api/alerts/{rid}", {"enabled": False}, 200)
     # the price recovers for a day while the rule is off: the condition is false
     db.execute("UPDATE sku_latest SET min_price = 2500 WHERE sku_id = 1")
     for h in range(1, 25):
-        engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=h), webhook=False)
+        engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=h), channels=NOBODY)
     # the price drops under the level again; the user turns the rule back on
     db.execute("UPDATE sku_latest SET min_price = 1900 WHERE sku_id = 1")
     on = _send(a, "PUT", f"/api/alerts/{rid}", {"enabled": True}, 200)
-    out = engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=25), webhook=False)
+    out = engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=25), channels=NOBODY)
     assert (on["active"], out["fired"]) == (0, 1), (on["active"], out)
 
 
@@ -73,11 +88,15 @@ def test_the_rules_of_a_disabled_account_rearm(two: Two) -> None:  # noqa: F811
     _, b, db = two
     db.execute("UPDATE sku_latest SET min_price = 1500, mkt_price = 1800 WHERE sku_id = 1")
     _price_rule(b)
-    assert engine.run_user_rules(db, HOUSES, NOW, webhook=False)["fired"] == 1
+    assert engine.run_user_rules(db, HOUSES, NOW, channels=NOBODY)["fired"] == 1
     db.execute("UPDATE app_user SET disabled = true WHERE username = 'bob'")
-    assert engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=1), webhook=False)["fired"] == 0
+    assert (
+        engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=1), channels=NOBODY)["fired"] == 0
+    )
     db.execute("UPDATE app_user SET disabled = false WHERE username = 'bob'")
-    assert engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=2), webhook=False)["fired"] == 1
+    assert (
+        engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=2), channels=NOBODY)["fired"] == 1
+    )
 
 
 # ------------------------------------------------------------------ G2-2
@@ -116,7 +135,7 @@ def test_the_digest_follows_the_second_stream_of_an_hour(
     db.execute(insert, ("auctions", ts, ts))
     engine.after_snapshot(db, settings, ts + timedelta(minutes=1))
     # a cycle without a new snapshot stores no second digest
-    engine.run_digests(db, HOUSES, ts + timedelta(minutes=2), webhook=False)
+    engine.run_digests(db, HOUSES, ts + timedelta(minutes=2), channels=NOBODY)
     # poll cycle 2: the commodities stream of the same hour; it brings opportunity B
     db.execute(insert, ("commodities", ts, ts + timedelta(minutes=4)))
     opps.append(_opp("B", sku=2))
@@ -157,12 +176,16 @@ def test_a_batch_cut_in_two_messages_is_not_sent_twice(two: Two) -> None:  # noq
         engine.add_event(db, 1, "opportunity", r.opp_payload(_opp(f"K{i:02d}")), discord=True)
     s = Settings(app_url="https://fah.example.ts.net")
     flaky = _SecondMessageFails()
-    assert engine.deliver_pending(db, flaky, s) > 0  # message 1 arrives, message 2 does not
+    assert (
+        engine.deliver_pending(db, _all(flaky), s, datetime.now(UTC)) > 0
+    )  # message 1 arrives, message 2 does not
     tries = db.execute("SELECT delivered, attempts, count(*) FROM alert_event GROUP BY 1, 2")
     counts = {(d, a): n for d, a, n in tries}
     # every event was tried once: those of message 1 are sent, the others wait
     assert set(counts) == {(True, 1), (False, 1)} and sum(counts.values()) == 12, counts
-    engine.deliver_pending(db, flaky, s)  # the next run (five minutes later)
+    engine.deliver_pending(
+        db, _all(flaky), s, datetime.now(UTC)
+    )  # the next run (five minutes later)
     text = "\n".join(flaky.sent)
     posted = {f"K{i:02d}": text.count(f"Thing K{i:02d}") for i in range(12)}
     assert all(n == 1 for n in posted.values()), posted
@@ -176,7 +199,7 @@ def test_delivery_stops_at_the_first_message_that_fails(two: Two) -> None:  # no
     _, _, db = two
     ids = [engine.add_event(db, 1, "test", {"text": f"t{i}"}, discord=True) for i in range(3)]
     flaky = _SecondMessageFails()
-    assert engine.deliver_pending(db, flaky, Settings()) == 1
+    assert engine.deliver_pending(db, _all(flaky), Settings(), datetime.now(UTC)) == 1
     assert flaky.calls == 2 and flaky.sent == ["[admin] t0"]
     rows = db.execute("SELECT event_id, delivered, attempts FROM alert_event ORDER BY 1").fetchall()
     assert rows == [(ids[0], True, 1), (ids[1], False, 1), (ids[2], False, 0)]
@@ -228,7 +251,12 @@ def test_a_digest_of_ten_opportunities_is_sent_whole(two: Two) -> None:  # noqa:
     _, _, db = two
     eid = engine.add_event(db, 1, "digest", _digest_of_ten(), subject="s", discord=True)
     fake = ch.FakeChannel()
-    assert engine.deliver_pending(db, fake, Settings(app_url="https://fah.example.ts.net")) == 1
+    assert (
+        engine.deliver_pending(
+            db, _all(fake), Settings(app_url="https://fah.example.ts.net"), datetime.now(UTC)
+        )
+        == 1
+    )
     text = "\n".join(fake.sent)
     missing = [n for n in NAMES if ch.escape(n) not in text]
     assert not missing and "and 4 more" in text, (missing, [len(m) for m in fake.sent])
@@ -438,7 +466,7 @@ def test_a_briefing_from_old_snapshots_says_so(two: Two) -> None:  # noqa: F811
     _send(a, "PUT", "/api/settings", {"briefing_times": [at.strftime("%H:%M")]}, 200)
 
     def briefing(now: datetime) -> str:
-        assert engine.run_briefings(db, HOUSES, now, webhook=True) == 1
+        assert engine.run_briefings(db, HOUSES, now, channels=EVERYONE) == 1
         row = db.execute(
             "SELECT payload->>'text' FROM alert_event WHERE kind = 'briefing'"
             " ORDER BY event_id DESC LIMIT 1"
@@ -484,12 +512,335 @@ def test_the_digest_waits_for_the_end_of_the_quiet_hours(
         ).fetchall()
         return [[x["name"] for x in items] for (items,) in rows]
 
-    assert engine.run_digests(db, HOUSES, NOW, webhook=True) == 0 and digests() == []
+    assert engine.run_digests(db, HOUSES, NOW, channels=EVERYONE) == 0 and digests() == []
     night = NOW + timedelta(hours=6)  # 02:05: a new snapshot brings B
     db.execute(insert, ("auctions", night, night))
     opps.append(_opp("B", sku=2))
-    assert engine.run_digests(db, HOUSES, night, webhook=True) == 0 and digests() == []
+    assert engine.run_digests(db, HOUSES, night, channels=EVERYONE) == 0 and digests() == []
     morning = NOW + timedelta(hours=12)  # 08:05: the quiet hours are over
     db.execute(insert, ("auctions", morning, morning))
-    assert engine.run_digests(db, HOUSES, morning, webhook=True) == 1
+    assert engine.run_digests(db, HOUSES, morning, channels=EVERYONE) == 1
     assert digests() == [["Thing A", "Thing B"]]
+
+
+# ------------------------------------------------------------------ collector_stale
+
+
+def _snap(db: psycopg.Connection, house: int, kind: str, ts: datetime, done: bool = True) -> None:
+    db.execute(
+        "INSERT INTO snapshot (house_id, kind, ts, n_rows, bytes, processed_at)"
+        " VALUES (%s, %s, %s, 10, 1000, %s)",
+        (house, kind, ts, ts if done else None),
+    )
+
+
+def _stale_views(a: TestClient, db: psycopg.Connection, now: datetime) -> dict[str, Any]:
+    """Every place that says whether the collector is stale, with house 111 configured."""
+    st = a.app.state  # type: ignore[attr-defined]
+    settings = Settings(**{**st.settings.__dict__, "houses": (111,), "alert_timer": False})
+    db.execute("DELETE FROM alert_state; DELETE FROM alert_event")
+    timer.tick(st.pool, settings, now, NOBODY)
+    with TestClient(create_app(settings, pool=st.pool), base_url=BASE) as c:
+        health = c.get("/api/health").json()
+    status = fah_status.gather(db, settings)
+    return {
+        "alert": sorted(
+            x["subject"] for x in engine.active_builtin(db) if x["kind"] == "collector_stale"
+        ),
+        "poller": sorted(poller.collector_stale(db, (111,), now).streams),
+        "health": health["stale_streams"],
+        "health_flags": (health["ok"], health["collector_stale"]),
+        "status": status["stale_streams"],
+        "status_flag": status["collector_stale"],
+        "status_text": next(
+            x for x in fah_status.render(status).splitlines() if x.startswith("collector_stale")
+        ),
+    }
+
+
+@pytest.mark.db
+def test_health_status_and_the_poller_agree_with_the_alert_on_stale(
+    two: Two,  # noqa: F811
+) -> None:
+    """Spec 01 section 2: a stream is `collector_stale` when its newest processed
+    snapshot is 100 minutes old or older, or when it has none. The alert rule, the
+    poller, `/api/health` and `fah status` name the same streams."""
+    a, _, db = two
+    now = datetime.now(UTC)
+    fresh, old = now - timedelta(minutes=5), now - timedelta(hours=6)
+
+    def same(v: dict[str, Any], streams: list[str]) -> None:
+        assert v["alert"] == v["poller"] == v["health"] == v["status"] == streams, v
+        assert v["health_flags"] == (not streams, bool(streams)), v
+        assert v["status_flag"] is bool(streams), v
+
+    # every stream of the configured house is fresh: nothing is stale
+    db.execute("DELETE FROM snapshot")
+    _snap(db, 111, "auctions", fresh)
+    _snap(db, 111, "commodities", fresh)
+    v = _stale_views(a, db, now)
+    same(v, [])
+    assert v["status_text"] == "collector_stale: False"
+
+    # (a) one stream stuck for six hours, the other fresh
+    db.execute("DELETE FROM snapshot")
+    _snap(db, 111, "auctions", fresh)
+    _snap(db, 111, "commodities", old)
+    v = _stale_views(a, db, now)
+    same(v, ["111:commodities"])
+    assert v["status_text"] == "collector_stale: True (111/commodities)"
+
+    # (b) both streams fetched five minutes ago, but nothing processed for six hours
+    db.execute("DELETE FROM snapshot")
+    for kind in ("auctions", "commodities"):
+        _snap(db, 111, kind, old)
+        _snap(db, 111, kind, fresh, done=False)
+    same(_stale_views(a, db, now), ["111:auctions", "111:commodities"])
+
+    # (c) the configured house silent for six hours, a house that is not configured fresh
+    db.execute("DELETE FROM snapshot")
+    db.execute(
+        "INSERT INTO house (house_id, ruleset, faction, name, cut_bps, deposit_mult)"
+        " SELECT 999, ruleset, faction, 'Other', cut_bps, deposit_mult"
+        " FROM house WHERE house_id = 111"
+    )
+    _snap(db, 111, "auctions", old)
+    _snap(db, 111, "commodities", old)
+    _snap(db, 999, "auctions", fresh)
+    same(_stale_views(a, db, now), ["111:auctions", "111:commodities"])
+
+    # no processed snapshot at all
+    db.execute("DELETE FROM snapshot")
+    same(_stale_views(a, db, now), ["111:auctions", "111:commodities"])
+
+
+def test_a_stream_is_stale_at_exactly_100_minutes() -> None:
+    """Spec 01 section 2, the worked example: 100 minutes old is stale, 99 is not, a
+    stream without a processed snapshot is. The poller's limit is the rule's."""
+    now = datetime(2026, 12, 16, 20, 0, tzinfo=UTC)
+    newest = {
+        "111:auctions": now - timedelta(minutes=100),
+        "111:commodities": now - timedelta(minutes=99, seconds=59),
+        "114:auctions": None,
+        "114:commodities": now - timedelta(minutes=101),
+    }
+    assert r.stale_streams(newest, now) == {
+        "111:auctions": 100.0,
+        "114:auctions": None,
+        "114:commodities": 101.0,
+    }
+    state = r.SystemState(now, newest, None, {}, {})
+    assert sorted(r.builtin_conditions("collector_stale", state)) == [
+        "111:auctions",
+        "114:auctions",
+        "114:commodities",
+    ]
+    assert timedelta(minutes=r.STALE_MINUTES) == poller.STALE_AFTER
+
+
+# ------------------------------------------------------------------ retention_refused
+
+
+def test_a_refused_retention_is_a_built_in_condition() -> None:
+    """Spec 10 section 5: one subject per refused piece; nothing while the newest
+    `hourly_retention` diagnostic is fine."""
+    now = datetime(2026, 12, 16, 20, 0, tzinfo=UTC)
+    fine = r.SystemState(now, {}, None, {}, {})
+    assert r.builtin_conditions("retention_refused", fine) == {}
+    why = "no daily rows for house/day 111/2026-10-05"
+    held = r.SystemState(now, {}, None, {}, {}, {"sku_hour_20261005": why})
+    assert r.builtin_conditions("retention_refused", held) == {
+        "sku_hour_20261005": {"piece": "sku_hour_20261005", "why": why}
+    }
+    event = ch.Event(1, "retention_refused", {"piece": "sku_hour_20261005", "why": why})
+    text = ch.line(event, "", {})
+    assert text == (
+        "**Retention refused**: the daily maintenance did not drop sku\\_hour\\_20261005:"
+        " no daily rows for house/day 111/2026-10-05. No newer piece is dropped before it"
+    )
+
+
+def _retention(db: psycopg.Connection, refused: dict[str, list[str]], at: datetime) -> None:
+    db.execute(
+        "INSERT INTO diagnostic (name, run_at, ok, result) VALUES ('hourly_retention', %s, %s, %s)",
+        (at, not refused, psycopg.types.json.Jsonb({"dropped": [], "refused": refused})),
+    )
+
+
+@pytest.mark.db
+def test_a_refused_hourly_retention_alerts_the_admins(two: Two) -> None:  # noqa: F811
+    """The daily maintenance stores the diagnostic `hourly_retention` with `ok` false
+    when it could not drop a piece. Until P15 nothing but a mark on the System page said
+    so. Now a built-in rule fires once per refused piece, to the admins only."""
+    a, b, db = two
+    st = a.app.state  # type: ignore[attr-defined]
+    admins, bob = ch.FakeChannel(), ch.FakeChannel()
+    channels = ch.Channels(admins, {"bob": bob})
+    day = timedelta(days=1)
+
+    def events() -> list[tuple[str, int | None, bool | None]]:
+        return db.execute(
+            "SELECT subject, user_id, delivered FROM alert_event WHERE kind = 'retention_refused'"
+            " ORDER BY event_id"
+        ).fetchall()
+
+    assert "retention_refused" in [x["kind"] for x in _get(a, "/api/alerts")["builtin"]]
+    db.execute("DELETE FROM alert_event")
+    _retention(db, {}, NOW - 2 * day)
+    timer.tick(st.pool, st.settings, NOW - 2 * day, channels)
+    assert events() == []
+
+    _retention(db, {"sku_hour_20261005": ["111/2026-10-05", "114/2026-10-06"]}, NOW - day)
+    timer.tick(st.pool, st.settings, NOW - day, channels)
+    assert events() == [("sku_hour_20261005", None, True)]
+    assert bob.sent == [] and [x for x in admins.sent if "Retention" in x] == [
+        "**Retention refused**: the daily maintenance did not drop sku\\_hour\\_20261005:"
+        " no daily rows for house/day 111/2026-10-05, 114/2026-10-06. No newer piece is"
+        " dropped before it"
+    ]
+    active = [x for x in _get(a, "/api/alerts/events")["active"] if x["kind"] != "collector_stale"]
+    assert [(x["kind"], x["subject"]) for x in active] == [
+        ("retention_refused", "sku_hour_20261005")
+    ]
+    assert _get(b, "/api/alerts/events")["active"] == []  # not an admin
+
+    # the same piece refused again the next day: no second alert
+    _retention(db, {"sku_hour_20261005": ["111/2026-10-05"]}, NOW)
+    timer.tick(st.pool, st.settings, NOW, channels)
+    assert len(events()) == 1
+
+    # dropped at last, then another piece is held by a lock: the rule fires again
+    _retention(db, {}, NOW + day)
+    timer.tick(st.pool, st.settings, NOW + day, channels)
+    assert len(events()) == 1 and not [
+        x for x in engine.active_builtin(db) if x["kind"] == "retention_refused"
+    ]
+    _retention(db, {"sku_hour_20261012": ["no lock within 10s"]}, NOW + 2 * day)
+    timer.tick(st.pool, st.settings, NOW + 2 * day, channels)
+    assert [x[0] for x in events()] == ["sku_hour_20261005", "sku_hour_20261012"]
+    assert admins.sent[-1].endswith(
+        "did not drop sku\\_hour\\_20261012: no lock within 10s. No newer piece is dropped"
+        " before it"
+    )
+
+
+# ------------------------------------------------------------------ the "to check" list
+
+
+def _another_snapshot(db: psycopg.Connection, ts: datetime) -> None:
+    """A new processed snapshot, so that the worker's hook evaluates the user rules."""
+    _snap(db, 111, "commodities", ts)
+
+
+@pytest.mark.db
+def test_a_rule_deleted_during_the_evaluation_does_not_stop_the_users_other_rules(
+    two: Two,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The user deletes a rule while the worker evaluates it: storing its state hit a
+    foreign key, the error ended the user's evaluation, and the rules after it waited
+    for the next snapshot."""
+    a, _, db = two
+    db.execute("UPDATE sku_latest SET min_price = 1500, mkt_price = 1800 WHERE sku_id = 1")
+    first, second = _price_rule(a), _price_rule(a)
+    real = engine.user_state
+
+    def state_then_delete(*args: Any, **kw: Any) -> Any:
+        state = real(*args, **kw)
+        db.execute("DELETE FROM alert_rule WHERE rule_id = %s", (first,))
+        return state
+
+    monkeypatch.setattr(engine, "user_state", state_then_delete)
+    out = engine.run_user_rules(db, HOUSES, NOW, channels=NOBODY)
+    assert (out["failed"], out["fired"]) == (0, 1), out
+    assert db.execute("SELECT rule_id FROM alert_event").fetchall() == [(second,)]
+
+
+@pytest.mark.db
+def test_a_users_evaluation_that_fails_twice_reaches_job_failed(
+    two: Two,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One user's rules raise at every snapshot. The `alerts` job said `ok` each time
+    (the failure was only counted in its detail), so the built-in `job_failed` never
+    told the admins. The other users' rules are still evaluated."""
+    a, b, db = two
+    st = a.app.state  # type: ignore[attr-defined]
+    db.execute("UPDATE sku_latest SET min_price = 1500, mkt_price = 1800 WHERE sku_id = 1")
+    _price_rule(a)
+    _price_rule(b)
+    bob = db.execute("SELECT user_id FROM app_user WHERE username = 'bob'").fetchone()
+    assert bob is not None
+    real = engine.user_state
+
+    def broken_for_bob(conn: psycopg.Connection, uid: int, rules: Any) -> Any:
+        if uid == bob[0]:
+            raise RuntimeError("broken state")
+        return real(conn, uid, rules)
+
+    monkeypatch.setattr(engine, "user_state", broken_for_bob)
+    db.execute("DELETE FROM job_run WHERE job = 'alerts'")
+    out = engine.after_snapshot(db, st.settings, NOW, NOBODY)
+    assert (out["failed"], out["fired"]) == (1, 1), out
+    assert db.execute("SELECT status, error FROM job_run WHERE job = 'alerts'").fetchall() == [
+        ("failed", "EvaluationError: the rules of 1 user could not be evaluated")
+    ]
+    assert "alerts" not in engine.system_state(db, st.settings, NOW).failed_jobs  # once
+    # the evaluation is not repeated before the next snapshot
+    assert "failed" not in engine.after_snapshot(db, st.settings, NOW, NOBODY)
+    _another_snapshot(db, datetime.now(UTC))
+    assert engine.after_snapshot(db, st.settings, NOW + timedelta(hours=1), NOBODY)["failed"] == 1
+    failed = engine.system_state(db, st.settings, NOW + timedelta(hours=1)).failed_jobs
+    assert failed["alerts"] == "EvaluationError: the rules of 1 user could not be evaluated"
+
+
+def test_a_429_without_a_usable_wait_does_not_raise() -> None:
+    """Discord answers 429 with `retry_after` in seconds. A null, a text, a negative
+    number or a body that is no object raised (`TypeError`, or `ValueError` from the
+    sleep), the delivery rolled back and no try was counted."""
+    for body, waited in [
+        ({"retry_after": None}, 1.0),
+        ({"retry_after": "soon"}, 1.0),
+        ({"retry_after": "NaN"}, 1.0),
+        ({"message": "slow down"}, 1.0),
+        ([1, 2], 1.0),
+        ({"retry_after": -5}, 0.0),
+        ({"retry_after": 0.25}, 0.25),
+        ({"retry_after": 120}, 30.0),
+    ]:
+        d, calls, sleeps = _discord([httpx.Response(429, json=body), httpx.Response(204)])
+        assert d.send("x") is True and len(calls) == 2, body
+        assert sleeps == [waited], (body, sleeps)
+    d, _, sleeps = _discord([httpx.Response(429, text="<html>"), httpx.Response(204)])
+    assert d.send("x") is True and sleeps == [1.0]
+
+
+def test_a_house_of_a_rule_is_a_whole_number() -> None:
+    """`house_id: 111.0` was accepted and stored as `111.0`, the one number of a rule
+    that was not checked to be an integer."""
+    ok = r.validate("price_below", {"house_id": 111, "sku_id": 7, "price": 5}, HOUSES)
+    assert ok["house_id"] == 111 and type(ok["house_id"]) is int
+    for wrong in (111.0, "111", True, 999, None):
+        with pytest.raises(r.RuleError, match="house_id must be one of 111, 114, 117"):
+            r.validate("price_below", {"house_id": wrong, "sku_id": 7, "price": 5}, HOUSES)
+    with pytest.raises(r.RuleError, match="house_id"):
+        r.validate("position", {"house_id": 111.0, "sku_id": 7, "loss_pct": 10}, HOUSES)
+
+
+def test_an_opportunity_at_the_levels_of_its_rule_fires() -> None:
+    """Spec 09 section 4, the rule table: "at or over the given levels" (it said "over";
+    the code and the page's "or more" were right)."""
+    rule = r.Rule(1, 5, "opportunity", {"min_profit": 10_000, "min_confidence": 0.6})
+
+    def opp(key: str, profit: int, conf: float) -> r.Opp:
+        return r.Opp(key, "dip", 3041, "Thing", 111, 111, 7, 4, 900, 1500, profit, conf)
+
+    state = r.UserState(
+        market={},
+        opportunities=(
+            opp("at", 10_000, 0.6),
+            opp("poor", 9_999, 0.6),
+            opp("unsure", 10_000, 0.59),
+        ),
+    )
+    assert sorted(r.conditions(rule, state)) == ["at"]

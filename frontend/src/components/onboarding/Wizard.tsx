@@ -3,10 +3,11 @@ import { Check } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { CharactersEditor, characterErrors } from '@/components/CharactersEditor'
+import { DiscordSwitch } from '@/components/DiscordSwitch'
 import { GoldAmount } from '@/components/GoldAmount'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Checkbox, Input, Label } from '@/components/ui/input'
+import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -253,10 +254,7 @@ function ExtrasStep({ settings, state, next }: StepProps) {
         <Input id="wz-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} className="max-w-[10rem]" aria-invalid={timeBad} />
         <span className="text-xs text-muted">In your time zone. Empty: no daily message.</span>
       </div>
-      <label className="flex items-center gap-2 text-sm">
-        <Checkbox checked={discord} onChange={(e) => setDiscord(e.target.checked)} />
-        Send my alerts and the daily plan to the shared Discord channel too
-      </label>
+      <DiscordSwitch checked={discord} onChange={setDiscord} label="Send my alerts and the daily plan to my Discord channel too" />
       <Footer busy={busy} ready={!walletBad && !timeBad} error={error} onSkip={next} />
     </form>
   )

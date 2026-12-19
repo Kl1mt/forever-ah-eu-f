@@ -12,17 +12,17 @@ results.
 from __future__ import annotations
 
 from collections.abc import Mapping, Set
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
 USER_KINDS = ("price_below", "price_above", "z_below", "opportunity", "position")
-BUILTIN_KINDS = ("collector_stale", "disk", "schema_drift", "job_failed")
+BUILTIN_KINDS = ("collector_stale", "disk", "schema_drift", "job_failed", "retention_refused")
 KINDS = USER_KINDS + BUILTIN_KINDS
 
 PRICE_FIELDS = ("min", "market")
-STALE_MINUTES = 100  # collector_stale: no new snapshot for this long
+STALE_MINUTES = 100  # collector_stale: a stream's newest processed snapshot is this old
 DISK_PCT = 80.0  # disk: used share of the data volume
 JOB_FAILS = 2  # job_failed: this many failed runs in a row
 MAX_PRICE = 10**12  # copper; guards against nonsense input
@@ -79,7 +79,7 @@ def validate(kind: str, params: Any, houses: tuple[int, ...]) -> dict[str, Any]:
         h = params.get("house_id")
         if h is None and not required:
             return
-        if h not in houses or isinstance(h, bool):
+        if not isinstance(h, int) or isinstance(h, bool) or h not in houses:
             raise RuleError(f"house_id must be one of {', '.join(map(str, houses))}")
         out["house_id"] = h
 
@@ -278,23 +278,37 @@ class SystemState:
     """What the built-in rules are evaluated against (`api` timer)."""
 
     now: datetime
-    newest: Mapping[str, datetime | None]  # "house:kind" -> newest snapshot ts
+    newest: Mapping[str, datetime | None]  # "house:kind" -> newest processed snapshot
     disk_used_pct: float | None
     drift: Mapping[str, str]  # "house:kind" -> error of an unresolved schema drift
     failed_jobs: Mapping[str, str]  # job -> error of its last failed run (failed twice)
+    # `sku_hour` piece -> why the newest daily retention did not drop it
+    retention: Mapping[str, str] = field(default_factory=dict)
+
+
+def stale_streams(newest: Mapping[str, datetime | None], now: datetime) -> dict[str, float | None]:
+    """The streams that are `collector_stale` (spec 01 section 2), each with the age in
+    minutes of its newest processed snapshot: 100 minutes or more, or None for a stream
+    that has no processed snapshot. `newest` is "house:kind" -> that snapshot's time.
+    The alert rule, the poller, `/api/health` and `fah status` all ask this function."""
+    out: dict[str, float | None] = {}
+    for stream, ts in newest.items():
+        age = None if ts is None else (now - ts).total_seconds() / 60
+        if age is None or age >= STALE_MINUTES:
+            out[stream] = age
+    return out
 
 
 def builtin_conditions(kind: str, s: SystemState) -> dict[str, Payload]:
     if kind == "collector_stale":
         out: dict[str, Payload] = {}
-        for stream, ts in s.newest.items():
-            age = None if ts is None else (s.now - ts).total_seconds() / 60
-            if age is None or age >= STALE_MINUTES:
-                out[stream] = {
-                    "stream": stream,
-                    "newest": None if ts is None else ts.isoformat(),
-                    "age_min": None if age is None else round(age),
-                }
+        for stream, age in stale_streams(s.newest, s.now).items():
+            ts = s.newest[stream]
+            out[stream] = {
+                "stream": stream,
+                "newest": None if ts is None else ts.isoformat(),
+                "age_min": None if age is None else round(age),
+            }
         return out
     if kind == "disk":
         if s.disk_used_pct is None or s.disk_used_pct <= DISK_PCT:
@@ -304,6 +318,8 @@ def builtin_conditions(kind: str, s: SystemState) -> dict[str, Payload]:
         return {k: {"stream": k, "error": e} for k, e in s.drift.items()}
     if kind == "job_failed":
         return {j: {"job": j, "error": e} for j, e in s.failed_jobs.items()}
+    if kind == "retention_refused":
+        return {k: {"piece": k, "why": why} for k, why in s.retention.items()}
     raise ValueError(f"not a built-in kind: {kind}")
 
 

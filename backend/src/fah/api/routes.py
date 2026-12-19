@@ -153,7 +153,7 @@ def health(request: Request) -> Response:
     settings = _state(request).settings
     try:
         with _state(request).pool.connection(timeout=5) as conn:
-            stale = collector_stale(conn)
+            stale = collector_stale(conn, settings.houses)
             stream_rows = _streams(conn, settings.houses)
     except Exception as exc:
         return JSON({"ok": False, "database": False, "error": type(exc).__name__}, status_code=503)
@@ -162,6 +162,7 @@ def health(request: Request) -> Response:
             "ok": not stale.stale,
             "database": True,
             "collector_stale": stale.stale,
+            "stale_streams": sorted(stale.streams),
             "stale_after_minutes": int(STALE_AFTER.total_seconds() // 60),
             "snapshot_ts": stale.newest_ts,
             "streams": stream_rows,
@@ -270,15 +271,13 @@ def _lift_on_request(st: Any, conn: psycopg.Connection, user: users.User) -> Non
 def _lockout_alert(
     request: Request, conn: psycopg.Connection, username: str, seconds: int, key: str
 ) -> None:
-    """Tell the admins (in the app and the shared Discord channel) that an account was
-    locked. No address: the channel is shared by every user."""
+    """Tell the admins (in the app and in the admins' Discord channel) that an account
+    was locked. No address."""
     from fah.alerts import engine
     from fah.alerts.channels import escape
 
     st = _state(request)
-    webhook = getattr(st, "alert_channel", None) is not None or bool(
-        st.settings.discord_webhook_url
-    )
+    webhook = engine.channels_of(st).admin is not None
     span = f"{seconds // 3600} h" if seconds >= 3600 else f"{seconds // 60} min"
     n = st.lockout.strikes(key)
     engine.add_event(

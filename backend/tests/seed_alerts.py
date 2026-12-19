@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 import psycopg
 from psycopg.types.json import Jsonb
 
-from fah.alerts import engine
+from fah.alerts import channels, engine
 from fah.alerts import rules as r
 from fah.config import load_settings
 from tests import seed_ledger
@@ -74,7 +74,7 @@ def main() -> None:
                 "INSERT INTO alert_rule (user_id, kind, params, enabled) VALUES (%s, %s, %s, %s)",
                 (uid, kind, Jsonb(params), enabled),
             )
-        user = engine.run_user_rules(db, settings.houses, now, webhook=False)
+        user = engine.run_user_rules(db, settings.houses, now, channels=channels.Channels())
         builtin = engine.run_builtin(db, settings, now, webhook=False)
         engine.add_event(
             db,

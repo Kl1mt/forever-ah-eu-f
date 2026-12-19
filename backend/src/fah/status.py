@@ -48,8 +48,9 @@ def gather(conn: psycopg.Connection, settings: Settings) -> dict[str, Any]:
             }
         )
     out["streams"] = rows
-    stale = collector_stale(conn, now)
+    stale = collector_stale(conn, settings.houses, now)
     out["collector_stale"] = stale.stale
+    out["stale_streams"] = sorted(stale.streams)
     counts = {}
     for t in ("item", "sku", "snapshot", "sku_hour", "sku_day", "book_level"):
         counts[t] = conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0]  # type: ignore[index]  # noqa: S608
@@ -104,7 +105,8 @@ def render(s: dict[str, Any]) -> str:
                 f" ({_s(r['lifecycle_s'])})  {r['flows'] or '-'}"
             )
     lines.append("")
-    lines.append(f"collector_stale: {s['collector_stale']}")
+    which = ", ".join(x.replace(":", "/") for x in s["stale_streams"])
+    lines.append(f"collector_stale: {s['collector_stale']}" + (f" ({which})" if which else ""))
     lines.append("rows: " + ", ".join(f"{k} {v:,}" for k, v in s["row_counts"].items()))
     lines.append(f"items waiting for metadata: {s['pending_items']:,}")
     d = s["disk"]

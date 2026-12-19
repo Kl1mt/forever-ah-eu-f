@@ -1,15 +1,18 @@
-"""Alert channels (spec 09 section 4): message text, batching, the Discord webhook.
+"""Alert channels (spec 09 section 4): message text, batching, the Discord webhooks.
 
 The in-app list is the `alert_event` table itself. Discord is the one outside channel;
-`Channel` is the interface another one would implement. The webhook URL is a `Secret`
-and never appears in a log line or an error message.
+`Channel` is the interface another one would implement, and `Channels` says which
+channel an event goes to: the admins' one for built-in events, a user's own for that
+user's events. A webhook URL is a `Secret` and never appears in a log line or an error
+message.
 """
 
 from __future__ import annotations
 
-import contextlib
 import logging
+import math
 import re
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -55,6 +58,23 @@ class Channel(Protocol):
     def send(self, text: str) -> bool:
         """Deliver one message; False when it could not be delivered after retries."""
         ...
+
+
+@dataclass(frozen=True)
+class Channels:
+    """Where Discord messages go (owner's choice 2026-12-19: no shared channel).
+
+    Built-in events (no user) go to `admin`; a user's events go to that user's entry of
+    `users` (login name in lower case, as the login matches names). A destination
+    without a channel gets nothing: its events stay in the app and are never sent to
+    another channel."""
+
+    admin: Channel | None = None
+    users: Mapping[str, Channel] = field(default_factory=dict)
+
+    def of(self, username: str | None) -> Channel | None:
+        """The channel for a user's events; with None, for the built-in ones."""
+        return self.admin if username is None else self.users.get(username.lower())
 
 
 # ---------------------------------------------------------------- text (pure)
@@ -152,6 +172,12 @@ def line(ev: Event, app_url: str, houses: Mapping[int, str]) -> str:
     if k == "job_failed":
         error = escape(str(p.get("error")))
         return f"**Job failed**: {p.get('job')} failed twice in a row: {error}"
+    if k == "retention_refused":
+        piece, why = escape(str(p.get("piece"))), escape(str(p.get("why")))
+        return (
+            f"**Retention refused**: the daily maintenance did not drop {piece}: {why}."
+            " No newer piece is dropped before it"
+        )
     if k == "digest":
         items = p.get("items") or []
         rows = [line(Event(0, "opportunity", x), app_url, houses) for x in items]
@@ -224,6 +250,29 @@ def messages(events: Sequence[Event], app_url: str, houses: Mapping[int, str]) -
 # ---------------------------------------------------------------- senders
 
 
+_shared: httpx.Client | None = None
+_shared_lock = threading.Lock()
+
+
+def _shared_client() -> httpx.Client:
+    """One HTTP client for every webhook of the process, made at the first send."""
+    global _shared
+    with _shared_lock:
+        if _shared is None:
+            _shared = httpx.Client(timeout=10.0)
+        return _shared
+
+
+def _retry_after(r: httpx.Response, default: float) -> float:
+    """How long to wait after a 429: Discord's `retry_after` in seconds, held between 0
+    and 30. `default` when the body is no JSON object or has no finite number there."""
+    try:
+        seconds = float(r.json().get("retry_after"))
+    except (ValueError, TypeError, AttributeError):
+        return default
+    return min(max(seconds, 0.0), 30.0) if math.isfinite(seconds) else default
+
+
 class DiscordChannel:
     """POST to a Discord webhook with retries (429 honours `retry_after`; 5xx and
     transport errors back off 1, 2 s). Logs status codes only, never the URL."""
@@ -235,23 +284,23 @@ class DiscordChannel:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._url = url
-        self._client = client or httpx.Client(timeout=10.0)
+        self._client = client
         self._sleep = sleep
 
     def send(self, text: str) -> bool:
         body = {"content": text, "username": "Forever AH", "allowed_mentions": {"parse": []}}
+        client = self._client or _shared_client()
         for attempt in range(TRIES):
             wait = float(2**attempt)
             try:
-                r = self._client.post(self._url.get(), json=body)
+                r = client.post(self._url.get(), json=body)
             except httpx.HTTPError as exc:
                 log.warning("discord: %s (try %d of %d)", type(exc).__name__, attempt + 1, TRIES)
             else:
                 if r.status_code < 300:
                     return True
                 if r.status_code == 429:
-                    with contextlib.suppress(ValueError):
-                        wait = min(float(r.json().get("retry_after", wait)), 30.0)
+                    wait = _retry_after(r, wait)
                 elif r.status_code < 500:
                     log.warning("discord: refused with %d; not retried", r.status_code)
                     return False

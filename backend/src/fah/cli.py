@@ -9,7 +9,7 @@ import time
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from fah.config import ConfigError, load_settings
+from fah.config import ConfigError, Settings, load_settings
 
 
 def _cmd_migrate(args: argparse.Namespace) -> int:
@@ -42,10 +42,20 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def _discord_notice(settings: Settings) -> None:
+    """Once at the start of the worker and the api: DISCORD_WEBHOOK_URL is no longer
+    used, so an install that still has only that one hears why Discord stays silent."""
+    notice = settings.discord_notice()
+    if notice:
+        logging.getLogger("fah").warning(notice)
+
+
 def _cmd_worker(args: argparse.Namespace) -> int:
     from fah.worker import Worker
 
-    return Worker(load_settings()).run()
+    settings = load_settings()
+    _discord_notice(settings)
+    return Worker(settings).run()
 
 
 def _cmd_poll_once(args: argparse.Namespace) -> int:
@@ -93,6 +103,29 @@ def _cmd_status(args: argparse.Namespace) -> int:
         print(orjson.dumps(data, option=orjson.OPT_INDENT_2, default=str).decode())
     else:
         print(render(data))
+    return 0
+
+
+def _cmd_discord_test(args: argparse.Namespace) -> int:
+    """Send one test message to the admins' Discord channel, or with `--user NAME` to
+    that user's channel. No database is needed; a webhook is never printed."""
+    from fah.alerts import engine
+
+    settings = load_settings()
+    channel = engine.channels_for(settings).of(args.user)
+    where = f"the Discord channel of {args.user}" if args.user else "the admins' Discord channel"
+    if channel is None:
+        missing = (
+            f"DISCORD_USER_WEBHOOKS has no entry for {args.user}"
+            if args.user
+            else "DISCORD_ADMIN_WEBHOOK_URL is not set"
+        )
+        print(f"nothing sent: {missing}", file=sys.stderr)
+        return 1
+    if not channel.send(f"Test message from Forever AH Trader for {where} (fah discord-test)."):
+        print(f"Discord did not accept the message for {where}; see the log", file=sys.stderr)
+        return 1
+    print(f"sent to {where}")
     return 0
 
 
@@ -570,6 +603,7 @@ def _cmd_api(args: argparse.Namespace) -> int:
     from fah.api.app import create_app
 
     settings = load_settings()
+    _discord_notice(settings)
     app = create_app(settings)
     # One process: the login lockout lives in memory (spec 09 section 1).
     uvicorn.run(
@@ -726,6 +760,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("status", help="latest snapshots, row counts, errors, disk use")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_cmd_status)
+
+    p = sub.add_parser("discord-test", help="send a test message to a Discord channel")
+    p.add_argument("--user", help="a login name: that user's channel, not the admins' one")
+    p.set_defaults(func=_cmd_discord_test)
 
     p = sub.add_parser("maintenance", help="run the daily maintenance job now")
     p.set_defaults(func=_cmd_maintenance)

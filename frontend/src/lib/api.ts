@@ -71,7 +71,10 @@ export interface StreamHealth {
 export interface Health {
   ok: boolean
   database: boolean
+  /** True while any stream of a configured house is stale (the built-in alert's rule). */
   collector_stale: boolean
+  /** The stale streams as `house:kind`: no processed snapshot newer than the limit. */
+  stale_streams: string[]
   stale_after_minutes: number
   snapshot_ts: string | null
   streams: StreamHealth[]
@@ -128,7 +131,7 @@ export interface UserSettings {
   /** Copper (conservative profit). */
   digest_min_profit: number
   digest_min_confidence: number
-  /** My alerts also go to the shared Discord channel. */
+  /** My alerts also go to my own Discord channel (if the admin has set one up). */
   discord: boolean
   /** P12: the setup wizard and the "getting started" card. */
   onboarding: OnboardingState
@@ -1075,7 +1078,7 @@ export interface AdviceScoresResponse {
 // ------------------------------------------------------------------ P11 alerts
 
 export type AlertKind = 'price_below' | 'price_above' | 'z_below' | 'opportunity' | 'position'
-export type BuiltinKind = 'collector_stale' | 'disk' | 'schema_drift' | 'job_failed'
+export type BuiltinKind = 'collector_stale' | 'disk' | 'schema_drift' | 'job_failed' | 'retention_refused'
 export type PriceField = 'min' | 'market'
 
 /** Rule parameters as stored (spec 09 section 4 "As built"); which keys apply depends on the kind. */
@@ -1115,7 +1118,7 @@ export interface AlertRule {
 
 export interface AlertsResponse {
   rules: AlertRule[]
-  /** The shared Discord webhook is configured. */
+  /** A Discord channel is set up for my account (the admin lists them on the server). */
   discord: boolean
   options: { kinds: AlertKind[]; fields: PriceField[]; strategies: Strategy[]; houses: number[] }
   defaults: { min_profit: number; min_confidence: number }

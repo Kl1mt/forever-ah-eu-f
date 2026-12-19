@@ -7,6 +7,8 @@ Environment variables win over `.env`. Every variable is documented in
 from __future__ import annotations
 
 import os
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -132,7 +134,11 @@ class Settings:
     admin_username: str = "admin"
     cookie_secure: bool = True
     serve_icons: bool = False
-    discord_webhook_url: Secret = field(default_factory=lambda: Secret(""))  # P11, optional
+    # Discord (spec 09 section 4): the admins' channel for the built-in alerts, and one
+    # channel per user, keyed by the login name in lower case. All optional.
+    discord_admin_webhook_url: Secret = field(default_factory=lambda: Secret(""))
+    discord_user_webhooks: Mapping[str, Secret] = field(default_factory=dict)
+    discord_legacy_webhook: bool = False  # DISCORD_WEBHOOK_URL is still set (not used)
     app_url: str = ""  # P11: the app's address for links in Discord messages
     alert_timer: bool = True  # P11: the api's five-minute built-in alert timer
 
@@ -149,6 +155,27 @@ class Settings:
                 f"DATABASE_URL cannot be parsed: {problem}. The value is not shown;"
                 " percent-encode special characters in its password (% as %25, a space as %20)"
             )
+
+    def user_webhook(self, username: str) -> Secret | None:
+        """The Discord webhook of an account, found the way the login finds the account
+        (the case of the name does not matter); None: no channel for it."""
+        return self.discord_user_webhooks.get(username.lower())
+
+    def discord_notice(self) -> str | None:
+        """What to tell the admin at start about the Discord settings, or None.
+        `DISCORD_WEBHOOK_URL` (one channel for everything, until P15) is no longer
+        used: when it is the only one set, nothing reaches Discord any more."""
+        if not self.discord_legacy_webhook:
+            return None
+        if self.discord_admin_webhook_url or self.discord_user_webhooks:
+            return None
+        return (
+            "DISCORD_WEBHOOK_URL is set but no longer used: no message goes to it. Set"
+            " DISCORD_ADMIN_WEBHOOK_URL (the admins' channel for system alerts) and"
+            " DISCORD_USER_WEBHOOKS (one channel per user: login=webhook, comma-separated)"
+            " in .env, then remove DISCORD_WEBHOOK_URL. Until then alerts show in the app"
+            " only."
+        )
 
     def require_api(self) -> None:
         # APP_PASSWORD_HASH is optional since P09B: it only bootstraps the admin account.
@@ -189,7 +216,11 @@ def load_settings(environ: dict[str, str] | None = None, env_file: Path | None =
         admin_username=env.get("ADMIN_USERNAME", "admin").strip() or "admin",
         cookie_secure=_bool(env, "COOKIE_SECURE", True),
         serve_icons=_bool(env, "SERVE_ICONS", False),
-        discord_webhook_url=Secret(_webhook(env.get("DISCORD_WEBHOOK_URL", ""))),
+        discord_admin_webhook_url=Secret(
+            _webhook(env.get("DISCORD_ADMIN_WEBHOOK_URL", ""), "DISCORD_ADMIN_WEBHOOK_URL")
+        ),
+        discord_user_webhooks=_user_webhooks(env.get("DISCORD_USER_WEBHOOKS", "")),
+        discord_legacy_webhook=bool(env.get("DISCORD_WEBHOOK_URL", "").strip()),
         app_url=env.get("APP_URL", "").strip().rstrip("/"),
         alert_timer=_bool(env, "ALERT_TIMER", True),
     )
@@ -203,9 +234,40 @@ WEBHOOK_PREFIXES = (
 )
 
 
-def _webhook(value: str) -> str:
-    """The Discord webhook URL, checked by its prefix only (the value is never shown)."""
+def _webhook(value: str, what: str) -> str:
+    """A Discord webhook URL, checked by its prefix only. `what` names it in the error;
+    the value is never shown."""
     value = value.strip()
     if value and not value.startswith(WEBHOOK_PREFIXES):
-        raise ConfigError("DISCORD_WEBHOOK_URL must start with https://discord.com/api/webhooks/")
+        raise ConfigError(f"{what} must start with https://discord.com/api/webhooks/")
     return value
+
+
+# What a login name may hold: the same pattern as `fah.db.users.USERNAME_RE` (a test
+# holds the two together).
+LOGIN_NAME = re.compile(r"\A[A-Za-z0-9_.-]{1,32}\Z")
+
+
+def _user_webhooks(raw: str) -> dict[str, Secret]:
+    """`DISCORD_USER_WEBHOOKS`: `login=webhook` pairs separated by commas, one channel
+    per user. Keyed by the login name in lower case, as the login matches names. No
+    error shows a piece of the value that could be a webhook."""
+    out: dict[str, Secret] = {}
+    for part in raw.split(","):
+        if not part.strip():
+            continue
+        name, sep, url = part.partition("=")
+        name = name.strip()
+        if not sep or not LOGIN_NAME.match(name):
+            raise ConfigError(
+                "DISCORD_USER_WEBHOOKS must be login=webhook pairs separated by commas,"
+                " for example alice=https://discord.com/api/webhooks/...,bob=https://..."
+                " (a login name holds letters, digits, _ . and -)"
+            )
+        if name.lower() in out:
+            raise ConfigError(f"DISCORD_USER_WEBHOOKS names {name} twice")
+        url = _webhook(url, f"DISCORD_USER_WEBHOOKS: the webhook of {name}")
+        if not url:
+            raise ConfigError(f"DISCORD_USER_WEBHOOKS: {name} has no webhook")
+        out[name.lower()] = Secret(url)
+    return out
