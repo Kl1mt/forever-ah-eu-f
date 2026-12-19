@@ -591,9 +591,14 @@ what the next session must know, open problems.
     "to check" list of section i; the pages the review did not reach). **f** deploy and
     restore (J; the raw prune rule; total deadlines of the token and Wowhead requests;
     Q13). **k** area K (tests only).
-  - **State at 22:15 UTC:** b and c are finished and merged (22 findings and check
-    points fixed). a, d and f are partly done and merged up to their last commit; they
-    were continued after the reset. e and k are not started.
+  - **State at 00:30 UTC on 2026-12-20:** a, b, c, d, e and f are finished and merged:
+    all 59 findings are fixed and the user's answers are built (the report,
+    `docs/plan/review-P15.md`, has the summary for the user at its top and the part
+    "Session 4" at its end; what's new is written). k (tests) is running and merged up
+    to its item 5. **Left:** k's last items and its merge; fill the two placeholders in
+    the report's "Session 4" part (area K, results); this note rewritten as the final
+    hand-off with the deploy steps (they are in `d.md` and `f.md` under "For the
+    lead"); tick P15; delete `docs/plan/review-P15-repro/`; the pull request.
   - **Resume, if this session ends before the phase does** ("Continue phase P15" =
     session 5): read the reports in `docs/plan/review-P15-session4/` (the "Fixed" tables
     say what is done; compare with the split above), start one fixer per unfinished
