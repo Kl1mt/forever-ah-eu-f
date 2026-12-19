@@ -462,7 +462,10 @@ def coverage(conn: psycopg.Connection, days: int = 7) -> dict[str, Any]:
             " FROM recipe r JOIN profession p USING (profession_id)"
             " JOIN item i ON lower(i.name) = lower(r.name)"
             " WHERE r.crafted_item_id IS NULL AND r.status <> 'excluded'"
-            " AND EXISTS (SELECT 1 FROM sku s JOIN sku_hour h USING (sku_id)"
+            # by house too: the key of `sku_hour` is (house, sku, time), and a join by
+            # the sku alone reads the whole week's index once per candidate (P15)
+            " AND EXISTS (SELECT 1 FROM sku s CROSS JOIN house o JOIN sku_hour h"
+            "   ON h.house_id = o.house_id AND h.sku_id = s.sku_id"
             "   WHERE s.item_id = i.item_id AND h.ts > now() - make_interval(days => %s))"
             " GROUP BY r.recipe_id, r.name, p.name ORDER BY p.name, r.name",
             (days,),

@@ -767,7 +767,10 @@ def watchlist(
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             f"SELECT w.sku_id, w.house_id, w.note, w.added_at, {_ITEM_COLS},"
-            f" {_LATEST_COLS}, {_CHG} {base} ORDER BY {order}, w.sku_id LIMIT %s OFFSET %s",
+            # (sku, house) is the row's key: the sku alone ties when it is watched on two
+            # houses, and the pages of a tie are not stable
+            f" {_LATEST_COLS}, {_CHG} {base} ORDER BY {order}, w.sku_id, w.house_id"
+            " LIMIT %s OFFSET %s",
             [*args, page.limit, page.offset],
         ).fetchall()
     return JSON(paged(rows, total, page))
