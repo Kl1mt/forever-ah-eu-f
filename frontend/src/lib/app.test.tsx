@@ -16,7 +16,7 @@ afterEach(() => {
 
 const USER = { user_id: 1, username: 'anna', is_admin: false, must_change_password: false }
 const ONBOARDING = { state: SETTINGS.settings.onboarding, steps: [], open: 0, show_wizard: false, show_card: false }
-const HEALTH = { ok: true, database: true, collector_stale: false, stale_after_minutes: 100, snapshot_ts: null, streams: [], now: '2026-12-18T12:00:00Z' }
+const HEALTH = { ok: true, database: true, collector_stale: false, stale_after_minutes: 100, snapshot_ts: null, streams: [], now: new Date().toISOString() }
 const BAD_GATEWAY = () => new Response('<html>502 Bad Gateway</html>', { status: 502 })
 const settle = () => new Promise((r) => setTimeout(r, 50))
 

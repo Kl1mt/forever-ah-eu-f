@@ -20,7 +20,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 | h2-7, follow-up | When more plans match than the API sends (`truncated`), the Flips page says "The best 1,000 are shown." after the count above the title (the number is the rows of the answer). The count is written with a thousands separator. | `pages.test.tsx` "the Flips page" (2 tests) | d514e07 |
 | l-2, follow-up | The Dashboard's net worth tile says "of which X at cost: not listed now" under the number when positions without a market price are part of it, in the words of the Inventory tile. Nothing is added when every position has a price. | `pages.test.tsx` "the Dashboard's net worth" (2 tests) | e0dfe6b |
 | To check 1 (Crafting search) | The Search box of Crafting asks the API once the typing has paused for 300 ms. The field and the address follow every key at once. Before, "mooncloth" sent nine requests, each answered with the whole recipe list. | `pages.test.tsx` "the Crafting page: asks the API once the typing pauses" | a047c75 |
-| To check 5 (CSV import) | The CSV import goes through the app's API client like every other request. A 401 leads to the login page; a 502 page of the proxy reads "502 Bad Gateway" and no longer as a JSON syntax error. A 400 with per-line errors is still shown as the result of the check. | `pages.test.tsx` "the CSV import request" (5 tests) | this commit |
+| To check 5 (CSV import) | The CSV import goes through the app's API client like every other request. A 401 leads to the login page; a 502 page of the proxy reads "502 Bad Gateway" and no longer as a JSON syntax error. A 400 with per-line errors is still shown as the result of the check. | `pages.test.tsx` "the CSV import request" (5 tests) | fa57c76 |
+| To check 2 (the browser's clock) | The ages on screen ("42 min old", "next in 5 min", the amber badge from 75 minutes) are counted on the server's clock. The app takes it from `now` of every `GET /api/health` answer. A browser clock that is wrong no longer changes them. | `pages.test.tsx` "the age of the data on a browser whose clock is wrong" (3 tests) | this commit |
 
 ## Recorded, not fixed
 
@@ -48,6 +49,7 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 ## To check: results
 
 - `pages/Crafting.tsx` (a request per key press): a defect. Run: the test typed "mooncloth" and counted 10 requests to `/api/crafting` (1 for the page, 9 for the keys). Fixed, see the table.
+- `components/SnapshotAge.tsx` and `lib/format.ts` (ages with the browser's clock): a defect. Run: with a browser clock 3 minutes behind, a snapshot of 2 minutes ago read "in 1 min old"; with a clock 30 minutes behind, data of 80 minutes ago read "50 min old" in green, although it is past the 75-minute limit. Fixed, see the table.
 - `pages/Inventory.tsx` (`postCsv` calls `fetch` itself): a defect. Run: with a 401 the page stayed and showed "not logged in"; with the proxy's 502 page the dialog showed "Unexpected token '<' ... is not valid JSON". Fixed, see the table.
 - `components/DailyPlan.tsx:34-38` (a tick is kept per house and item for the realm day): it was as the review read it; it is the user's question Q12 and is fixed above for buys. Craft and sell rows are unchanged, see "For the lead".
 
@@ -72,6 +74,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 - Flips says "The best 1,000 are shown." when more than 1,000 plans match. (Help article "Flips" updated.)
 
 - The Dashboard's net worth says how much of it is goods counted at what you paid because they are not listed now ("of which … at cost"), as Inventory already does. (Help article "Dashboard and the daily plan" updated.)
+
+- The age of the market data ("42 min old") no longer depends on the clock of your computer or phone. Before, a clock that was wrong could show old data as fresh.
 
 ## For the lead
 

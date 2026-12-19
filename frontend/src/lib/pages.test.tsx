@@ -6,12 +6,14 @@ import { type ReactNode, useState } from 'react'
 import { Link, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DailyPlan } from '@/components/DailyPlan'
+import { SnapshotAge } from '@/components/SnapshotAge'
 import { PageBoundary } from '@/components/ErrorBoundary'
 import { WizardPage } from '@/components/onboarding/Wizard'
 import { ruleParams, type RuleForm } from '@/lib/alerts'
 import { ApiError, setUnauthorizedHandler } from '@/lib/api'
 import { USE_A_POINT } from '@/lib/format'
-import { useAlertWrite, useLedgerWrite } from '@/lib/queries'
+import { syncClock } from '@/lib/hooks'
+import { useAlertWrite, useHealth, useLedgerWrite } from '@/lib/queries'
 import { client, json, mockApi, SETTINGS, show } from '@/lib/testing'
 import { realmDay } from '@/lib/done'
 import { CraftingPage } from '@/pages/Crafting'
@@ -503,5 +505,47 @@ describe('the CSV import request', () => {
   it('a 502 page of the proxy is "502 Bad Gateway", not a JSON syntax error', async () => {
     mockApi(() => new Response('<html>502 Bad Gateway</html>', { status: 502, statusText: 'Bad Gateway' }))
     await expect(postCsv('x', false)).rejects.toThrow('502 Bad Gateway')
+  })
+})
+
+// "To check" of the review: ages were computed with the browser's clock against the
+// server's timestamps. A clock that runs behind showed "in 3 min old" in green; one that
+// is half an hour ahead or behind moved the 75-minute limit by half an hour.
+describe('the age of the data on a browser whose clock is wrong', () => {
+  const SERVER_NOW = '2026-12-18T12:00:00Z'
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client()}>{children}</QueryClientProvider>
+  /** The browser's clock is `behind` minutes behind the server's; the health was read. */
+  async function withClock(behindMinutes: number) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse(SERVER_NOW) - behindMinutes * 60_000)
+    mockApi((url) => (url === '/api/health' ? { ok: true, database: true, collector_stale: false, stale_after_minutes: 100, snapshot_ts: null, streams: [], now: SERVER_NOW } : {}))
+    const health = renderHook(() => useHealth(), { wrapper })
+    await waitFor(() => expect(health.result.current.isSuccess).toBe(true))
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+    syncClock(new Date().toISOString())
+  })
+
+  it('a clock 3 minutes behind: a snapshot of 2 minutes ago is "2 min old", not "in 1 min old"', async () => {
+    await withClock(3)
+    show(<SnapshotAge ts="2026-12-18T11:58:00Z" />)
+    expect(screen.getByText(/old$/).textContent).toBe('data 2 min old')
+  })
+
+  it('a clock 30 minutes behind: data of 80 minutes ago is past the 75-minute limit', async () => {
+    await withClock(30)
+    show(<SnapshotAge ts="2026-12-18T10:40:00Z" />)
+    const badge = screen.getByText(/old$/)
+    expect(badge.textContent).toBe('data 1 h 20 min old')
+    expect(badge.className).toContain('warn')
+  })
+
+  it('a clock 30 minutes ahead: data of 50 minutes ago is still fresh', async () => {
+    await withClock(-30)
+    show(<SnapshotAge ts="2026-12-18T11:10:00Z" />)
+    const badge = screen.getByText(/old$/)
+    expect(badge.textContent).toBe('data 50 min old')
+    expect(badge.className).not.toContain('warn')
   })
 })

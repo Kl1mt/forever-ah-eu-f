@@ -35,9 +35,16 @@ import {
   type AlertsResponse,
   type SparksResponse,
 } from '@/lib/api'
+import { syncClock } from '@/lib/hooks'
 
-export const useHealth = () =>
-  useQuery({ queryKey: ['health'], queryFn: () => api<Health>('/health'), refetchInterval: 60_000 })
+/** `GET /api/health`. Its `now` sets the clock the ages on screen are counted with. */
+export async function fetchHealth(): Promise<Health> {
+  const h = await api<Health>('/health')
+  syncClock(h.now)
+  return h
+}
+
+export const useHealth = () => useQuery({ queryKey: ['health'], queryFn: fetchHealth, refetchInterval: 60_000 })
 
 /** Admins only (P09B): other users get 403, so they pass `enabled` false. */
 export const useSystem = (enabled = true) =>
