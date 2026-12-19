@@ -205,8 +205,8 @@ def _advice_for(conn: psycopg.Connection, uid: int, opp_id: int) -> dict[str, An
     with conn.cursor(row_factory=dict_row) as cur:
         stored = cur.execute(
             "SELECT opp_id, strategy, profile, snapshot_ts, qty, buy_cost, sell_price,"
-            " exp_profit, cons_profit, days_to_sell, sku_id, buy_house, sell_house, user_id"
-            " FROM opportunity WHERE opp_id = %s",
+            " exp_profit, cons_profit, days_to_sell, sku_id, buy_house, sell_house, recipe_id,"
+            " user_id FROM opportunity WHERE opp_id = %s",
             (opp_id,),
         ).fetchone()
     # Craft rows belong to one user (0: the shared run); another user's is not advice
@@ -378,13 +378,27 @@ def delete_trade(request: Request, conn: Conn, trade_id: int) -> Response:
 def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
     """ "Crafted k": one `craft_in` row per reagent and one `craft_out` row, tied by a
     batch. A vendor-sold reagent not held is bought at its vendor price first (a `buy`
-    row); a missing auction reagent is a 400 (log its purchase first)."""
+    row); a missing auction reagent is a 400 (log its purchase first). With `opp_id` (the
+    craft plan the user followed) the prediction is kept on the product row for advice
+    scoring, as "I bought this" keeps it on a buy; an id that is not a craft plan of
+    this recipe is a 400."""
     body = _body(raw)
     uid = _uid(request)
     houses = _st(request).settings.houses
     recipe = _int(body, "recipe_id", required=True, hi=2**31 - 1)
     k = _int(body, "crafts", required=True, lo=1, hi=10_000)
     assert recipe is not None and k is not None
+    opp_id = _int(body, "opp_id", hi=2**62)
+    advice = None
+    if opp_id is not None:
+        advice = _advice_for(conn, uid, opp_id)
+        if advice is None:
+            raise ApiError(400, f"unknown opportunity {opp_id}")
+        if advice["strategy"] != "craft" or advice["recipe_id"] != recipe:
+            raise ApiError(
+                400,
+                f"opportunity {opp_id} is not a craft plan of this recipe; log the craft without it",
+            )
     from fah.strategy.generate import load_settings
 
     house = _int(body, "house_id", hi=10**5) or load_settings(conn, uid).home_house
@@ -444,13 +458,7 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
         )
     adds.append(
         store.NewTrade(
-            replace(
-                base,
-                side="craft_out",
-                sku_id=product,
-                qty=out_qty,
-                opp_id=_int(body, "opp_id", hi=2**62),
-            )
+            replace(base, side="craft_out", sku_id=product, qty=out_qty, opp_id=opp_id), advice
         )
     )
     try:

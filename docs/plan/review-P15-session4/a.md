@@ -11,6 +11,7 @@ another file is named.
 | g1-2 = i-2, g1-9 (edit) | An edit keeps the trade's link to its opportunity. `PUT /api/trades/{id}` ignores the body's `opp_id`, so the edit form (which sends none) no longer empties the deal's row in "Advice against outcome", and an edit cannot set an id that does not exist. | `test_g1_2_an_edit_keeps_the_opportunity_of_the_trade`, `test_g1_9_an_edit_cannot_set_or_change_the_opportunity` | (g1-2) |
 | g1-4 = i-3 | An edit that names no time keeps the trade's time, seconds included. The edit form sends a time only when the user changed the field (or nothing when it is emptied), and `PUT /api/trades/{id}` without `ts` keeps the stored time instead of taking "now". So saving a note no longer reorders two trades of one minute, a sale edited in the minute of its buy is no longer refused, and the second 02:30 of the day the clocks go back stays where it was. | `test_g1_4_an_edit_without_a_time_keeps_the_trades_time`; `frontend/src/lib/inventory.test.tsx` ("the edit form of a trade", 5 tests) | (g1-4) |
 | g1-3 = i-4 | The type "Move" can be saved. A move (and a reagent row) is at cost, so `core.complete_money` takes a missing price as 0 for these two types; every other type still needs a unit price or a total. The body the form sends (`side`, houses, item, quantity, no money) is stored, and the move that "I bought this" writes for a route can be edited. | `test_g1_3_a_move_needs_no_price`, `test_g1_3_a_move_as_the_form_sends_it` | (g1-3) |
+| g1-5, g1-9 (craft) | A craft logged from a craft plan is scored. "Crafted k" with the plan's `opp_id` keeps the prediction (`trade_advice`) on the product row, and the craft shows in "Advice against outcome" once the product sells. The id must be a craft plan of this recipe that the user can see: an id that does not exist, a flip's id or another recipe's plan is a 400 and nothing is stored (before, any number was stored). | `test_g1_5_a_craft_logged_from_a_craft_plan_is_scored`, `test_g1_5_a_craft_takes_only_a_craft_plan_of_its_recipe` | (g1-5) |
 
 ## Recorded, not fixed
 
@@ -27,6 +28,10 @@ another file is named.
   sentence "The time is shown to the minute and sent only when the user changed it".
 - `docs/spec/09-app.md` section 1, row of `POST /api/trades`: new clause "a `move` is at
   cost and needs no `unit_price` or `total` (the form shows no price for it)".
+- `docs/spec/09-app.md` section 1, row of `POST /api/trades/craft`: new sentence on
+  `opp_id` (a craft opportunity of this recipe, else 400; the prediction is kept on the
+  product row). Row of `GET /api/advice-scores`: "I bought this" now reads "I bought this"
+  and "I crafted this" from a plan.
 
 ## To check: results
 
@@ -39,6 +44,9 @@ another file is named.
   reads "Time (empty: unchanged)".
 - Log trade, type "Move": it can be saved now. Before, the form offered the type and the
   server refused every move ("give a unit price or a total").
+- Inventory, "Advice against outcome": a craft logged with "I crafted this" from a craft
+  plan is listed now, with the plan's predicted profit against what the products made.
+  Crafts logged before this change have no prediction and stay out of the list.
 
 ## For the lead
 

@@ -149,3 +149,69 @@ def test_g1_3_a_move_as_the_form_sends_it(pair: Two) -> None:
     assert r.status_code == 200, r.text
     held = {(p["house_id"], p["qty"]) for p in a.get("/api/positions").json()["items"]}
     assert held == {(111, 9), (117, 1)}
+
+
+# -- g1-5, g1-9 (craft): a craft logged from a craft plan is scored -----------------------
+
+
+def _recipe(db: psycopg.Connection, recipe_id: int = 900, product: int = 4) -> None:
+    db.execute(
+        "INSERT INTO profession (profession_id, name) VALUES (165, 'Leatherworking')"
+        " ON CONFLICT DO NOTHING"
+    )
+    db.execute(
+        "INSERT INTO recipe (recipe_id, profession_id, name, crafted_item_id, yield_min,"
+        " yield_max, status, source) VALUES (%s, 165, 'Thing', %s, 1, 1, 'ok', 'blizzard')",
+        (recipe_id, product),
+    )
+    db.execute("INSERT INTO recipe_reagent VALUES (%s, 3, 1)", (recipe_id,))
+    db.execute("INSERT INTO vendor_item (item_id, price) VALUES (3, 50) ON CONFLICT DO NOTHING")
+
+
+def _craft_opp(db: psycopg.Connection, recipe_id: int = 900, sku: int = 4) -> int:
+    row = db.execute(
+        "INSERT INTO opportunity (generated_at, snapshot_ts, strategy, buy_house, sell_house,"
+        " sku_id, recipe_id, qty, max_buy_price, buy_cost, sell_price, exp_profit, cons_profit,"
+        " roi, days_to_sell, confidence, score, user_id) VALUES (now(), now(), 'craft', 111,"
+        " 111, %s, %s, 2, 50, 100, 500, 800, 600, 8, 1, 0.9, 1, 0) RETURNING opp_id",
+        (sku, recipe_id),
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+@pytest.mark.db
+def test_g1_5_a_craft_logged_from_a_craft_plan_is_scored(pair: Two) -> None:
+    """The Recipe page sends the craft plan's id with "crafted k". The prediction is kept
+    (`trade_advice`) on the product row, and the craft shows in /api/advice-scores as a
+    buy logged with "I bought this" does."""
+    a, _, db = pair
+    _recipe(db)
+    opp = _craft_opp(db)
+    r = a.post("/api/trades/craft", json={"recipe_id": 900, "crafts": 2, "opp_id": opp})
+    assert r.status_code == 201, r.text
+    assert a.post("/api/trades", json=_trade("sell", 2, 500, sku_id=4, ts=None)).status_code == 201
+    kept = db.execute(
+        "SELECT t.side, ad.opp_id, ad.strategy, ad.qty, ad.exp_profit FROM trade_advice ad"
+        " JOIN trade t USING (trade_id)"
+    ).fetchall()
+    assert kept == [("craft_out", opp, "craft", 2, 800)]
+    (row,) = a.get("/api/advice-scores").json()["items"]
+    assert (row["opp_id"], row["strategy"], row["bought"], row["sold"]) == (opp, "craft", 2, 2)
+    # 2 sold at 500 on a 5% house: 1,000 - 50 cut - 100 of vendor reagents
+    assert (row["pred_profit"], row["realized"], row["done"]) == (800, 850, True)
+
+
+@pytest.mark.db
+def test_g1_5_a_craft_takes_only_a_craft_plan_of_its_recipe(pair: Two) -> None:
+    """An id that does not exist, a flip's id and the plan of another recipe are a 400,
+    as `POST /api/trades` answers for an unknown opportunity; nothing is stored."""
+    a, _, db = pair
+    _recipe(db)
+    _recipe(db, recipe_id=901, product=2)
+    other = _craft_opp(db, recipe_id=901, sku=2)
+    dip, _, _ = _dip(db)
+    for opp in (10**9, dip, other):
+        r = a.post("/api/trades/craft", json={"recipe_id": 900, "crafts": 1, "opp_id": opp})
+        assert r.status_code == 400 and "opportunity" in r.json()["error"], (opp, r.text)
+    assert db.execute("SELECT count(*) FROM trade").fetchone() == (0,)
