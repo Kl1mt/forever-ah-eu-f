@@ -667,7 +667,10 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
   fires at the next evaluation if its condition holds then.
 - Quiet hours hold: during them a user rule neither fires nor becomes active, but a
   subject whose condition cleared re-arms; a condition still true when they end fires at
-  the next evaluation. In-app events are held too.
+  the next evaluation. In-app events are held too. The digest is held the same way
+  (owner's choice 2026-12-19): during the quiet hours none is stored or sent, so the
+  first digest after them (with the next snapshot) lists what came meanwhile and is
+  still there. The briefing is not held: the user sets its times.
 - User settings (all in the user's `time_zone`, a deviation from "realm time"):
   `quiet_hours` `{start, end}` or null; `briefing_times` (default `["18:00"]`, at most
   four); `digest` (off), `digest_min_profit` (10,000 copper), `digest_min_confidence`

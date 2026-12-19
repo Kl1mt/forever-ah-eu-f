@@ -543,6 +543,10 @@ def run_digests(
             s = users.read_settings(conn, uid, houses)
             if not s["digest"]:
                 continue
+            # held like a rule (owner's choice 2026-12-19): none is stored, so the first
+            # digest after the quiet hours lists what came during them
+            if r.in_quiet_hours(now, s["quiet_hours"], s["time_zone"]):
+                continue
             # the newest processed snapshot of each stream: the two streams of a house
             # carry the same time and may be processed in two poll cycles (P15, G2-2)
             subject = ",".join(

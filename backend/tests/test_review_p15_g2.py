@@ -451,3 +451,45 @@ def test_a_briefing_from_old_snapshots_says_so(two: Two) -> None:  # noqa: F811
     text = briefing(at + timedelta(days=2, minutes=1))  # the same data, two days later
     assert "No limits for Alliance: its market data is 2 days old." in text, text
     assert "__Buy__" not in text and "at or below" not in text and "list at" not in text, text
+
+
+# ------------------------------------------------------------------ answer Q10
+
+
+@pytest.mark.db
+def test_the_digest_waits_for_the_end_of_the_quiet_hours(
+    two: Two,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The user's answer Q10: the digest respects the quiet hours as the rules do. None
+    is stored or sent during them; the first one after them lists what came meanwhile."""
+    a, _, db = two
+    quiet = {"start": "20:00", "end": "08:00"}  # NOW is 20:05 UTC
+    _send(
+        a,
+        "PUT",
+        "/api/settings",
+        {"digest": True, "digest_min_profit": 0, "digest_min_confidence": 0}
+        | {"time_zone": "UTC", "quiet_hours": quiet},
+        200,
+    )
+    db.execute("UPDATE app_user SET last_seen_at = now() WHERE username = 'admin'")
+    opps: list[r.Opp] = [_opp("A")]
+    monkeypatch.setattr(engine, "load_opportunities", lambda conn, uid: tuple(opps))
+    insert = "INSERT INTO snapshot (house_id, kind, ts, processed_at) VALUES (111, %s, %s, %s)"
+
+    def digests() -> list[list[str]]:
+        rows = db.execute(
+            "SELECT payload->'items' FROM alert_event WHERE kind = 'digest' ORDER BY event_id"
+        ).fetchall()
+        return [[x["name"] for x in items] for (items,) in rows]
+
+    assert engine.run_digests(db, HOUSES, NOW, webhook=True) == 0 and digests() == []
+    night = NOW + timedelta(hours=6)  # 02:05: a new snapshot brings B
+    db.execute(insert, ("auctions", night, night))
+    opps.append(_opp("B", sku=2))
+    assert engine.run_digests(db, HOUSES, night, webhook=True) == 0 and digests() == []
+    morning = NOW + timedelta(hours=12)  # 08:05: the quiet hours are over
+    db.execute(insert, ("auctions", morning, morning))
+    assert engine.run_digests(db, HOUSES, morning, webhook=True) == 1
+    assert digests() == [["Thing A", "Thing B"]]

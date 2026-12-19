@@ -22,7 +22,8 @@ every snapshot. "Alert me" on the Item page and the bell on a position start a r
 
 In [Settings](/settings):
 
-- **Quiet hours**: no alerts fire; a condition still true when they end fires then.
+- **Quiet hours**: no alerts fire; a condition still true when they end fires then. The
+  digest waits too: the first one after the quiet hours lists what came meanwhile.
 - **Daily plan message**: today's top buys, crafts and sells and yesterday's profit, at up
   to {{max_briefings}} times a day in your time zone. When the market data of a house is
   stale (the pages mark it so), the message leaves out the limits for that house and

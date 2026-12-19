@@ -119,7 +119,7 @@ export interface UserSettings {
   allow_subcraft: boolean
   /** Sub-craft through cooldown recipes too, up to the crafts the cooldown allows. */
   cooldowns_ready: boolean
-  /** P11, all in the user's time zone: user rules wait during quiet hours. */
+  /** P11, all in the user's time zone: user rules and the digest wait during quiet hours. */
   quiet_hours: { start: string; end: string } | null
   /** HH:MM, at most four: the daily plan message. */
   briefing_times: string[]
