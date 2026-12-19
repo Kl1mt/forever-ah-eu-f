@@ -381,6 +381,8 @@ def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> R
         store.change(conn, uid, update={trade_id: t})
     except core.LedgerError as exc:
         raise _ledger_error(exc) from exc
+    except KeyError as exc:  # deleted by another request since it was read above
+        raise ApiError(404, "no such trade") from exc
     return JSON({"trade_id": trade_id})
 
 
@@ -399,6 +401,8 @@ def delete_trade(request: Request, conn: Conn, trade_id: int) -> Response:
         store.change(conn, uid, delete=ids)
     except core.LedgerError as exc:
         raise _ledger_error(exc) from exc
+    except KeyError as exc:  # a double click: the first request deleted it meanwhile
+        raise ApiError(404, "no such trade") from exc
     return JSON({"deleted": sorted(ids)})
 
 

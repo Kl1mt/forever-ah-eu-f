@@ -481,3 +481,38 @@ def test_g1_12_the_import_refuses_a_time_in_the_future(pair: Two) -> None:
             assert r.status_code == 400, (ts, dry, r.text)
             assert r.json()["errors"] == [{"line": 2, "message": "ts must not be in the future"}]
     assert db.execute("SELECT count(*) FROM trade").fetchone() == (0,)
+
+
+# -- g1-13: a trade deleted by another request meanwhile is a 404 --------------------------
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("verb", ["delete", "put"])
+def test_g1_13_a_trade_gone_since_it_was_read_is_a_404(
+    pair: Two, monkeypatch: pytest.MonkeyPatch, verb: str
+) -> None:
+    """A double click on Delete, or an edit in one tab and a delete in another: the second
+    request has read the trade before the first commits, waits for the ledger lock and
+    then finds the id gone. The interleaving is forced: the trade is deleted right after
+    the handler has read it."""
+    from fah.ledger import store
+
+    a, _, db = pair
+    body = _trade("buy", 1, 1)
+    tid = a.post("/api/trades", json=body).json()["trade_ids"][0]
+    real = store.load_trades
+    calls = 0
+
+    def racing(conn: psycopg.Connection, uid: int) -> list[Any]:
+        nonlocal calls
+        got = real(conn, uid)
+        calls += 1
+        if calls == 1:  # the other request's delete commits now
+            db.execute("DELETE FROM trade WHERE trade_id = %s", (tid,))
+        return got
+
+    monkeypatch.setattr(store, "load_trades", racing)
+    c = _soft(a)
+    url = f"/api/trades/{tid}"
+    r = c.delete(url) if verb == "delete" else c.put(url, json=body)
+    assert (r.status_code, r.json()) == (404, {"error": "no such trade"})  # was: 500 KeyError
