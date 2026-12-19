@@ -704,7 +704,8 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
   `retention_refused`. `alert_state` holds the subjects that
   held at the last evaluation; a subject fires when it holds and is not in the set.
 - Parameters: `price_below`/`price_above` `{house_id, sku_id, price, field: min|market}`
-  (at or below / at or above); `z_below` `{house_id, sku_id, z}` (strictly under; no z,
+  (at or below / at or above; `house_id` is an integer like the other ids, `111.0` is
+  refused); `z_below` `{house_id, sku_id, z}` (strictly under; no z,
   i.e. not enough history, never fires); `opportunity` `{min_profit, min_confidence,
   strategy?}` over the user's own sized opportunities (defaults 1 g and 0.6);
   `position` `{house_id?, sku_id?, gain_pct?, loss_pct?, falling?}`: gain = (liquidation

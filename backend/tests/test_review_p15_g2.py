@@ -813,3 +813,15 @@ def test_a_429_without_a_usable_wait_does_not_raise() -> None:
         assert sleeps == [waited], (body, sleeps)
     d, _, sleeps = _discord([httpx.Response(429, text="<html>"), httpx.Response(204)])
     assert d.send("x") is True and sleeps == [1.0]
+
+
+def test_a_house_of_a_rule_is_a_whole_number() -> None:
+    """`house_id: 111.0` was accepted and stored as `111.0`, the one number of a rule
+    that was not checked to be an integer."""
+    ok = r.validate("price_below", {"house_id": 111, "sku_id": 7, "price": 5}, HOUSES)
+    assert ok["house_id"] == 111 and type(ok["house_id"]) is int
+    for wrong in (111.0, "111", True, 999, None):
+        with pytest.raises(r.RuleError, match="house_id must be one of 111, 114, 117"):
+            r.validate("price_below", {"house_id": wrong, "sku_id": 7, "price": 5}, HOUSES)
+    with pytest.raises(r.RuleError, match="house_id"):
+        r.validate("position", {"house_id": 111.0, "sku_id": 7, "loss_pct": 10}, HOUSES)

@@ -79,7 +79,7 @@ def validate(kind: str, params: Any, houses: tuple[int, ...]) -> dict[str, Any]:
         h = params.get("house_id")
         if h is None and not required:
             return
-        if h not in houses or isinstance(h, bool):
+        if not isinstance(h, int) or isinstance(h, bool) or h not in houses:
             raise RuleError(f"house_id must be one of {', '.join(map(str, houses))}")
         out["house_id"] = h
 
