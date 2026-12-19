@@ -499,7 +499,8 @@ are shown." after the count (N = the rows of the answer, 1,000); the count is gr
 (`1,500 opportunities`). Dashboard: the net worth tile shows "of which X at cost: not
 listed now" under the number when positions without a price are in it
 (`totals.liquidation_at_cost` of `/api/positions` above 0), as the Inventory tile does
-(section 3).
+(section 3). Crafting: the Search box writes `q` to the URL at every key and the
+request follows 300 ms after the last one (`useDebounced`).
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

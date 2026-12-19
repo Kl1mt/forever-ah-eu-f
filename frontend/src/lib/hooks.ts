@@ -9,3 +9,14 @@ export function useNow(ms = 30_000): number {
   }, [ms])
   return now
 }
+
+/** `value` once it has stayed the same for `ms`: a search box asks the API when the
+ * typing pauses, not on every key press. The first value is returned at once. */
+export function useDebounced<T>(value: T, ms: number): T {
+  const [held, setHeld] = useState(value)
+  useEffect(() => {
+    const id = window.setTimeout(() => setHeld(value), ms)
+    return () => window.clearTimeout(id)
+  }, [value, ms])
+  return held
+}

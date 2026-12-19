@@ -13,6 +13,7 @@ import { USE_A_POINT } from '@/lib/format'
 import { useAlertWrite, useLedgerWrite } from '@/lib/queries'
 import { client, mockApi, SETTINGS, show } from '@/lib/testing'
 import { realmDay } from '@/lib/done'
+import { CraftingPage } from '@/pages/Crafting'
 import { ProfitCard } from '@/pages/Dashboard'
 import { FlipsPage } from '@/pages/Flips'
 import { WalletForm } from '@/pages/Inventory'
@@ -441,5 +442,26 @@ describe("the Dashboard's net worth", () => {
     await screen.findByText('Net worth · 2 positions')
     await waitFor(() => expect(screen.getByTestId('dashboard-profit').textContent).toContain('610g'))
     expect(screen.queryByTestId('networth-at-cost')).toBeNull()
+  })
+})
+
+// "To check" of the review: the Search box of Crafting wrote `q` to the URL on every key
+// press and `q` is a parameter of the request, so typing "mooncloth" sent nine requests,
+// each answered with the whole recipe list.
+describe('the Crafting page', () => {
+  it('asks the API once the typing pauses, not on every key press', async () => {
+    const calls = mockApi((url) => {
+      if (url.startsWith('/api/crafting')) return { house: 111, computed_at: null, professions: [], mine: [], snapshot: null, rows: [] }
+      return url === '/api/settings' ? SETTINGS : {}
+    })
+    const asked = () => calls.filter((c) => c.url.startsWith('/api/crafting')).map((c) => new URLSearchParams(c.url.split('?')[1]).get('q'))
+    show(<CraftingPage />, { path: '/crafting' })
+    const box = (await screen.findByLabelText('Search')) as HTMLInputElement
+    await waitFor(() => expect(asked()).toEqual([null]))
+    const word = 'mooncloth'
+    for (let i = 1; i <= word.length; i++) type(box, word.slice(0, i))
+    expect(box.value).toBe(word) // the field follows the keys at once
+    await waitFor(() => expect(asked()).toContain(word))
+    expect(asked()).toEqual([null, word])
   })
 })

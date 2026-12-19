@@ -18,7 +18,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 | i-11 | A logged trade, a craft, a wallet entry, a deleted trade and a written alert rule mark the answer of the "getting started" card as out of date, so the card on the same page ticks its step at once. | `pages.test.tsx` "after a write" | 2c66969 |
 | Answer Q12 | A tick on a buy row of the Dashboard is for that one offer of the plan. It is stored with the snapshot the row was planned from (house, item, snapshot: what the API matches a logged purchase to its row by). When a later snapshot makes the plan offer the same item again, the new row is open; the buy that was ticked still counts in "N of M done". | `done.test.ts` "buyKey" (3 tests); `pages.test.tsx` "the ticks of the daily plan" | 2f69187 |
 | h2-7, follow-up | When more plans match than the API sends (`truncated`), the Flips page says "The best 1,000 are shown." after the count above the title (the number is the rows of the answer). The count is written with a thousands separator. | `pages.test.tsx` "the Flips page" (2 tests) | d514e07 |
-| l-2, follow-up | The Dashboard's net worth tile says "of which X at cost: not listed now" under the number when positions without a market price are part of it, in the words of the Inventory tile. Nothing is added when every position has a price. | `pages.test.tsx` "the Dashboard's net worth" (2 tests) | this commit |
+| l-2, follow-up | The Dashboard's net worth tile says "of which X at cost: not listed now" under the number when positions without a market price are part of it, in the words of the Inventory tile. Nothing is added when every position has a price. | `pages.test.tsx` "the Dashboard's net worth" (2 tests) | e0dfe6b |
+| To check 1 (Crafting search) | The Search box of Crafting asks the API once the typing has paused for 300 ms. The field and the address follow every key at once. Before, "mooncloth" sent nine requests, each answered with the whole recipe list. | `pages.test.tsx` "the Crafting page: asks the API once the typing pauses" | this commit |
 
 ## Recorded, not fixed
 
@@ -45,6 +46,7 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 ## To check: results
 
+- `pages/Crafting.tsx` (a request per key press): a defect. Run: the test typed "mooncloth" and counted 10 requests to `/api/crafting` (1 for the page, 9 for the keys). Fixed, see the table.
 - `components/DailyPlan.tsx:34-38` (a tick is kept per house and item for the realm day): it was as the review read it; it is the user's question Q12 and is fixed above for buys. Craft and sell rows are unchanged, see "For the lead".
 
 
