@@ -9,16 +9,19 @@ import shutil
 import signal
 import subprocess
 import time
+from collections import namedtuple
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 import psycopg
 import pytest
 from psycopg import conninfo, sql
 
+from fah import cli
 from fah.analytics import rollup
 from fah.blizzard.client import RESPONSE_DEADLINE_SECONDS, BlizzardClient, BlizzardError
 from fah.collector import archive, maintenance
@@ -282,6 +285,113 @@ def test_j5_side_files_without_the_set_up_time_decide_nothing(live: Live) -> Non
     side.write_text(side.read_text().replace('"born"', '"was_born"'))
     with live.connect() as conn:
         backup.run_backup(conn, live.settings, BACKUP_AT + timedelta(days=1))
+
+
+# ---------------------------------------------------------------- j-4
+
+
+def _exists(live: Live, name: str) -> bool:
+    with live.connect() as conn:
+        row = conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone()
+    return row is not None
+
+
+def _fah_restore(live: Live, monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
+    """`fah restore latest ...` with the settings of the `live` database."""
+    monkeypatch.setattr(cli, "load_settings", lambda: live.settings)
+    return cli.main(["restore", "latest", *args])
+
+
+@pytest.mark.db
+def test_j4_a_test_restore_that_fails_drops_its_copy(
+    live: Live, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """`restore.sh test` ends with `--drop-after`, which ran only after a restore that
+    returned. When a day file could not be loaded the copy stayed, as large as the live
+    database and on the same disk, and nothing said so."""
+    _seeded(live)
+    (live.root / "hourly" / "sku_hour-2031-02-15.csv.zst").write_bytes(b"not a zstd frame" * 10)
+    scratch = f"{live.name}_copy"
+    try:
+        code = _fah_restore(
+            live, monkeypatch, "--into", scratch, "--replace", "--migrate", "--drop-after"
+        )
+        err = capsys.readouterr().err
+        assert code == 1 and "restore failed: day file sku_hour-2031-02-15.csv.zst" in err
+        assert not _exists(live, scratch)
+        assert f"database {scratch} dropped again" in err
+    finally:
+        backup.drop_database(live.settings, scratch)
+
+
+@pytest.mark.db
+def test_j4_drop_after_leaves_a_database_the_command_did_not_make(
+    live: Live, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    _seeded(live)
+    scratch = f"{live.name}_copy"
+    _recreate(conninfo.make_conninfo(live.url, dbname="postgres"), scratch)
+    try:
+        # Without --replace the restore refuses an existing target: it is not ours to drop.
+        assert _fah_restore(live, monkeypatch, "--into", scratch, "--drop-after") == 1
+        assert "exists (use --replace" in capsys.readouterr().err
+        assert _exists(live, scratch)
+    finally:
+        backup.drop_database(live.settings, scratch)
+
+
+@pytest.mark.parametrize(
+    ("used_gb", "copy_gb", "fits"),
+    [
+        (41.6, 8.0, True),  # 49.6 of 62 GB: exactly 80%
+        (41.6, 9.0, False),  # 50.6 of 62 GB: 81.6%
+        (20.0, 20.0, True),  # 64.5%
+        (41.6, 24.0, False),  # more than the disk holds
+    ],
+)
+def test_j4_a_copy_fits_while_the_disk_stays_at_80_percent_or_less(
+    used_gb: float, copy_gb: float, fits: bool
+) -> None:
+    """The worked examples of spec 10 section 4: a 62 GB disk, the limit of the `disk`
+    alert."""
+    gb = 10**9
+    assert backup.copy_fits(int(used_gb * gb), 62 * gb, int(copy_gb * gb)) is fits
+
+
+@pytest.mark.db
+def test_j4_a_test_restore_is_refused_when_its_copy_does_not_fit_on_the_disk(
+    live: Live, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """The test restore builds a second copy of the database inside the live
+    PostgreSQL. By STATUS's projection the copy stops fitting on the 62 GB disk in
+    February 2027; from then on every test filled the disk the live database writes to."""
+    _seeded(live)
+    with live.connect() as conn:
+        size = conn.execute("SELECT pg_database_size(current_database())").fetchone()[0]  # type: ignore[index]
+    usage = namedtuple("usage", "total used free")
+    scratch = f"{live.name}_copy"
+    try:
+        # 79% used, and the copy takes it past 80%.
+        total = size * 50
+        monkeypatch.setattr(shutil, "disk_usage", lambda path: usage(total, total * 79 // 100, 0))
+        code = _fah_restore(live, monkeypatch, "--into", scratch, "--replace", "--drop-after")
+        err = capsys.readouterr().err
+        assert code == 1 and "not enough free disk for a copy" in err and "80%" in err
+        assert not _exists(live, scratch)
+        # A live restore replaces the database: no copy, no check.
+        backup.check_room_for_copy(live.settings, live.name, replace=True)
+        # Asked for by hand, or with room: the restore runs.
+        assert (
+            _fah_restore(
+                live, monkeypatch, "--into", scratch, "--replace", "--drop-after", "--no-disk-check"
+            )
+            == 0
+        )
+        monkeypatch.setattr(shutil, "disk_usage", lambda path: usage(total, total * 50 // 100, 0))
+        assert _fah_restore(live, monkeypatch, "--into", scratch, "--replace", "--drop-after") == 0
+        assert not _exists(live, scratch)
+    finally:
+        backup.drop_database(live.settings, scratch)
 
 
 # ---------------------------------------------------------------- bootstrap.sh

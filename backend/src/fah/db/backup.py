@@ -758,6 +758,57 @@ def restore(
     }
 
 
+COPY_DISK_LIMIT_PCT = 80  # the limit of the `disk` alert (maintenance.DISK_WARN_PCT)
+
+
+def copy_fits(used: int, total: int, need: int) -> bool:
+    """True when a copy of `need` bytes leaves the disk (`used` of `total` bytes) at
+    `COPY_DISK_LIMIT_PCT` or less."""
+    return (used + need) * 100 <= COPY_DISK_LIMIT_PCT * total
+
+
+def check_room_for_copy(settings: Settings, into: str, *, replace: bool) -> None:
+    """Raise when a restore into `into` beside the live database would take the disk
+    past `COPY_DISK_LIMIT_PCT`. A test restore builds a second copy of the database in
+    the same PostgreSQL, so on the disk the live one writes to (P15). The copy is taken
+    as large as the live database (it is a little smaller: no `book_level` rows, no
+    bloat), less the target it replaces. A live restore drops the database first and is
+    not checked; nor is anything when the sizes cannot be read."""
+    if is_live(settings, into):
+        return
+    url = settings.database_url.get()
+    live_name = conninfo.conninfo_to_dict(url).get("dbname")
+    try:
+        with psycopg.connect(conninfo.make_conninfo(url, dbname="postgres")) as admin:
+            rows = admin.execute(
+                "SELECT datname, pg_database_size(datname) FROM pg_database"
+                " WHERE datname = ANY(%s)",
+                ([live_name, into],),
+            ).fetchall()
+        disk = shutil.disk_usage(settings.data_dir)
+    except (psycopg.Error, OSError):
+        return
+    sizes = {str(name): int(size) for name, size in rows}
+    need = sizes.get(str(live_name), 0) - (sizes.get(into, 0) if replace else 0)
+    if need <= 0 or disk.total <= 0 or copy_fits(disk.used, disk.total, need):
+        return
+    gb = 1e9
+    raise BackupError(
+        f"not enough free disk for a copy of the database: it needs about {need / gb:.1f} GB,"
+        f" and the disk ({disk.used / gb:.1f} of {disk.total / gb:.1f} GB used) would be"
+        f" {(disk.used + need) * 100 / disk.total:.0f}% full; the limit is"
+        f" {COPY_DISK_LIMIT_PCT}%. Free space first, or run the test where the copy fits"
+        " (docs/operations.md section 4). --no-disk-check runs it anyway."
+    )
+
+
+def database_exists(settings: Settings, name: str) -> bool:
+    url = conninfo.make_conninfo(settings.database_url.get(), dbname="postgres")
+    with psycopg.connect(url) as admin:
+        row = admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone()
+    return row is not None
+
+
 def drop_database(settings: Settings, name: str) -> None:
     url = settings.database_url.get()
     if name == conninfo.conninfo_to_dict(url).get("dbname"):

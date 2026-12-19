@@ -138,7 +138,13 @@ bash deploy/restore.sh test                  # latest dump; or name one from dat
 ```
 
 It prints each table's count in the backup and in the copy, `restore OK` when all
-match, the migrations it applied, and drops the copy.
+match, the migrations it applied, and drops the copy (also when it stops on an error).
+
+The copy is built inside the same PostgreSQL, so the test needs about as much free disk
+as the database is large. It refuses to start when the copy would take the disk past
+80% ("not enough free disk for a copy of the database") and changes nothing then. By
+the projection in `docs/plan/STATUS.md` ("Data collection") that happens from about
+February 2027; how the test is done from then on is still to decide.
 
 **Disaster, same VPS** (database lost or corrupt):
 

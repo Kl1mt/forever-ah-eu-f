@@ -115,25 +115,38 @@ def _cmd_backup(args: argparse.Namespace) -> int:
 
 
 def _cmd_restore(args: argparse.Namespace) -> int:
-    from fah.db.backup import BackupError, drop_database, latest_dump, restore
+    from fah.db import backup
+    from fah.db.backup import BackupError
 
     settings = load_settings()
+    # `--drop-after` drops the target whatever the restore does (P15: a test restore that
+    # stopped on an error left its copy, as large as the live database, on the same
+    # disk). Only a target this command makes or was told to replace is dropped.
+    ours = False
     try:
-        dump = latest_dump(settings) if args.dump == "latest" else Path(args.dump)
-        backups = Path(args.backups_dir) if args.backups_dir else None
-        print(f"restoring {dump} into database {args.into} ...", flush=True)
-        result = restore(
-            settings,
-            dump,
-            args.into,
-            backups_dir=backups,
-            replace=args.replace,
-            apply_migrations=args.migrate,
-        )
-        if args.drop_after:
-            drop_database(settings, args.into)
+        try:
+            dump = backup.latest_dump(settings) if args.dump == "latest" else Path(args.dump)
+            backups = Path(args.backups_dir) if args.backups_dir else None
+            if not args.no_disk_check:
+                backup.check_room_for_copy(settings, args.into, replace=args.replace)
+            if args.drop_after:
+                ours = args.replace or not backup.database_exists(settings, args.into)
+            print(f"restoring {dump} into database {args.into} ...", flush=True)
+            result = backup.restore(
+                settings,
+                dump,
+                args.into,
+                backups_dir=backups,
+                replace=args.replace,
+                apply_migrations=args.migrate,
+            )
+        finally:
+            if ours:
+                backup.drop_database(settings, args.into)
     except BackupError as exc:
         print(f"restore failed: {exc}", file=sys.stderr)
+        if ours:
+            print(f"database {args.into} dropped again", file=sys.stderr)
         return 1
     print(f"{'table':<20} {'in backup':>12} {'restored':>12}")
     for table, c in result["counts"].items():
@@ -716,6 +729,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--backups-dir", help="folder with hourly/ and daily/ (default data/backups)")
     p.add_argument("--migrate", action="store_true", help="then apply pending migrations")
     p.add_argument("--drop-after", action="store_true", help="drop the target after the check")
+    p.add_argument(
+        "--no-disk-check",
+        action="store_true",
+        help="restore a copy beside the live database even when it takes the disk past 80%%",
+    )
     p.set_defaults(func=_cmd_restore)
 
     p = sub.add_parser("replay", help="recompute lifecycle flows from the normalized archive")

@@ -218,7 +218,15 @@ maintenance; retried an hour after a failure, never every cycle):
   (`docs/operations.md` section 4). A dump without snapshots
   gets no day file. A day file that cannot be read ends the restore with an error that
   names it (the database then holds the dump and the files loaded before it).
-  `deploy/restore.sh test` does that into `fah_restore` and drops it;
+  `deploy/restore.sh test` does that into `fah_restore` and drops it, also when the
+  restore stopped on an error (P15 session 4: `--drop-after` drops a target the command
+  made or was told to replace, whatever happens). The copy is built in the same
+  PostgreSQL, on the disk the live database writes to, so a restore beside the live
+  database is refused when it would not fit: with `need` = the size of the live
+  database less the size of a target it replaces, it runs while `(used + need) / total`
+  of the disk under `DATA_DIR` is 80% or less (the limit of the `disk` alert). On the
+  62 GB disk with 41.6 GB used: a copy of 8 GB makes 49.6 GB, exactly 80%, and runs; a
+  copy of 9 GB makes 50.6 GB, 81.6%, and is refused. `--no-disk-check` runs it anyway.
   `deploy/restore.sh live DUMP` stops `worker` and `api`, replaces `fah`, and starts them
   again whatever the result (P15); it exits non-zero and prints `restore FAILED` when
   the restore or its count check failed, or when a signal cut it off (the script does

@@ -18,11 +18,13 @@ another file.
 | Total deadlines (session 3) | The Blizzard token request must arrive whole within 120 s, like an auction request; a Wowhead tooltip within 20 s. A response that trickles past that is cut off and retried like a timeout. Before, both had only a limit for the silence between two pieces, so a slow server could hold the worker's cycle without end. | `test_a_trickling_token_response_is_cut_off`, `test_a_trickling_tooltip_response_is_cut_off`, `test_a_tooltip_in_time_is_read_as_before` | (5) |
 | j-1 | A second run of `bootstrap.sh` on a server in public-domain mode keeps it public: with `PUBLIC_DOMAIN` in `deploy/.env` it uses both compose files for `up` and `ps`, leaves `tailscale serve` off, and prints the two-file commands and the public address. | `test_j1_a_second_bootstrap_run_keeps_a_public_server_public` | (6) |
 | j-6 | `bootstrap.sh` asks about public SSH only while the firewall is off or has a rule for port 22. With SSH already closed no answer opens it again. The rules for ports 80 and 443 are never deleted. | `test_j6_a_second_bootstrap_run_never_opens_ssh_that_was_closed`, `test_j6_the_question_about_public_ssh_is_still_asked_while_port_22_is_open` | (6) |
+| j-4 (parts 1 and 2) | `fah restore --drop-after` (what `restore.sh test` runs) drops its copy also when the restore stops on an error; it never drops a database it did not make or was not told to replace. Before it starts, a restore beside the live database compares the live database's size with the free disk and refuses when the copy would take the disk past 80% (`--no-disk-check` overrides). | `test_j4_a_test_restore_that_fails_drops_its_copy`, `test_j4_drop_after_leaves_a_database_the_command_did_not_make`, `test_j4_a_copy_fits_while_the_disk_stays_at_80_percent_or_less`, `test_j4_a_test_restore_is_refused_when_its_copy_does_not_fit_on_the_disk` | (7) |
 
 ## Recorded, not fixed
 
 | Id | Why not | Proposal | Proposed phase |
 |---|---|---|---|
+| j-4 (part 3) | How the restore test goes on when the copy no longer fits on the 62 GB disk (about February 2027) is the user's decision; the question was asked in session 3 and has no answer yet. Until then the test refuses with a clear message instead of filling the disk. | One of: a test that loads only the newest N hourly days (the count check then compares those days); the test on the user's own computer, which holds the backups; a larger disk. The first is about 40 lines in `db/backup.py` and needs no new hardware. | P16, before February 2027 |
 
 ## Spec corrected
 
@@ -50,6 +52,8 @@ another file.
   deploy/docker-compose.yml up -d --build`" is now marked as the Tailscale-mode command,
   with the two-file form for the public mode and why; and a paragraph on what a later
   run of `bootstrap.sh` does.
+- `docs/spec/10-ops.md` section 4: `restore.sh test` drops the copy also after an
+  error; the disk check with two worked examples (both are unit tests).
 
 ## To check: results
 
