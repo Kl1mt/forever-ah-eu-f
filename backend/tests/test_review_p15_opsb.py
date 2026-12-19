@@ -207,6 +207,9 @@ def test_the_newest_diagnostic_of_each_name_house_and_stream_is_kept(
         _diag(db, "forecast_quality", 150, 111, {"skill": 0.2}),
         _diag(db, "forecast_quality", 100, 114, {"skill": 0.1}),
         _diag(db, "D3", 95),
+        # no house (NULL) is a group of its own, apart from a house's rows of the name
+        _diag(db, "lifecycle_gate", 100),
+        _diag(db, "lifecycle_gate", 5, 111),
         # a drift of the auctions stream that no later snapshot resolved, and a newer
         # row of the same house for the other stream
         _diag(
@@ -272,12 +275,17 @@ def test_the_alert_history_keeps_the_rows_a_reader_needs(db: psycopg.Connection)
         )
 
     before = readers()
+    # a rule that has held for 200 days: its firing state is not history
+    db.execute(
+        "INSERT INTO alert_state (rule_id, subject, since) VALUES (%s, '1', %s)", (rule, _ago(200))
+    )
 
     counts = jobs.prune_logs(db, NOW)
 
     assert counts["alert_event"] == len(gone)
     assert _ids(db, "alert_event", "event_id") == keep
     assert readers() == before
+    assert engine.load_active(db, [rule]) == {rule: {"1"}}  # it would fire again otherwise
 
 
 def test_the_daily_maintenance_prunes_the_logs(db: psycopg.Connection, tmp_path: Path) -> None:
