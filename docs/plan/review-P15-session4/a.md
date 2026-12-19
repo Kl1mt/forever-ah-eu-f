@@ -27,11 +27,13 @@ another file is named.
 | Q8 (the user's answer: yes) | "Check" says how many rows of the file are already in the ledger. The answer of `POST /api/trades/import` (dry run and import) carries `duplicates`: rows with the same time, house, item, type, quantity and total as a ledger row, each ledger row matching one file row. The import still appends every row (spec 09). The dialog shows a warning under "N rows are fine", for example "All 2 rows are already in your ledger (same time, house, item, type, quantity and total). Import adds them a second time." | `test_q8_check_names_the_rows_that_are_already_in_the_ledger`; `frontend/src/lib/ledger.test.ts` ("importDuplicates") | (Q8) |
 | Q11 (the user's answer: yes) | "I bought this" opens the trade form with the price **each**: the plan's limit, where it was the plan's cost as a total. A user who bought 3 of 5 and changes only the quantity now logs 3 units at the price each (before: 3 units at the cost of 5). The line under the title names the limit and the plan's cost for all units. The "each / total" switch still takes a total. | `frontend/src/lib/inventory.test.tsx` ("I bought this", 3 tests) | (Q11) |
 | i-8 = l-1 | The "N days" range of the Inventory profit card covers N realm days. Its start is counted back from the realm's today (`rangeStart` in `lib/ledger.ts`: `daysBefore(realmDay(), N - 1)`, as the Dashboard and the API count), where it was the browser's date cut to the UTC date. At 00:30 realm time on 19 December, "30 days" starts on 20 November (before: 19 November, 31 days). | `frontend/src/lib/ledger.test.ts` ("rangeStart", 2 tests) | (i-8) |
+| G1 "To check", third item (a back-dated craft) | "Crafted k" counts as held the smaller of the stock at the craft's time and the stock now. A craft dated before the purchase of its vendor reagent buys the reagent at the vendor price at the craft's time (before: refused with "craft_in of 2 units ... only 0 are held then"). A craft dated now, and a craft whose reagents were sold since, behave as before. | `test_g1_check_a_backdated_craft_counts_the_reagents_held_then` | (check-3) |
 
 ## Recorded, not fixed
 
 | Id | Why not | Proposal | Proposed phase |
 |---|---|---|---|
+| G1 "To check", fourth item (a plan's units used in a craft) | Confirmed, small, but a decision: what should "Advice against outcome" say for a flip whose units were crafted away and never sold? Today the row stays "open" with sold 0 for ever. The lot loses its `opp_id` when a `craft_in` row consumes it (`core.apply`), so the ledger would have to count "used in a craft" per opportunity: about 15 lines in `ledger/core.py`, two fields in `/api/advice-scores` and a column or a badge on the page. | Count the units a craft consumed per opportunity (`used`), and call a row done when sold + used reaches bought; score only the units sold, as today. The badge then reads "done" (or "used in a craft") in place of "open". | P16 (it reads the same pairs for the model check) |
 
 ## Spec corrected
 
@@ -70,8 +72,46 @@ another file is named.
   already in the ledger.
 - `docs/spec/09-app.md` section 1, "As built in P10 (frontend)": "I bought this" prefills
   the plan's limit as the price each, where the spec said the plan's cost (Q11).
+- `docs/spec/09-app.md` section 1, row of `POST /api/trades/craft`: new sentence on what
+  "held" means for a back-dated craft.
 
 ## To check: results
+
+The five items of the G1 section, in its order.
+
+1. **The handlers that write are `async def` and block the one API process.** Fixed by
+   fixer b (h1-2), not by me: in my history the six handlers of `api/ledger.py`
+   (`create_trade`, `update_trade`, `craft`, `import_trades`, `put_wallet` and
+   `delete_trade`) are plain `def` and take the body through `RawBody`. Checked by
+   reading the file after the fast-forward; nothing left to do here.
+2. **A sale costs time in proportion to the open lots of its item.** Fine today. Ran a
+   pure replay with one item that keeps N open lots while 5,000 buys and 5,000 sales
+   follow: 30 open lots 0.03 s (10,030 trades), 1,000 open lots 0.12 s, 10,000 open lots
+   0.95 s (20,000 trades). A ledger has tens of lots per item, so no change. If it ever
+   matters: keep a running quantity on `Position` in place of the sum over its lots.
+3. **`craft` decides from the stock held now how many vendor reagents to buy.** Ran both
+   cases. (a) Reagent bought on the 18th, craft dated the 17th: 400 "craft_in of 2 units
+   ... only 0 are held then", although a vendor sells the reagent. That is a defect:
+   fixed, see the table. (b) Reagent held on the 12th and sold on the 15th, craft dated
+   the 12th: the craft buys 2 at the vendor on the 12th. That is right, not "more than
+   was missing": without the buy the sale of the 15th would be left without stock.
+4. **Units bought with "I bought this" and then used as reagents are never "sold" for
+   the score.** Confirmed by a run: a dip of 60 units logged with its plan, all 60 used
+   in a craft, the product sold: the score row reads bought 60, sold 0, realized 0, not
+   done, for ever. Recorded, not fixed (see "Recorded, not fixed"): what such a row
+   should say is a decision.
+5. **Not read by the reviewer.** (a) How the alert rules read positions:
+   `alerts/engine.py:196-198` takes `positions_body(conn, uid)["items"]`, the same rows
+   the Inventory page shows, and reads their quantity, cost, liquidation value and the
+   advised option. None of these fields changed here. The new `snapshots` block is added
+   in the `/api/positions` handler only, so the alert engine and the plan do no extra
+   query. (b) The charts of the Inventory page: read with
+   the fixes of l-1 and l-2. Profit: one bar per realm day that has a sale, gold for
+   display only, the tooltip turns the value back to whole copper. Net worth: one point
+   per realm day, `total` is never null; without a wallet entry the page says that the
+   line shows the positions only. One thing to know, not changed: the profit chart's
+   axis lists only the days with sales, so two bars next to each other can be weeks
+   apart.
 
 ## For what's new
 

@@ -692,3 +692,39 @@ def test_q8_check_names_the_rows_that_are_already_in_the_ledger(pair: Two) -> No
     assert (done["imported"], done["duplicates"]) == (2, 2)
     assert a.get("/api/trades").json()["total"] == 4
     assert _imp(a, text, dry=True).json()["duplicates"] == 2
+
+
+# -- "To check" of G1: a back-dated craft counts the reagents held at its time -------------
+
+
+@pytest.mark.db
+def test_g1_check_a_backdated_craft_counts_the_reagents_held_then(pair: Two) -> None:
+    """ "Crafted k" decided from the stock held now how many vendor reagents to buy. A
+    reagent bought after the craft's time cannot have gone into it: the craft was refused
+    with "only 0 are held then", although the reagent is sold by a vendor. Now the smaller
+    of the stock at the craft's time and the stock now counts as held."""
+    a, _, db = pair
+    _recipe(db)  # recipe 900: 1 x item 3 (vendor price 50) makes item 4
+    buy = _trade("buy", 5, 50, sku_id=3, ts="2026-12-18T10:00:00Z")
+    assert a.post("/api/trades", json=buy).status_code == 201
+    craft = {"recipe_id": 900, "crafts": 2, "ts": "2026-12-17T10:00:00Z"}
+    r = a.post("/api/trades/craft", json=craft)
+    assert r.status_code == 201, r.text  # was: 400 "craft_in of 2 units ... only 0 are held then"
+    rows = [
+        (t["ts"][:10], t["side"], t["sku_id"], t["qty"], t["total"])
+        for t in reversed(a.get("/api/trades").json()["items"])
+    ]
+    assert rows == [
+        ("2026-12-17", "buy", 3, 2, 100),  # the vendor reagent, bought at the craft's time
+        ("2026-12-17", "craft_in", 3, 2, 0),
+        ("2026-12-17", "craft_out", 4, 2, 0),
+        ("2026-12-18", "buy", 3, 5, 250),
+    ]
+    # a craft now uses the stock held: no vendor buy
+    r = a.post("/api/trades/craft", json={"recipe_id": 900, "crafts": 1})
+    assert r.status_code == 201 and len(r.json()["trade_ids"]) == 2, r.text
+    # held then and sold since: the units sold later cannot go into the craft either
+    sale = _trade("vendor_sell", 4, 10, sku_id=3, ts="2026-12-18T12:00:00Z")
+    assert a.post("/api/trades", json=sale).status_code == 201
+    r = a.post("/api/trades/craft", json={**craft, "ts": "2026-12-18T11:00:00Z", "crafts": 3})
+    assert r.status_code == 201 and len(r.json()["trade_ids"]) == 3, r.text  # buys 3, as before
