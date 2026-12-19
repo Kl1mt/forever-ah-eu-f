@@ -430,6 +430,72 @@ def test_j5_bootstrap_for_a_restore_starts_nothing_and_takes_the_saved_env(
     assert any(" up -d --build" in c for c in server.calls("docker compose"))
 
 
+BOTH_FILES = "docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.public.yml"
+
+
+def _to_public_mode(server: Server) -> None:
+    """What `deploy/README.md` has the user do to serve a public domain (steps 3 and 4)."""
+    env = server.app / "deploy" / ".env"
+    env.write_text(env.read_text().replace("PUBLIC_DOMAIN=", "PUBLIC_DOMAIN=fah.example.eu"))
+    assert "PUBLIC_DOMAIN=fah.example.eu\n" in env.read_text()
+
+
+@needs_bash
+def test_j1_a_second_bootstrap_run_keeps_a_public_server_public(server: Server) -> None:
+    """The README offers a second run (to make the deploy key). On the server as it is
+    today, in public-domain mode, that run turned `tailscale serve` on again and ran
+    `up` with the main compose file alone: Caddy lost ports 80 and 443 and the public
+    address stopped answering. The closing text printed the one-file update command."""
+    server.run("yes\nmy-client-id\nmy-client-secret\n")
+    _to_public_mode(server)
+    server.ufw("80,443/tcp")
+    before = (server.app / "deploy" / ".env").read_text()
+
+    out = server.run("")
+
+    assert server.calls("docker compose") == [f"{BOTH_FILES} up -d --build", f"{BOTH_FILES} ps"]
+    assert server.calls("tailscale serve") == []
+    assert f"git pull && {BOTH_FILES} up -d --build" in out
+    assert "docker compose -f deploy/docker-compose.yml up" not in out
+    assert "https://fah.example.eu" in out
+    assert (server.app / "deploy" / ".env").read_text() == before
+    assert server.calls("ufw allow 22") == [] and server.calls("ufw delete") == []
+
+
+@needs_bash
+def test_j6_a_second_bootstrap_run_never_opens_ssh_that_was_closed(server: Server) -> None:
+    """Public SSH closed in the first run, the web ports opened as two rules (`ufw allow
+    80/tcp`, `ufw allow 443/tcp`): the second run took those for "a port is still open",
+    asked whether to close public SSH, and on any answer but `yes` ran `ufw allow
+    22/tcp`: SSH open to the internet, on a server whose owner knew it closed."""
+    server.run("yes\nmy-client-id\nmy-client-secret\n")
+    _to_public_mode(server)
+    server.ufw("80/tcp", "443/tcp")
+
+    out = server.run("\n")  # Enter
+
+    assert "Public SSH is about to be closed" not in out
+    assert server.calls("ufw allow 22") == [] and server.calls("ufw delete") == []
+    assert "22/tcp" not in (server.fake / "state" / "ufw").read_text()
+
+
+@needs_bash
+def test_j6_the_question_about_public_ssh_is_still_asked_while_port_22_is_open(
+    server: Server,
+) -> None:
+    # A first run: the firewall is off. Any answer but yes keeps SSH reachable.
+    out = server.run("no\nmy-client-id\nmy-client-secret\n")
+    assert "Public SSH is about to be closed" in out and "port 22 stays open" in out
+    assert server.calls("ufw allow 22") == ["ufw allow 22/tcp"]
+    # A later run finds the rule and asks again; LOCKDOWN=yes closes port 22 and
+    # leaves the web ports alone.
+    server.ufw("22/tcp", "80,443/tcp")
+    out = server.run("", LOCKDOWN="yes")
+    assert server.calls("ufw delete") == ["ufw delete allow 22/tcp"]
+    rules = (server.fake / "state" / "ufw").read_text()
+    assert "22/tcp" not in rules and "80,443/tcp" in rules
+
+
 # ---------------------------------------------------------------- Q13 (session 3, item 8)
 
 _ORPHANS = (

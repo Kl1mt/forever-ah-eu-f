@@ -4,7 +4,9 @@
 # Access is through Tailscale only: once you confirm that SSH over Tailscale works,
 # the firewall admits nothing from the internet.
 # Safe to run twice: every step checks before it acts, and an existing deploy/.env is
-# never overwritten.
+# never overwritten. A later run also pulls the newest code and starts the stack again,
+# in the mode deploy/.env names (with PUBLIC_DOMAIN set: both compose files, and
+# `tailscale serve` is left off).
 set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/Kl1mt/forever-ah-eu-f.git}"
@@ -94,7 +96,11 @@ say "Firewall: incoming traffic only through Tailscale"
 ufw default deny incoming >/dev/null
 ufw default allow outgoing >/dev/null
 ufw allow in on tailscale0 >/dev/null
-if ! ufw status | grep -q 'Status: active' || ufw status | grep -qE '^(22|80|443)/tcp +ALLOW'; then
+# Asked only while public SSH can be open: the firewall is off (a first run), or it has
+# a rule for port 22. An active firewall without that rule has SSH closed already, and
+# no answer may open it again (P15). Rules for 80 and 443 belong to the public-domain
+# mode and are left alone.
+if ! ufw status | grep -q 'Status: active' || ufw status | grep -qE '^22/tcp +ALLOW'; then
     answer="${LOCKDOWN:-}"
     if [ -z "$answer" ]; then
         echo
@@ -105,8 +111,8 @@ if ! ufw status | grep -q 'Status: active' || ufw status | grep -qE '^(22|80|443
         read -rp "Type yes to close public SSH; anything else keeps port 22 open: " answer
     fi
     if [ "$answer" = yes ]; then
-        for port in 22 80 443; do ufw delete allow "$port/tcp" >/dev/null 2>&1 || true; done
-        echo "no port is open to the internet"
+        ufw delete allow 22/tcp >/dev/null 2>&1 || true
+        echo "public SSH is closed"
     else
         ufw allow 22/tcp >/dev/null
         echo "port 22 stays open to the internet; run again with LOCKDOWN=yes to close it"
@@ -176,12 +182,30 @@ else
     echo "$DEV_KEY exists, left unchanged"
 fi
 
-say "HTTPS for the web app: tailscale serve -> Caddy on 127.0.0.1:${CADDY_PORT:-8080}"
-# Needs MagicDNS and HTTPS certificates turned on in the Tailscale admin console (DNS page).
-# The setting persists in tailscaled; running it again is harmless.
-if ! tailscale serve --bg --https=443 "http://127.0.0.1:${CADDY_PORT:-8080}"; then
-    echo "tailscale serve failed: enable HTTPS certificates in the Tailscale admin console"
-    echo "(DNS page), then run: tailscale serve --bg --https=443 http://127.0.0.1:${CADDY_PORT:-8080}"
+# The compose files of this server's mode, chosen as deploy/restore.sh does. With
+# PUBLIC_DOMAIN set the public file belongs to every command: an `up` without it takes
+# ports 80 and 443 from Caddy, and the public address stops answering (P15).
+files=(-f deploy/docker-compose.yml)
+PUBLIC_DOMAIN_SET="$(sed -n 's/^PUBLIC_DOMAIN=//p' "$ENV_FILE" | head -n 1)"
+if [ -n "$PUBLIC_DOMAIN_SET" ]; then
+    files+=(-f deploy/docker-compose.public.yml)
+fi
+DC="docker compose ${files[*]}"
+
+if [ -n "$PUBLIC_DOMAIN_SET" ]; then
+    say "HTTPS for the web app: Caddy's own certificate for $PUBLIC_DOMAIN_SET"
+    echo "public-domain mode (PUBLIC_DOMAIN in deploy/.env): tailscale serve is left as it is,"
+    echo "port 443 belongs to Caddy (deploy/README.md, \"Public domain\")"
+    SITE_URL="https://$PUBLIC_DOMAIN_SET"
+else
+    say "HTTPS for the web app: tailscale serve -> Caddy on 127.0.0.1:${CADDY_PORT:-8080}"
+    # Needs MagicDNS and HTTPS certificates turned on in the Tailscale admin console (DNS page).
+    # The setting persists in tailscaled; running it again is harmless.
+    if ! tailscale serve --bg --https=443 "http://127.0.0.1:${CADDY_PORT:-8080}"; then
+        echo "tailscale serve failed: enable HTTPS certificates in the Tailscale admin console"
+        echo "(DNS page), then run: tailscale serve --bg --https=443 http://127.0.0.1:${CADDY_PORT:-8080}"
+    fi
+    SITE_URL="https://$TS_HOSTNAME.<your-tailnet>.ts.net (tailscale serve status shows the URL)"
 fi
 
 cd "$APP_DIR"
@@ -199,19 +223,19 @@ To start without a restore, run this script again without START=no.
 EOF
 else
     say "Start the stack"
-    docker compose -f deploy/docker-compose.yml up -d --build
-    docker compose -f deploy/docker-compose.yml ps
+    docker compose "${files[@]}" up -d --build
+    docker compose "${files[@]}" ps
     cat <<EOF
 
 Done. The worker polls every 3 minutes; the first snapshots appear within a few minutes.
 Check it with:
-  cd $APP_DIR && docker compose -f deploy/docker-compose.yml exec worker fah status
+  cd $APP_DIR && $DC exec worker fah status
 The web app's admin account needs a first password (the user name is ADMIN_USERNAME, default admin):
-  cd $APP_DIR && docker compose -f deploy/docker-compose.yml run --rm --no-deps api fah set-password
+  cd $APP_DIR && $DC run --rm --no-deps api fah set-password
   # paste the APP_PASSWORD_HASH line into $ENV_FILE, then:
-  docker compose -f deploy/docker-compose.yml up -d api
-Then open https://$TS_HOSTNAME.<your-tailnet>.ts.net (tailscale serve status shows the URL).
-Add other users on the Users page or with: docker compose -f deploy/docker-compose.yml exec worker fah users add <name>
+  $DC up -d api
+Then open $SITE_URL.
+Add other users on the Users page or with: $DC exec worker fah users add <name>
 EOF
 fi
 
@@ -221,7 +245,7 @@ Reach this server from your tailnet as $TS_HOSTNAME ($TS_IP): ssh root@$TS_HOSTN
 In the Tailscale admin console, turn off key expiry for this machine, or it drops
 out of the tailnet when its key expires (180 days by default).
 Update later with:
-  cd $APP_DIR && git pull && docker compose -f deploy/docker-compose.yml up -d --build
+  cd $APP_DIR && git pull && $DC up -d --build
 
 Optional, to publish the dev dataset: add this public key in the repository under
 Settings > Deploy keys, with "Allow write access" ticked:

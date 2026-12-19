@@ -89,7 +89,8 @@ Tailscale admin console).
 `publish-dev-data.sh` needs the deploy key `bootstrap.sh` creates
 (`/root/.ssh/fah_dev_data`): add `/root/.ssh/fah_dev_data.pub` in the repository under
 Settings > Deploy keys with write access. On a server installed before P04, create it
-once with `ssh-keygen -t ed25519 -N "" -f /root/.ssh/fah_dev_data` (or rerun
-`bootstrap.sh`, which is safe to run twice).
+once with `ssh-keygen -t ed25519 -N "" -f /root/.ssh/fah_dev_data`. (A rerun of
+`bootstrap.sh` makes the key too and is safe, but it is also an update: it pulls the
+newest code and builds and starts the stack again, in the mode `deploy/.env` names.)
 
 Data lives in the `pgdata` volume (database) and `/opt/fah/data` (raw archive, state).

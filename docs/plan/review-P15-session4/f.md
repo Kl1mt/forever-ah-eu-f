@@ -16,6 +16,8 @@ another file.
 | Q13, second half (found while building it) | A finished day's file is written again when one of its snapshots was processed since the last successful backup. Before, a day older than three days kept the file of its first backup, so a day that the worker recovered from the archive later (after a restore or an outage) was missing in the backup, and the restore check of that backup failed. | `test_q13_a_day_recovered_after_its_file_was_written_is_written_again` | (3) |
 | Raw prune (session 3) | The 05:00 prune keeps a raw body or a normalized file that the worker has not processed yet (a snapshot newer than its stream's newest processed one), also past its 3 days. The upper limit is 14 days by the file's date: a server that stays broken holds at most 14 days of raw bodies, 2.2 GB at 159 MB a day instead of 0.5 GB. The maintenance job's detail counts the files kept this way under `prune_waiting`. | `test_the_prune_keeps_a_body_that_was_not_processed_yet`, `test_the_disk_stays_bounded_while_nothing_is_processed`, `test_the_daily_maintenance_leaves_the_backlog_of_a_stream_in_the_archive` | (4) |
 | Total deadlines (session 3) | The Blizzard token request must arrive whole within 120 s, like an auction request; a Wowhead tooltip within 20 s. A response that trickles past that is cut off and retried like a timeout. Before, both had only a limit for the silence between two pieces, so a slow server could hold the worker's cycle without end. | `test_a_trickling_token_response_is_cut_off`, `test_a_trickling_tooltip_response_is_cut_off`, `test_a_tooltip_in_time_is_read_as_before` | (5) |
+| j-1 | A second run of `bootstrap.sh` on a server in public-domain mode keeps it public: with `PUBLIC_DOMAIN` in `deploy/.env` it uses both compose files for `up` and `ps`, leaves `tailscale serve` off, and prints the two-file commands and the public address. | `test_j1_a_second_bootstrap_run_keeps_a_public_server_public` | (6) |
+| j-6 | `bootstrap.sh` asks about public SSH only while the firewall is off or has a rule for port 22. With SSH already closed no answer opens it again. The rules for ports 80 and 443 are never deleted. | `test_j6_a_second_bootstrap_run_never_opens_ssh_that_was_closed`, `test_j6_the_question_about_public_ssh_is_still_asked_while_port_22_is_open` | (6) |
 
 ## Recorded, not fixed
 
@@ -44,6 +46,10 @@ another file.
   the same in a clause.
 - `docs/spec/01-data-sources.md` section 1 (the Blizzard client) and section 5 step 2
   (Wowhead): one sentence each for the deadline of a whole response.
+- `docs/spec/10-ops.md` section 2 (from the section's list): "Updating later: ... `-f
+  deploy/docker-compose.yml up -d --build`" is now marked as the Tailscale-mode command,
+  with the two-file form for the public mode and why; and a paragraph on what a later
+  run of `bootstrap.sh` does.
 
 ## To check: results
 

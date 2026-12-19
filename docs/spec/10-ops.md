@@ -58,8 +58,17 @@ It must be safe to run twice. For a new server that gets a restore first (P15):
 `ENV_FROM=FILE` takes a saved `deploy/.env` instead of asking (with this server's
 `FAH_UID` and `FAH_GID`), and `START=no` starts nothing and prints the restore steps.
 
+A later run pulls the newest code and starts the stack again in the mode `deploy/.env`
+names (P15): with `PUBLIC_DOMAIN` set it uses both compose files and does not turn
+`tailscale serve` on. It asks about public SSH only while the firewall is off or has a
+rule for port 22, and never touches the rules for 80 and 443.
+
 Updating later: `cd /opt/fah && git pull && docker compose -f deploy/docker-compose.yml
-up -d --build`. Migrations run automatically when the worker starts (`fah migrate`), before
+up -d --build` in Tailscale mode. In the public-domain mode (section 3, live since
+2026-12-17) every command names both files, `-f deploy/docker-compose.yml -f
+deploy/docker-compose.public.yml`: an `up` with the first alone takes ports 80 and 443
+from Caddy and the public address stops answering. `docs/operations.md` section 2 has
+the steps. Migrations run automatically when the worker starts (`fah migrate`), before
 the poller.
 
 ## 3. HTTPS and access
