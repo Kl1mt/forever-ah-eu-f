@@ -202,8 +202,10 @@ maintenance; retried an hour after a failure, never every cycle):
   when an hourly or daily job fails twice in a row. The `api` service evaluates them on a
   five-minute timer, independent of the worker, so a dead worker cannot silence them.
 - The daily maintenance job creates the `sku_hour` partitions (week pieces) of the coming
-  eight days, applies retention (spec 02 section 7), prunes the raw archive, vacuums,
-  records table sizes and disk use in `diagnostic`.
+  eight days, applies retention (spec 02 section 7), prunes the raw archive, deletes the
+  rows of `job_run`, `diagnostic` and `alert_event` older than 90 days (P15; spec 02
+  section 7 lists the rows it keeps; the counts are in the job's detail as
+  `logs_pruned`), vacuums, records table sizes and disk use in `diagnostic`.
 - If the Discord webhook is not configured, alerts appear only in the app; the System
   page shows a banner for any active built-in alert.
 - As built (P11): `fah.alerts.timer` runs as an asyncio task started by the api's

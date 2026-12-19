@@ -1,0 +1,386 @@
+"""Regression tests of P15 session 3 for the database layer, retention, backup and
+restore (area C and the list "Checked in the continuation" of docs/plan/review-P15.md)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+from psycopg.types.json import Jsonb
+
+from fah.alerts import engine
+from fah.analytics import rollup
+from fah.collector import maintenance
+from fah.config import Settings
+from fah.db import jobs
+from fah.db.migrate import migrate
+from fah.metadata.recipes import recipes_due
+from fah.strategy import generate
+from tests.test_review_p15_db import _rows_read, _Spy
+
+pytestmark = pytest.mark.db
+
+NOW = datetime(2027, 6, 1, 4, 30, tzinfo=UTC)
+
+
+def _ago(days: float) -> datetime:
+    return NOW - timedelta(days=days)
+
+
+def _run(
+    conn: psycopg.Connection,
+    job: str,
+    days: float,
+    status: str = "ok",
+    detail: dict[str, Any] | None = None,
+) -> int:
+    row = conn.execute(
+        "INSERT INTO job_run (job, started_at, finished_at, status, detail)"
+        " VALUES (%s, %s, %s, %s, %s) RETURNING job_run_id",
+        (job, _ago(days), _ago(days), status, Jsonb(detail) if detail is not None else None),
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def _diag(
+    conn: psycopg.Connection,
+    name: str,
+    days: float,
+    house: int | None = None,
+    result: dict[str, Any] | None = None,
+) -> int:
+    row = conn.execute(
+        "INSERT INTO diagnostic (name, run_at, house_id, ok, result)"
+        " VALUES (%s, %s, %s, true, %s) RETURNING diagnostic_id",
+        (name, _ago(days), house, Jsonb(result or {})),
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def _event(
+    conn: psycopg.Connection,
+    kind: str,
+    days: float,
+    *,
+    user: int | None = 1,
+    rule: int | None = None,
+    subject: str = "",
+    payload: dict[str, Any] | None = None,
+    delivered: bool | None = None,
+) -> int:
+    row = conn.execute(
+        "INSERT INTO alert_event (user_id, rule_id, kind, subject, fired_at, payload, delivered)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING event_id",
+        (user, rule, kind, subject, _ago(days), Jsonb(payload or {}), delivered),
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def _ids(conn: psycopg.Connection, table: str, key: str) -> set[int]:
+    return {int(r[0]) for r in conn.execute(f"SELECT {key} FROM {table}")}  # noqa: S608
+
+
+# ---------------------------------------------------------------- C-8
+
+
+def test_log_rows_older_than_90_days_are_deleted(db: psycopg.Connection) -> None:
+    """`job_run`, `diagnostic` and `alert_event` were kept for ever (about 490,000 rows
+    a year). The user's decision of 2026-12-18: 90 days."""
+    migrate(db)
+    assert jobs.LOG_RETENTION_DAYS == 90
+    old_run, kept_run = _run(db, "poll", 91), _run(db, "poll", 89)
+    newest_runs = {_run(db, "poll", 1), _run(db, "poll", 0.5)}
+    old_diag = _diag(db, "sizes", 91)
+    kept_diags = {_diag(db, "sizes", 89), _diag(db, "sizes", 1)}
+    old_event = _event(db, "briefing", 91, subject="a")
+    kept_events = {_event(db, "briefing", 89, subject="b"), _event(db, "test", 1)}
+
+    counts = jobs.prune_logs(db, NOW)
+
+    assert counts == {"job_run": 1, "diagnostic": 1, "alert_event": 1}
+    assert _ids(db, "job_run", "job_run_id") == {kept_run} | newest_runs
+    assert old_run not in _ids(db, "job_run", "job_run_id")
+    assert _ids(db, "diagnostic", "diagnostic_id") == kept_diags
+    assert old_diag not in kept_diags
+    assert _ids(db, "alert_event", "event_id") == kept_events
+    assert old_event not in kept_events
+    # a second run finds nothing
+    assert jobs.prune_logs(db, NOW) == {"job_run": 0, "diagnostic": 0, "alert_event": 0}
+
+
+def test_the_two_newest_finished_runs_of_a_job_are_kept_whatever_their_age(
+    db: psycopg.Connection,
+) -> None:
+    """`job_failed` reads the last two finished runs of every job; `recipes` is loaded
+    once a week or by hand and the model check weekly, so theirs can be old."""
+    migrate(db)
+    gone = {_run(db, "recipes", 200, "failed"), _run(db, "recipes", 150, "skipped")}
+    kept = {_run(db, "recipes", 120, "failed"), _run(db, "recipes", 100, "failed")}
+    fresh = {_run(db, "poll", 2), _run(db, "poll", 1)}
+    settings = replace(Settings(), data_dir=Path("/nonexistent"))
+    before = engine.system_state(db, settings, NOW).failed_jobs
+
+    counts = jobs.prune_logs(db, NOW)
+
+    assert counts["job_run"] == 2
+    assert _ids(db, "job_run", "job_run_id") == kept | fresh
+    assert not gone & _ids(db, "job_run", "job_run_id")
+    assert engine.system_state(db, settings, NOW).failed_jobs == before
+    assert "recipes" in before
+
+
+def test_the_last_successful_run_a_due_test_reads_is_kept(db: psycopg.Connection) -> None:
+    """Several jobs ask "what did my last successful run see": generation and crafting
+    per house (not the one-user runs), the hourly rollup (not `fah rollup` by hand), the
+    weekly recipes load. That run can be older than the two newest finished ones."""
+    migrate(db)
+    ts = _ago(130)
+    db.execute(
+        "INSERT INTO snapshot (house_id, kind, ts, processed_at) VALUES (111, 'auctions', %s, %s)",
+        (ts, ts),
+    )
+    seen = {"house": 111, "streams": {"auctions": ts.isoformat()}}
+    keep = {
+        # the last generation that saw house 111's newest snapshot
+        _run(db, "opportunities", 130, detail=seen),
+        # crafting: the last full run of the house, behind a newer one-user run
+        _run(db, "crafting", 125, detail=seen),
+        _run(db, "crafting", 110, detail={**seen, "user": 2}),
+        # the last hourly rollup, behind a newer `fah rollup --from`
+        _run(db, "rollup", 120, detail={"rows": 5}),
+        _run(db, "rollup", 100, detail={"rows": 5, "from": "2027-01-01", "to": "2027-01-02"}),
+        # the last recipes load that worked, behind two failures
+        _run(db, "recipes", 140),
+        _run(db, "recipes", 100, "failed"),
+        _run(db, "recipes", 95, "failed"),
+    }
+    gone = {
+        _run(db, "opportunities", 135, detail=seen),
+        _run(db, "crafting", 128, detail=seen),
+        _run(db, "crafting", 115, detail={**seen, "user": 2}),
+        _run(db, "rollup", 125, detail={"rows": 5}),
+        _run(db, "recipes", 145),
+    }
+    # the other houses' runs since then are the two newest finished ones of each job
+    for job in ("opportunities", "crafting"):
+        for hours in (2, 1):
+            keep.add(_run(db, job, hours / 24, detail={"house": 114, "streams": {}}))
+    for hours in (2, 1):
+        keep.add(_run(db, "rollup", hours / 24, "failed"))
+
+    def readers() -> tuple[Any, ...]:
+        return (
+            generate.unseen_streams(db, "opportunities", 111),
+            generate.unseen_streams(db, "crafting", 111),
+            db.execute(
+                "SELECT max(started_at) FROM job_run WHERE job = 'rollup' AND status = 'ok'"
+                " AND NOT coalesce(detail ? 'from', false)"
+            ).fetchone(),
+            rollup.rollup_due(db, NOW),
+            recipes_due(db),
+        )
+
+    before = readers()
+    assert before[:2] == (False, False)  # nothing new for house 111
+
+    jobs.prune_logs(db, NOW)
+
+    assert _ids(db, "job_run", "job_run_id") == keep
+    assert not gone & keep
+    assert readers() == before
+
+
+def test_the_newest_diagnostic_of_each_name_house_and_stream_is_kept(
+    db: psycopg.Connection,
+) -> None:
+    """The System page shows the newest row per name and house, the weekly model check
+    reads its own newest row, and `schema_drift` is read per stream of a house."""
+    migrate(db)
+    keep = {
+        _diag(db, "forecast_quality", 150, 111, {"skill": 0.2}),
+        _diag(db, "forecast_quality", 100, 114, {"skill": 0.1}),
+        _diag(db, "D3", 95),
+        # a drift of the auctions stream that no later snapshot resolved, and a newer
+        # row of the same house for the other stream
+        _diag(
+            db, "schema_drift", 100, 111, {"kind": "auctions", "ts": "2027-02-21T00:00:00+00:00"}
+        ),
+        _diag(
+            db, "schema_drift", 5, 111, {"kind": "commodities", "ts": "2027-05-27T00:00:00+00:00"}
+        ),
+    }
+    gone = {
+        _diag(db, "forecast_quality", 200, 111, {"skill": 0.3}),
+        _diag(db, "forecast_quality", 101, 114, {"skill": 0.3}),
+        _diag(db, "D3", 96),
+        _diag(
+            db, "schema_drift", 120, 111, {"kind": "auctions", "ts": "2027-02-01T00:00:00+00:00"}
+        ),
+    }
+    settings = replace(Settings(), data_dir=Path("/nonexistent"))
+    before = engine.system_state(db, settings, NOW).drift
+    assert set(before) == {"111:auctions", "111:commodities"}
+
+    counts = jobs.prune_logs(db, NOW)
+
+    assert counts["diagnostic"] == len(gone)
+    assert _ids(db, "diagnostic", "diagnostic_id") == keep
+    assert engine.system_state(db, settings, NOW).drift == before
+
+
+def test_the_alert_history_keeps_the_rows_a_reader_needs(db: psycopg.Connection) -> None:
+    """Whatever their age: the newest event of each rule ("Last fired" on the Alerts
+    page) and the newest digest of each user (the next digest lists what that one did
+    not). Everything else goes after 90 days, also an event Discord never got."""
+    migrate(db)
+    row = db.execute(
+        "INSERT INTO alert_rule (user_id, kind, params) VALUES (1, 'price_below', %s)"
+        " RETURNING rule_id",
+        (Jsonb({"sku_id": 1, "house_id": 111, "price": 100}),),
+    ).fetchone()
+    assert row is not None
+    rule = int(row[0])
+    keep = {
+        _event(db, "price_below", 120, rule=rule, subject="1"),
+        _event(db, "digest", 100, subject="s2", payload={"keys": ["k1", "k2"], "n": 2}),
+        _event(db, "test", 3),
+    }
+    gone = {
+        _event(db, "price_below", 150, rule=rule, subject="1"),
+        _event(db, "digest", 101, subject="s1", payload={"keys": ["k0"], "n": 1}),
+        _event(db, "briefing", 100, subject="2027-02-21T08:00:00+01:00"),
+        _event(db, "test", 95, delivered=False),
+        _event(db, "disk", 91, user=None),
+    }
+
+    def readers() -> tuple[Any, ...]:
+        return (
+            db.execute(
+                "SELECT max(fired_at) FROM alert_event WHERE rule_id = %s", (rule,)
+            ).fetchone(),
+            db.execute(
+                "SELECT subject, payload->'keys' FROM alert_event WHERE user_id = 1"
+                " AND kind = 'digest' ORDER BY fired_at DESC LIMIT 1"
+            ).fetchone(),
+        )
+
+    before = readers()
+
+    counts = jobs.prune_logs(db, NOW)
+
+    assert counts["alert_event"] == len(gone)
+    assert _ids(db, "alert_event", "event_id") == keep
+    assert readers() == before
+
+
+def test_the_daily_maintenance_prunes_the_logs(db: psycopg.Connection, tmp_path: Path) -> None:
+    migrate(db)
+    db.execute(
+        "INSERT INTO job_run (job, started_at, finished_at, status)"
+        " SELECT 'poll', now() - make_interval(days => d), now(), 'ok'"
+        " FROM unnest(ARRAY[91, 2, 1]) d"
+    )
+    db.execute(
+        "INSERT INTO diagnostic (name, run_at, result)"
+        " SELECT 'sizes', now() - make_interval(days => d), '{}' FROM unnest(ARRAY[91, 1]) d"
+    )
+    detail = maintenance.run_daily(db, replace(Settings(), data_dir=tmp_path))
+    assert detail["logs_pruned"] == {"job_run": 1, "diagnostic": 1, "alert_event": 0}
+    row = db.execute(
+        "SELECT detail->'logs_pruned' FROM job_run WHERE job = 'maintenance'"
+    ).fetchone()
+    assert row is not None and row[0] == detail["logs_pruned"]
+
+
+def _fill_a_year(conn: psycopg.Connection) -> None:
+    """About 490,000 rows over the three tables, a year to `NOW` (review P15, C-8)."""
+    conn.execute("INSERT INTO app_user (username) SELECT 'u' || g FROM generate_series(2, 20) g")
+    conn.execute(
+        "INSERT INTO alert_rule (user_id, kind, params)"
+        " SELECT u.user_id, 'price_below', '{}' FROM app_user u, generate_series(1, 5)"
+    )
+    # 26 runs an hour: six pipeline and poll runs, the hourly jobs of three houses
+    conn.execute(
+        "INSERT INTO job_run (job, started_at, finished_at, status, detail)"
+        " SELECT j.job, t.at + make_interval(secs => j.n), t.at + make_interval(secs => j.n + 5),"
+        "  'ok', jsonb_build_object('house', 111 + 3 * (j.n %% 3), 'rows', j.n)"
+        " FROM generate_series(%s::timestamptz - interval '365 days', %s, interval '1 hour') t(at),"
+        " (SELECT (ARRAY['pipeline', 'poll', 'rollup', 'rates', 'stats', 'opportunities',"
+        "   'crafting', 'alerts'])[1 + n %% 8] AS job, n FROM generate_series(0, 25) n) j",
+        (NOW, NOW),
+    )
+    # 6 normalize_counters an hour, 27 daily rows
+    conn.execute(
+        "INSERT INTO diagnostic (name, run_at, house_id, ok, result)"
+        " SELECT 'normalize_counters', t.at, h, NULL, jsonb_build_object('kind', k)"
+        " FROM generate_series(%s::timestamptz - interval '365 days', %s, interval '1 hour') t(at),"
+        " unnest(ARRAY[111, 114, 117]) h, unnest(ARRAY['auctions', 'commodities']) k",
+        (NOW, NOW),
+    )
+    conn.execute(
+        "INSERT INTO diagnostic (name, run_at, house_id, ok, result)"
+        " SELECT n, t.at, h, true, jsonb_build_object('kind', k)"
+        " FROM generate_series(%s::timestamptz - interval '365 days', %s, interval '1 day') t(at),"
+        " unnest(ARRAY['D1', 'D2', 'D4', 'lifecycle']) n,"
+        " unnest(ARRAY[111, 114, 117]) h, unnest(ARRAY['auctions', 'commodities']) k",
+        (NOW, NOW),
+    )
+    # a digest per user and hour, an event of each of 100 rules every 20 hours
+    conn.execute(
+        "INSERT INTO alert_event (user_id, kind, subject, fired_at, payload)"
+        " SELECT u.user_id, 'digest', t.at::text, t.at, '{\"keys\": [], \"n\": 0}'"
+        " FROM generate_series(%s::timestamptz - interval '365 days', %s, interval '1 hour') t(at),"
+        " app_user u",
+        (NOW, NOW),
+    )
+    conn.execute(
+        "INSERT INTO alert_event (user_id, rule_id, kind, subject, fired_at)"
+        " SELECT r.user_id, r.rule_id, 'price_below', '1', t.at"
+        " FROM generate_series(%s::timestamptz - interval '365 days', %s, interval '20 hours')"
+        "  t(at), alert_rule r WHERE r.user_id IS NOT NULL",
+        (NOW, NOW),
+    )
+    conn.execute("ANALYZE")
+
+
+def test_the_daily_log_prune_reads_by_index_not_the_whole_tables(db: psycopg.Connection) -> None:
+    """On a year of rows: after the first run has removed what was older, the run of
+    the next day reads the day that crossed the line and probes for what to keep."""
+    migrate(db)
+    _fill_a_year(db)
+    row = db.execute(
+        "SELECT (SELECT count(*) FROM job_run) + (SELECT count(*) FROM diagnostic)"
+        " + (SELECT count(*) FROM alert_event)"
+    ).fetchone()
+    assert row is not None
+    total = int(row[0])
+    assert 450_000 < total < 530_000
+    first = jobs.prune_logs(db, NOW)
+    assert sum(first.values()) > 0.7 * total
+    db.execute("VACUUM (ANALYZE) job_run, diagnostic, alert_event")
+
+    spy = _Spy(db)
+    next_day = jobs.prune_logs(spy, NOW + timedelta(days=1))  # type: ignore[arg-type]
+    assert next_day["job_run"] == 24 * 26
+    assert next_day["diagnostic"] == 24 * 6 + 24
+    assert next_day["alert_event"] > 24 * 20
+    db.execute("VACUUM (ANALYZE) job_run, diagnostic, alert_event")
+    deletes = [q for q in spy.statements if "DELETE" in str(q)]
+    assert len(deletes) == 3
+    for query, table in zip(deletes, ("job_run", "diagnostic", "alert_event"), strict=True):
+        plan = db.execute(
+            psycopg.sql.SQL("EXPLAIN (ANALYZE, FORMAT JSON) ") + psycopg.sql.SQL(query),
+            {"cutoff": NOW + timedelta(days=2) - timedelta(days=jobs.LOG_RETENTION_DAYS)},
+        ).fetchone()
+        assert plan is not None
+        assert "Seq Scan" not in str(plan[0]), table
+        # the day's rows and a short probe for each: the first version read every
+        # newer row of the group (some 7,000 runs of a job) for each row it tested
+        assert _rows_read(plan[0][0]["Plan"], table) < 50 * next_day[table], table

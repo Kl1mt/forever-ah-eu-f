@@ -330,9 +330,14 @@ rows go to user 1 when the admin has professions, else to 0) and `app_user.last_
   `(sku_id)`, `(recipe_id)` where it is not NULL and `(profile)`, and `(generated_at)` on
   all rows for the 90-day prune (0007, 0009, 0012). There is no index on score: a feed
   reads the active rows of its houses and sorts them.
-- `alert_event`: `(user_id, fired_at DESC)`, `(event_id)` where `delivered = false`, and
-  the unique `(user_id, kind, subject)` for briefing and digest; none on `rule_id`.
+- `alert_event`: `(user_id, fired_at DESC)`, `(event_id)` where `delivered = false`, the
+  unique `(user_id, kind, subject)` for briefing and digest, and (0017)
+  `(rule_id, fired_at DESC)` where `rule_id` is not NULL: the newest event of a rule,
+  for "Last fired" on the Alerts page and for the 90-day delete, which keeps it.
   `job_run`: `(job, started_at DESC)`. `diagnostic`: `(name, run_at DESC)`.
+  0017 also adds the time alone, `job_run (started_at)`, `diagnostic (run_at)` and
+  `alert_event (fired_at)`: the daily delete of section 7 finds the rows that crossed
+  the 90-day line by it (every other index leads with another column).
 
 ## 7. Volume and retention
 
@@ -347,7 +352,29 @@ planning estimate:
 | `book_level` | 180,000 rows, replaced hourly | latest only |
 | normalized raw archive | 2.9 MB per hour, 70 MB per day (VPS: 78) | `RAW_RETENTION_DAYS=14` (P13) |
 | raw JSON (zstd level 6) | 5.6 MB per hour, 134 MB per day | 3 days |
-| `job_run`, `diagnostic`, `alert_event` | not measured on the VPS; the P15 review estimates about 490,000 rows and 350 MB a year together | none yet: kept for ever. Decided by the user on 2026-12-18 (review P15 C-8): 90 days, always keeping the two newest finished runs per job and the newest `diagnostic` per (name, house); the daily maintenance deletes older rows once this is built (P15 session 3) |
+| `job_run`, `diagnostic`, `alert_event` | not measured on the VPS; the P15 review estimates about 490,000 rows and 350 MB a year together | 90 days (`LOG_RETENTION_DAYS` in `fah.db.jobs`; the user's decision of 2026-12-18, review P15 C-8): the daily maintenance deletes older rows, except the rows below |
+
+Rows the 90-day delete keeps whatever their age, because a reader asks for them (P15;
+"newer" is by time, and of two rows with the same time both stay):
+
+- `job_run`: the two newest finished runs (`ok` or `failed`) of each job (`job_failed`
+  reads them), and the newest `ok` run of each job, told apart by the house in its
+  `detail` and by whether the `detail` has `user` or `from`. The "is a run due" tests read
+  that run: generation and crafting per house (a one-user crafting run has `user` and
+  does not count), the hourly rollup (`fah rollup` has `from` and does not count), the
+  weekly recipes load.
+- `diagnostic`: the newest row of each name, house and stream (`kind` in the result).
+  The System page and the weekly model check read the newest per name and house, the
+  `schema_drift` alert the newest per stream.
+- `alert_event`: the newest event of each rule ("Last fired" on the Alerts page) and
+  the newest digest of each user (the next digest lists what that one did not). An
+  event that has waited 90 days for Discord is deleted unsent.
+
+So the job list and the diagnostics history of the System page, the alert history of the
+Alerts page and `fah diagnostics --days N` (its count of auctions with a quantity over
+one) go back 90 days. No automatic reader looks further back than these rows and a
+week (the job times of the System page: 7 days of `job_run`; the lifecycle gate: 3 days
+of `diagnostic`).
 
 P02 asks the user for the VPS disk size (`df -h`) and sets the two retention values so
 that projected use stays under 60% of the disk. A daily job checks free space (spec 10).
