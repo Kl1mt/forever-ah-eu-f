@@ -665,7 +665,10 @@ User rules are evaluated by the worker after each processed snapshot. Built-in r
 evaluated by the `api` service on its own five-minute timer, so a stopped or crashed
 worker is still reported. A rule fires once, then again only after its condition has been
 false at least once (no repeats every hour). Quiet hours are a setting; built-in rules
-ignore them.
+ignore them. One user's rules that raise do not stop the other users' (the error is
+logged); the run of the `alerts` job is then stored as failed, so a failure that repeats
+at the next snapshot reaches the built-in `job_failed`. A rule that its user deletes
+while it is evaluated is skipped, and the user's other rules go on (P15).
 
 Channels: in-app list always; Discord when the event's destination has a webhook (one
 message per event, items linked to the app; batch more than five events into one

@@ -720,3 +720,73 @@ def test_a_refused_hourly_retention_alerts_the_admins(two: Two) -> None:  # noqa
         "did not drop sku\\_hour\\_20261012: no lock within 10s. No newer piece is dropped"
         " before it"
     )
+
+
+# ------------------------------------------------------------------ the "to check" list
+
+
+def _another_snapshot(db: psycopg.Connection, ts: datetime) -> None:
+    """A new processed snapshot, so that the worker's hook evaluates the user rules."""
+    _snap(db, 111, "commodities", ts)
+
+
+@pytest.mark.db
+def test_a_rule_deleted_during_the_evaluation_does_not_stop_the_users_other_rules(
+    two: Two,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The user deletes a rule while the worker evaluates it: storing its state hit a
+    foreign key, the error ended the user's evaluation, and the rules after it waited
+    for the next snapshot."""
+    a, _, db = two
+    db.execute("UPDATE sku_latest SET min_price = 1500, mkt_price = 1800 WHERE sku_id = 1")
+    first, second = _price_rule(a), _price_rule(a)
+    real = engine.user_state
+
+    def state_then_delete(*args: Any, **kw: Any) -> Any:
+        state = real(*args, **kw)
+        db.execute("DELETE FROM alert_rule WHERE rule_id = %s", (first,))
+        return state
+
+    monkeypatch.setattr(engine, "user_state", state_then_delete)
+    out = engine.run_user_rules(db, HOUSES, NOW, channels=NOBODY)
+    assert (out["failed"], out["fired"]) == (0, 1), out
+    assert db.execute("SELECT rule_id FROM alert_event").fetchall() == [(second,)]
+
+
+@pytest.mark.db
+def test_a_users_evaluation_that_fails_twice_reaches_job_failed(
+    two: Two,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One user's rules raise at every snapshot. The `alerts` job said `ok` each time
+    (the failure was only counted in its detail), so the built-in `job_failed` never
+    told the admins. The other users' rules are still evaluated."""
+    a, b, db = two
+    st = a.app.state  # type: ignore[attr-defined]
+    db.execute("UPDATE sku_latest SET min_price = 1500, mkt_price = 1800 WHERE sku_id = 1")
+    _price_rule(a)
+    _price_rule(b)
+    bob = db.execute("SELECT user_id FROM app_user WHERE username = 'bob'").fetchone()
+    assert bob is not None
+    real = engine.user_state
+
+    def broken_for_bob(conn: psycopg.Connection, uid: int, rules: Any) -> Any:
+        if uid == bob[0]:
+            raise RuntimeError("broken state")
+        return real(conn, uid, rules)
+
+    monkeypatch.setattr(engine, "user_state", broken_for_bob)
+    db.execute("DELETE FROM job_run WHERE job = 'alerts'")
+    out = engine.after_snapshot(db, st.settings, NOW, NOBODY)
+    assert (out["failed"], out["fired"]) == (1, 1), out
+    assert db.execute("SELECT status, error FROM job_run WHERE job = 'alerts'").fetchall() == [
+        ("failed", "EvaluationError: the rules of 1 user could not be evaluated")
+    ]
+    assert "alerts" not in engine.system_state(db, st.settings, NOW).failed_jobs  # once
+    # the evaluation is not repeated before the next snapshot
+    assert "failed" not in engine.after_snapshot(db, st.settings, NOW, NOBODY)
+    _another_snapshot(db, datetime.now(UTC))
+    assert engine.after_snapshot(db, st.settings, NOW + timedelta(hours=1), NOBODY)["failed"] == 1
+    failed = engine.system_state(db, st.settings, NOW + timedelta(hours=1)).failed_jobs
+    assert failed["alerts"] == "EvaluationError: the rules of 1 user could not be evaluated"

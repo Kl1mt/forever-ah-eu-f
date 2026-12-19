@@ -304,7 +304,12 @@ def run_user_rules(
             state = user_state(conn, uid, urules)
             for x in urules:
                 fires, new = r.step(r.conditions(x, state), active[x.rule_id], hold=hold)
-                fired += apply(conn, x, fires, new, discord=discord, now=now)
+                try:
+                    fired += apply(conn, x, fires, new, discord=discord, now=now)
+                except psycopg.errors.ForeignKeyViolation:
+                    # the user deleted the rule while it was evaluated: nothing of it is
+                    # stored, and the user's other rules go on (P15)
+                    log.info("alert rule %d was deleted during its evaluation", x.rule_id)
             held += hold
         except Exception:  # one user's broken state must not silence the others
             failed += 1
@@ -623,6 +628,10 @@ def run_digests(
     return sent
 
 
+class EvaluationError(Exception):
+    """The rules of at least one user raised in a run of the `alerts` job."""
+
+
 def after_snapshot(
     conn: psycopg.Connection,
     settings: Settings,
@@ -637,10 +646,18 @@ def after_snapshot(
     done = _get_setting(conn, EVAL_KEY)
     out: dict[str, Any] = {}
     if newest and done != newest:
-        with job(conn, "alerts") as jr:
-            out = run_user_rules(conn, settings.houses, now, channels=channels)
-            out["digests"] = run_digests(conn, settings.houses, now, channels=channels)
-            jr.detail = out
+        try:
+            with job(conn, "alerts") as jr:
+                out = run_user_rules(conn, settings.houses, now, channels=channels)
+                out["digests"] = run_digests(conn, settings.houses, now, channels=channels)
+                jr.detail = out
+                if n := out["failed"]:
+                    # Everything else of the run is done and kept. The job is logged as
+                    # failed, so a failure that repeats reaches `job_failed` (P15).
+                    users = "1 user" if n == 1 else f"{n} users"
+                    raise EvaluationError(f"the rules of {users} could not be evaluated")
+        except EvaluationError:
+            pass
         _put_setting(conn, EVAL_KEY, newest)
     out["delivered"] = deliver_pending(conn, channels, settings, now)
     return out
