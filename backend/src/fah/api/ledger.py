@@ -9,6 +9,7 @@ ledger (P09B decision 2).
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
@@ -531,7 +532,9 @@ def import_csv(
     conn: psycopg.Connection, uid: int, text: str, houses: tuple[int, ...], *, dry_run: bool
 ) -> dict[str, Any]:
     """Parse, check and (unless `dry_run`) append the rows to the user's ledger in one
-    transaction. Nothing is written when any row has an error."""
+    transaction. Nothing is written when any row has an error. `duplicates`: how many of
+    the file's rows the ledger already holds (`_same_trade`); the import appends them all
+    the same (spec 09), so "Check" can warn before a file is imported a second time."""
     rows, errors = csvio.parse(text)
     n_lines = len(rows) + sum(1 for e in errors if e["line"] > 1)  # data lines read
     cuts = store.cut_map(conn)
@@ -589,10 +592,14 @@ def import_csv(
             errors.append({"line": r.line, "message": exc.detail})
         except core.LedgerError as exc:
             errors.append({"line": r.line, "message": exc.message})
+    existing = store.load_trades(conn, uid) if adds else []
+    held = Counter(_same_trade(t) for t in existing)
+    seen = Counter(_same_trade(n.trade) for n in adds)
     result: dict[str, Any] = {
         "dry_run": dry_run,
         "rows": n_lines,
         "valid": len(adds),
+        "duplicates": sum(min(n, held[k]) for k, n in seen.items()),
         "errors": sorted(errors, key=lambda e: e["line"]),
         "imported": 0,
     }
@@ -600,7 +607,6 @@ def import_csv(
         return result
     if dry_run:
         try:
-            existing = store.load_trades(conn, uid)
             core.validate(
                 existing
                 + [replace(n.trade, trade_id=store.PROVISIONAL + i) for i, n in enumerate(adds)]
@@ -615,6 +621,12 @@ def import_csv(
         return result
     result["imported"] = len(ids)
     return result
+
+
+def _same_trade(t: core.Trade) -> tuple[Any, ...]:
+    """What makes a row of a file "already in the ledger": the same time, house, item,
+    type, quantity and total (the user's answer to question 8 of the P15 review)."""
+    return (t.ts, t.house_id, t.sku_id, t.side, t.qty, t.total)
 
 
 def _line_of(exc: core.LedgerError, lines: list[int], base: int) -> dict[str, Any]:

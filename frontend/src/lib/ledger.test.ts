@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adviceLabel, daysBefore, editCut, optionDays, tradeBody, valuedPart, type TradeFormState } from './ledger'
+import { adviceLabel, daysBefore, editCut, importDuplicates, optionDays, tradeBody, valuedPart, type TradeFormState } from './ledger'
 
 const base: TradeFormState = {
   sku_id: 7,
@@ -93,5 +93,20 @@ describe('valuedPart', () => {
     expect(valuedPart(200, 1200)).toBe('part')
     expect(valuedPart(1000, 1000)).toBe('none')
     expect(valuedPart(0, 0)).toBe('all')
+  })
+})
+
+describe('importDuplicates', () => {
+  // The user's answer to question 8 of the P15 review: "Check" names the repeats.
+  const tail = 'already in your ledger (same time, house, item, type, quantity and total). Import adds'
+  it('says nothing when no row of the file is in the ledger', () => {
+    expect(importDuplicates(5, 0)).toBeNull()
+    expect(importDuplicates(5, undefined)).toBeNull()
+  })
+  it('counts the rows that are already in the ledger', () => {
+    expect(importDuplicates(5, 2)).toBe(`2 of the 5 rows are ${tail} them a second time.`)
+    expect(importDuplicates(5, 1)).toBe(`1 of the 5 rows is ${tail} it a second time.`)
+    expect(importDuplicates(5, 5)).toBe(`All 5 rows are ${tail} them a second time.`)
+    expect(importDuplicates(1, 1)).toBe(`This row is ${tail} it a second time.`)
   })
 })

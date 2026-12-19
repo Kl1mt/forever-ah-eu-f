@@ -122,6 +122,18 @@ export function valuedPart(atCost: number | null | undefined, costBasis: number 
   return costBasis != null && atCost >= costBasis ? 'none' : 'part'
 }
 
+/**
+ * The warning of the CSV check when rows of the file are already in the ledger (same
+ * time, house, item, type, quantity and total); null when none is. Import appends every
+ * row, so a file imported twice doubles its trades: the page says so before the import.
+ */
+export function importDuplicates(valid: number, duplicates: number | null | undefined): string | null {
+  if (!duplicates || duplicates <= 0) return null
+  const one = duplicates === 1
+  const which = duplicates >= valid ? (one ? 'This row is' : `All ${valid} rows are`) : `${duplicates} of the ${valid} rows ${one ? 'is' : 'are'}`
+  return `${which} already in your ledger (same time, house, item, type, quantity and total). Import adds ${one ? 'it' : 'them'} a second time.`
+}
+
 /** Days since an ISO time, at least 0. */
 export function daysSince(iso: string | null | undefined, now: number = Date.now()): number | null {
   if (!iso) return null

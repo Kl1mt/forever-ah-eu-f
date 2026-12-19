@@ -19,7 +19,9 @@ plan the trade was logged from. Types:
 
 "I bought this" and "I crafted this" on a plan, and "Sold" on a sell advice, fill the form
 for you. Trades can also be imported from a CSV file (checked first, then saved) and
-exported. In the exported file a note that starts with =, +, - or @ has an apostrophe in
+exported. An import always adds its rows: importing the same file twice doubles those
+trades. "Check" says how many rows of the file are already in your ledger (same time,
+house, item, type, quantity and total). In the exported file a note that starts with =, +, - or @ has an apostrophe in
 front, so that a spreadsheet does not run it as a formula; the import takes it off again.
 
 ## Positions and profit

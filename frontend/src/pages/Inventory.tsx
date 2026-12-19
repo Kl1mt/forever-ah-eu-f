@@ -30,7 +30,7 @@ import {
   type TradeSide,
 } from '@/lib/api'
 import { formatGold, formatInt, formatTime, parseGold } from '@/lib/format'
-import { ADVICE_LABEL, adviceLabel, daysSince, editCut, optionDays, toLocalInput, valuedPart } from '@/lib/ledger'
+import { ADVICE_LABEL, adviceLabel, daysSince, editCut, importDuplicates, optionDays, toLocalInput, valuedPart } from '@/lib/ledger'
 import { durationLabel, FLAG_LABEL, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
 import { useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
 
@@ -608,6 +608,8 @@ interface ImportResult {
   dry_run: boolean
   rows: number
   valid: number
+  /** Rows of the file that the ledger already holds (same time, house, item, type, quantity and total). */
+  duplicates?: number
   imported: number
   errors: { line: number | null; message: string }[]
 }
@@ -631,6 +633,7 @@ function CsvImport({ onClose }: { onClose: () => void }) {
   const [result, setResult] = useState<ImportResult | null>(null)
   const send = useLedgerWrite((dry: boolean) => postCsv(text ?? '', dry))
   const ok = result != null && result.errors.length === 0
+  const repeats = result ? importDuplicates(result.valid, result.duplicates) : null
   const run = (dry: boolean) =>
     send.mutate(dry, {
       onSuccess: (r) => {
@@ -645,7 +648,8 @@ function CsvImport({ onClose }: { onClose: () => void }) {
     <Modal title="Import trades (CSV)" onClose={onClose}>
       <p className="mb-3 text-sm text-muted">
         Columns: ts, house_id, sku_id or item_id, side, qty, unit_price or total (copper), and optionally cut, strategy, note. The export
-        has the full layout. All rows are added, or none: check first.
+        has the full layout. All rows are added, or none: check first. Rows are always added, also when they are in your ledger already;
+        the check says how many are.
       </p>
       <input
         ref={file}
@@ -661,9 +665,16 @@ function CsvImport({ onClose }: { onClose: () => void }) {
       {result && (
         <div className="mb-3 text-sm" data-testid="import-result">
           {ok ? (
-            <p className="text-pos">
-              {result.valid} rows are fine{result.dry_run ? '; nothing written yet' : ''}.
-            </p>
+            <>
+              <p className="text-pos">
+                {result.valid} rows are fine{result.dry_run ? '; nothing written yet' : ''}.
+              </p>
+              {repeats && (
+                <p className="mt-1 flex items-start gap-1.5 text-warn" data-testid="import-duplicates">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {repeats}
+                </p>
+              )}
+            </>
           ) : (
             <ul className="max-h-48 overflow-auto text-neg">
               {result.errors.map((e, i) => (

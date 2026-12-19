@@ -661,3 +661,34 @@ def test_x_3_close_min_lookup_reads_the_houses_of_the_ledger(db: psycopg.Connect
     assert look(date(2026, 12, 5), 117, 1) is None  # a house the ledger does not use
     assert look(date(2026, 12, 5), 111, 3) is None  # a sku the ledger does not hold
     assert store.close_min_lookup(db, [], [], first, last)(first, 111, 1) is None
+
+
+# -- Q8: "Check" says how many rows of the file are already in the ledger ------------------
+
+
+@pytest.mark.db
+def test_q8_check_names_the_rows_that_are_already_in_the_ledger(pair: Two) -> None:
+    """Importing the same file twice doubles the ledger, and "Check" said "2 rows are
+    fine" both times. Import still appends (spec 09: "import appends"), but the answer
+    now counts the rows of the file that the ledger already holds: same time, house,
+    item, type, quantity and total."""
+    a, b, _ = pair
+    a.post("/api/trades", json=_trade("buy", 10, 100, ts="2026-12-10T10:00:00.250Z"))
+    a.post("/api/trades", json=_trade("sell", 10, 150, ts="2026-12-10T11:00:00Z"))
+    text = a.get("/api/trades/export").text
+    fresh = _imp(b, text, dry=True).json()  # bob's ledger is empty
+    assert (fresh["valid"], fresh["duplicates"]) == (2, 0)
+    dry = _imp(a, text, dry=True).json()
+    assert (dry["valid"], dry["duplicates"], dry["errors"]) == (2, 2, [])
+    # one row changed (another quantity), one row new: only the unchanged row counts
+    more = text.replace(",sell,10,150,1500,", ",sell,4,150,600,")
+    more += "2026-12-11T09:00:00Z,111,1,,,buy,3,100,300,,,,,,,\n"
+    assert _imp(a, more, dry=True).json()["duplicates"] == 1
+    # a row that is in the file twice and once in the ledger is counted once
+    twice = text + text.splitlines()[1] + "\n"
+    assert _imp(a, twice, dry=True).json()["duplicates"] == 2
+    # the import itself still appends, and says what it added on top
+    done = _imp(a, text).json()
+    assert (done["imported"], done["duplicates"]) == (2, 2)
+    assert a.get("/api/trades").json()["total"] == 4
+    assert _imp(a, text, dry=True).json()["duplicates"] == 2
