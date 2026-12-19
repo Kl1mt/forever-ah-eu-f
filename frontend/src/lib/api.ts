@@ -71,7 +71,10 @@ export interface StreamHealth {
 export interface Health {
   ok: boolean
   database: boolean
+  /** True while any stream of a configured house is stale (the built-in alert's rule). */
   collector_stale: boolean
+  /** The stale streams as `house:kind`: no processed snapshot newer than the limit. */
+  stale_streams: string[]
   stale_after_minutes: number
   snapshot_ts: string | null
   streams: StreamHealth[]

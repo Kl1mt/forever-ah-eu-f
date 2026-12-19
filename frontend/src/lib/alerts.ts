@@ -12,7 +12,7 @@ export const KIND_LABEL: Record<AlertKind, string> = {
 }
 
 export const BUILTIN_LABEL: Record<BuiltinKind, string> = {
-  collector_stale: 'Collector stale (no snapshot for 100 minutes)',
+  collector_stale: 'Collector stale (a stream without a new snapshot for 100 minutes)',
   disk: 'Disk over 80 %',
   schema_drift: 'Snapshot rejected (schema drift)',
   job_failed: 'Job failed',

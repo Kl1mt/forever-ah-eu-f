@@ -22,7 +22,7 @@ BUILTIN_KINDS = ("collector_stale", "disk", "schema_drift", "job_failed")
 KINDS = USER_KINDS + BUILTIN_KINDS
 
 PRICE_FIELDS = ("min", "market")
-STALE_MINUTES = 100  # collector_stale: no new snapshot for this long
+STALE_MINUTES = 100  # collector_stale: a stream's newest processed snapshot is this old
 DISK_PCT = 80.0  # disk: used share of the data volume
 JOB_FAILS = 2  # job_failed: this many failed runs in a row
 MAX_PRICE = 10**12  # copper; guards against nonsense input
@@ -278,23 +278,35 @@ class SystemState:
     """What the built-in rules are evaluated against (`api` timer)."""
 
     now: datetime
-    newest: Mapping[str, datetime | None]  # "house:kind" -> newest snapshot ts
+    newest: Mapping[str, datetime | None]  # "house:kind" -> newest processed snapshot
     disk_used_pct: float | None
     drift: Mapping[str, str]  # "house:kind" -> error of an unresolved schema drift
     failed_jobs: Mapping[str, str]  # job -> error of its last failed run (failed twice)
 
 
+def stale_streams(newest: Mapping[str, datetime | None], now: datetime) -> dict[str, float | None]:
+    """The streams that are `collector_stale` (spec 01 section 2), each with the age in
+    minutes of its newest processed snapshot: 100 minutes or more, or None for a stream
+    that has no processed snapshot. `newest` is "house:kind" -> that snapshot's time.
+    The alert rule, the poller, `/api/health` and `fah status` all ask this function."""
+    out: dict[str, float | None] = {}
+    for stream, ts in newest.items():
+        age = None if ts is None else (now - ts).total_seconds() / 60
+        if age is None or age >= STALE_MINUTES:
+            out[stream] = age
+    return out
+
+
 def builtin_conditions(kind: str, s: SystemState) -> dict[str, Payload]:
     if kind == "collector_stale":
         out: dict[str, Payload] = {}
-        for stream, ts in s.newest.items():
-            age = None if ts is None else (s.now - ts).total_seconds() / 60
-            if age is None or age >= STALE_MINUTES:
-                out[stream] = {
-                    "stream": stream,
-                    "newest": None if ts is None else ts.isoformat(),
-                    "age_min": None if age is None else round(age),
-                }
+        for stream, age in stale_streams(s.newest, s.now).items():
+            ts = s.newest[stream]
+            out[stream] = {
+                "stream": stream,
+                "newest": None if ts is None else ts.isoformat(),
+                "age_min": None if age is None else round(age),
+            }
         return out
     if kind == "disk":
         if s.disk_used_pct is None or s.disk_used_pct <= DISK_PCT:

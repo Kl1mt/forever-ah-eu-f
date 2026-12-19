@@ -10,11 +10,15 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from fah import status as fah_status
 from fah.alerts import channels as ch
-from fah.alerts import engine
+from fah.alerts import engine, timer
 from fah.alerts import rules as r
 from fah.api import alerts as alerts_api
+from fah.api.app import create_app
+from fah.collector import poller
 from fah.config import Settings
+from tests.test_api import BASE
 from tests.test_users import two  # noqa: F401 - the fixture: admin, bob, a P08 house
 
 Two = tuple[TestClient, TestClient, psycopg.Connection]
@@ -515,3 +519,118 @@ def test_the_digest_waits_for_the_end_of_the_quiet_hours(
     db.execute(insert, ("auctions", morning, morning))
     assert engine.run_digests(db, HOUSES, morning, channels=EVERYONE) == 1
     assert digests() == [["Thing A", "Thing B"]]
+
+
+# ------------------------------------------------------------------ collector_stale
+
+
+def _snap(db: psycopg.Connection, house: int, kind: str, ts: datetime, done: bool = True) -> None:
+    db.execute(
+        "INSERT INTO snapshot (house_id, kind, ts, n_rows, bytes, processed_at)"
+        " VALUES (%s, %s, %s, 10, 1000, %s)",
+        (house, kind, ts, ts if done else None),
+    )
+
+
+def _stale_views(a: TestClient, db: psycopg.Connection, now: datetime) -> dict[str, Any]:
+    """Every place that says whether the collector is stale, with house 111 configured."""
+    st = a.app.state  # type: ignore[attr-defined]
+    settings = Settings(**{**st.settings.__dict__, "houses": (111,), "alert_timer": False})
+    db.execute("DELETE FROM alert_state; DELETE FROM alert_event")
+    timer.tick(st.pool, settings, now, NOBODY)
+    with TestClient(create_app(settings, pool=st.pool), base_url=BASE) as c:
+        health = c.get("/api/health").json()
+    status = fah_status.gather(db, settings)
+    return {
+        "alert": sorted(
+            x["subject"] for x in engine.active_builtin(db) if x["kind"] == "collector_stale"
+        ),
+        "poller": sorted(poller.collector_stale(db, (111,), now).streams),
+        "health": health["stale_streams"],
+        "health_flags": (health["ok"], health["collector_stale"]),
+        "status": status["stale_streams"],
+        "status_flag": status["collector_stale"],
+        "status_text": next(
+            x for x in fah_status.render(status).splitlines() if x.startswith("collector_stale")
+        ),
+    }
+
+
+@pytest.mark.db
+def test_health_status_and_the_poller_agree_with_the_alert_on_stale(
+    two: Two,  # noqa: F811
+) -> None:
+    """Spec 01 section 2: a stream is `collector_stale` when its newest processed
+    snapshot is 100 minutes old or older, or when it has none. The alert rule, the
+    poller, `/api/health` and `fah status` name the same streams."""
+    a, _, db = two
+    now = datetime.now(UTC)
+    fresh, old = now - timedelta(minutes=5), now - timedelta(hours=6)
+
+    def same(v: dict[str, Any], streams: list[str]) -> None:
+        assert v["alert"] == v["poller"] == v["health"] == v["status"] == streams, v
+        assert v["health_flags"] == (not streams, bool(streams)), v
+        assert v["status_flag"] is bool(streams), v
+
+    # every stream of the configured house is fresh: nothing is stale
+    db.execute("DELETE FROM snapshot")
+    _snap(db, 111, "auctions", fresh)
+    _snap(db, 111, "commodities", fresh)
+    v = _stale_views(a, db, now)
+    same(v, [])
+    assert v["status_text"] == "collector_stale: False"
+
+    # (a) one stream stuck for six hours, the other fresh
+    db.execute("DELETE FROM snapshot")
+    _snap(db, 111, "auctions", fresh)
+    _snap(db, 111, "commodities", old)
+    v = _stale_views(a, db, now)
+    same(v, ["111:commodities"])
+    assert v["status_text"] == "collector_stale: True (111/commodities)"
+
+    # (b) both streams fetched five minutes ago, but nothing processed for six hours
+    db.execute("DELETE FROM snapshot")
+    for kind in ("auctions", "commodities"):
+        _snap(db, 111, kind, old)
+        _snap(db, 111, kind, fresh, done=False)
+    same(_stale_views(a, db, now), ["111:auctions", "111:commodities"])
+
+    # (c) the configured house silent for six hours, a house that is not configured fresh
+    db.execute("DELETE FROM snapshot")
+    db.execute(
+        "INSERT INTO house (house_id, ruleset, faction, name, cut_bps, deposit_mult)"
+        " SELECT 999, ruleset, faction, 'Other', cut_bps, deposit_mult"
+        " FROM house WHERE house_id = 111"
+    )
+    _snap(db, 111, "auctions", old)
+    _snap(db, 111, "commodities", old)
+    _snap(db, 999, "auctions", fresh)
+    same(_stale_views(a, db, now), ["111:auctions", "111:commodities"])
+
+    # no processed snapshot at all
+    db.execute("DELETE FROM snapshot")
+    same(_stale_views(a, db, now), ["111:auctions", "111:commodities"])
+
+
+def test_a_stream_is_stale_at_exactly_100_minutes() -> None:
+    """Spec 01 section 2, the worked example: 100 minutes old is stale, 99 is not, a
+    stream without a processed snapshot is. The poller's limit is the rule's."""
+    now = datetime(2026, 12, 16, 20, 0, tzinfo=UTC)
+    newest = {
+        "111:auctions": now - timedelta(minutes=100),
+        "111:commodities": now - timedelta(minutes=99, seconds=59),
+        "114:auctions": None,
+        "114:commodities": now - timedelta(minutes=101),
+    }
+    assert r.stale_streams(newest, now) == {
+        "111:auctions": 100.0,
+        "114:auctions": None,
+        "114:commodities": 101.0,
+    }
+    state = r.SystemState(now, newest, None, {}, {})
+    assert sorted(r.builtin_conditions("collector_stale", state)) == [
+        "111:auctions",
+        "114:auctions",
+        "114:commodities",
+    ]
+    assert timedelta(minutes=r.STALE_MINUTES) == poller.STALE_AFTER

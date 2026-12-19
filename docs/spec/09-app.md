@@ -651,7 +651,7 @@ Rule kinds:
 | `z_below` | a watched sku's z falls under a level |
 | `opportunity` | a new opportunity appears with `cons_profit` and `confidence` over given levels |
 | `position` | a position's liquidation gain or loss crosses a percentage, or its regime turns `falling` |
-| `collector_stale` | no new snapshot for 100 minutes (built in, always on) |
+| `collector_stale` | a stream's newest processed snapshot is 100 minutes old or older, or it has none (spec 01 section 2; built in, always on) |
 | `disk` | disk use over 80% (built in) |
 | `schema_drift` | the normalizer rejected a snapshot (built in) |
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,6 +13,7 @@ import orjson
 import psycopg
 from psycopg.types.json import Jsonb
 
+from fah.alerts.rules import STALE_MINUTES, stale_streams
 from fah.blizzard.client import ApiResponse
 from fah.collector import archive
 from fah.db.jobs import job
@@ -22,7 +23,7 @@ from fah.pipeline.normalize import KINDS, Kind
 log = logging.getLogger(__name__)
 
 NAMESPACE = "dynamic-forever"
-STALE_AFTER = timedelta(minutes=100)
+STALE_AFTER = timedelta(minutes=STALE_MINUTES)  # one limit for the alert and the health
 PAUSED = "paused"  # `run.SnapshotResult.status` of a snapshot that waits for a replay
 WAITING = "waiting"  # ... of the next archived snapshot when this poll's share is done
 
@@ -237,21 +238,40 @@ def _fetch(
 
 @dataclass(frozen=True)
 class StaleState:
-    stale: bool
-    newest_ts: datetime | None
-    age_minutes: float | None
+    stale: bool  # any stream of the configured houses is stale
+    # each stale stream "house:kind" -> the age in minutes of its newest processed
+    # snapshot, None when it has none
+    streams: Mapping[str, float | None]
+    newest_ts: datetime | None  # the newest processed snapshot of those streams
 
 
-def collector_stale(conn: psycopg.Connection, now: datetime | None = None) -> StaleState:
-    """`collector_stale` (spec 01 section 2): no stream produced a new snapshot for 100
-    minutes. With no snapshot at all it is stale too."""
-    now = now or datetime.now(UTC)
-    row = conn.execute("SELECT max(ts) FROM snapshot").fetchone()
-    newest = row[0] if row else None
-    if newest is None:
-        return StaleState(True, None, None)
-    age = now - newest
-    return StaleState(age > STALE_AFTER, newest, round(age.total_seconds() / 60, 1))
+def newest_processed(
+    conn: psycopg.Connection, houses: tuple[int, ...]
+) -> dict[str, datetime | None]:
+    """ "house:kind" -> time of the newest processed snapshot, for every stream of the
+    configured houses (None: the stream has none)."""
+    newest: dict[str, datetime | None] = {f"{h}:{k}": None for h, k in streams(houses)}
+    for h, k, ts in conn.execute(
+        "SELECT house_id, kind, max(ts) FROM snapshot WHERE house_id = ANY(%s)"
+        " AND processed_at IS NOT NULL GROUP BY house_id, kind",
+        (list(houses),),
+    ):
+        newest[f"{h}:{k}"] = ts
+    return newest
+
+
+def collector_stale(
+    conn: psycopg.Connection, houses: tuple[int, ...], now: datetime | None = None
+) -> StaleState:
+    """`collector_stale` (spec 01 section 2): a stream of a configured house is stale
+    when its newest processed snapshot is 100 minutes old or older, or when it has none.
+    The collector is stale while any stream is. The same rule as the built-in alert
+    (`rules.stale_streams`): a snapshot that was fetched but not processed, or one of a
+    house that is not configured, makes nothing fresh."""
+    newest = newest_processed(conn, houses)
+    stale = stale_streams(newest, now or datetime.now(UTC))
+    ages = {k: None if v is None else round(v, 1) for k, v in stale.items()}
+    return StaleState(bool(stale), ages, max((t for t in newest.values() if t), default=None))
 
 
 def next_poll_at(started: datetime, newest: Sequence[datetime | None]) -> datetime:
@@ -302,8 +322,12 @@ def poll_all(
                     conn, client, root, ruleset_id=ruleset_id, house=house, kind=kind, now=now
                 )
             )
-        stale = collector_stale(conn)
-        jr.detail = {"streams": [o.as_detail() for o in outcomes], "stale": stale.stale}
+        stale = collector_stale(conn, houses)
+        jr.detail = {
+            "streams": [o.as_detail() for o in outcomes],
+            "stale": stale.stale,
+            "stale_streams": sorted(stale.streams),
+        }
         if any(o.status in ("error", "drift") for o in outcomes):
             jr.status = "failed"
     conn.execute(
@@ -314,6 +338,7 @@ def poll_all(
                 {
                     "last_poll_at": datetime.now(UTC).isoformat(),
                     "stale": stale.stale,
+                    "stale_streams": sorted(stale.streams),
                     "newest_ts": stale.newest_ts.isoformat() if stale.newest_ts else None,
                     "streams": [o.as_detail() for o in outcomes],
                 }

@@ -153,7 +153,7 @@ def health(request: Request) -> Response:
     settings = _state(request).settings
     try:
         with _state(request).pool.connection(timeout=5) as conn:
-            stale = collector_stale(conn)
+            stale = collector_stale(conn, settings.houses)
             stream_rows = _streams(conn, settings.houses)
     except Exception as exc:
         return JSON({"ok": False, "database": False, "error": type(exc).__name__}, status_code=503)
@@ -162,6 +162,7 @@ def health(request: Request) -> Response:
             "ok": not stale.stale,
             "database": True,
             "collector_stale": stale.stale,
+            "stale_streams": sorted(stale.streams),
             "stale_after_minutes": int(STALE_AFTER.total_seconds() // 60),
             "snapshot_ts": stale.newest_ts,
             "streams": stream_rows,

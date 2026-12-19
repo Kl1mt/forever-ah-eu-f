@@ -113,11 +113,20 @@ def test_unchanged_and_new_snapshot(mdb: psycopg.Connection, tmp_path: Path) -> 
 
 
 def test_collector_stale(mdb: psycopg.Connection, tmp_path: Path) -> None:
-    assert poller.collector_stale(mdb).stale
+    none = poller.collector_stale(mdb, (111,))
+    assert none.stale and none.streams == {"111:auctions": None, "111:commodities": None}
     _poll(mdb, FakeClient(TS), tmp_path)
-    assert not poller.collector_stale(mdb, TS + timedelta(minutes=99)).stale
-    late = poller.collector_stale(mdb, TS + timedelta(minutes=101))
-    assert late.stale and late.age_minutes == 101.0
+    assert not poller.collector_stale(mdb, (111,), TS + timedelta(minutes=99)).stale
+    late = poller.collector_stale(mdb, (111,), TS + timedelta(minutes=101))
+    assert late.stale and late.newest_ts == TS
+    assert late.streams == {"111:auctions": 101.0, "111:commodities": 101.0}
+    # a house that is configured and has no snapshot is stale, whatever the others hold
+    two = poller.collector_stale(mdb, (111, 114), TS + timedelta(minutes=99))
+    assert two.stale and sorted(two.streams) == ["114:auctions", "114:commodities"]
+    stored = mdb.execute(
+        "SELECT value->'stale', value->'stale_streams' FROM setting WHERE key = 'collector'"
+    ).fetchone()
+    assert stored is not None and stored[1] in ([], ["111:auctions", "111:commodities"])
 
 
 def test_maintenance_and_status(mdb: psycopg.Connection, tmp_path: Path) -> None:

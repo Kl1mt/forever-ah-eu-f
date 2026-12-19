@@ -260,6 +260,10 @@ maintenance; retried an hour after a failure, never every cycle):
 - `GET /api/health` reports per stream the latest snapshot time, its age and its
   processing state (next expected time, rows, processed time, pipeline version, flows,
   snapshots in 24 hours); no error text, because the endpoint needs no login.
+  `collector_stale` is true and `ok` false while any stream of a configured house is
+  stale (spec 01 section 2, the rule of the built-in alert); `stale_streams` lists them
+  as `house:kind`. The answer stays HTTP 200, so the container's health check, which
+  reads only the status code, restarts nothing. `fah status` prints the same streams.
 - Built-in alerts (spec 09): `collector_stale`, `disk`, `schema_drift`, plus `job_failed`
   when an hourly or daily job fails twice in a row. The `api` service evaluates them on a
   five-minute timer, independent of the worker, so a dead worker cannot silence them.

@@ -32,13 +32,13 @@ from fah.alerts import channels as ch
 from fah.alerts import rules as r
 from fah.analytics import stats as astats
 from fah.collector.maintenance import disk_use
+from fah.collector.poller import newest_processed
 from fah.config import Settings
 from fah.db import users
 from fah.db.jobs import job
 
 log = logging.getLogger(__name__)
 
-KINDS_OF_STREAM = ("auctions", "commodities")
 MAX_ATTEMPTS = 5  # Discord deliveries tried per event (each with its own retries)
 RUN_BUDGET_S = 60.0  # one delivery run starts no further destination after this long
 # An event that waited longer than this for Discord is not sent any more: it stays in
@@ -321,15 +321,7 @@ def run_user_rules(
 
 
 def system_state(conn: psycopg.Connection, settings: Settings, now: datetime) -> r.SystemState:
-    newest: dict[str, datetime | None] = {
-        f"{h}:{k}": None for h in settings.houses for k in KINDS_OF_STREAM
-    }
-    for h, k, ts in conn.execute(
-        "SELECT house_id, kind, max(ts) FROM snapshot WHERE house_id = ANY(%s)"
-        " AND processed_at IS NOT NULL GROUP BY house_id, kind",
-        (list(settings.houses),),
-    ):
-        newest[f"{h}:{k}"] = ts
+    newest = newest_processed(conn, settings.houses)
     drift = {}
     for h, k, ts, err in conn.execute(
         "SELECT DISTINCT ON (house_id, result->>'kind') house_id, result->>'kind',"

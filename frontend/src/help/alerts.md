@@ -44,7 +44,8 @@ once a day; the last time each rule fired stays, however old.
 
 ## When data is late {#stale}
 
-When no new snapshot has arrived for {{stale_minutes}} minutes, the Dashboard shows a banner:
+When the items or the commodities of an auction house have had no new snapshot for
+{{stale_minutes}} minutes, the Dashboard shows a banner:
 the prices may be stale, so check them in the game before you act. Admins also get alerts
 for a stale collector, a disk over {{disk_pct}} full, a job that failed {{job_fails}} times
 in a row, and a changed data format. These go to a Discord channel for admins only, never

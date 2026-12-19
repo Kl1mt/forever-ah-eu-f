@@ -106,8 +106,14 @@ UTC, `tests/test_poll_timing.py`):
 | 14:03:50 | 14:03:29, 13:03:43 | 14:04:10 | one stream still due |
 | 14:03:50 | none, 09:03:29 | 14:06:50 | no snapshot / stuck stream |
 
-If no stream has produced a new snapshot for 100 minutes, raise the `collector_stale`
-condition (spec 10 alerts on it). Blizzard serves only the latest snapshot, so an hour the
+A stream is `collector_stale` when its newest processed snapshot is 100 minutes old or
+older, or when it has none (spec 10 alerts on each stream). Only the streams of the
+configured houses count, and only processed snapshots: one that was fetched and waits
+for the pipeline makes no stream fresh. Example: at 20:00:00 a stream whose newest
+processed snapshot is of 18:20:00 is stale, one of 18:20:01 is not. The collector is
+stale while any stream is. The alert rule, the poller (its job detail and the setting
+`collector`), `GET /api/health` and `fah status` use this one rule
+(`alerts.rules.stale_streams`) and name the stale streams. Blizzard serves only the latest snapshot, so an hour the
 collector misses is lost for good; the pipeline records the gap and carries on.
 
 ## 3. Raw archive
