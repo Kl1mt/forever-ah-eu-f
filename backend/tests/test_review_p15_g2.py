@@ -22,6 +22,15 @@ NOW = datetime(2026, 12, 16, 20, 5, tzinfo=UTC)
 HOUSES = (111, 114, 117)
 
 
+def _all(channel: ch.Channel) -> ch.Channels:
+    """Every destination of the tests (the admins, admin, bob) on one test channel."""
+    return ch.Channels(channel, {"admin": channel, "bob": channel})
+
+
+EVERYONE = _all(ch.FakeChannel())  # every account has a Discord channel
+NOBODY = ch.Channels()  # no Discord channel is set up
+
+
 def _send(c: TestClient, method: str, url: str, body: Any, status: int) -> Any:
     resp = c.request(method, url, json=body)
     assert resp.status_code == status, resp.text
@@ -50,19 +59,19 @@ def test_a_rule_turned_off_while_holding_rearms(two: Two) -> None:  # noqa: F811
     a, _, db = two
     db.execute("UPDATE sku_latest SET min_price = 1500, mkt_price = 1800 WHERE sku_id = 1")
     rid = _price_rule(a)
-    assert engine.run_user_rules(db, HOUSES, NOW, webhook=False)["fired"] == 1
+    assert engine.run_user_rules(db, HOUSES, NOW, channels=NOBODY)["fired"] == 1
     # the same value again changes nothing: the rule keeps holding and does not fire twice
     assert _send(a, "PUT", f"/api/alerts/{rid}", {"enabled": True}, 200)["active"] == 1
-    assert engine.run_user_rules(db, HOUSES, NOW, webhook=False)["fired"] == 0
+    assert engine.run_user_rules(db, HOUSES, NOW, channels=NOBODY)["fired"] == 0
     _send(a, "PUT", f"/api/alerts/{rid}", {"enabled": False}, 200)
     # the price recovers for a day while the rule is off: the condition is false
     db.execute("UPDATE sku_latest SET min_price = 2500 WHERE sku_id = 1")
     for h in range(1, 25):
-        engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=h), webhook=False)
+        engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=h), channels=NOBODY)
     # the price drops under the level again; the user turns the rule back on
     db.execute("UPDATE sku_latest SET min_price = 1900 WHERE sku_id = 1")
     on = _send(a, "PUT", f"/api/alerts/{rid}", {"enabled": True}, 200)
-    out = engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=25), webhook=False)
+    out = engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=25), channels=NOBODY)
     assert (on["active"], out["fired"]) == (0, 1), (on["active"], out)
 
 
@@ -73,11 +82,15 @@ def test_the_rules_of_a_disabled_account_rearm(two: Two) -> None:  # noqa: F811
     _, b, db = two
     db.execute("UPDATE sku_latest SET min_price = 1500, mkt_price = 1800 WHERE sku_id = 1")
     _price_rule(b)
-    assert engine.run_user_rules(db, HOUSES, NOW, webhook=False)["fired"] == 1
+    assert engine.run_user_rules(db, HOUSES, NOW, channels=NOBODY)["fired"] == 1
     db.execute("UPDATE app_user SET disabled = true WHERE username = 'bob'")
-    assert engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=1), webhook=False)["fired"] == 0
+    assert (
+        engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=1), channels=NOBODY)["fired"] == 0
+    )
     db.execute("UPDATE app_user SET disabled = false WHERE username = 'bob'")
-    assert engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=2), webhook=False)["fired"] == 1
+    assert (
+        engine.run_user_rules(db, HOUSES, NOW + timedelta(hours=2), channels=NOBODY)["fired"] == 1
+    )
 
 
 # ------------------------------------------------------------------ G2-2
@@ -116,7 +129,7 @@ def test_the_digest_follows_the_second_stream_of_an_hour(
     db.execute(insert, ("auctions", ts, ts))
     engine.after_snapshot(db, settings, ts + timedelta(minutes=1))
     # a cycle without a new snapshot stores no second digest
-    engine.run_digests(db, HOUSES, ts + timedelta(minutes=2), webhook=False)
+    engine.run_digests(db, HOUSES, ts + timedelta(minutes=2), channels=NOBODY)
     # poll cycle 2: the commodities stream of the same hour; it brings opportunity B
     db.execute(insert, ("commodities", ts, ts + timedelta(minutes=4)))
     opps.append(_opp("B", sku=2))
@@ -157,12 +170,12 @@ def test_a_batch_cut_in_two_messages_is_not_sent_twice(two: Two) -> None:  # noq
         engine.add_event(db, 1, "opportunity", r.opp_payload(_opp(f"K{i:02d}")), discord=True)
     s = Settings(app_url="https://fah.example.ts.net")
     flaky = _SecondMessageFails()
-    assert engine.deliver_pending(db, flaky, s) > 0  # message 1 arrives, message 2 does not
+    assert engine.deliver_pending(db, _all(flaky), s) > 0  # message 1 arrives, message 2 does not
     tries = db.execute("SELECT delivered, attempts, count(*) FROM alert_event GROUP BY 1, 2")
     counts = {(d, a): n for d, a, n in tries}
     # every event was tried once: those of message 1 are sent, the others wait
     assert set(counts) == {(True, 1), (False, 1)} and sum(counts.values()) == 12, counts
-    engine.deliver_pending(db, flaky, s)  # the next run (five minutes later)
+    engine.deliver_pending(db, _all(flaky), s)  # the next run (five minutes later)
     text = "\n".join(flaky.sent)
     posted = {f"K{i:02d}": text.count(f"Thing K{i:02d}") for i in range(12)}
     assert all(n == 1 for n in posted.values()), posted
@@ -176,7 +189,7 @@ def test_delivery_stops_at_the_first_message_that_fails(two: Two) -> None:  # no
     _, _, db = two
     ids = [engine.add_event(db, 1, "test", {"text": f"t{i}"}, discord=True) for i in range(3)]
     flaky = _SecondMessageFails()
-    assert engine.deliver_pending(db, flaky, Settings()) == 1
+    assert engine.deliver_pending(db, _all(flaky), Settings()) == 1
     assert flaky.calls == 2 and flaky.sent == ["[admin] t0"]
     rows = db.execute("SELECT event_id, delivered, attempts FROM alert_event ORDER BY 1").fetchall()
     assert rows == [(ids[0], True, 1), (ids[1], False, 1), (ids[2], False, 0)]
@@ -228,7 +241,9 @@ def test_a_digest_of_ten_opportunities_is_sent_whole(two: Two) -> None:  # noqa:
     _, _, db = two
     eid = engine.add_event(db, 1, "digest", _digest_of_ten(), subject="s", discord=True)
     fake = ch.FakeChannel()
-    assert engine.deliver_pending(db, fake, Settings(app_url="https://fah.example.ts.net")) == 1
+    assert (
+        engine.deliver_pending(db, _all(fake), Settings(app_url="https://fah.example.ts.net")) == 1
+    )
     text = "\n".join(fake.sent)
     missing = [n for n in NAMES if ch.escape(n) not in text]
     assert not missing and "and 4 more" in text, (missing, [len(m) for m in fake.sent])
@@ -438,7 +453,7 @@ def test_a_briefing_from_old_snapshots_says_so(two: Two) -> None:  # noqa: F811
     _send(a, "PUT", "/api/settings", {"briefing_times": [at.strftime("%H:%M")]}, 200)
 
     def briefing(now: datetime) -> str:
-        assert engine.run_briefings(db, HOUSES, now, webhook=True) == 1
+        assert engine.run_briefings(db, HOUSES, now, channels=EVERYONE) == 1
         row = db.execute(
             "SELECT payload->>'text' FROM alert_event WHERE kind = 'briefing'"
             " ORDER BY event_id DESC LIMIT 1"
@@ -484,12 +499,12 @@ def test_the_digest_waits_for_the_end_of_the_quiet_hours(
         ).fetchall()
         return [[x["name"] for x in items] for (items,) in rows]
 
-    assert engine.run_digests(db, HOUSES, NOW, webhook=True) == 0 and digests() == []
+    assert engine.run_digests(db, HOUSES, NOW, channels=EVERYONE) == 0 and digests() == []
     night = NOW + timedelta(hours=6)  # 02:05: a new snapshot brings B
     db.execute(insert, ("auctions", night, night))
     opps.append(_opp("B", sku=2))
-    assert engine.run_digests(db, HOUSES, night, webhook=True) == 0 and digests() == []
+    assert engine.run_digests(db, HOUSES, night, channels=EVERYONE) == 0 and digests() == []
     morning = NOW + timedelta(hours=12)  # 08:05: the quiet hours are over
     db.execute(insert, ("auctions", morning, morning))
-    assert engine.run_digests(db, HOUSES, morning, webhook=True) == 1
+    assert engine.run_digests(db, HOUSES, morning, channels=EVERYONE) == 1
     assert digests() == [["Thing A", "Thing B"]]
