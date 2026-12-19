@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adviceLabel, daysBefore, editCut, importDuplicates, optionDays, tradeBody, valuedPart, type TradeFormState } from './ledger'
+import { adviceLabel, daysBefore, editCut, importDuplicates, optionDays, rangeStart, tradeBody, valuedPart, type TradeFormState } from './ledger'
 
 const base: TradeFormState = {
   sku_id: 7,
@@ -108,5 +108,22 @@ describe('importDuplicates', () => {
     expect(importDuplicates(5, 1)).toBe(`1 of the 5 rows is ${tail} it a second time.`)
     expect(importDuplicates(5, 5)).toBe(`All 5 rows are ${tail} them a second time.`)
     expect(importDuplicates(1, 1)).toBe(`This row is ${tail} it a second time.`)
+  })
+})
+
+describe('rangeStart', () => {
+  // Review findings i-8 = l-1: the Inventory profit card cut its start to the UTC date,
+  // so "30 days" held 31 realm days in the first hour (two in summer) of a realm day.
+  it('counts back from the realm day, also just after midnight realm time', () => {
+    // 00:30 on 19 December in Paris is 23:30 UTC on the 18th
+    expect(rangeStart(30, new Date('2026-12-18T23:30:00Z'))).toBe('2026-11-20')
+    expect(rangeStart(30, new Date('2026-12-19T11:00:00Z'))).toBe('2026-11-20')
+    expect(rangeStart(30, new Date('2026-12-18T22:30:00Z'))).toBe('2026-11-19')
+    // summer time: 00:30 on 2 July in Paris is 22:30 UTC on 1 July
+    expect(rangeStart(7, new Date('2026-07-01T22:30:00Z'))).toBe('2026-06-26')
+    expect(rangeStart(1, new Date('2026-07-01T22:30:00Z'))).toBe('2026-07-02')
+  })
+  it('is the start the API takes when `from` is left out (to minus days minus 1)', () => {
+    expect(rangeStart(30, new Date('2026-12-18T23:30:00Z'))).toBe(daysBefore('2026-12-19', 29))
   })
 })

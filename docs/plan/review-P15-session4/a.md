@@ -26,6 +26,7 @@ another file is named.
 | X-3 | `store.close_min_lookup` names the houses of the ledger (`house_id = ANY(...)`, the houses the user's trades and moves touch), so the primary key of `sku_day` (house, sku, day) serves the query. The result is pinned by a test: the day's price per house and sku, else the latest earlier one of up to 7 days; nothing for a house or a sku that was not asked for. `EXPLAIN ANALYZE` on 3,510,000 synthetic rows (3 houses, 10,000 skus, 117 days; a ledger over 200 skus on 2 houses, 56 days): before, a bitmap scan of `sku_day_house_day` over 1,680,000 index entries with 548,800 rows removed by the filter per worker, 529 ms; now, a bitmap scan of `sku_day_pkey` with `house_id = ANY` and `sku_id = ANY` as index conditions over 22,400 entries, 19 ms. | `test_x_3_close_min_lookup_reads_the_houses_of_the_ledger` | (X-3) |
 | Q8 (the user's answer: yes) | "Check" says how many rows of the file are already in the ledger. The answer of `POST /api/trades/import` (dry run and import) carries `duplicates`: rows with the same time, house, item, type, quantity and total as a ledger row, each ledger row matching one file row. The import still appends every row (spec 09). The dialog shows a warning under "N rows are fine", for example "All 2 rows are already in your ledger (same time, house, item, type, quantity and total). Import adds them a second time." | `test_q8_check_names_the_rows_that_are_already_in_the_ledger`; `frontend/src/lib/ledger.test.ts` ("importDuplicates") | (Q8) |
 | Q11 (the user's answer: yes) | "I bought this" opens the trade form with the price **each**: the plan's limit, where it was the plan's cost as a total. A user who bought 3 of 5 and changes only the quantity now logs 3 units at the price each (before: 3 units at the cost of 5). The line under the title names the limit and the plan's cost for all units. The "each / total" switch still takes a total. | `frontend/src/lib/inventory.test.tsx` ("I bought this", 3 tests) | (Q11) |
+| i-8 = l-1 | The "N days" range of the Inventory profit card covers N realm days. Its start is counted back from the realm's today (`rangeStart` in `lib/ledger.ts`: `daysBefore(realmDay(), N - 1)`, as the Dashboard and the API count), where it was the browser's date cut to the UTC date. At 00:30 realm time on 19 December, "30 days" starts on 20 November (before: 19 November, 31 days). | `frontend/src/lib/ledger.test.ts` ("rangeStart", 2 tests) | (i-8) |
 
 ## Recorded, not fixed
 
@@ -109,6 +110,8 @@ another file is named.
   limit as the price each, where it started with the plan's cost as a total. If you
   bought fewer units, change the quantity; if you paid less than the limit, change the
   price. The line under the title names the plan's cost for all units.
+- Inventory, "Realized profit": "30 days" is 30 realm days at every hour. In the first
+  hour after midnight realm time (the first two in summer) the range held one day more.
 
 ## For the lead
 
@@ -132,9 +135,10 @@ another file is named.
   (type in `lib/api.ts`); the Dashboard does not say "of which X at cost" yet. One line
   there, with `valuedPart` from `lib/ledger.ts`, if the lead wants it.
 - **Q11, one consequence to know.** The task says "the price each (the plan's limit)",
-  and that is what is built. The limit is the highest price of the plan; a plan that
-  buys 30 at 6s and 30 at 7s costs 39g... in short, quantity x limit is more than the
-  plan's cost whenever the book has cheaper levels. A user who presses "Log trade"
+  and that is what is built. The limit is the highest price of the plan: a plan that
+  buys 30 at 6s and 30 at 7s costs 39g, and 60 x the limit is 42g. So quantity x limit
+  is more than the plan's cost whenever the book has cheaper levels. A user who presses
+  "Log trade"
   without a change now logs the limit for every unit (before: the plan's exact cost).
   The cost is never understated, and the line under the title names the plan's cost. If
   the lead or the user prefers the plan's average price each (`buy_cost / qty`, rounded

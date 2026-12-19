@@ -1,5 +1,6 @@
 // Pure helpers of the trade form and the Inventory page (P10). Money stays integer copper.
 import type { Advice, AdviceOption, AdviceOptionName, Strategy, Trade, TradeInput, TradeSide } from '@/lib/api'
+import { realmDay } from '@/lib/done'
 import { formatGold, parseGold } from '@/lib/format'
 
 /** What the form holds: typed text, parsed on submit. */
@@ -145,4 +146,14 @@ export function daysBefore(today: string, n: number): string {
   const d = new Date(`${today}T12:00:00Z`)
   d.setUTCDate(d.getUTCDate() - n)
   return d.toISOString().slice(0, 10)
+}
+
+/**
+ * The first day of "the last `days` realm days", today included: the `from` of a profit
+ * range. The API bins profit by realm day (Europe/Paris) and ends the range on the
+ * realm's today, so the start is counted from the realm's today too, not from the
+ * browser's or the UTC date (which is a day behind just after midnight realm time).
+ */
+export function rangeStart(days: number, now: Date = new Date()): string {
+  return daysBefore(realmDay(now), days - 1)
 }

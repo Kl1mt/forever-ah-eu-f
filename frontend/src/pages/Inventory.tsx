@@ -30,7 +30,7 @@ import {
   type TradeSide,
 } from '@/lib/api'
 import { formatGold, formatInt, formatTime, parseGold } from '@/lib/format'
-import { ADVICE_LABEL, adviceLabel, daysSince, editCut, importDuplicates, optionDays, toLocalInput, valuedPart } from '@/lib/ledger'
+import { ADVICE_LABEL, adviceLabel, daysSince, editCut, importDuplicates, optionDays, rangeStart, toLocalInput, valuedPart } from '@/lib/ledger'
 import { durationLabel, FLAG_LABEL, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
 import { useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
 
@@ -352,11 +352,7 @@ function PnlTable({ group, from, user }: { group: 'item' | 'strategy'; from: str
 
 function ProfitCard({ user }: { user?: number }) {
   const [days, setDays] = useState(30)
-  const from = useMemo(() => {
-    const d = new Date()
-    d.setDate(d.getDate() - (days - 1))
-    return d.toISOString().slice(0, 10)
-  }, [days])
+  const from = useMemo(() => rangeStart(days), [days])
   const byDay = usePnl('day', from, user)
   const rows = byDay.data?.rows ?? []
   return (
