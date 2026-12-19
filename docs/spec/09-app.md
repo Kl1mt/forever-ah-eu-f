@@ -512,6 +512,11 @@ that is not JSON reads as its status). Item: the price chart names a daily value
 realm day, as a date with no hour (`realmDay` in `pages/ItemChart.tsx`); the row's `ts`
 is the realm's midnight, which read "15/12/2026, 23:00" for the realm day 16 December in
 a browser on UTC or London time. Hourly values keep their time in the browser's zone.
+The "buy limit" mark of the order book and the "Buy ≤" line of the price chart are the
+limit of the first plan that buys the item on the shown house, never a craft plan's
+(`buyLimitOn` in `pages/Item.tsx`): a craft plan is stored under its product and its
+`max_buy_price` is the limit of its dearest reagent, which the order book of the product
+showed as a price to buy the product at.
 Help: opening "What's new" writes `seen_news` once per visit; a write the server refuses
 is not repeated until the page is opened again (before, each refused write was followed
 by a read of the old state and the next write, without end). "Back to the page" on the

@@ -2,10 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChangePct } from '@/components/Change'
 import { iconUrl, PLACEHOLDER_ICON } from '@/components/ItemLink'
-import { HOUSE_NAMES } from '@/lib/api'
+import { HOUSE_NAMES, type Opportunity } from '@/lib/api'
 import { formatDays, formatRate } from '@/lib/format'
 import { mockApi, SETTINGS, show } from '@/lib/testing'
-import { depthOption } from '@/pages/Item'
+import { buyLimitOn, depthOption } from '@/pages/Item'
 import { historyOption, realmDay, soldPerHour } from '@/pages/ItemChart'
 import { MarketPage } from '@/pages/Market'
 
@@ -134,6 +134,16 @@ describe('item charts', () => {
     const opt = depthOption([lv(100, 1), lv(250, 2), lv(300, 3), lv(301, 4)])
     const data = (opt.series as { data: number[][] }[])[0].data
     expect(data.map((d) => d[0])).toEqual([100, 250, 300])
+  })
+
+  it("does not mark a craft plan's reagent limit as a buy limit in the product's order book", () => {
+    const plan = (strategy: Opportunity['strategy'], house: number, limit: number) =>
+      ({ strategy, buy_house: house, sell_house: house, max_buy_price: limit }) as Opportunity
+    // a craft plan is stored under its product and carries the limit of its dearest reagent
+    expect(buyLimitOn([plan('craft', 111, 600_000)], 111)).toBeNull()
+    expect(buyLimitOn([plan('craft', 111, 600_000), plan('dip', 111, 450_000)], 111)).toBe(450_000)
+    expect(buyLimitOn([plan('dip', 114, 450_000)], 111)).toBeNull()
+    expect(buyLimitOn(undefined, 111)).toBeNull()
   })
 
   it('draws the marks that fall inside the chart', () => {
