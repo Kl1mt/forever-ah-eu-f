@@ -531,6 +531,9 @@ export interface HistoryPoint {
   cancelled_qty: number | null
   ambiguous_qty?: number | null
   new_qty: number | null
+  /** Hourly rows: the minutes the row's flows cover (the snapshot before to this one; the
+   * sum over a bucket's rows). Null with the flows on a first row; absent on daily rows. */
+  gap_minutes?: number | null
 }
 
 export interface HistoryResponse {

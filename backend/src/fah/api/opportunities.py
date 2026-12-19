@@ -29,7 +29,7 @@ from fah.strategy.strategies import Opportunity
 
 STRATEGIES = ("dip", "route", "vendor", "cycle", "craft")
 STALE_MINUTES = 75  # spec 07 section 7
-MAX_ROWS = 1000
+MAX_ROWS = 1000  # rows in one answer of the list; selection, sizing and the plan are not cut
 
 _OPP_COLS = (
     "o.opp_id, o.generated_at, o.snapshot_ts, o.strategy, o.buy_house, o.sell_house,"
@@ -75,6 +75,7 @@ def _rows(
     *,
     profile: str,
     owner: int,
+    home: int,
     reach: tuple[int, ...],
     strategy: str | None = None,
     house: int | None = None,
@@ -83,15 +84,20 @@ def _rows(
 ) -> list[dict[str, Any]]:
     """Stored candidates for one user: flips of the user's profile (vendor flips fit
     every profile) and the crafts of the user's crafting owner, on houses the user's home
-    house reaches (P09B)."""
+    house reaches (P09B). All of them: a cut here would be made before the user's craft
+    filter and sizing, and the plan would depend on it (P15, h2-7). Dip and cycle trades
+    are the home house's only (spec 07 section 4): those on Blackwater exist when another
+    user's home is Blackwater, and one user's list must not follow another's setting (P15,
+    h2-8)."""
     where = [
         "o.active",
         "o.buy_house = ANY(%s)",
         "o.sell_house = ANY(%s)",
         "((o.strategy <> 'craft' AND (o.profile IS NULL OR o.profile = %s))"
         " OR (o.strategy = 'craft' AND o.user_id = %s))",
+        "(o.strategy NOT IN ('dip', 'cycle') OR o.buy_house = %s)",
     ]
-    args: list[Any] = [list(reach), list(reach), profile, owner]
+    args: list[Any] = [list(reach), list(reach), profile, owner, home]
     if strategy:
         where.append("o.strategy = %s")
         args.append(strategy)
@@ -109,7 +115,7 @@ def _rows(
             f"SELECT {_OPP_COLS}, {_ITEM_COLS}"  # noqa: S608 - fixed column lists
             " FROM opportunity o JOIN sku s ON s.sku_id = o.sku_id"
             " JOIN item i ON i.item_id = s.item_id"
-            f" WHERE {' AND '.join(where)} ORDER BY o.score DESC, o.opp_id LIMIT {MAX_ROWS}",
+            f" WHERE {' AND '.join(where)} ORDER BY o.score DESC, o.opp_id",
             args,
         ).fetchall()
 
@@ -135,7 +141,14 @@ def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
     settings, owner = user_settings(conn, uid)
     houses = generate.load_houses(conn)
     reach = generate.reachable(settings.home_house, generate.blackwater(houses))
-    rows = _rows(conn, profile=settings.profile, owner=owner, reach=reach, **filters)
+    rows = _rows(
+        conn,
+        profile=settings.profile,
+        owner=owner,
+        home=settings.home_house,
+        reach=reach,
+        **filters,
+    )
     rp = generate.Replanner(conn)
     picked: list[tuple[dict[str, Any], Opportunity]] = []
     cands: list[tuple[dict[str, Any], Opportunity]] = []
@@ -146,6 +159,9 @@ def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
         ):
             continue
         cands.append((r, o))
+    # a cycle trade is advice while its buy window is open, for every user alike (h2-9)
+    is_open = rp.open_cycles([o for _, o in cands if o.strategy == "cycle"])
+    cands = [(r, o) for r, o in cands if o.strategy != "cycle" or id(o) in is_open]
     cap = personal.position_cap(settings)
     held = position_costs(conn, uid)
     taken = taken_by_others(conn, uid, {r["snapshot_ts"] for r, _ in cands})
@@ -189,15 +205,22 @@ def taken_by_others(
     until the next snapshot shows it (P10; P09B decision). Any flip strategy counts, since
     the units leave the same book; craft purchases are not tracked per reagent. Only a
     buy of the deal's own sku on its buy house counts: the trade row can be edited after
-    it was linked, and one user's log must not reach into another deal (P15, X-1)."""
+    it was linked, and one user's log must not reach into another deal (P15, X-1). Per
+    user and deal at most the deal's stored quantity counts: the quantity of a trade has
+    no upper bound, and a typo (1,050 for 60) took more than the book held from everyone
+    (P15, g1-1; the user's answer Q2). Units bought beyond the deal were bought above its
+    limit price, so the cap hides nothing of the deal."""
     if not snapshots:
         return {}
     rows = conn.execute(
-        "SELECT o.buy_house, o.sku_id, o.snapshot_ts, sum(t.qty) FROM trade t"
+        "SELECT buy_house, sku_id, snapshot_ts, sum(n) FROM ("
+        "SELECT o.buy_house, o.sku_id, o.snapshot_ts, LEAST(sum(t.qty), max(o.qty)) AS n"
+        " FROM trade t"
         " JOIN trade_advice ad USING (trade_id) JOIN opportunity o ON o.opp_id = ad.opp_id"
         " AND o.sku_id = t.sku_id AND o.buy_house = t.house_id"
         " WHERE t.user_id <> %s AND t.side = 'buy' AND o.strategy <> 'craft'"
-        " AND o.snapshot_ts = ANY(%s) GROUP BY 1, 2, 3",
+        " AND o.snapshot_ts = ANY(%s) GROUP BY o.opp_id, t.user_id, 1, 2, 3"
+        ") per_deal GROUP BY 1, 2, 3",
         (uid, sorted(snapshots)),
     ).fetchall()
     return {(int(h), int(s), ts): int(n) for h, s, ts, n in rows}
@@ -290,7 +313,9 @@ def opportunities(
     sku: int | None = Query(None),
 ) -> Response:
     """Active opportunities by score, with item fields; `strategy` one of dip, route,
-    vendor, cycle, craft (or empty for all); `house` matches the buy or the sell house."""
+    vendor, cycle, craft (or empty for all); `house` matches the buy or the sell house.
+    `counts` are of all the user's rows, whatever the filters; `rows` holds at most
+    `MAX_ROWS` and `truncated` says when more matched."""
     if strategy and strategy not in STRATEGIES:
         raise ApiError(400, f"strategy must be one of: {', '.join(STRATEGIES)}")
     houses = _st(request).settings.houses
@@ -298,18 +323,21 @@ def opportunities(
         raise ApiError(400, f"house must be one of: {', '.join(map(str, houses))}")
     uid = _uid(request)
     adv = user_advice(conn, uid, strategy=strategy, house=house, min_conf=min_conf, sku=sku)
+    rows = adv.rows[:MAX_ROWS]
     others = other_plans(conn, houses, uid)
-    for r in adv.rows:
+    for r in rows:
         r["others"] = others.get(row_key(r), 0)
+    filtered = strategy or house is not None or min_conf is not None or sku is not None
     counts: dict[str, int] = {}
-    for r in user_advice(conn, uid).rows if (strategy or house or min_conf or sku) else adv.rows:
+    for r in user_advice(conn, uid).rows if filtered else adv.rows:
         counts[r["strategy"]] = counts.get(r["strategy"], 0) + 1
     return JSON(
         {
             "settings": settings_view(adv.settings),
             "snapshots": snapshots(conn, houses),
             "counts": counts,
-            "rows": adv.rows,
+            "rows": rows,
+            "truncated": len(adv.rows) > len(rows),
         }
     )
 

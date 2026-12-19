@@ -4,7 +4,7 @@ import { ChangePct } from '@/components/Change'
 import { iconUrl, PLACEHOLDER_ICON } from '@/components/ItemLink'
 import { formatDays, formatRate } from '@/lib/format'
 import { depthOption } from '@/pages/Item'
-import { historyOption } from '@/pages/ItemChart'
+import { historyOption, soldPerHour } from '@/pages/ItemChart'
 
 describe('market formatting', () => {
   it('formats rates and days of supply', () => {
@@ -54,6 +54,41 @@ describe('item charts', () => {
     expect(series[2].data[0][1]).toBeNull()
     expect((opt.grid as unknown[]).length).toBe(2)
     expect((opt.yAxis as { position?: string }[])[0].position).toBe('right')
+  })
+
+  it('draws the sold bar as units per hour over the minutes its flows cover (P15)', () => {
+    const p = (ts: string, sold: number | null, gap: number | null) => ({
+      ts, min_price: 90, mkt_price: 100, median_price: 100, qty: 5, sold_qty: sold, expired_qty: null, cancelled_qty: null, new_qty: null, gap_minutes: gap,
+    })
+    const pts = [
+      p('2026-12-16T00:03:00Z', null, null), // a first row: no flows, no minutes
+      p('2026-12-16T01:03:00Z', 2, 60),
+      p('2026-12-16T04:02:00Z', 6, 179), // across the weekly maintenance: three hours of sales
+      p('2026-12-16T05:02:00Z', 0, 60),
+      p('2026-12-16T06:02:00Z', 3, 0), // never a division by zero
+      p('2026-12-16T07:02:00Z', null, 60), // the stream's minutes without flows of the item
+    ]
+    const opt = historyOption(pts, 'hour')
+    const sold = (opt.series as { name: string; data: (string | number | null)[][] }[]).find((s) => s.name === 'Sold')!.data
+    // the bar after maintenance is as high as an ordinary hour's, not three times
+    expect(sold.map((d) => d[1])).toEqual([null, 2, 360 / 179, 0, null, null])
+    expect(sold[2].slice(2)).toEqual([6, 179])
+    expect(soldPerHour({ sold_qty: 6, gap_minutes: 179 })).toBeCloseTo(2.011, 3)
+    expect(soldPerHour({ sold_qty: 6 })).toBeNull()
+    // the tooltip keeps the count and the minutes
+    const tip = (opt.tooltip as { formatter: (raw: unknown) => string }).formatter
+    const text = tip([{ seriesName: 'Sold', value: sold[2], marker: '' }])
+    expect(text).toContain('6 in 179 min')
+    expect(text).toContain('2.0')
+    expect(tip([{ seriesName: 'Sold', value: sold[0], marker: '' }])).not.toContain(' min')
+    // a bucket of several hours: its sales over the minutes of its rows
+    const bucket = historyOption([p('2026-12-16T00:00:00Z', 24, 240)], 'hour')
+    expect((bucket.series as { name: string; data: unknown[][] }[]).find((s) => s.name === 'Sold')!.data[0][1]).toBe(6)
+    // daily rows carry no minutes: the bar is the day's units
+    const day = historyOption([{ ...p('2026-12-15T23:00:00Z', 48, null), day: '2026-12-16', gap_minutes: undefined }], 'day')
+    const dayBar = (day.series as { name: string; data: unknown[][] }[]).find((s) => s.name === 'Sold')!.data
+    expect(dayBar).toEqual([['2026-12-15T23:00:00Z', 48]])
+    expect((day.tooltip as { formatter: (raw: unknown) => string }).formatter([{ seriesName: 'Sold', value: dayBar[0], marker: '' }])).toContain('Sold that day')
   })
 
   it('marks fair value and, with a position, your average cost (P10)', () => {

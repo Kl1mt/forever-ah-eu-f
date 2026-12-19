@@ -36,8 +36,13 @@ to your account. The Flips page has its own.
   value. When a plan exists, dashed lines mark its buy limit (blue) and list price
   (orange). A dotted line is your average cost if you hold some; triangles are your own
   buys (pointing up) and sales (pointing down). Under the prices, bars show units sold
-  (estimated) and a thin line the units listed. Choose 24 hours, 7 days, 30 days or all;
-  drag or scroll to zoom.
+  per hour (estimated) and a thin line the units listed. A bar spreads its sales over the
+  time since the snapshot before it, so the snapshot after the weekly maintenance, which
+  holds about three hours of sales, is no taller than an ordinary hour; point at a bar
+  for the count and the minutes. Choose 24 hours, 7 days, 30 days or all; drag or scroll
+  to zoom. "All" is the whole history of the item: once it reaches back further than the
+  hourly data that is kept, the chart shows one value per day and the bars are units
+  sold per day.
 - **Plan**: the current plans for this item.
 - **Weekly pattern**: how far the price sits above or below its trend for each hour and
   weekday. The blue outline is the cheapest 3-hour window to buy, the orange one the

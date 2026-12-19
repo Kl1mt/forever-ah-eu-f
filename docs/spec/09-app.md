@@ -106,10 +106,32 @@ As built in P06 (`fah.api.market`):
   listed row.
 - `history`: `hour` reads `sku_hour`; above 2,000 hours it is bucketed with `date_bin`
   (`bucket_hours`): min of lowest prices, rounded means of the other prices and of
-  quantity, sums of flows. `day` reads `sku_day` (`ts` = the realm day's start, plus
+  quantity, sums of flows. An hourly row also carries `gap_minutes`, the minutes its
+  flows cover (the stream's previous snapshot to this one: 60 as a rule, 179 across the
+  weekly maintenance, NULL with the flows on a sku's first row and after a gap over 180
+  minutes); a bucket carries the sum over its rows that have flows, which is not
+  `bucket_hours x 60` (a sku has no row in an hour without listings and flows). The
+  chart draws sold per hour, `sold_qty x 60 / gap_minutes`, and no bar where either is
+  NULL (P15, B-3: the bar after maintenance held three hours of sales). Example: 6 sold
+  in 179 minutes is a bar of 2.01 an hour beside the 2.00 of an hour with 2 sold; a
+  4-hour bucket with 24 sold in 240 minutes is 6 an hour
+  (`market.test.tsx`, "draws the sold bar as units per hour"). `day` reads `sku_day` (`ts` = the realm day's start, plus
   `day`, `low_mkt`, `high_mkt`; market = close). `auto` (default) is `hour` unless the
   range is over 2,000 hours or starts more than a day before the hourly rows and
-  `sku_day` has days there. No `from`/`to`: the sku's whole hourly range.
+  `sku_day` has days there. No `from`: the sku's whole history (the chart's range
+  "all", section 2). `hour` then answers all its hourly rows; `auto` answers `day` over
+  all its days as soon as `sku_day` has a day before the realm day of the first hourly
+  row, or the sku has no hourly row: the hourly rows are kept about 70 days and the days
+  for ever (spec 02 section 7), so "all" showed the last 70 to 77 days only, and no
+  chart for a sku not listed within them (P15, h2-10). While `sku_day` holds no older
+  day the answer is hourly as before. The answer's `from` and `to` are the bounds asked
+  for; a bound not given is the first hourly row and the newest hourly row, or in a
+  `day` answer the start of the first day answered and, without hourly rows, of the last.
+  `from` and `to` are ISO 8601 times or Unix seconds. A value without a zone
+  (`2026-12-15T10:00:00`, or the date `2026-12-15`, read as its midnight) is UTC, and
+  a value with another offset is turned into UTC, so `from` and `to` of the answer end
+  in `Z` like every other time (P15, X-4: a value without a zone was an HTTP 500). A
+  value whose offset takes it out of the years 1 to 9999 is a 400.
 - `book`: `limit` max 200, `order` defaults to `asc`, the only sort is `price`;
   cumulative figures always count from the cheapest level. Also `total_qty`, `min_price`.
 - `houses`: `net_*` = `proceeds(price, cut_bps)` of spec 05 section 1 for one unit.
@@ -136,13 +158,13 @@ Endpoints (each phase adds its own; names are fixed here):
 | P06 | `GET /api/market/classes?house=` | item classes and subclasses listed on the house (filter options) |
 | P14 | `GET /api/sparks?skus=1,2,3&house=` | the 7-day price line of the rows on screen, one request per house: `{house_id, days: 7, bucket_hours: 4, from, to, series: {"<sku_id>": [[bucket, copper], ...]}, snapshot_ts}`. Reads `sku_hour` over the 7 days ending at the house's newest snapshot; a bucket (0 to 41, the newest hour in 41) is 4 hours and its value the rounded mean of the hours' `mkt_price`; hours without a price are left out, a sku without any has no entry. Up to 200 skus; 400 on a bad, empty or longer list or an unknown house |
 | P06 | `GET /api/sku/{id}?house=` | metadata, latest metrics (or last seen), statistics for 7 and 30 days, variants of the item, watched |
-| P06 | `GET /api/sku/{id}/history?house=&from=&to=&res=auto\|hour\|day` | series: min, market, median, quantity, sold, expired, cancelled (hour: also ambiguous, new) |
+| P06 | `GET /api/sku/{id}/history?house=&from=&to=&res=auto\|hour\|day` | series: min, market, median, quantity, sold, expired, cancelled (hour: also ambiguous, new and `gap_minutes`) |
 | P06 | `GET /api/sku/{id}/book?house=&limit=&offset=&order=` | price levels with cumulative quantity and cost |
 | P06 | `GET /api/sku/{id}/houses` | the same sku on all three houses, lowest and market price net of each house's cut |
 | P06 | `GET/PUT/DELETE /api/watchlist` | watchlist |
 | P07 | `GET /api/sku/{id}/seasonality?house=` | 168 effects, windows, kind, consistency |
 | P07 | `GET /api/sku/{id}/forecast?house=` | quantiles per horizon, skill flags |
-| P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, and per house (`snapshots`) the snapshot time its data is complete to (the older of its two streams' newest processed snapshots, spec 07 section 7) with age and `stale` (75 minutes or more). P09B: the session user's rows, selected and sized as in spec 07 section 6b (`sized` true on a row re-planned to the position cap), each with `others` (the counter of other plans) |
+| P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, and per house (`snapshots`) the snapshot time its data is complete to (the older of its two streams' newest processed snapshots, spec 07 section 7) with age and `stale` (75 minutes or more). P09B: the session user's rows, selected and sized as in spec 07 section 6b (`sized` true on a row re-planned to the position cap), each with `others` (the counter of other plans). P15: selection and sizing run on all the user's stored rows, and so does the plan; `counts` are of all the user's rows, whatever the filters; `rows` holds the 1,000 best scores at most and `truncated` is true when more matched (before, the stored rows were cut to 1,000 ahead of the per-user selection) |
 | P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag; P09B: the user's sized rows, each with `others`), `crafts` (P09: craft opportunities share the budget with the buys) and `sells` (P10: the open positions with their sell advice, best expected profit first), `totals` (budget; `held`, the cost of the stock held; `used`, `held` plus what the rows take from the budget, P15; `capital`, the cost of the rows; expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
 | P09 | `GET /api/crafting?house=&profession=&mine=&profitable=&min_sold=&q=&basis=` | recipe table (`craft_calc` rows with recipe, profession and product, and `today_price`, `today_revenue`, `today_profit` from spec 08 section 3a, `required_skill` and `able` from spec 08 section 2b; `mine=true` keeps rows with `able`), professions with recipe counts, the user's professions; `basis=today` makes `profitable` mean a positive today profit and sorts by it (default `fair`) |
 | P09 | `GET /api/recipes/{id}?house=` | recipe detail: recipe, reagents with item, lowest price, vendor price and the recipes that make them, product, `craft_calc` row, active craft opportunity, recipe-item payback, `recipe.required_skill` and `able` (spec 08 section 2b) |
@@ -479,8 +501,9 @@ white at 5%, axis labels 11 px `muted`, the price axis on the right in short gol
 conservative value at 10%; the plan's buy limit (`buy`) and list price (`sell`) as dashed
 lines with a labelled pill; the user's average cost as a dotted `muted` line; own buys and
 sales as up and down triangles; the last price as a dot with a pill on the axis; sold
-(bars, `surface-3`-toned) and listed (a thin line on its own scale) in a strip under the
-plot with a shared time axis, never over the price. Crosshair with a tooltip (time, price,
+(bars, `surface-3`-toned; units per hour on hourly rows, the count and its minutes in the
+tooltip; units per day on daily rows) and listed (a thin line on its own scale) in a
+strip under the plot with a shared time axis, never over the price. Crosshair with a tooltip (time, price,
 distance to fair value, sold est., listed); drag or wheel zoom; range tabs 24 h, 7 d,
 30 d, All. Heat map: `buy` to `sell` diverging by opacity, 4 px rounded cells, the windows
 outlined. Small 7-day lines in rows are `neg` when the price ends below its start and the

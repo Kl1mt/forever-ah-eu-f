@@ -13,7 +13,10 @@ On a phone the table is a list of cards, one per row. "Filters" opens the filter
 - **Cross-house**: bought on one house and resold on another; you need a character on both.
 - **Vendor flip**: bought below what a vendor pays, and sold to the vendor at once.
 - **Cycle trade**: bought in the cheap hours of a daily or weekly price pattern and sold in
-  the dear hours.
+  the dear hours. It is listed only while the cheap hours last, and leaves the list for
+  everyone when they are over.
+- Dip buys and cycle trades are for your home house; cross-house trades and vendor flips
+  also use the neutral house.
 - **Crafting**: recipes whose product sells for more than the reagents cost. See
   [Crafting](/help/crafting).
 
@@ -38,7 +41,8 @@ Open a row for the whole plan: the plan sentence, the numbers behind it, *why* (
 value and z, units at the limit, sales per day, regime, cycle), warning flags, and the
 buttons "I bought this" (or "I crafted this") and "Open item page". When other users logged
 a purchase from the same order book since the snapshot, your plan already leaves out the
-units they took.
+units they took. A purchase counts up to the size of the plan it was logged on, so a
+mistyped quantity cannot empty the plan for everyone else.
 
 See [how recommendations work](/help/how-recommendations-work) for how a plan is built,
 and the [Dashboard](/help/dashboard#reading-a-plan) for an example.
