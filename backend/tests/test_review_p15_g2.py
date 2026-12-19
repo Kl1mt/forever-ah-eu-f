@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from fah.alerts import channels as ch
 from fah.alerts import engine
 from fah.alerts import rules as r
+from fah.api import alerts as alerts_api
 from fah.config import Settings
 from tests.test_users import two  # noqa: F401 - the fixture: admin, bob, a P08 house
 
@@ -255,3 +256,44 @@ def test_long_text_is_split_between_events_and_rows() -> None:
     both = ch.plan([digest, short[0]], url, {})
     assert [m.event_ids for m in both] == [(), (1,), (2,)]
     assert ch.messages([digest, short[0]], url, {}) == [m.text for m in both]
+
+
+# ------------------------------------------------------------------ G2-6
+
+
+def test_plain_text_keeps_underscores_and_stars_of_the_payload() -> None:
+    """The in-app list shows the event text without markdown (`plain`). Text that is not
+    markdown (an error message, an item name) must come through unchanged."""
+    err = "TypeError: Foo.__init__() got an unexpected keyword argument 'a' (**kw, C:\\x)"
+    for kind, key in (("job_failed", "job"), ("schema_drift", "stream")):
+        text = ch.line(ch.Event(1, kind, {key: "stats", "error": err}), "", {})
+        assert ch.escape(err) in text  # Discord shows it as it is, not underlined
+        assert err in alerts_api.plain(text)
+    item = ch.Event(2, "price_below", {"name": "A__b**c", "house_id": 111, "price": 1, "level": 2})
+    assert alerts_api.plain(ch.line(item, "", {})).startswith("A__b**c on 111: lowest price 1c")
+    linked = ch.line(ch.Event(3, "price_below", {**item.payload, "sku_id": 7}), "https://x", {})
+    assert alerts_api.plain(linked).startswith("A__b**c on 111")
+
+
+@pytest.mark.db
+def test_an_account_name_is_escaped_in_every_discord_text(two: Two) -> None:  # noqa: F811
+    """`[name]` in front of a message is escaped; the same name inside the test message
+    and the lockout line was not (`__x__` underlines in Discord, and the app showed
+    "sent by bob")."""
+    a, b, db = two
+    name = "__bob__"  # allowed by users.USERNAME_RE
+    db.execute("UPDATE app_user SET username = %s WHERE username = 'bob'", (name,))
+    _send(b, "POST", "/api/alerts/test", {}, 200)
+    for _ in range(5):
+        a.post("/api/login", json={"username": name, "password": "wrong"})
+    stored = dict(
+        db.execute(
+            "SELECT kind, payload->>'text' FROM alert_event WHERE kind IN ('test', 'login_lockout')"
+        ).fetchall()
+    )
+    assert set(stored) == {"test", "login_lockout"}
+    for text in stored.values():
+        assert ch.escape(name) in text and name not in text, text
+    assert _get(b, "/api/alerts/events")["events"][0]["text"].endswith(f"sent by {name}.")
+    lock = next(e for e in _get(a, "/api/alerts/events")["events"] if e["kind"] == "login_lockout")
+    assert lock["text"].startswith(f"Login lockout: the account {name} is locked for 15 min")

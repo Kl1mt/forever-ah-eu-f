@@ -8,8 +8,9 @@ Written as the work goes; every fix is committed with this file.
 |---|---|---|---|
 | G2-1 | A rule that is turned off and on again starts afresh: it fires at the next evaluation if its condition holds then. The same for the rules of an account that was disabled and is enabled again. Sending the same on/off value twice changes nothing. | `test_review_p15_g2.py::test_a_rule_turned_off_while_holding_rearms`, `::test_the_rules_of_a_disabled_account_rearm` | e2b5dd3 |
 | G2-2 | The digest looks at the newest processed snapshot of each stream of the home house. When the second stream of an hour is processed in a later poll cycle and brings a new opportunity, a digest lists it then, not an hour later. | `test_review_p15_g2.py::test_the_digest_follows_the_second_stream_of_an_hour` | ef7f3ce |
-| G2-3 | When Discord accepts one message of a run and refuses the next, the alerts of the accepted message are marked as sent and are not posted again. The run stops at the first message that fails; only its alerts count a try. A run with Discord down now waits for one message (about 33 s), not for all of them. | `test_review_p15_g2.py::test_a_batch_cut_in_two_messages_is_not_sent_twice`, `::test_delivery_stops_at_the_first_message_that_fails` | this commit |
-| G2-4 | A digest or a daily plan that is longer than Discord's 2,000 characters is split between two of its rows and sent whole, in two messages. Nothing is cut off. An alert that fits into one message is never torn apart. | `test_review_p15_g2.py::test_a_digest_of_ten_opportunities_is_sent_whole`, `::test_long_text_is_split_between_events_and_rows` | this commit |
+| G2-3 | When Discord accepts one message of a run and refuses the next, the alerts of the accepted message are marked as sent and are not posted again. The run stops at the first message that fails; only its alerts count a try. A run with Discord down now waits for one message (about 33 s), not for all of them. | `test_review_p15_g2.py::test_a_batch_cut_in_two_messages_is_not_sent_twice`, `::test_delivery_stops_at_the_first_message_that_fails` | 2872e3a |
+| G2-4 | A digest or a daily plan that is longer than Discord's 2,000 characters is split between two of its rows and sent whole, in two messages. Nothing is cut off. An alert that fits into one message is never torn apart. | `test_review_p15_g2.py::test_a_digest_of_ten_opportunities_is_sent_whole`, `::test_long_text_is_split_between_events_and_rows` | 2872e3a |
+| G2-6 | An error text or an account name with `_` or `*` in it reads the same in Discord and in the app. The app no longer swallows `__` and `**` that belong to the text ("Foo.__init__()" stays), and Discord no longer underlines an account name like `__bob__` in the test message and the lockout line. | `test_review_p15_g2.py::test_plain_text_keeps_underscores_and_stars_of_the_payload`, `::test_an_account_name_is_escaped_in_every_discord_text` | this commit |
 
 ## Recorded, not fixed
 
@@ -30,5 +31,9 @@ Written as the work goes; every fix is committed with this file.
 - The digest of new opportunities no longer misses the ones that the second half of an hour's market data brings; they are listed at once instead of an hour later.
 - A long digest in Discord (nine or ten opportunities) arrives whole, in two messages. Before, the last items were cut off.
 - When Discord has a hiccup in the middle of several messages, the ones that arrived are no longer posted a second time.
+- In the alert history, error messages and account names with underscores or stars are shown as they are (before, `__init__` was shown as `init`).
 
 ## For the lead
+
+- **Edit outside my files (G2-6):** `backend/src/fah/api/routes.py`, `_lockout_alert`: the account name in the lockout line goes through `channels.escape` (one import line, one changed expression).
+

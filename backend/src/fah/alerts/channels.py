@@ -140,9 +140,11 @@ def line(ev: Event, app_url: str, houses: Mapping[int, str]) -> str:
     if k == "disk":
         return f"**Disk**: {p.get('used_pct')}% of the data volume used (over {p.get('level')}%)"
     if k == "schema_drift":
-        return f"**Schema drift**: {p.get('stream')}: snapshot rejected: {p.get('error')}"
+        error = escape(str(p.get("error")))
+        return f"**Schema drift**: {p.get('stream')}: snapshot rejected: {error}"
     if k == "job_failed":
-        return f"**Job failed**: {p.get('job')} failed twice in a row: {p.get('error')}"
+        error = escape(str(p.get("error")))
+        return f"**Job failed**: {p.get('job')} failed twice in a row: {error}"
     if k == "digest":
         items = p.get("items") or []
         rows = [line(Event(0, "opportunity", x), app_url, houses) for x in items]
