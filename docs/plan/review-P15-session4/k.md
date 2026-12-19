@@ -28,6 +28,20 @@ to `COMPETITION` 3.0, each computed by hand in the test's comment. The crafting 
 the two APIs load the house rules through the same `generate.load_houses`, so the
 generation test covers them.
 
+### Item 2: the six analytics constants (spec 06)
+
+| Mutation (all passed the suite before) | Test that fails under it now |
+|---|---|
+| `SHRINK_K` 2 → 50 (also 3) | `test_analytics_seasonality.py::test_weekly_effect_shrinks_a_bin_towards_its_hour_of_day_with_k_2` (section 4 step 5 on a four-week series: 4 x 0.2 / 6; also the empty bin) |
+| `MIN_CYCLES` 3 → 1 (also 2 and 4) | `test_consistency_needs_three_cycles` (the function) and `test_two_cycles_give_no_consistency` (through the profile) |
+| `seas.DAYS` 30 → 37 (also 31) | `test_covered_days_are_counted_over_the_last_30_days` (the count: a day 29 back counts, 30 back does not) and `test_consistency_reads_the_cycles_of_the_last_30_days_only` (the cycles) |
+| `stats.SEEN_DAYS` 30 → 60 (also 31) | `test_analytics_stats.py::test_days_seen_counts_the_last_30_days` |
+| `NOW_MAX_AGE` 2 h → 9 h (also 1 h and 3 h) | `test_analytics_stats.py::test_mkt_now_is_no_older_than_two_hours` (the example's row at 1 h 56 min and at 2 h 7 min) |
+| `quality.MIN_EVAL` 100 → 1 (also 101) | `test_analytics_quality.py::test_skill_and_factor_need_100_forecasts` (99 and 100 forecasts) |
+
+`seas.DAYS` is used in two places (the count of covered days, the hours and cycles that
+are read); each has its own test, and each was mutated alone.
+
 ## Recorded, not fixed
 
 Nothing so far.

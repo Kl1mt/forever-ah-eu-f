@@ -76,3 +76,38 @@ def test_calibration_factor() -> None:
     r = np.linspace(-3, 3, 1000)  # |dev| uniform on 0..3: 80% within 2.4
     assert quality.calibration_factor(r, q10, q50, q90) == pytest.approx(2.4, abs=0.01)
     assert quality.calibration_factor(r * 10, q10, q50, q90) == 3.0
+
+
+@pytest.mark.parametrize(("n_eval", "enough"), [(99, False), (100, True)])
+def test_skill_and_factor_need_100_forecasts(n_eval: int, enough: bool) -> None:
+    """Spec 06 section 7: `skill` when the model's loss is at least 3% below the naive
+    loss "with at least 100 forecasts"; a band is judged (and a factor set) from the same
+    number. (P15: the suite passed with 1.) One sku, horizon 6: plenty of older
+    residuals for the quantiles, `n_eval` forecasts with a target in the last 7 days,
+    the model twice as sharp as the naive forecast, both twice as wide as before."""
+    h = 6
+    rng = np.random.default_rng(5)
+    start = A - quality.EVAL_HOURS
+    u_train = np.arange(A - 28 * 24, start - 2 * h + 1)  # targets up to start - h
+    u_eval = np.arange(A - h - n_eval + 1, A - h + 1)  # the last n_eval targets
+    u = np.concatenate([u_train, u_eval])
+    scale = np.where(u > start, 2.0, 1.0)
+    cache = pl.DataFrame(
+        {
+            "sku_id": 1,
+            "h": h,
+            "u": u,
+            "yhat": 0.0,
+            "ynaive": 0.0,
+            "r": rng.normal(0, 0.05, len(u)) * scale,
+            "rn": rng.normal(0, 0.10, len(u)) * scale,
+        },
+        schema=fc.RESIDUAL_SCHEMA,
+    )
+    res = quality.evaluate(cache, GROUPS.head(1), TIERS.head(1), A)
+    e = res["tiers"]["A"]["6"]
+    assert e["n"] == n_eval
+    assert e["model_loss"] < 0.7 * e["naive_loss"] and e["coverage"] < 0.7
+    assert e["skill"] is enough
+    assert (e["factor"] != 1.0) is enough
+    assert quality.acceptable(res) is not enough  # too few forecasts: nothing to judge
