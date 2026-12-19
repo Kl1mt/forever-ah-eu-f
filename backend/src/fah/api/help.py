@@ -130,6 +130,7 @@ def code_values() -> dict[str, str]:
         # operations (P13)
         "route_times_keep": num(timing.KEEP),
         "lockout_steps": ", ".join(_duration(s) for s in auth.LOCKOUT_STEPS),
+        "lockout_day_failures": num(auth.DAY_FAILURES),
         # log retention (spec 02 section 7)
         "log_retention_days": num(jobs.LOG_RETENTION_DAYS),
     }

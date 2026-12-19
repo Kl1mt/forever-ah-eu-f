@@ -13,9 +13,10 @@ Everything except `/api/health` and `/api/login` needs it. Five failed logins fr
 address, or for a username, lock that address or that username out for 15 minutes.
 
 As built in P05: the cookie `fah_session` is signed with `SESSION_SECRET`
-and carries its issue time (itsdangerous); nothing is stored server side. Logout clears the
-cookie. The lockout is kept in memory by the single API process (failures older than
-15 minutes do not count; a success clears the record); a locked address or username gets
+and carries its issue time (itsdangerous); no session is stored server side. Logout
+clears the cookie, and since P15 it ends the user's sessions on the server (below). The
+lockout is kept in memory by the single API process (failures older than 15 minutes do
+not count for the five; a success clears the record); a locked address or username gets
 429 with `Retry-After`.
 As built in P13 (the user's choice, 2026-12-17): repeated lockouts escalate. The n-th
 lockout of a key in a row lasts 15 minutes, 1 hour, 6 hours, then 24 hours for every
@@ -47,7 +48,16 @@ nothing was locked is used up the same way. Two-factor login: not now
 As built in P09B: the cookie value is `<user_id>:<fingerprint>:<random>`, the
 fingerprint being the first 16 hex digits of SHA-256 of the user's password hash, so a
 new password ends every session of that user. Every request loads the user: a missing
-or disabled user, or a changed password, is a 401. Wrong username and wrong password
+or disabled user, or a changed password, is a 401.
+As built in P15 (the user's answer Q5, 2026-12-19): a logout and disabling an account
+end every session of that user on the server. `app_user.session_epoch` (migration 0019)
+is counted up by `POST /api/logout` and when an enabled account is disabled (admin
+panel or `fah users disable`); the fingerprint is taken of `<password hash>:<epoch>`
+(of the password hash alone while the epoch is 0, so the upgrade logged nobody out). A
+cookie issued before is a 401 from then on: a copy of a logged-out cookie, the user's
+other devices (accepted by the user: logging out on one device logs out on all), and
+the old cookies of an account that was disabled and enabled again. A password change
+needs no count: the hash is in the fingerprint. Wrong username and wrong password
 both answer 401 `wrong username or password` (an unknown name still costs one argon2
 check); a disabled user with the right password gets 403 `this account is disabled`.
 Usernames are 1 to 32 of `A-Z a-z 0-9 . _ -`, unique ignoring case; passwords at least

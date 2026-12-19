@@ -57,9 +57,9 @@ PASSWORD_CHANGE_PATHS = frozenset({"/api/session", "/api/password", "/api/logout
 
 def require_session(request: Request) -> users.User:
     """The logged-in user, or 401. The cookie must be valid, the user exist and be
-    enabled, and the password unchanged since the cookie was issued. A user who must
-    change their password gets 403 `password_change_required` outside
-    `PASSWORD_CHANGE_PATHS`."""
+    enabled, and neither the password changed nor the user logged out or been disabled
+    since the cookie was issued. A user who must change their password gets 403
+    `password_change_required` outside `PASSWORD_CHANGE_PATHS`."""
     st = _state(request)
     got = st.sessions.read(request.cookies.get(auth.COOKIE_NAME))
     if got is None:
@@ -67,7 +67,11 @@ def require_session(request: Request) -> users.User:
     uid, fp = got
     with st.pool.connection() as conn:
         user = users.get_user(conn, uid)
-        if user is None or user.disabled or not auth.SessionCodec.matches(fp, user.password_hash):
+        if (
+            user is None
+            or user.disabled
+            or not auth.SessionCodec.matches(fp, user.password_hash, user.session_epoch)
+        ):
             raise ApiError(401, "not logged in")
         users.touch_seen(conn, uid)
     if user.must_change_password and request.url.path not in PASSWORD_CHANGE_PATHS:
@@ -170,7 +174,7 @@ def _set_session(request: Request, resp: Response, user: users.User) -> None:
     st = _state(request)
     resp.set_cookie(
         auth.COOKIE_NAME,
-        st.sessions.issue(user.user_id, user.password_hash),
+        st.sessions.issue(user.user_id, user.password_hash, user.session_epoch),
         max_age=auth.SESSION_SECONDS,
         httponly=True,
         secure=st.settings.cookie_secure,
@@ -325,7 +329,10 @@ def change_password(request: Request, user: UserDep, raw: RawBody) -> Response:
 
 
 @private.post("/logout")
-def logout(request: Request) -> Response:
+def logout(request: Request, conn: Conn) -> Response:
+    """Ends every session of the user on the server, on the other devices too (P15, the
+    user's answer Q5), and clears this browser's cookie."""
+    users.end_sessions(conn, user_id(request))
     resp = JSON({"ok": True})
     resp.delete_cookie(
         auth.COOKIE_NAME,

@@ -365,3 +365,81 @@ def test_fah_users_unlock_lifts_a_lock_without_a_restart(
         for _ in range(5):
             _login(c, "admin", "wrong password!", headers=other)
         assert _login(c, "admin", PASSWORD, headers=other).status_code == 429
+
+
+# ---------------------------------------------------------------- Q5: ending sessions
+
+
+def test_the_fingerprint_carries_the_session_counter() -> None:
+    codec = auth.SessionCodec(SECRET)
+    got = codec.read(codec.issue(7, HASH, 3))
+    assert got is not None and got[0] == 7
+    assert auth.SessionCodec.matches(got[1], HASH, 3)
+    assert not auth.SessionCodec.matches(got[1], HASH, 4)
+    assert not auth.SessionCodec.matches(got[1], HASH)
+    # counter 0 is the fingerprint of the cookies issued before migration 0019
+    assert auth.fingerprint(HASH, 0) == auth.fingerprint(HASH)
+    assert auth.fingerprint(HASH, 1) != auth.fingerprint(HASH)
+
+
+@pytest.mark.db
+def test_logout_ends_every_session_of_the_user(app_db: Any) -> None:
+    """The user's answer Q5 (`test_sessions.py::test_logout_does_not_end_the_cookie_value`):
+    logout only deleted the cookie in the browser, a copy of its value worked for the
+    rest of its 30 days. The server now refuses every cookie issued to the user before
+    the logout, on the other devices too (accepted by the user)."""
+    with _client(app_db) as c, _client(app_db) as phone, _client(app_db) as carol:
+        _login(c, "bob", BOB_PW)
+        _login(phone, "bob", BOB_PW)
+        _login(carol, "admin", PASSWORD)  # another user
+        value = c.cookies.get(auth.COOKIE_NAME)
+        r = c.post("/api/logout")
+        assert r.status_code == 200 and "max-age=0" in r.headers["set-cookie"].lower()
+        c.cookies.clear()
+        assert c.get("/api/session").status_code == 401
+        c.cookies.set(auth.COOKIE_NAME, value)  # the copied cookie
+        assert c.get("/api/settings").status_code == 401
+        assert phone.get("/api/session").status_code == 401
+        assert carol.get("/api/session").status_code == 200
+        # a new login works, and its cookie too
+        c.cookies.clear()
+        assert _login(c, "bob", BOB_PW).status_code == 200
+        assert c.get("/api/session").status_code == 200
+
+
+@pytest.mark.db
+def test_disabling_ends_the_sessions_for_good(
+    api: TestClient, app_db: Any, db_url: str, monkeypatch: Any
+) -> None:
+    """Q5 (`test_sessions.py::test_password_change_reset_disable_end_sessions`): after an
+    admin disabled and enabled a user, the user's old cookies worked again."""
+    from fah import cli
+
+    with _client(app_db) as bob:
+        uid = _login(bob, "bob", BOB_PW).json()["user"]["user_id"]
+        assert api.patch(f"/api/admin/users/{uid}", json={"disabled": True}).status_code == 200
+        assert bob.get("/api/session").status_code == 401
+        assert api.patch(f"/api/admin/users/{uid}", json={"disabled": False}).status_code == 200
+        assert bob.get("/api/session").status_code == 401  # the old cookie stays refused
+        assert _login(bob, "bob", BOB_PW).status_code == 200
+        # enabling an enabled user, or changing admin rights, ends nothing
+        assert api.patch(f"/api/admin/users/{uid}", json={"disabled": False}).status_code == 200
+        assert api.patch(f"/api/admin/users/{uid}", json={"is_admin": True}).status_code == 200
+        assert bob.get("/api/session").status_code == 200
+        # the command line disables the same way
+        monkeypatch.setenv("DATABASE_URL", db_url)
+        assert cli.main(["users", "disable", "bob"]) == 0
+        assert cli.main(["users", "enable", "bob"]) == 0
+        assert bob.get("/api/session").status_code == 401
+
+
+@pytest.mark.db
+def test_a_password_change_still_ends_the_other_sessions(app_db: Any) -> None:
+    with _client(app_db) as c, _client(app_db) as other:
+        _login(c, "bob", BOB_PW)
+        _login(other, "bob", BOB_PW)
+        old = c.cookies.get(auth.COOKIE_NAME)
+        r = c.post("/api/password", json={"current": BOB_PW, "new": "a new long password"})
+        assert r.status_code == 200 and c.cookies.get(auth.COOKIE_NAME) != old
+        assert c.get("/api/session").status_code == 200  # this one goes on with a new cookie
+        assert other.get("/api/session").status_code == 401
