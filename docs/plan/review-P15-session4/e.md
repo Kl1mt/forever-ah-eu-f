@@ -10,7 +10,9 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 |---|---|---|---|
 | i-1 (= g1-14), answer Q1 | A gold amount with a decimal comma (`12,5`, `0,07`, `0,500`) is refused; it is not read as 12.5 and no longer as 125 g. The form says "Use a point for decimals (12.5); a comma only groups thousands (1,500)" and saves nothing. `1,500` is still 1,500 g. This holds for the trade form (price and cut), the wallet form (which had no message at all), the rule dialog of Alerts, Settings (budget, digest profit) and the wizard (budget, wallet). | `format.test.ts` "takes a comma only where it groups thousands", "refuses a comma typed as the decimal sign", `goldError`; `ledger.test.ts` "refuses a price or a cut with a decimal comma"; `pages.test.tsx` "a gold amount typed with a decimal comma" (7 tests, one per form) | 7d7e145 |
 | i-7, first half | `parseGold` refuses more than 10^15 copper (100,000,000,000 g, the most the API stores), so it never returns a number that is not exact. The form says "Too much: 100,000,000,000 gold at most". The live preview of Settings and the wizard no longer throws on 13 digits. | `format.test.ts` "refuses more than the largest amount the API stores", `goldError` "says when the amount is too large"; `pages.test.tsx` "Settings: 13 digits show the "too much" message and the page stays" | 7d7e145 |
-| i-7, second half | A page that throws while it renders shows "Something went wrong on this page" with a Reload button and a link to the Dashboard, not a blank screen. The error's own text is not shown. One boundary is around the routes, one around the page inside the frame (the navigation stays); opening another page leaves the message. | `pages.test.tsx` "a page that throws while it renders" (2 tests) | this commit |
+| i-7, second half | A page that throws while it renders shows "Something went wrong on this page" with a Reload button and a link to the Dashboard, not a blank screen. The error's own text is not shown. One boundary is around the routes, one around the page inside the frame (the navigation stays); opening another page leaves the message. | `pages.test.tsx` "a page that throws while it renders" (2 tests) | 9a19125 |
+| i-5 | A Settings save marks every cached answer except the settings and the session as out of date, so the Dashboard's plan, Flips, the sell advice of Inventory, Crafting and the readiness card are read again with the new budget, profile and home house. The wizard's saves do the same (its list of keys lacked the ledger, the readiness and the recipe page). | `pages.test.tsx` "saving Settings: marks what depends on the settings as out of date" | this commit |
+| i-6 | The Settings form holds only the user's unsaved changes. Save sends the changed keys only, and never the keys of other pages (`views`, `onboarding`, the Crafting switches). A field the user did not touch follows a change made in another tab and does not make the form "changed". A save that does not touch the characters no longer recalculates all recipes. | `pages.test.tsx` "saving Settings: sends only what the user changed, not the keys of other pages", "keeps a field the user edited when the settings are read again, and Reset drops it" | this commit |
 
 ## Recorded, not fixed
 
@@ -23,6 +25,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 - `docs/spec/09-app.md` section 2: a new paragraph "As built in P15 (the code review of the pages' logic)" before the Playwright sentence. It holds what the fixes of this area changed; first the error boundary.
 
+- Same paragraph: what the Settings form holds and sends (i-6) and what a settings save marks as out of date (i-5).
+
 ## To check: results
 
 ## For what's new
@@ -30,6 +34,9 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 - A gold amount typed with a comma as the decimal sign (`12,5`) is no longer saved as 125 gold. The field asks you to use a point (`12.5`) and saves nothing until you do. `1,500` is still 1,500 gold. This holds everywhere gold is typed: the trade form, the wallet, alert rules, Settings and the setup wizard. (Help: a new question "How do I type a gold amount?" and a link from the Inventory article.)
 
 - If a page ever fails to draw, you now see "Something went wrong on this page" with a Reload button, not an empty screen.
+
+- After you save Settings, the Dashboard, Flips, Crafting and Inventory show the plan and the advice for the new budget, risk profile and home house at once. Before, the old plan could stay for up to five minutes.
+- Saving Settings no longer undoes what you changed elsewhere meanwhile (a view saved on Market in another tab, the dismissed "getting started" card).
 
 ## For the lead
 

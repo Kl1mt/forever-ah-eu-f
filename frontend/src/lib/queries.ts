@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   type FeedbackResponse,
   type OnboardingResponse,
@@ -56,6 +56,18 @@ export const useReadiness = (house?: number) =>
   })
 
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => api<SettingsResponse>('/settings') })
+
+/**
+ * After a settings save: mark every cached answer but the settings themselves and the
+ * session as out of date. Almost every page reads the settings on the server: the budget
+ * and the risk profile size the plan and the opportunities, the profile sets the sell
+ * advice of the positions, the home house is the house of every request that names none
+ * (market, item, crafting, readiness), the characters decide the crafting table. A list
+ * of keys here was incomplete twice; only queries on screen are fetched again at once.
+ */
+export function settingsSaved(qc: QueryClient): void {
+  void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'settings' && q.queryKey[0] !== 'session' })
+}
 
 /** Market data changes hourly; refetch every five minutes so a new snapshot shows up. */
 const MARKET_REFRESH = 5 * 60_000

@@ -20,7 +20,7 @@ import {
 } from '@/lib/api'
 import { formatGold, goldError, parseGold } from '@/lib/format'
 import { browserZone, confirm, PROFILE_WORDS, profileSummary, WIZARD_STEPS, WIZARD_TITLES, wizardStep, type WizardStep } from '@/lib/onboarding'
-import { useOnboarding, useSettings } from '@/lib/queries'
+import { settingsSaved, useOnboarding, useSettings } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 function zones(current: string): string[] {
@@ -34,7 +34,8 @@ function useSave() {
   return useMutation({
     mutationFn: (body: Partial<UserSettings>) => api('/settings', { method: 'PUT', json: body }),
     onSuccess: () => {
-      for (const key of ['settings', 'onboarding', 'plan', 'opportunities', 'crafting']) void qc.invalidateQueries({ queryKey: [key] })
+      void qc.invalidateQueries({ queryKey: ['settings'] })
+      settingsSaved(qc)
     },
   })
 }

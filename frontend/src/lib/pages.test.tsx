@@ -8,7 +8,7 @@ import { PageBoundary } from '@/components/ErrorBoundary'
 import { WizardPage } from '@/components/onboarding/Wizard'
 import { ruleParams, type RuleForm } from '@/lib/alerts'
 import { USE_A_POINT } from '@/lib/format'
-import { mockApi, SETTINGS, show } from '@/lib/testing'
+import { client, mockApi, SETTINGS, show } from '@/lib/testing'
 import { WalletForm } from '@/pages/Inventory'
 import { SettingsPage } from '@/pages/Settings'
 
@@ -196,5 +196,80 @@ describe('a page that throws while it renders', () => {
     fireEvent.click(screen.getByText('Other page'))
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByText('The other page')).toBeTruthy()
+  })
+})
+
+describe('saving Settings', () => {
+  // i-5: only the crafting queries were refreshed, so the Dashboard kept the plan sized
+  // for the old budget and Flips the old profile's list.
+  it('marks what depends on the settings as out of date', async () => {
+    const { writes } = server()
+    const qc = client()
+    // The Dashboard, Flips and Inventory were open a moment ago: their answers are cached.
+    const depends = [['plan'], ['opportunities', ''], ['onboarding'], ['readiness', null], ['ledger', 'positions', undefined], ['crafting', ''], ['recipe', 5, null]]
+    for (const key of depends) qc.setQueryData(key, {})
+    qc.setQueryData(['onboarding'], ONBOARDING)
+    qc.setQueryData(['session'], { authenticated: true, user: { user_id: 1, username: 'a', is_admin: false } })
+    show(<SettingsPage />, { qc })
+    type(await screen.findByLabelText('Budget'), '100')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(qc.getQueryData<S>(['settings'])?.settings.budget).toBe(1_000_000))
+    expect(writes().map((c) => c.body)).toEqual([{ budget: 1_000_000 }])
+    for (const key of depends) expect(qc.getQueryState(key)?.isInvalidated, String(key[0])).toBe(true)
+    // The settings are set from the answer and the session did not change.
+    expect(qc.getQueryState(['settings'])?.isInvalidated).toBe(false)
+    expect(qc.getQueryState(['session'])?.isInvalidated).toBe(false)
+  })
+
+  // i-6: the form kept a copy of all settings from the moment the page was opened and
+  // Save sent every key of it, so saved views and the onboarding state of that moment
+  // were written back over newer ones.
+  it('sends only what the user changed, not the keys of other pages', async () => {
+    const { state, writes } = server()
+    const qc = client()
+    show(<SettingsPage />, { qc })
+    const budget = (await screen.findByLabelText('Budget')) as HTMLInputElement
+    const save = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+
+    // Meanwhile, in a second tab or on the phone: a view is saved on Market, the "getting
+    // started" card is dismissed and the risk profile is changed. This tab learns of it at
+    // its next refetch (window focus).
+    state.now = {
+      ...SETTINGS,
+      settings: {
+        ...SETTINGS.settings,
+        risk_profile: 'aggressive',
+        views: { market: [{ name: 'Cheap cloth', query: 'class=7&max_z=-1.5', hidden: [] }] as never[], flips: [] },
+        onboarding: { wizard_done: true, dismissed: true, confirmed: ['plan'] as never[], seen_news: '2026-12-17' as never },
+      },
+    }
+    await qc.invalidateQueries({ queryKey: ['settings'] })
+    // The form follows what it did not edit, and is not "changed" by it.
+    await waitFor(() => expect(screen.getByLabelText('Risk profile').textContent).toContain('aggressive'))
+    expect(save().disabled).toBe(true)
+
+    type(budget, '100')
+    fireEvent.click(screen.getByLabelText(/^Send my alerts/))
+    fireEvent.click(save())
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0].body).toEqual({ budget: 1_000_000, discord: true })
+    await waitFor(() => expect(save().disabled).toBe(true))
+    expect(state.now.settings.views.market).toHaveLength(1)
+    expect(state.now.settings.onboarding.dismissed).toBe(true)
+    expect(state.now.settings.risk_profile).toBe('aggressive')
+  })
+
+  it('keeps a field the user edited when the settings are read again, and Reset drops it', async () => {
+    const { state } = server()
+    const qc = client()
+    show(<SettingsPage />, { qc })
+    const budget = (await screen.findByLabelText('Budget')) as HTMLInputElement
+    type(budget, '100')
+    state.now = { ...SETTINGS, settings: { ...SETTINGS.settings, budget: 7_770_000 } }
+    await qc.invalidateQueries({ queryKey: ['settings'] })
+    expect(budget.value).toBe('100')
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    await waitFor(() => expect(budget.value).toBe('777g 00s 00c'))
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })

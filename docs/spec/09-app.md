@@ -458,7 +458,18 @@ As built in P15 (the code review of the pages' logic): a page that throws while 
 shows "Something went wrong on this page" with "Reload" and a link to the Dashboard, not
 a blank screen, and never the error's own text (`components/ErrorBoundary.tsx`: one
 boundary around the routes and one around the page inside the frame, so the navigation
-stays; opening another page leaves the message).
+stays; opening another page leaves the message). Settings: the form holds only the
+user's unsaved changes, laid over the stored settings, so a field the user did not touch
+follows a change made in another tab and does not make the form "changed"; Save sends
+only the changed keys of the ones the page edits (`home_house`, `budget`, `risk_profile`,
+`time_zone`, `characters`, `quiet_hours`, `briefing_times`, `digest`, `digest_min_profit`,
+`digest_min_confidence`, `discord`), never `views`, `onboarding`, `allow_subcraft` or
+`cooldowns_ready` (before, it sent its copy of all keys from the moment the page was
+opened, which deleted a view saved meanwhile and recalculated the recipes on every save).
+A settings save, on Settings and in the wizard, marks every cached answer but the
+settings and the session as out of date (`settingsSaved` in `lib/queries.ts`): the plan
+and the opportunities follow the budget and the profile, the sell advice the profile,
+every request without a house the home house.
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
