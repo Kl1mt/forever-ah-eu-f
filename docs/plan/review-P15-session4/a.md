@@ -19,6 +19,8 @@ another file is named.
 | g1-12 | The import refuses a time in the future, as the form does (more than 5 minutes ahead: "ts must not be in the future", with the line). "Check" says so before the import. | `test_g1_12_the_import_refuses_a_time_in_the_future` | (g1-12) |
 | g1-13 | A trade that another request deleted between the read and the write of an edit or a delete is a 404 "no such trade", where it was an HTTP 500 (`KeyError`). Nothing wrong was stored before either. | `test_g1_13_a_trade_gone_since_it_was_read_is_a_404` (delete, put) | (g1-13) |
 | g1-10 | An exported text cell does not start a spreadsheet formula. `item_name`, `note` and `source` get one apostrophe in front when they start with `=`, `+`, `-`, `@`, a tab or a carriage return (`csvio.safe_text`); the import takes it off again (`csvio.plain_text`), so export, import and export still give the same text and the ledger keeps the note as typed. The number columns stay numbers (`qty` of an adjustment is `-2`). | `test_g1_10_text_cells_are_escaped_and_read_back`, `test_g1_10_exported_text_cells_do_not_start_a_formula` | (g1-10) |
+| g1-15 | The advice line promises no sale in zero days. For an option without a sale plan (`no_history`: no statistics, no fair value or no sales rate) the line reads "List 10 at 0.09 g: not enough sales history, net 0.85 g if it sells" ("no price history" when the fair value is missing, as before), and the options table of the Inventory page shows a dash for its days, where it showed "0.0". | `tests/test_advisor.py::test_g1_15_no_sales_rate_does_not_promise_a_sale_in_zero_days`; `frontend/src/lib/ledger.test.ts` ("optionDays") | (g1-15) |
+| l-0 | `advisor.peak_candidates` rounds a forecast price half up (`fees.round_half_up`), where `int(v)` cut the fraction off: 1234.5 is 1235. A price under half a copper is no price (0.9 is 1 copper, 0.4 gives no peak option), so nothing is listed at 0 copper. The stored forecast holds whole copper today, so no advice changes. | `tests/test_advisor.py::test_l_0_a_fractional_forecast_price_is_rounded_half_up` | (g1-15) |
 
 ## Recorded, not fixed
 
@@ -72,6 +74,9 @@ another file is named.
   amount over 10^15 copper, a time in the future, and a unit price that does not match
   the total are named with their line by "Check", where some of them were imported or
   ended in "internal error".
+- Inventory, sell advice: for an item with too little sales history the advice no longer
+  says "for 24 h ... in about 0.0 d". It names the price and what it brings if it sells,
+  and the options table shows a dash for the days.
 
 ## For the lead
 

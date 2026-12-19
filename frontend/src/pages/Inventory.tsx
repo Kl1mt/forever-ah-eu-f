@@ -28,7 +28,7 @@ import {
   type TradeSide,
 } from '@/lib/api'
 import { formatGold, formatInt, formatTime, parseGold } from '@/lib/format'
-import { ADVICE_LABEL, adviceLabel, daysSince, editCut, toLocalInput } from '@/lib/ledger'
+import { ADVICE_LABEL, adviceLabel, daysSince, editCut, optionDays, toLocalInput } from '@/lib/ledger'
 import { durationLabel, FLAG_LABEL, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
 import { useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
 
@@ -112,7 +112,7 @@ export function AdviceOptions({ p }: { p: PositionRow }) {
               <td className="text-right">
                 <GoldAmount copper={o.net - p.cost_basis} signed />
               </td>
-              <td className="text-right tabular">{o.name === 'vendor' ? 'now' : o.expected_days.toFixed(1)}</td>
+              <td className="text-right tabular">{optionDays(o)}</td>
             </tr>
           ))}
         </tbody>

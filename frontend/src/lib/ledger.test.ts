@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adviceLabel, daysBefore, editCut, tradeBody, type TradeFormState } from './ledger'
+import { adviceLabel, daysBefore, editCut, optionDays, tradeBody, type TradeFormState } from './ledger'
 
 const base: TradeFormState = {
   sku_id: 7,
@@ -73,5 +73,14 @@ describe('helpers', () => {
     expect(adviceLabel(null)).toBeNull()
     expect(daysBefore('2026-03-01', 1)).toBe('2026-02-28')
     expect(daysBefore('2026-12-16', 29)).toBe('2026-11-17')
+  })
+})
+
+describe('optionDays', () => {
+  // Review finding g1-15: an option without a sale plan showed "0.0" days.
+  it('shows the days of a sale plan, "now" for the vendor and a dash without a plan', () => {
+    expect(optionDays({ name: 'fair', q: 0.8, expected_days: 1.26 })).toBe('1.3')
+    expect(optionDays({ name: 'vendor', q: null, expected_days: 0 })).toBe('now')
+    expect(optionDays({ name: 'now', q: null, expected_days: 0 })).toBe('–')
   })
 })

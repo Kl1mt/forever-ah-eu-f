@@ -110,7 +110,10 @@ def peak_candidates(
     def p25(h: int) -> int | None:
         band = forecast.get(str(h))
         v = band.get("p25") if isinstance(band, Mapping) else None
-        return int(v) if isinstance(v, int | float) and v > 0 else None
+        if isinstance(v, bool) or not isinstance(v, int | float) or not v > 0:
+            return None
+        # money rounds half up; a price under half a copper is no price to list at
+        return fees.round_half_up(v) or None
 
     if window_hours is not None:
         for h in HORIZONS:
@@ -254,6 +257,13 @@ def _reason(
     """One line built from the numbers."""
     if o.name == "vendor":
         head = f"Vendor {n} at {_g(o.price)} each: {_g(o.net)}, no cut, no wait"
+    elif o.q is None:
+        # No sale plan (`no_history`: no statistics, no fair value or no sales rate): the
+        # line promises no duration and no number of days.
+        why = (
+            "no price history" if stats is None or stats.fv is None else "not enough sales history"
+        )
+        head = f"List {n} at {_g(o.price)}: {why}, net {_g(o.net)} if it sells"
     else:
         dur = f"{(o.duration or 0) // 60} h" if o.duration else "24 h"
         wait = f" after waiting {o.wait_days:.1f} d" if o.wait_days else ""
@@ -261,8 +271,6 @@ def _reason(
             f"List {n} at {_g(o.price)} for {dur}{wait}: expected net {_g(o.net)}"
             f" in about {o.expected_days:.1f} d"
         )
-        if stats is None or stats.fv is None:
-            head = f"List {n} at {_g(o.price)}: no price history, net {_g(o.net)} if it sells"
     parts = [head, f"profit {_g(profit)}"]
     if falling and o.name == "now":
         parts.append("price falling, sell now")

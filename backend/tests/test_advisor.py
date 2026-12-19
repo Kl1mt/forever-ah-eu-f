@@ -168,3 +168,35 @@ def test_no_statistics_shows_now_only() -> None:
     # nothing listed either: no advice at all
     b = run(stats=None, vendor_sell=None, book=[])
     assert b.option is None and "no price" in b.reason
+
+
+# -- P15 review, session 4 ---------------------------------------------------------------
+
+
+def test_g1_15_no_sales_rate_does_not_promise_a_sale_in_zero_days() -> None:
+    """An item with a fair value and enough covered hours in which nothing sold has
+    `sold_per_day` 0 (tier D). `no_history` gives `now` without a sale plan (spec 07
+    section 5), and the line then states no duration and no number of days."""
+    for rate in (0.0, None):
+        a = run(stats=replace(STATS, tier="D", sold_per_day=rate), vendor_sell=None)
+        assert "no_history" in a.flags and a.option is not None and a.option.name == "now"
+        assert a.option.q is None and a.option.duration is None
+        assert a.reason == (
+            "List 10 at 0.09 g: not enough sales history, net 0.85 g if it sells; profit 0.15 g"
+        )
+    # without a fair value the wording names the missing price history, as before
+    b = run(stats=None, vendor_sell=None)
+    assert b.reason.startswith("List 10 at 0.09 g: no price history, net 0.85 g if it sells")
+    # with a sale plan the line still names the duration and the days
+    assert " for 12 h: expected net " in run().reason or " h: expected net " in run().reason
+
+
+def test_l_0_a_fractional_forecast_price_is_rounded_half_up() -> None:
+    """`peak_candidates` cut a fraction of a copper off with `int(v)`. Money rounds half
+    up (CLAUDE.md), and a price under half a copper is no price."""
+    got = advisor.peak_candidates({"6": {"p25": 1234.5}}, {"6": True}, None)
+    assert got == [(6, 1235, 6 / 24)]
+    assert advisor.peak_candidates({"6": {"p25": 0.9}}, {"6": True}, None) == [(6, 1, 6 / 24)]
+    assert advisor.peak_candidates({"6": {"p25": 0.4}}, {"6": True}, None) == []
+    assert advisor.peak_candidates({"6": {"p25": 0.4}}, None, 3.0) == []
+    assert advisor.peak_candidates({"6": {"p25": 1200}}, {"6": True}, None) == [(6, 1200, 0.25)]

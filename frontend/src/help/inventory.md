@@ -44,5 +44,7 @@ For each position the tool compares four options and advises the one worth most:
 When the price is falling by more than {{advisor_falling_slope}} a day, it advises selling
 now unless another option is worth more than {{advisor_falling_margin}} times as much. A
 "deposit unknown" mark on an option means the item has no vendor price on record, so the
-deposit could not be counted and the real value is a little lower. The
+deposit could not be counted and the real value is a little lower. For an item with too
+little sales history ("no history") the advice names a price and what it brings if it
+sells, without a duration or a number of days. The
 cards below compare past advice with what your sales brought.

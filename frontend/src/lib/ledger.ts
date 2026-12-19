@@ -1,5 +1,5 @@
 // Pure helpers of the trade form and the Inventory page (P10). Money stays integer copper.
-import type { Advice, AdviceOptionName, Strategy, Trade, TradeInput, TradeSide } from '@/lib/api'
+import type { Advice, AdviceOption, AdviceOptionName, Strategy, Trade, TradeInput, TradeSide } from '@/lib/api'
 import { formatGold, parseGold } from '@/lib/format'
 
 /** What the form holds: typed text, parsed on submit. */
@@ -99,6 +99,16 @@ export const ADVICE_LABEL: Record<AdviceOptionName, string> = {
 export function adviceLabel(a: Advice | null | undefined): string | null {
   if (!a?.option) return null
   return ADVICE_LABEL[a.option.name]
+}
+
+/**
+ * The "Days" cell of an advice option: "now" for the vendor, and a dash when the advisor
+ * made no sale plan (`q` is null: the item has no sales rate), since it then promises no
+ * number of days.
+ */
+export function optionDays(o: Pick<AdviceOption, 'name' | 'q' | 'expected_days'>): string {
+  if (o.name === 'vendor') return 'now'
+  return o.q == null ? '–' : o.expected_days.toFixed(1)
 }
 
 /** Days since an ISO time, at least 0. */
