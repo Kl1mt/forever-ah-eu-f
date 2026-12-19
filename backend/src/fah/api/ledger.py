@@ -397,7 +397,7 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
         if advice["strategy"] != "craft" or advice["recipe_id"] != recipe:
             raise ApiError(
                 400,
-                f"opportunity {opp_id} is not a craft plan of this recipe; log the craft without it",
+                f"opportunity {opp_id} is no craft plan of this recipe; log the craft without it",
             )
     from fah.strategy.generate import load_settings
 
