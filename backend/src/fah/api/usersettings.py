@@ -259,8 +259,8 @@ def _professions(value: Any) -> list[dict[str, Any]]:
         if not isinstance(p, dict) or set(p) - {"id", "skill"}:
             raise SettingError(msg)
         pid, skill = p.get("id"), p.get("skill")
-        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
-            raise SettingError(msg)
+        if not isinstance(pid, int) or isinstance(pid, bool) or not 0 < pid < 2**31:
+            raise SettingError(msg)  # the column is an INT (P15 h1-4)
         if skill is not None and (
             not isinstance(skill, int) or isinstance(skill, bool) or not 1 <= skill <= MAX_SKILL
         ):

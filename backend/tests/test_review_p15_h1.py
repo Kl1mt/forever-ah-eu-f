@@ -1,8 +1,11 @@
-"""P15 review, area h1: login, sessions, users, admin, settings (spec 09 section 1)."""
+"""P15 review, area h1: login, sessions, users, admin, settings (spec 09 section 1), and
+the input findings h2-3, h2-4 and h2-6 of area H2 (one central place: `api/common.py`)."""
 
 from __future__ import annotations
 
 import inspect
+import io
+import json
 import threading
 import time
 from collections.abc import Iterator
@@ -19,6 +22,7 @@ from fah.api.app import create_app, make_pool
 from fah.config import Secret, Settings
 from fah.db import users
 from fah.db.migrate import migrate
+from tests.test_api_market import mapi  # noqa: F401 - the fixture: a seeded market
 
 PASSWORD = "correct horse battery staple"
 HASH = auth.hash_password(PASSWORD)
@@ -484,3 +488,147 @@ def test_the_current_password_cannot_be_guessed_without_limit(
         assert [change(c, "wrong " * 3).status_code for _ in range(4)] == [403] * 4
         assert change(c, BOB_PW).status_code == 200
         assert _login(fresh, "bob", "another long password").status_code == 200
+
+
+# ---------------------------------------------------------------- h1-4, h2-3, h2-4, h2-6: inputs
+
+LEAK = ("Traceback", 'File "', "psycopg", "SELECT ", "INSERT ", "/src/fah", "site-packages")
+
+
+def _refused(r: Any, status: int | None = None) -> str:
+    """The error text of a 4xx answer that gives nothing of the server away."""
+    assert 400 <= r.status_code < 500, (r.status_code, r.text[:200])
+    assert status is None or r.status_code == status, (r.status_code, r.text[:200])
+    assert not any(x in r.text for x in LEAK), r.text[:200]
+    return str(r.json()["error"])
+
+
+def test_parse_json_refuses_what_no_table_can_hold() -> None:
+    """h2-6, h2-3: `parse_json` is the one door for JSON bodies."""
+    assert common.parse_json(b'{"a": [1, "x", {"b": null}]}') == {"a": [1, "x", {"b": None}]}
+    with pytest.raises(ValueError, match="nested too deep"):
+        common.parse_json(b"[" * 100_000)
+    for raw in (b'{"note": "a\\u0000b"}', b'{"a\\u0000": 1}', b'[[{"x": ["\\u0000"]}]]'):
+        with pytest.raises(common.ApiError) as err:
+            common.parse_json(raw)
+        assert (err.value.status_code, err.value.detail) == (400, common.NUL_REFUSED)
+    for raw in (b'{"note": "\\ud800"}', b'{"\\udfff": 1}', b'["a\xed\xa0\x80b"]'):
+        with pytest.raises(common.ApiError) as err:
+            common.parse_json(raw)
+        assert (err.value.status_code, err.value.detail) == (400, common.UNICODE_REFUSED)
+    # a pair of surrogates is one character, and the six letters "\\u0000" are a text
+    assert common.parse_json(b'["\\ud83d\\ude00", "\\\\u0000"]') == ["\U0001f600", "\\u0000"]
+    deep = common.parse_json(b"[" * 900 + b'"x"' + b"]" * 900)  # deep, and walked without recursion
+    assert isinstance(deep, list)
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/api/market?q=%00",  # h2-3: a NUL in a text parameter
+        "/api/items/search?q=a%00b",
+        "/api/crafting?q=%00",
+        "/api/market?offset=9223372036854775808",  # h2-4: one over bigint
+        "/api/sku/1/book?offset=9223372036854775808",
+        "/api/watchlist?offset=9223372036854775808",
+        "/api/watchlist?offset=10000001",
+        "/api/sku/1/book?offset=" + "9" * 5000,
+    ],
+)
+def test_a_bad_query_is_a_4xx_not_a_500(mapi: TestClient, url: str) -> None:  # noqa: F811
+    """`test_h2_market.py::test_bad_input_is_a_4xx_not_a_500`, the NUL and offset cases."""
+    text = _refused(mapi.get(url), 400 if "%00" in url else 422)
+    assert ("NUL" in text) == ("%00" in url)
+
+
+@pytest.mark.db
+def test_the_largest_offset_is_served(mapi: TestClient) -> None:  # noqa: F811
+    for url in ("/api/market", "/api/watchlist", "/api/sku/1/book"):
+        r = mapi.get(f"{url}?offset={common.MAX_OFFSET}")
+        assert r.status_code == 200 and r.json()["items"] == [], url
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("method", "url", "body"),
+    [
+        ("PUT", "/api/watchlist", b'{"sku_id": 1, "note": "a\\u0000b"}'),
+        ("PUT", "/api/watchlist", b'{"sku_id": 1, "note": "\\ud800"}'),
+        ("PUT", "/api/watchlist", b"[" * 100_000),
+        ("POST", "/api/feedback", b'{"body": "a\\u0000b"}'),
+        ("POST", "/api/feedback", b'{"body": "ok", "page": "/x\\u0000y"}'),
+        ("POST", "/api/feedback", b'{"body": "\\ud800"}'),
+        ("POST", "/api/alerts", b'{"kind": "price_below", "params": {"x": "a\\u0000"}}'),
+        (
+            "POST",
+            "/api/trades",
+            b'{"side": "buy", "qty": 1, "unit_price": 1, "house_id": 111, "sku_id": 1,'
+            b' "ts": "2026-12-10T12:00:00Z", "note": "a\\u0000b"}',
+        ),
+    ],
+)
+def test_a_bad_body_is_a_400_not_a_500(
+    mapi: TestClient,  # noqa: F811
+    method: str,
+    url: str,
+    body: bytes,
+) -> None:
+    """`test_h2_market.py::test_bad_body_is_a_4xx_not_a_500`, and the same text in the
+    bodies of the alerts and the ledger (their endpoints read the body the same way)."""
+    r = mapi.request(method, url, content=body, headers={"content-type": "application/json"})
+    _refused(r, 400)
+
+
+def _char(name: str = "A", **kw: Any) -> dict[str, Any]:
+    return {"characters": [{"name": name, "house_id": 111, "professions": [], **kw}]}
+
+
+@pytest.mark.db
+def test_settings_values_are_refused_not_a_500(api: TestClient, db: psycopg.Connection) -> None:
+    """h1-4 (2) (`test_inputs.py::test_settings_values`)."""
+    view = {"name": "v", "query": "", "hidden": []}
+    cases = {
+        "character name NUL": (_char("a\x00b"), 400),
+        "character name lone surrogate": (_char("a\ud800b"), 400),
+        "view name NUL": ({"views": {"market": [{**view, "name": "a\x00b"}], "flips": []}}, 400),
+        "view query NUL": ({"views": {"market": [{**view, "query": "q=\x00"}], "flips": []}}, 400),
+        "profession id 2^40": (_char(professions=[{"id": 2**40, "skill": 1}]), 422),
+        "profession id 2^31": (_char(professions=[{"id": 2**31, "skill": 1}]), 422),
+    }
+    for label, (body, status) in cases.items():
+        r = api.put("/api/settings", content=json.dumps(body))
+        assert r.status_code == status, (label, r.status_code, r.text[:200])
+        _refused(r)
+    for raw in ("[" * 5000, "[" * 100_000):
+        _refused(api.put("/api/settings", content=raw), 400)
+    assert db.execute("SELECT count(*) FROM character").fetchone() == (0,)
+    ok = api.put("/api/settings", json=_char(professions=[{"id": 2**31 - 1, "skill": 1}]))
+    assert ok.status_code == 200
+
+
+@pytest.mark.db
+def test_login_and_admin_inputs_are_refused_not_a_500(app_db: Any, api: TestClient) -> None:
+    """h1-4 (1) and (4) (`test_inputs.py::test_login_body_nested`, `::test_admin_user_inputs`)."""
+    with _client(app_db) as anon:  # no session needed for the login
+        for raw in ("[" * 12000, b"\xff\xfe{", '{"username": ' + "9" * 9000 + "}"):
+            _refused(anon.post("/api/login", content=raw), 400)
+        r = _login(anon, "bob\x00", "wrong password!")
+        assert _refused(r, 400) == common.NUL_REFUSED
+    pw = "a long password!"
+    r = api.post("/api/admin/users", json={"username": "eve\n", "password": pw})
+    assert _refused(r, 422).startswith("username must be")
+    assert users.USERNAME_RE.match("eve\n") is None and users.USERNAME_RE.match("eve")
+    with pytest.raises(users.UserError):
+        users.check_username("eve\n")
+    assert api.post("/api/admin/users", json={"username": "eve", "password": pw}).status_code == 201
+    _refused(api.post("/api/admin/users", json={"username": "e\x00e", "password": pw}), 400)
+
+
+@pytest.mark.db
+def test_feedback_inputs_are_refused_not_a_500(api: TestClient, db: psycopg.Connection) -> None:
+    """h1-4 (3) (`test_inputs.py::test_feedback_inputs`)."""
+    assert _refused(api.post("/api/feedback", json={"body": "it broke\x00 here"}), 400)
+    _refused(api.post("/api/feedback", json={"body": "x", "page": "/a\x00b"}), 400)
+    _refused(api.patch("/api/admin/feedback/99999999999999999999999", json={"resolved": True}))
+    assert db.execute("SELECT count(*) FROM feedback").fetchone() == (0,)

@@ -6,6 +6,16 @@ JSON under `/api`. Money is integer copper; times are ISO 8601 UTC. Every list e
 takes `limit` (max 200), `offset`, `sort`, `order`. Every response that depends on market
 data carries `snapshot_ts`. Errors: `{"error": "..."}` with a 4xx or 5xx status.
 
+**Inputs every endpoint refuses (P15, `fah.api.common`).** `offset` is at most
+10,000,000 (`MAX_OFFSET`; 422 above it, also on `/api/sku/{id}/book`, which declares its
+own). A NUL character in the query string is a 400 `a text must not contain a NUL
+character`. In a JSON body (`parse_json`, which every endpoint with a JSON body calls) a
+NUL character in any string or key is the same 400, a surrogate without its pair is a
+400 `a text is not valid Unicode`, and a body nested too deeply to parse is the 400 of
+a body that is not JSON. PostgreSQL cannot store a NUL and the driver cannot send a lone
+surrogate: each was a 500 wherever a text is stored or searched. The trades CSV import
+is not JSON and checks its cells itself.
+
 **Auth.** Several users since P09B (before: one password). `POST /api/login` with
 `{"username", "password"}` checks the user's argon2 hash in `app_user` (spec 02
 section 5) and sets a signed, HTTP-only, Secure, SameSite=Lax session cookie (30 days).

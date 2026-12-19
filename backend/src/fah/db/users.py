@@ -18,7 +18,8 @@ from fah.api import usersettings
 
 log = logging.getLogger(__name__)
 
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
+# `\Z`, not `$`: `$` also matches before a newline at the end ("eve\n", P15 h1-4).
+USERNAME_RE = re.compile(r"\A[A-Za-z0-9_.-]{1,32}\Z")
 MIN_PASSWORD = 12
 # Keys of `user_setting`; `characters` lives in its own tables.
 USER_KEYS = tuple(k for k in usersettings.DEFAULTS if k != "characters")
