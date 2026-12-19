@@ -22,6 +22,7 @@ another file.
 | j-2 | The guide's section 6 rotates the database password to one made with `openssl rand -hex 24` and says why: letters and digits only, because the password becomes part of an address. The example `'new one'` is gone. | `test_j2_the_guide_rotates_the_database_password_to_one_that_fits_in_an_address` | (8) |
 | j-7 | The guide's section 2 says that only the worker runs the migrations, that the api does not wait for them, and how a failed migration shows (`$DC ps`, the worker's log). | `test_j7_the_guide_says_that_only_the_worker_runs_the_migrations` | (8) |
 | To check: "The collector is stale" row | The row of the failures table starts with `$DC ps`, says that `fah status` works only while the worker runs, and has `$DC restart worker` for a worker that hangs. | `test_the_guide_has_a_row_for_a_worker_that_is_not_running` | (8) |
+| To check: a cut day file | A day file that is cut short ends the restore with an error that names it ("... cannot be loaded: the file is cut short"). Before, it loaded with fewer rows and no error. The session 3 proposal (`copy_stream` to a null sink) does not raise on a cut frame in the installed zstandard 0.26; the loader now asks the decompressor whether the frame ended. | `test_a_day_file_cut_short_ends_the_restore_with_its_name` | (9) |
 
 ## Recorded, not fixed
 

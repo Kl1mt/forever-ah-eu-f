@@ -40,12 +40,12 @@ of the last days and rotate away the dump that was restored from.
 
 from __future__ import annotations
 
-import io
 import logging
 import os
 import re
 import shutil
 import subprocess
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -559,25 +559,45 @@ def _file_day(path: Path) -> date:
     return date.fromisoformat(_FILE_RE.match(path.name).group(2))  # type: ignore[union-attr]
 
 
-def _load_day(conn: psycopg.Connection, table: str, path: Path) -> int:
+def _day_pieces(path: Path) -> Iterator[bytes]:
+    """The content of a day file, decompressed, in pieces. A file that ends before its
+    zstd frame does raises at the end: the library's stream reader would hand back what
+    it could decode and then stop like at the end of a whole file (P15), so a file cut
+    short loaded with fewer rows and no error."""
+    frame = zstandard.ZstdDecompressor().decompressobj()
     with open(path, "rb") as fh:
-        reader = io.BufferedReader(zstandard.ZstdDecompressor().stream_reader(fh))
-        header = reader.readline().decode().strip()
-        if not header:
-            return 0
-        day = _file_day(path)
-        if table == "sku_hour":
-            conn.execute(
-                "SELECT ensure_sku_hour_partition(%s)", (datetime.combine(day, time(12), UTC),)
-            )
-        cols = sql.SQL(", ").join(sql.Identifier(c) for c in header.split(","))
-        n = 0
-        with conn.cursor().copy(
-            sql.SQL("COPY {} ({}) FROM STDIN (FORMAT csv)").format(sql.Identifier(table), cols)
-        ) as copy:
-            while chunk := reader.read(1 << 20):
-                copy.write(chunk)
-                n += chunk.count(b"\n")
+        while raw := fh.read(1 << 20):
+            if out := frame.decompress(raw):
+                yield out
+    if not frame.eof:
+        raise zstandard.ZstdError("the file is cut short (it ends inside its zstd frame)")
+
+
+def _load_day(conn: psycopg.Connection, table: str, path: Path) -> int:
+    pieces = _day_pieces(path)
+    head = b""
+    for piece in pieces:
+        head += piece
+        if b"\n" in head:
+            break
+    first, _, rest = head.partition(b"\n")
+    header = first.decode().strip()
+    if not header:
+        return 0
+    day = _file_day(path)
+    if table == "sku_hour":
+        conn.execute(
+            "SELECT ensure_sku_hour_partition(%s)", (datetime.combine(day, time(12), UTC),)
+        )
+    cols = sql.SQL(", ").join(sql.Identifier(c) for c in header.split(","))
+    n = rest.count(b"\n")
+    with conn.cursor().copy(
+        sql.SQL("COPY {} ({}) FROM STDIN (FORMAT csv)").format(sql.Identifier(table), cols)
+    ) as copy:
+        copy.write(rest)
+        for piece in pieces:
+            copy.write(piece)
+            n += piece.count(b"\n")
     return n
 
 

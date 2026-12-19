@@ -171,6 +171,31 @@ def test_j3_a_test_restore_never_holds_the_backup(live: Live) -> None:
         backup.drop_database(live.settings, scratch)
 
 
+# ---------------------------------------------------------------- to check: a cut day file
+
+
+@pytest.mark.db
+def test_a_day_file_cut_short_ends_the_restore_with_its_name(live: Live) -> None:
+    """A day file cut short (a copy that broke off) is not an error for the zstd stream
+    reader: it hands back what it could decode and then just ends. The restore loaded the
+    rows it got, and only the count check noticed, without naming a file."""
+    dump = _seeded(live)
+    day_file = live.root / "hourly" / "sku_hour-2031-02-15.csv.zst"
+    whole = day_file.read_bytes()
+    scratch = f"{live.name}_copy"
+    try:
+        for keep in (len(whole) // 2, 10, 0):
+            day_file.write_bytes(whole[:keep])
+            with pytest.raises(
+                backup.BackupError, match=r"sku_hour-2031-02-15\.csv\.zst cannot be loaded.*cut"
+            ):
+                backup.restore(live.settings, dump, scratch, replace=True)
+        day_file.write_bytes(whole)
+        assert backup.restore(live.settings, dump, scratch, replace=True)["ok"]
+    finally:
+        backup.drop_database(live.settings, scratch)
+
+
 # ---------------------------------------------------------------- restore.sh (j-3, j-8)
 
 

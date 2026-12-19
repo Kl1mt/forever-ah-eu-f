@@ -217,7 +217,11 @@ maintenance; retried an hour after a failure, never every cycle):
   dump the files are copied back first
   (`docs/operations.md` section 4). A dump without snapshots
   gets no day file. A day file that cannot be read ends the restore with an error that
-  names it (the database then holds the dump and the files loaded before it).
+  names it (the database then holds the dump and the files loaded before it). So does
+  a file that is cut short (P15 session 4): the zstd stream reader hands back what it
+  could decode and then ends as at the end of a whole file, so such a file loaded with
+  fewer rows and only the count check noticed; the loader now checks that the frame
+  was read to its end.
   `deploy/restore.sh test` does that into `fah_restore` and drops it, also when the
   restore stopped on an error (P15 session 4: `--drop-after` drops a target the command
   made or was told to replace, whatever happens). The copy is built in the same
