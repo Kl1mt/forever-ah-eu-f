@@ -550,3 +550,46 @@ def test_making_a_piece_does_not_wait_without_limit_for_its_lock(
         assert db.execute("SELECT ensure_sku_hour_partition(%s)", (at,)).fetchone() == (
             "sku_hour_20310203",
         )
+
+
+# ---------------------------------------------------------------- the retention cutoff
+
+
+def test_hourly_retention_counts_from_the_newest_processed_snapshot_not_from_the_clock(
+    db: psycopg.Connection,
+) -> None:
+    """While nothing is collected (the worker down for weeks, a stream the API changed)
+    the clock went on and the retention dropped pieces the statistics still read: they
+    look back from the newest snapshot, not from today."""
+    migrate(db)
+    start = datetime(2031, 1, 6, 12, 3, tzinfo=UTC)  # a Monday
+    for week in range(8):  # pieces of 6 January to 24 February
+        _hours(db, 111, 1, start + timedelta(weeks=week))
+    last = start + timedelta(weeks=7)
+    db.execute(
+        "INSERT INTO snapshot (house_id, kind, ts, processed_at) VALUES (111, 'auctions', %s, %s)",
+        (last, last),
+    )
+    rollup.rollup_range(db, "2031-01-06", "2031-02-24")
+    back = datetime(2031, 5, 1, 4, 30, tzinfo=UTC)  # the worker runs again, nothing new yet
+
+    res = rollup.apply_hourly_retention(db, 30, back)
+
+    # 30 days before the newest snapshot (25 January): the pieces wholly older go
+    assert [d for d in res["dropped"] if d.startswith("sku_hour_2031")] == [
+        "sku_hour_20310106",
+        "sku_hour_20310113",
+    ]
+    assert res["cutoff"] == (last - timedelta(days=30)).isoformat()
+    assert db.execute("SELECT count(*) FROM sku_hour").fetchone() == (6,)
+    assert rollup.fill_missing_days(db, 30, back) == []
+
+    # with a snapshot of today the clock and the data agree again
+    db.execute(
+        "INSERT INTO snapshot (house_id, kind, ts, processed_at) VALUES (111, 'auctions', %s, %s)",
+        (back, back),
+    )
+    res = rollup.apply_hourly_retention(db, 30, back)
+    assert len([d for d in res["dropped"] if d.startswith("sku_hour_2031")]) == 6
+    # a snapshot stamped in the future never moves the line past the clock
+    assert rollup.retention_cutoff(db, 30, back - timedelta(days=5)) == back - timedelta(days=35)

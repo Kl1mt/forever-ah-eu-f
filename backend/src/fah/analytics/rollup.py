@@ -194,13 +194,24 @@ def missing_rollup_days(conn: psycopg.Connection, partition: str) -> list[tuple[
     return [(int(h), d) for h, d in rows]
 
 
+def retention_cutoff(conn: psycopg.Connection, retention_days: int, now: datetime) -> datetime:
+    """Hourly data is kept `retention_days` back from the newest processed snapshot, not
+    from the clock: the statistics look back from that snapshot, and while nothing is
+    collected (the worker down, a stream the API changed) no history may go, nor does
+    `sku_hour` grow (P15). Never later than by the clock; by the clock when there is no
+    processed snapshot."""
+    row = conn.execute("SELECT max(ts) FROM snapshot WHERE processed_at IS NOT NULL").fetchone()
+    newest = row[0] if row is not None and row[0] is not None else now
+    return min(now, newest) - timedelta(days=retention_days)
+
+
 def fill_missing_days(conn: psycopg.Connection, retention_days: int, now: datetime) -> list[str]:
     """Before the retention: roll up the (house, realm day) pairs that have hours and no
     `sku_day` row in the pieces due to go, so that one missed day does not hold back
     every drop until someone runs `fah rollup` (P15, C-6). It only inserts rows of such
     a pair; a row that exists is never changed or deleted, whatever is left of its
     hours (a restored database holds daily rows whose hours were never loaded)."""
-    cutoff = now - timedelta(days=retention_days)
+    cutoff = retention_cutoff(conn, retention_days, now)
     filled: list[str] = []
     for name, _lo, hi in partition_bounds(conn):
         if hi > cutoff:
@@ -225,11 +236,12 @@ def fill_missing_days(conn: psycopg.Connection, retention_days: int, now: dateti
 def apply_hourly_retention(
     conn: psycopg.Connection, retention_days: int, now: datetime
 ) -> dict[str, Any]:
-    """Drop `sku_hour` partitions wholly older than `retention_days`, but only when
-    every (house, day) they hold is present in `sku_day`."""
+    """Drop `sku_hour` partitions wholly older than `retention_days` (counted from the
+    newest processed snapshot, `retention_cutoff`), but only when every (house, day)
+    they hold is present in `sku_day`."""
     from psycopg import sql
 
-    cutoff = now - timedelta(days=retention_days)
+    cutoff = retention_cutoff(conn, retention_days, now)
     dropped: list[str] = []
     refused: dict[str, Any] = {}
     for name, _lo, hi in partition_bounds(conn):
