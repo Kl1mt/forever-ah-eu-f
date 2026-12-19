@@ -53,3 +53,20 @@ def test_a_search_text_of_non_ascii_digits_is_a_name_search(mapi: TestClient, ur
 def test_ascii_digits_still_find_the_item_by_id(mapi: TestClient) -> None:  # noqa: F811
     assert [r["item_id"] for r in _get(mapi, "/api/items/search?q=100")["items"]] == [100]
     assert [r["sku_id"] for r in _get(mapi, "/api/market?q=100")["items"]] == [1]
+
+
+# ---------------------------------------------------------------- h2-5: a huge item id
+
+
+@pytest.mark.parametrize("item_id", ["1000000000000000000000000000000", "2147483648", "0", "-1"])
+def test_an_item_id_no_item_can_have_is_a_422(mapi: TestClient, item_id: str) -> None:  # noqa: F811
+    """`/api/items/{id}/recipes` echoes the id and never looks the item up: an id over 64
+    bits was an HTTP 500 (orjson cannot write it)."""
+    r = mapi.get(f"/api/items/{item_id}/recipes")
+    assert r.status_code == 422, (r.status_code, r.text)
+
+
+def test_an_item_without_recipes_still_answers_empty_lists(mapi: TestClient) -> None:  # noqa: F811
+    body = _get(mapi, "/api/items/2147483647/recipes")
+    assert (body["item_id"], body["made_by"], body["used_in"]) == (2147483647, [], [])
+
