@@ -4,13 +4,20 @@ reason its docstring names."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 
 from tests.test_api_market import _get, mapi  # noqa: F401  (the fixture)
+from tests.test_generate import NOW, SNAP
+from tests.test_users import two  # noqa: F401  (the fixture: admin and bob)
 
 pytestmark = pytest.mark.db
+
+Two = tuple[TestClient, TestClient, psycopg.Connection]
 
 
 # ---------------------------------------------------------------- h2-1: NULLs last
@@ -39,7 +46,7 @@ def test_ascending_sort_keeps_rows_without_the_value_last(mapi: TestClient) -> N
         "/api/market?q=%E2%91%A0",  # "①"
         "/api/items/search?q=%C2%B2",
         "/api/items/search?q=%E2%91%A0",
-        "/api/items/search?q=%D9%A1%D9%A0%D9%A0",  # Arabic-Indic "١٠٠": int() reads it as 100
+        "/api/items/search?q=%D9%A1%D9%A0%D9%A0",  # Arabic-Indic "100": int() reads it
     ],
 )
 def test_a_search_text_of_non_ascii_digits_is_a_name_search(mapi: TestClient, url: str) -> None:  # noqa: F811
@@ -70,6 +77,7 @@ def test_an_item_without_recipes_still_answers_empty_lists(mapi: TestClient) -> 
     body = _get(mapi, "/api/items/2147483647/recipes")
     assert (body["item_id"], body["made_by"], body["used_in"]) == (2147483647, [], [])
 
+
 # ---------------------------------------------------------------- h2-11: search ties
 
 
@@ -95,3 +103,70 @@ def test_search_with_a_smaller_limit_is_the_start_of_the_longer_list(
     assert lists[12] == [5000 + k for k in range(1, 13)]
     for n, got in lists.items():
         assert got == lists[12][:n], lists
+
+
+# ---------------------------------------------------------------- h2-7: the cut at 1,000 rows
+
+
+def _insert_opp(
+    db: psycopg.Connection,
+    strategy: str,
+    sku: int,
+    score: float,
+    n: int = 1,
+    *,
+    profile: str | None = "balanced",
+    user_id: int | None = None,
+    recipe_id: int | None = None,
+    details: dict[str, Any] | None = None,
+) -> None:
+    """`n` active rows of one kind on house 111 (10 units at 100, sold at 200)."""
+    db.execute(
+        "INSERT INTO opportunity (generated_at, snapshot_ts, strategy, buy_house, sell_house,"
+        " sku_id, recipe_id, qty, max_buy_price, buy_cost, sell_price, exp_profit, cons_profit,"
+        " roi, days_to_sell, confidence, score, details, profile, user_id)"
+        " SELECT %s, %s, %s, 111, 111, %s, %s, 10, 100, 1000, 200, 900, 800, 0.9, 1, 1, %s,"
+        " %s, %s, %s FROM generate_series(1, %s)",
+        (NOW, SNAP, strategy, sku, recipe_id, score, Jsonb(details or {}), profile, user_id, n),
+    )
+
+
+def test_counts_are_of_all_the_users_rows(two: Two) -> None:  # noqa: F811
+    """1,000 dips with a high score and 5 vendor flips with a lower one. The list was cut
+    to the 1,000 best stored rows before anything else: the counts had no vendor flip,
+    on the page that lists five of them."""
+    a, _, db = two
+    db.execute("UPDATE opportunity SET active = false")
+    _insert_opp(db, "dip", 1, score=5.0, n=1000)
+    _insert_opp(db, "vendor", 5, score=1.0, n=5, profile=None)
+    all_ = _get(a, "/api/opportunities")
+    vendor = _get(a, "/api/opportunities?strategy=vendor")
+    assert all_["counts"] == {"dip": 1000, "vendor": 5}
+    assert vendor["counts"] == {"dip": 1000, "vendor": 5}
+    assert (len(vendor["rows"]), vendor["truncated"]) == (5, False)
+    # the answer itself stays bounded, and says that it was cut
+    assert (len(all_["rows"]), all_["truncated"]) == (1000, True)
+    assert {r["strategy"] for r in all_["rows"]} == {"dip"}
+
+
+def test_rows_a_user_is_never_shown_do_not_use_up_the_list(two: Two) -> None:  # noqa: F811
+    """1,000 craft rows of the shared owner that fail the user's profile (tier C; the
+    balanced profile takes A and B) score above the dips: the user's list was empty and
+    the plan had no buy, though the dips are active and fit."""
+    a, _, db = two
+    db.execute("INSERT INTO profession (profession_id, name) VALUES (1, 'Alchemy')")
+    db.execute(
+        "INSERT INTO recipe (recipe_id, profession_id, name, source, status)"
+        " VALUES (1, 1, 'Recipe 1', 'blizzard', 'ok')"
+    )
+    before = _get(a, "/api/opportunities")
+    assert "dip" in before["counts"]
+    _insert_opp(
+        db, "craft", 1, 50.0, 1000, profile=None, user_id=0, recipe_id=1, details={"tier": "C"}
+    )
+    after = _get(a, "/api/opportunities")
+    assert after["counts"] == before["counts"]
+    assert [r["opp_id"] for r in after["rows"]] == [r["opp_id"] for r in before["rows"]]
+    assert after["truncated"] is False
+    assert a.put("/api/settings", json={"budget": 1_000_000}).status_code == 200
+    assert _get(a, "/api/plan")["buys"] != []

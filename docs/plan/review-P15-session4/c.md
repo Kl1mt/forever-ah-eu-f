@@ -9,9 +9,10 @@ named.
 | Id | What holds now | Test | Commit |
 |---|---|---|---|
 | h2-1 | A sorted list ends with the rows that have no value, ascending and descending. | `test_ascending_sort_keeps_rows_without_the_value_last` | 94fd936 |
-| h2-2 | A search text is read as an item id only when it is 1 to 9 ASCII digits. `²` or `①` is a name search and answers 200, where it was an HTTP 500. | `test_a_search_text_of_non_ascii_digits_is_a_name_search`, `test_ascii_digits_still_find_the_item_by_id` | (h2-2) |
-| h2-5 | `GET /api/items/{id}/recipes` takes an id from 1 to 2,147,483,647 and answers 422 for anything else, where an id over 64 bits was an HTTP 500. An unknown item still answers empty lists. | `test_an_item_id_no_item_can_have_is_a_422`, `test_an_item_without_recipes_still_answers_empty_lists` | (h2-5) |
-| h2-11 | The item search orders items of one name by item id, so the short list of the search box is the start of the full result list. | `test_search_with_a_smaller_limit_is_the_start_of_the_longer_list` | (h2-11) |
+| h2-2 | A search text is read as an item id only when it is 1 to 9 ASCII digits. `²` or `①` is a name search and answers 200, where it was an HTTP 500. | `test_a_search_text_of_non_ascii_digits_is_a_name_search`, `test_ascii_digits_still_find_the_item_by_id` | 71851f6 |
+| h2-5 | `GET /api/items/{id}/recipes` takes an id from 1 to 2,147,483,647 and answers 422 for anything else, where an id over 64 bits was an HTTP 500. An unknown item still answers empty lists. | `test_an_item_id_no_item_can_have_is_a_422`, `test_an_item_without_recipes_still_answers_empty_lists` | 305160f |
+| h2-11 | The item search orders items of one name by item id, so the short list of the search box is the start of the full result list. | `test_search_with_a_smaller_limit_is_the_start_of_the_longer_list` | 5a7decb |
+| h2-7 | The opportunity list is selected and sized from all the user's stored rows, and so is the plan. The counts per strategy are of all the user's rows, with or without a filter. The answer holds the 1,000 best rows at most and says `truncated: true` when more matched. | `test_counts_are_of_all_the_users_rows`, `test_rows_a_user_is_never_shown_do_not_use_up_the_list` | (h2-7) |
 
 ## Recorded, not fixed
 
@@ -25,6 +26,7 @@ named.
 - `docs/spec/09-app.md` section 1, `market`: "the item id when all digits" now reads "when it is 1 to 9 ASCII digits".
 - `docs/spec/09-app.md` section 1, endpoint table, `/api/items/{id}/recipes`: the range of the id and the 422 are named.
 - `docs/spec/09-app.md` section 1, endpoint table, `/api/items/search`: the order is written out (exact id, exact name, prefix, similarity, name, item id).
+- `docs/spec/09-app.md` section 1, endpoint table, `/api/opportunities`: the counts are of all the user's rows, the answer holds 1,000 rows at most, `truncated` says when more matched, the plan is not cut.
 
 ## To check: results
 
@@ -43,3 +45,12 @@ named.
 - Existing test changed: `backend/tests/test_api.py::test_page_order_by_whitelist`
   expected `"n ASC NULLS FIRST"`, now `"n ASC NULLS LAST"`. The old value was the defect
   h2-1 itself (spec 09 section 1 says "NULLs last").
+- h2-7: `GET /api/opportunities` has a new field `truncated` (true when the user has more
+  than 1,000 rows under the filters). The Flips page (not my file) does not read it yet.
+  If the live installation can pass 1,000 rows for one user, the page should say "the
+  best 1,000 are shown" when it is true: one line in `frontend/src/pages/Flips.tsx` and
+  one in the type `OpportunitiesResponse` of `frontend/src/lib/api.ts`. A proposal, not
+  built.
+- h2-7: the same request no longer reads the counts from the filtered list when a filter
+  is 0 (`min_conf=0`, `sku=0`): a filter is "given" when it is not empty, not when it is
+  not zero.

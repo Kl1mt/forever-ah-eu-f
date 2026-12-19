@@ -29,7 +29,7 @@ from fah.strategy.strategies import Opportunity
 
 STRATEGIES = ("dip", "route", "vendor", "cycle", "craft")
 STALE_MINUTES = 75  # spec 07 section 7
-MAX_ROWS = 1000
+MAX_ROWS = 1000  # rows in one answer of the list; selection, sizing and the plan are not cut
 
 _OPP_COLS = (
     "o.opp_id, o.generated_at, o.snapshot_ts, o.strategy, o.buy_house, o.sell_house,"
@@ -83,7 +83,8 @@ def _rows(
 ) -> list[dict[str, Any]]:
     """Stored candidates for one user: flips of the user's profile (vendor flips fit
     every profile) and the crafts of the user's crafting owner, on houses the user's home
-    house reaches (P09B)."""
+    house reaches (P09B). All of them: a cut here would be made before the user's craft
+    filter and sizing, and the plan would depend on it (P15, h2-7)."""
     where = [
         "o.active",
         "o.buy_house = ANY(%s)",
@@ -109,7 +110,7 @@ def _rows(
             f"SELECT {_OPP_COLS}, {_ITEM_COLS}"  # noqa: S608 - fixed column lists
             " FROM opportunity o JOIN sku s ON s.sku_id = o.sku_id"
             " JOIN item i ON i.item_id = s.item_id"
-            f" WHERE {' AND '.join(where)} ORDER BY o.score DESC, o.opp_id LIMIT {MAX_ROWS}",
+            f" WHERE {' AND '.join(where)} ORDER BY o.score DESC, o.opp_id",
             args,
         ).fetchall()
 
@@ -290,7 +291,9 @@ def opportunities(
     sku: int | None = Query(None),
 ) -> Response:
     """Active opportunities by score, with item fields; `strategy` one of dip, route,
-    vendor, cycle, craft (or empty for all); `house` matches the buy or the sell house."""
+    vendor, cycle, craft (or empty for all); `house` matches the buy or the sell house.
+    `counts` are of all the user's rows, whatever the filters; `rows` holds at most
+    `MAX_ROWS` and `truncated` says when more matched."""
     if strategy and strategy not in STRATEGIES:
         raise ApiError(400, f"strategy must be one of: {', '.join(STRATEGIES)}")
     houses = _st(request).settings.houses
@@ -298,18 +301,21 @@ def opportunities(
         raise ApiError(400, f"house must be one of: {', '.join(map(str, houses))}")
     uid = _uid(request)
     adv = user_advice(conn, uid, strategy=strategy, house=house, min_conf=min_conf, sku=sku)
+    rows = adv.rows[:MAX_ROWS]
     others = other_plans(conn, houses, uid)
-    for r in adv.rows:
+    for r in rows:
         r["others"] = others.get(row_key(r), 0)
+    filtered = strategy or house is not None or min_conf is not None or sku is not None
     counts: dict[str, int] = {}
-    for r in user_advice(conn, uid).rows if (strategy or house or min_conf or sku) else adv.rows:
+    for r in user_advice(conn, uid).rows if filtered else adv.rows:
         counts[r["strategy"]] = counts.get(r["strategy"], 0) + 1
     return JSON(
         {
             "settings": settings_view(adv.settings),
             "snapshots": snapshots(conn, houses),
             "counts": counts,
-            "rows": adv.rows,
+            "rows": rows,
+            "truncated": len(adv.rows) > len(rows),
         }
     )
 
