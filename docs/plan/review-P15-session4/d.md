@@ -109,12 +109,10 @@ Each item of the review's list (session 3, lines 177-184) was run before anythin
   Remove the line `DISCORD_WEBHOOK_URL=...` (it is no longer read; left alone as the only Discord variable it gives one warning in the log of the worker and of the api at each start). Then:
 
   ```
-  cd /opt/fah && git pull
-  docker compose -f deploy/docker-compose.yml up -d --build
-  docker compose -f deploy/docker-compose.yml exec api fah discord-test
-  docker compose -f deploy/docker-compose.yml exec api fah discord-test --user yourlogin
+  $DC exec api fah discord-test
+  $DC exec api fah discord-test --user yourlogin
   ```
 
-  (With the public overlay, add `-f deploy/docker-compose.public.yml` as the operations guide's `$DC` does.) The names before `=` are the login names of the app, in any case; the pairs stand on one line, separated by commas, without spaces or quotes. A wrong line stops the worker and the api at start with a message that names the variable and the login, never the webhook. Migration 0020 runs when the worker starts.
+  Edit `.env` before the update steps of the operations guide, section 2 (`git pull`, `$DC build`, `bash deploy/restore.sh test`, `$DC up -d`; `$DC` as the guide defines it), and run the two test commands after them. This update brings migration 0020, so `restore.sh test` is worth its minute. The names before `=` are the login names of the app, in any case; the pairs stand on one line, separated by commas, without spaces or quotes. A wrong line stops the worker and the api at start with a message that names the variable and the login, never the webhook. Migration 0020 runs when the worker starts.
 - **For `docs/operations.md` (not my file).** Section 6, the bullet "Discord webhook" still names `DISCORD_WEBHOOK_URL`. Proposed text: "**Discord webhooks**: delete the webhook in Discord (channel settings, Integrations, Webhooks) and create a new one. Put it in `deploy/.env`: the admins' channel in `DISCORD_ADMIN_WEBHOOK_URL`, a user's channel in that user's pair of `DISCORD_USER_WEBHOOKS`. `$DC up -d api worker`, then `$DC exec api fah discord-test` (the admins' channel) or `$DC exec api fah discord-test --user NAME`; the user can also press "Send test message" on the Alerts page." A new short part is needed, for example in section 1 or as its own section "Discord channels": there is no shared channel; make one private Discord channel for the admins and one per user (in Discord: create the channel, let only that person and the admins see it, then channel settings, Integrations, Webhooks, New Webhook, Copy Webhook URL); `DISCORD_USER_WEBHOOKS` holds `login=webhook` pairs separated by commas on one line; a user without a pair sees alerts in the app only and the Alerts page says "No Discord channel is set up for your account. Ask the admin."; to add or change a user's channel edit the line and run `$DC up -d api worker`; the test commands above; the start warning when only the old `DISCORD_WEBHOOK_URL` is set. The secrets check of section 9 (`grep -iE 'secret|password|webhook|authorization'`) stays right.
 
