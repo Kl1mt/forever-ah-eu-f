@@ -1,7 +1,7 @@
 # P15 session 4, fixer e: the logic of the pages
 
 Written as the work goes; every fix is committed with this file. Tests are in
-`frontend/src/lib/` (`format.test.ts`, `ledger.test.ts`, `done.test.ts`, `pages.test.tsx`, `app.test.tsx`); the page tests
+`frontend/src/lib/` (`format.test.ts`, `ledger.test.ts`, `done.test.ts`, `opportunities.test.ts`, `pages.test.tsx`, `app.test.tsx`, `market.test.tsx`, `help-pages.test.tsx`); the page tests
 use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 ## Fixed
@@ -26,7 +26,7 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 | To check 4 (shopping list) | "Copy shopping list" merges lines by the item, not by its name. Two different items that read the same (two rolls of "Bracers of the Bear") stay two lines, each under its own limit. Before, they became one line with both quantities under the higher limit, which is a limit the plan never gave. The same item (a reagent of two crafts) is merged as before. | `opportunities.test.ts` "keeps two different items with the same name apart", "still merges the same item" | c6cd16c |
 | To check 6 (Alerts, "Older") | On the Alerts page, "Older" is off while the next page of the history loads. Before, a second quick click put the same page into the history twice. | `pages.test.tsx` "the Alerts page: History: a second quick click on "Older" does not page twice" | c6cd16c |
 | Pages not reached: Item, the price chart | A daily value of the price chart (the range "All" on an item with a long history) is named by its realm day, as a date with no hour. Before, the tooltip showed the row's time in the browser's zone: for the realm day 16 December a browser on London or UTC time read "15/12/2026, 23:00", the day before. Hourly values keep their time in the browser's zone. | `market.test.tsx` "names a daily value by its realm day, with no hour" | 52f0c32 |
-| Pages not reached: Item, the order book | The order book of an item no longer marks a "buy limit" that belongs to something else. A craft plan is stored under the item it makes, and its limit is that of its dearest reagent. On the page of the crafted item the depth chart drew that reagent price as "buy limit", a price nobody should buy the product at. The mark (and the "Buy ≤" line of the price chart) now comes from the first plan that buys this item on the shown house. | `market.test.tsx` "does not mark a craft plan's reagent limit as a buy limit in the product's order book" | this commit |
+| Pages not reached: Item, the order book | The order book of an item no longer marks a "buy limit" that belongs to something else. A craft plan is stored under the item it makes, and its limit is that of its dearest reagent. On the page of the crafted item the depth chart drew that reagent price as "buy limit", a price nobody should buy the product at. The mark (and the "Buy ≤" line of the price chart) now comes from the first plan that buys this item on the shown house. | `market.test.tsx` "does not mark a craft plan's reagent limit as a buy limit in the product's order book" | ab57654 |
 | Pages not reached: Help, "What's new" | Opening "What's new" stores the newest entry as seen with one write. When the server refuses that write, the page tries once per visit. Before, a refused write brought the old state back, the page found the entry unseen and wrote again, without end: 1,365 writes in 0.3 seconds in the test, for as long as the page stayed open. | `help-pages.test.tsx` "opening "What's new"" (2 tests) | 6b6d546 |
 | Pages not reached: Help, the report page | "Back to the page" after a sent report leads only to a page of the app. A link `/help/report?from=//other-site` made it a link to that site (`/\host` and a full address are refused too; they lead to the Dashboard). | `help-pages.test.tsx` "the problem report" (2 tests) | 6b6d546 |
 | Pages not reached: Market, the Name filter | A key typed into the Name filter of Market stays. The filter writes its value to the address 300 ms after the last key; a key that arrived while the page was drawing that change was taken back out of the field (the page copied the address into the field). A preset, Reset and a saved view still set the field. | `market.test.tsx` "the Market page: keeps a key typed while the name filter is being written to the address", "takes the name from the address when a preset or Reset changes it" | b7e7547 |
@@ -39,6 +39,14 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 | Id | Why not | Proposal | Proposed phase |
 |---|---|---|---|
+| Q12 for craft and sell rows | The user's answer names buys. Whether a craft row and a sell row should lose their tick at the next snapshot too is the user's call (see "For the lead"). | Ask the user; one line each in `frontend/src/lib/done.ts`. | P16 |
+
+Seen while reading the pages the review had not reached, with no test written. By the task's rule these do not count as findings; they are here so they are not lost.
+
+- **The server's text of a 500 reaches the page.** `backend/src/fah/api/common.py` line 151 answers an unexpected error with `internal error (KeyError)`: the class name of the Python exception. The app shows the text of a refused request as it is: in the error toast, on the Item page (`pages/Item.tsx`, "if (detail.isError)") and on Market ("Could not load the market: ..."). It is no secret, but it is internal error text. Not changed: the API's wording is backend, and what a page says for a 5xx is one decision for the whole app. Proposal: the API answers `internal error` and writes the class to the log; or the client shows "The server had a problem. Try again in a minute." for a status of 500 and above.
+- **One failed write, two toasts.** A mutation with its own `onError: toast.error(...)` also gets the global error toast of `main.tsx`: Watch on the Item page (the same text twice), the problem report, "Not saved: ..." in Settings, the Crafting switches and the rule dialog, Alerts, Admin. Since i-10 a mutation can opt out with `meta: OWN_ERROR`; only login and logout do. Not changed: eight places, and a test needs the client of `main.tsx`, which a test cannot import without starting the app. Proposal: move the client's setup into `lib/client.ts`, give these mutations `meta: OWN_ERROR`, test one toast per failure.
+- **A failed read leaves a placeholder.** System (diagnostics, jobs, storage) and "On all three houses" of the Item page show a grey placeholder or an empty table for as long as their request fails; only the toast says so.
+- **The forecast card has no "computed" time.** Its rows "6 h, 1 d, 3 d, 7 d" count from the time the statistics were computed (the hover of a row gives the target time); the pattern card beside it says "computed ...". If the statistics job were a day behind, "in 6 h" would lie in the past.
 
 ## Spec corrected
 
@@ -58,6 +66,14 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 - Same paragraph: the "at cost" line of the Dashboard's net worth.
 
+- Same paragraph: the Crafting search's pause, the server's clock for ages, the CSV import through the API client.
+
+- Section 2, the shopping-list sentence: "the same item" is the item (its id; for gear with a suffix its sku), not its name.
+
+- Same paragraph, the pages the review had not reached: Item (a daily value is named by its realm day; whose limit the "buy limit" mark is), Help ("What's new" is written as seen once per visit; where "Back to the page" may lead; a section that cannot be decoded), Market (the Name filter keeps a typed key; the swing figure of the ∿ mark; when `min_sold` is sent; when the count is shown).
+
+- "Spec to correct" of the review, second item (the edit form keeps the trade's time to the second and its opportunity): read section 1 (the `PUT /api/trades/{id}` row) and section 2 (the trade form); fixer a had corrected both. Nothing left to change.
+
 ## To check: results
 
 - `pages/Crafting.tsx` (a request per key press): a defect. Run: the test typed "mooncloth" and counted 10 requests to `/api/crafting` (1 for the page, 9 for the keys). Fixed, see the table.
@@ -68,6 +84,31 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 - `pages/Inventory.tsx` (`postCsv` calls `fetch` itself): a defect. Run: with a 401 the page stayed and showed "not logged in"; with the proxy's 502 page the dialog showed "Unexpected token '<' ... is not valid JSON". Fixed, see the table.
 - `components/DailyPlan.tsx:34-38` (a tick is kept per house and item for the realm day): it was as the review read it; it is the user's question Q12 and is fixed above for buys. Craft and sell rows are unchanged, see "For the lead".
 
+## The pages the review did not reach
+
+Read in full against spec 09 section 2 and the hard rules: `pages/Item.tsx`, `ItemChart.tsx`, `ItemAnalytics.tsx`, `Market.tsx`, `Help.tsx`, `System.tsx`. Nine defects, each with a test that failed first, are in the "Fixed" table (rows "Pages not reached"). What I read and found right:
+
+**Item (`Item.tsx`)**
+- Every amount is integer copper from the API, shown through `GoldAmount` or `formatGold`. I checked the types on the server for the fields that could be fractions: the average sale price is `BIGINT`, the forecast quantiles are integers (`forecast.band`), the net prices come from `proceeds`. The one float, gold per day, is a rate and is rounded for display only.
+- "Sold per day", "Supply", the variants' and the houses' "Sold / day" read "not enough history" when the rate is missing, and carry the "estimated" mark when shown. In the statistics table a rate of a window with under 48 observed hours reads "not enough history". Fair value and the conservative value read "not enough history" when their rule failed (the server sends no value then, checked in `stats_job.py`), so the chart draws no fair-value line either.
+- Plans read as limit orders (the popover's sentence, "Buy ≤" and "List" on the chart, "List at X · 24 h" in the advice). Times are in the browser's zone.
+- An item id in the address that is not a number gives a message; a house that is not a number falls back to the home house.
+
+**The price chart (`ItemChart.tsx`)**
+- The sold bar is units per hour over the minutes its row covers, and there is no bar without flows or minutes. Under two priced points the card reads "not enough history". The range starts on the server's clock. Own trades are drawn only inside the range. Rounding to whole gold is for axis labels only; tooltips keep the exact amount.
+
+**Statistics, pattern and forecast (`ItemAnalytics.tsx`)**
+- The z and trend chips read "not enough history" without a value. Without a pattern the card says so and names the days needed, as the server gives them. The hours of the heat map are moved to the browser's zone when the difference to realm time is whole hours, else they stay in realm time, and the line under the map says which. Consistency without enough cycles reads "not enough cycles".
+- The forecast shows the model's band only where it has skill and the "price stays" band elsewhere, with the note that this is no prediction of direction (spec 09, section 2). Not listed now, or no forecast: "not enough history".
+
+**Market (`Market.tsx`)**
+- Every sortable column's id is a sort key the API accepts (`MARKET_SORT`). A statistic reads a dash when the job has not seen the item yet and "not enough history" when its rule failed; "Sold / day" without a rate reads "not enough history". Filters, sort and page live in the address; a filter change goes back to page 1. A failed load shows a message in place of the table.
+
+**Help (`Help.tsx`)**
+- The search is local. An unknown article is the "not found" page. The report needs a text, shows that it was sent, and says that Discord only hears that a report arrived.
+
+**System (`System.tsx`)**
+- The page and its three API routes are for admins only (route guard, `admin.get`). The job table's sort ids are the API's (`JOB_SORT`). Times are in the browser's zone. The job errors and the diagnostics are shown as the server stored them; the backend has no `raise_for_status`, so no HTTP error text carries an address with a webhook token. I did not read further into what jobs put into their error text.
 
 ## For what's new
 
@@ -95,6 +136,10 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 - "Copy shopping list" no longer adds up two different items that have the same name under one price limit.
 - The alert history's "Older" button cannot skip twice when clicked fast.
 
+- Item page, range "All" on an item with a long history: a daily value is named by its day on the realm. Before, a browser on UK time showed it under the evening before ("15/12/2026, 23:00" for 16 December). (Help article "Market and the item page" updated.)
+- Item page of something you can craft: the order book no longer draws a "buy limit" line that was the price limit of one of its reagents.
+- Market: the Name filter no longer swallows a letter now and then while you type. Typing ".5" into "Min sold / day" no longer shows an error for a moment. The hover text of the ∿ mark gives the same swing as the Cycle column.
+
 ## For the lead
 
 - **Edit in fixer d's file (i-1):** `frontend/src/lib/alerts.ts`, three lines: the import of line 3 (`goldError` added to the import from `@/lib/format`), and the two error lines of `ruleParams` where the dialog reads an amount: `return { error: goldError(f.price, 'Enter a price, e.g. 12.5 or 12g 50s.') }` (price rules) and `return { error: goldError(f.min_profit, 'Enter the minimum conservative profit in gold.') }` (opportunity rules). The texts in quotes are unchanged; `goldError` gives the "use a point" message when the text has a decimal comma. If the merge loses these lines, `pages.test.tsx` "the alert rule dialog: ..." fails.
@@ -105,3 +150,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
   - `History`, the "Older" button: `disabled={!d?.next_before || events.isPlaceholderData}`, with a comment line above it.
   - If the merge loses them, the two tests of "the Alerts page" in `pages.test.tsx` fail.
 - **An existing test whose input I changed (not its expected value):** `frontend/src/lib/opportunities.test.ts`, "writes Item name; quantity; max price per line". Its second row ("Bracers of the Bear") was built from the fixture's defaults and so had the ids of Linen Cloth (`sku_id: 1`, `item_id: 2589`, no bonus key). Lines are now merged by item, so the row got its own ids (`sku_id: 2, item_id: 9801, bonus_key: '1182'`). The expected text is unchanged.
+- **Shopping list, left as the spec says:** the same item on two rows (a flip of Linen Cloth and Linen Cloth as a reagent) is still one line with both quantities under the higher of the two limits. That is the spec's rule; only the merge by name was the defect.
+- **Merging my later commits:** the lead's branch holds my commits up to `5e1c5cf`. After that: `c6cd16c`, `52f0c32`, `6b6d546`, `b7e7547`, `29f58cd`, `ab57654` and the commit of this report. Fixer d changed one line of `frontend/src/pages/Help.tsx` (the Discord sentence of the report card); my three changes in that file are in other places (the "What's new" effect, a helper above the report page, the "Back to the page" link), so d's sentence should stay as d wrote it.
+- **What was run:** `npm run typecheck`, `npm run lint` and `npm test` in `frontend/`; the result is in the final message. Not run: Playwright (no finding needed the browser), the backend suite, ruff and mypy (no backend file changed), and no database was used.
+- **To decide:** Q12 for craft and sell rows; what the app shows for a 500 (first point under "Recorded, not fixed"); whether the double toasts are worth a pass in P16.
+
