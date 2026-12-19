@@ -11,6 +11,7 @@ another file.
 |---|---|---|---|
 | j-3 | A live restore writes `data/backups/restore-unfinished.json` just before it drops the database and removes it only when it ended with `restore OK`. While the file is there, no backup is written and nothing is rotated: the `backup` job fails with a text that says what to do. So the worker that `restore.sh` starts after a failed restore can no longer replace the day files or delete the dump that was restored from. A count mismatch holds the backup too, until the user restores again or deletes the file. | `test_j3_no_backup_of_a_database_whose_live_restore_failed`, `test_j3_a_live_restore_with_a_count_mismatch_holds_the_backup_until_the_user_decides`, `test_j3_a_test_restore_never_holds_the_backup`, `test_j3_restore_sh_says_that_the_backup_is_held` | (1) |
 | j-8 | `restore.sh live` prints `restored` only when the restore ended by itself with exit 0. Cut off by a signal it prints `restore FAILED` and exits 1. | `test_j8_restore_sh_cut_off_by_a_signal_does_not_say_restored` | (1) |
+| j-5 | A backup refuses to run when the backup folder holds the backups of another database. Each side file now carries `born`, the time the database was set up; a restored database keeps it, a new one has its own. So a worker started on the empty database of a new server can no longer rotate the copied dumps away or become `latest`. The "new VPS" procedure in `docs/operations.md` now starts nothing before the restore: `ENV_FROM=/root/fah.env START=no bash bootstrap.sh`, backups in, `up -d db`, `restore.sh live <dump by name>`. | `test_j5_a_new_database_does_not_back_up_over_the_backups_of_another`, `test_j5_side_files_without_the_set_up_time_decide_nothing`, `test_j5_bootstrap_for_a_restore_starts_nothing_and_takes_the_saved_env`, `test_bootstrap_first_run_as_before` | (2) |
 
 ## Recorded, not fixed
 
@@ -22,6 +23,9 @@ another file.
 - `docs/spec/10-ops.md` section 4: "starts them again whatever the result" now goes on
   with the note file `restore-unfinished.json`, what the backup does while it exists and
   how it ends.
+- `docs/spec/10-ops.md` section 2: `bootstrap.sh` has `ENV_FROM` and `START=no`.
+- `docs/spec/10-ops.md` section 4: the side file carries `born` and what the backup does
+  with it.
 
 ## To check: results
 

@@ -200,10 +200,33 @@ The worker then processes the snapshots still in the archive since the dump (up 
 2026-12-18). Hours between the dump and the last archived snapshot come back; earlier
 gaps do not.
 
-**Disaster, new VPS:** run `deploy/bootstrap.sh` (`deploy/README.md`), stop at the
-configuration step and put your saved `deploy/.env` in place, then copy your off-site
-`fah-backups/` into `/opt/fah/data/backups/` (`rsync -a ~/fah-backups/ root@new:/opt/fah/data/backups/`),
-`chown -R fah:fah /opt/fah/data`, start, and run `bash deploy/restore.sh live <newest dump>`.
+**Disaster, new VPS.** Restore first, start afterwards. `START=no` makes the install
+script start nothing, and `ENV_FROM` puts your saved `deploy/.env` in place (the script
+sets the ids of the new server's `fah` user in it). `NEW` is the new server's address.
+
+```bash
+# on your computer
+scp fah.env root@NEW:/root/fah.env                     # your saved deploy/.env
+# on the new server
+curl -fsSLO https://raw.githubusercontent.com/Kl1mt/forever-ah-eu-f/main/deploy/bootstrap.sh
+ENV_FROM=/root/fah.env START=no bash bootstrap.sh
+# on your computer
+rsync -a ~/fah-backups/ root@NEW:/opt/fah/data/backups/
+# on the new server
+cd /opt/fah && chown -R fah:fah data && rm /root/fah.env
+docker compose -f deploy/docker-compose.yml build
+docker compose -f deploy/docker-compose.yml up -d db
+ls data/backups/db/*.dump | tail -3
+bash deploy/restore.sh live fah-20261218T040012Z.dump  # by name; starts everything when done
+```
+
+Then, for the public domain: point the DNS A record at the new address and follow steps
+4 to 6 of "Public domain" in `deploy/README.md`.
+
+If the stack was started before the restore (the script run without `START=no`), no
+harm is done to the backups: the worker of a new database writes no backup into a
+folder that holds the backups of another one (the `backup` job fails with "holds the
+backups of another database"). Run `restore.sh live` as above and backups go on.
 
 ## 5. Common failures
 

@@ -6,7 +6,8 @@ The daily `backup` job writes into `data/backups/`:
   rows of `book_level` (replaced hourly), `sku_hour` and `sku_day` (below). Rotated: the
   7 newest plus the newest of each of the 4 ISO weeks before them (`rotate`).
 - `db/fah-<UTC stamp>.json`: row counts of the key tables, taken in the same database
-  snapshot as the dump and the hourly files, so a restore can be checked exactly.
+  snapshot as the dump and the hourly files, so a restore can be checked exactly; and
+  `born`, the time the database was set up (`check_same_database`).
 - `hourly/sku_hour-<UTC day>.csv.zst`: one file per UTC day of `sku_hour` (CSV with a
   header, zstd). A finished day is written once and re-written while it is among the
   last `REEXPORT_DAYS` days; the current day is `...<day>.part.csv.zst`, replaced each
@@ -271,6 +272,37 @@ def check_not_held(root: Path) -> None:
     )
 
 
+def database_born(conn: psycopg.Connection) -> str | None:
+    """When this database was set up: the time its first migration was applied (UTC,
+    ISO). A restored database keeps it; one made anew on another server has its own."""
+    row = conn.execute("SELECT min(applied_at) FROM schema_migrations").fetchone()
+    return None if row is None or row[0] is None else row[0].astimezone(UTC).isoformat()
+
+
+def check_same_database(db_dir: Path, born: str | None) -> None:
+    """Raise when the newest dump of the folder is of another database than this one:
+    a new server whose stack was started before the restore. Its backup would rotate
+    the copied dumps away and leave a nearly empty one as the newest (P15). Side files
+    written before P15 session 4 carry no `born` and decide nothing."""
+    for side in sorted(db_dir.glob("fah-*.json"), reverse=True):
+        if parse_stamp(side.with_suffix(".dump").name) is None:
+            continue
+        try:
+            other = orjson.loads(side.read_bytes()).get("born")
+        except (OSError, orjson.JSONDecodeError, AttributeError):
+            continue
+        if other is None:
+            continue
+        if other != born:
+            raise BackupError(
+                "no backup written: data/backups/ holds the backups of another database"
+                f" (set up {other}; this one was set up {born}). On a new server, restore"
+                " first: bash deploy/restore.sh live DUMP. To start a new history"
+                " instead, move data/backups/ away."
+            )
+        return
+
+
 def backup_due(conn: psycopg.Connection, now: datetime, slot: datetime) -> bool:
     """True when no backup succeeded since `slot` and none was tried in the last hour
     (a failing dump is retried hourly, not every cycle)."""
@@ -385,6 +417,8 @@ def run_backup(
     url = settings.database_url.get()
     with job(conn, "backup") as jr:
         check_not_held(root)
+        born = database_born(conn)
+        check_same_database(db_dir, born)
         _sweep_tmp((db_dir, hourly_dir, daily_dir))
         name = stamp_name(now)
         dump = db_dir / f"{name}.dump"
@@ -422,7 +456,12 @@ def run_backup(
                 written = _write_days(snap, "sku_hour", hourly_dir, plan)
                 written_daily = _write_days(snap, "sku_day", daily_dir, day_plan_)
                 snap.execute("COMMIT")
-            side = {"created_at": now.isoformat(), "counts": counts, "excluded_data": EXCLUDE_DATA}
+            side = {
+                "created_at": now.isoformat(),
+                "counts": counts,
+                "excluded_data": EXCLUDE_DATA,
+                "born": born,
+            }
             side_path.write_bytes(orjson.dumps(side, option=orjson.OPT_INDENT_2))
             # The dump gets its name last: a dump in place has its day files and its
             # counts, so `latest` is never a backup that failed half way (P15).

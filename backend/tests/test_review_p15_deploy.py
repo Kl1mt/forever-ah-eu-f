@@ -237,3 +237,191 @@ def test_j8_restore_sh_cut_off_by_a_signal_does_not_say_restored(tmp_path: Path)
     assert "restore FAILED" in out
     assert proc.returncode != 0
     assert calls.read_text().splitlines()[-1].endswith("up -d")
+
+
+# ---------------------------------------------------------------- j-5
+
+
+@pytest.mark.db
+def test_j5_a_new_database_does_not_back_up_over_the_backups_of_another(live: Live) -> None:
+    """ "Disaster, new VPS" as it was written: bootstrap starts the stack, the off-site
+    backups are copied in, then the restore. In between, the worker's first cycle wrote a
+    backup of the new, nearly empty database: the rotation removed the newest real dump
+    (same UTC day), and `latest` then named the empty one."""
+    dump = _seeded(live)  # the old server; data/backups/ is the copy brought to the new one
+    before = _folder(live.root)
+    admin_url = conninfo.make_conninfo(live.url, dbname="postgres")
+    _recreate(admin_url, live.name)  # the new server's database
+
+    now = BACKUP_AT + timedelta(hours=2)
+    with live.connect() as conn:
+        migrate(conn)  # the worker's start
+        seed(conn, now, 1, SKUS)  # its first poll
+        assert backup.backup_due(conn, now, maintenance.daily_slot(now))
+        with pytest.raises(backup.BackupError, match="backups of another database"):
+            backup.run_backup(conn, live.settings, now)
+    assert _folder(live.root) == before and dump.exists()
+
+    # After the restore the database is the one the backups are of.
+    assert backup.restore(live.settings, dump, live.name, replace=True)["ok"]
+    with live.connect() as conn:
+        detail = backup.run_backup(conn, live.settings, now)
+    assert detail["counts"]["snapshot"] == 3 * 24 + 4
+    assert not dump.exists()  # the same UTC day: the new dump of the same database replaces it
+
+
+@pytest.mark.db
+def test_j5_side_files_without_the_set_up_time_decide_nothing(live: Live) -> None:
+    """Backups written before this check have no `born`: they are not taken for
+    another database's."""
+    dump = _seeded(live)
+    side = dump.with_suffix(".json")
+    side.write_text(side.read_text().replace('"born"', '"was_born"'))
+    with live.connect() as conn:
+        backup.run_backup(conn, live.settings, BACKUP_AT + timedelta(days=1))
+
+
+# ---------------------------------------------------------------- bootstrap.sh
+
+# Every system command `deploy/bootstrap.sh` calls, as one stand-in that logs its
+# arguments. `ufw` keeps its rules in a file and prints them in ufw's own format.
+_STUB = r"""#!/usr/bin/env bash
+name="$(basename "$0")"
+echo "$name $*" >> "$STUB_LOG"
+case "$name $*" in
+  "id -u") echo 0 ;;
+  "id -u fah") echo 995 ;;
+  "id -g fah") echo 994 ;;
+  "id fah") [ -e "$STUB_STATE/user" ] || exit 1 ;;
+  "useradd "*) touch "$STUB_STATE/user" ;;
+  "swapon "*) echo "/swapfile file 2G 0B -2" ;;
+  "dpkg --print-architecture") echo amd64 ;;
+  "tailscale ip -4") echo 100.64.0.7 ;;
+  "git clone "*) mkdir -p "$3/.git" "$3/deploy"
+     cp "$REPO/deploy/env.example" "$REPO"/deploy/docker-compose*.yml "$3/deploy/" ;;
+  "ssh-keygen "*) for last; do :; done
+     echo key > "$last"; echo "ssh-ed25519 AAAA test" > "$last.pub" ;;
+  "ufw "*)
+     f="$STUB_STATE/ufw"; [ -f "$f" ] || echo "Status: inactive" > "$f"
+     case "$*" in
+       status*) cat "$f" ;;
+       "--force enable") sed -i 's/^Status: .*/Status: active/' "$f" ;;
+       "allow 22/tcp"|"allow 80/tcp"|"allow 443/tcp"|"allow 80,443/tcp")
+          grep -q "^$2 " "$f" || printf '%-26s ALLOW       Anywhere\n' "$2" >> "$f" ;;
+       "delete allow "*) sed -i "\#^$3 #d" "$f" ;;
+     esac ;;
+esac
+exit 0
+"""
+_STUBBED = [
+    "apt-get", "systemctl", "curl", "dpkg", "tailscale", "ufw", "docker", "git", "swapon",
+    "fallocate", "mkswap", "useradd", "id", "chown", "ssh-keygen",
+]  # fmt: skip
+
+
+@dataclass
+class Server:
+    """A fake root for `deploy/bootstrap.sh`: the real script with its absolute system
+    paths moved under `fake`, and every system command a logging stand-in."""
+
+    tmp: Path
+    fake: Path
+    app: Path
+    log: Path
+    env: dict[str, str]
+
+    def run(self, stdin: str = "", **extra: str) -> str:
+        self.log.write_text("")
+        proc = subprocess.run(  # noqa: S603
+            ["bash", str(self.tmp / "bootstrap.sh")],  # noqa: S607
+            input=stdin,
+            env={**self.env, **extra},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        return proc.stdout + proc.stderr
+
+    def calls(self, prefix: str) -> list[str]:
+        """The logged commands that start with `prefix` (`docker compose version`, the
+        script's test for an installed Compose, apart)."""
+        lines = self.log.read_text().splitlines()
+        return [c for c in lines if c.startswith(prefix) and c != "docker compose version"]
+
+    def ufw(self, *rules: str) -> None:
+        """An active firewall with these rules, as the first run and the user left it."""
+        lines = ["Status: active", "", "To                         Action      From"]
+        lines += [f"{r:<26} ALLOW       Anywhere" for r in rules]
+        (self.fake / "state" / "ufw").write_text("\n".join(lines) + "\n")
+
+
+@pytest.fixture
+def server(tmp_path: Path) -> Server:
+    fake = tmp_path / "fake"
+    for d in ("etc/apt/apt.conf.d", "etc/docker", "root/.ssh", "usr/share/keyrings", "state"):
+        (fake / d).mkdir(parents=True)
+    (fake / "etc" / "os-release").write_text("ID=debian\nVERSION_CODENAME=trixie\n")
+    (fake / "etc" / "fstab").write_text("")
+    script = (REPO / "deploy" / "bootstrap.sh").read_text()
+    for path in ("/etc/", "/usr/share/keyrings", "/swapfile", "/root/.ssh"):
+        script = script.replace(path, f"{fake}{path}")
+    (tmp_path / "bootstrap.sh").write_text(script)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name in _STUBBED:
+        (bin_dir / name).write_text(_STUB)
+        (bin_dir / name).chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "STUB_LOG": str(tmp_path / "calls.log"),
+        "STUB_STATE": str(fake / "state"),
+        "REPO": str(REPO),
+        "APP_DIR": str(fake / "opt" / "fah"),
+    }
+    for name in ("START", "ENV_FROM", "LOCKDOWN", "TS_AUTHKEY", "REPO_URL", "CADDY_PORT"):
+        env.pop(name, None)
+    return Server(tmp_path, fake, fake / "opt" / "fah", tmp_path / "calls.log", env)
+
+
+@needs_bash
+def test_bootstrap_first_run_as_before(server: Server) -> None:
+    """The harness itself: a first run asks its three questions, writes `.env` and
+    starts the stack."""
+    out = server.run("yes\nmy-client-id\nmy-client-secret\n")
+    env = (server.app / "deploy" / ".env").read_text()
+    assert "BLIZZARD_CLIENT_ID=my-client-id" in env and "FAH_UID=995" in env
+    assert server.calls("docker compose")[-2:] == [
+        "docker compose -f deploy/docker-compose.yml up -d --build",
+        "docker compose -f deploy/docker-compose.yml ps",
+    ]
+    assert server.calls("ufw delete") and not server.calls("ufw allow 22")
+    assert "Update later with:" in out
+
+
+@needs_bash
+def test_j5_bootstrap_for_a_restore_starts_nothing_and_takes_the_saved_env(
+    server: Server,
+) -> None:
+    """A new server after a disaster: the stack must not run before the restore, and the
+    saved `.env` goes in without the script asking for the Blizzard credentials."""
+    saved = server.tmp / "fah.env"
+    saved.write_text(
+        "BLIZZARD_CLIENT_ID=abc\nPOSTGRES_PASSWORD=0123abcd\nFAH_UID=1001\nFAH_GID=1002\n"
+        "PUBLIC_DOMAIN=fah.example.eu\nRAW_RETENTION_DAYS=30\n"
+    )
+    out = server.run("yes\n", START="no", ENV_FROM=str(saved))
+    assert server.calls("docker compose") == []
+    assert (server.app / "deploy" / ".env").read_text() == (
+        "BLIZZARD_CLIENT_ID=abc\nPOSTGRES_PASSWORD=0123abcd\n"
+        "PUBLIC_DOMAIN=fah.example.eu\nRAW_RETENTION_DAYS=30\nFAH_UID=995\nFAH_GID=994\n"
+    )
+    assert "Nothing was started" in out and "bash deploy/restore.sh live" in out
+    assert "up -d db" in out
+
+    # A second run without START=no starts the stack and leaves the file alone.
+    before = (server.app / "deploy" / ".env").read_text()
+    server.run("")
+    assert (server.app / "deploy" / ".env").read_text() == before
+    assert any(" up -d --build" in c for c in server.calls("docker compose"))
