@@ -185,7 +185,10 @@ runs; `fah stats`, `fah model-quality`). Decisions the sections above left open:
   no point has `e_hod` = 0.
 - **Consistency cycles**: every slot in the last 30 days whose hour (of day or week) is
   the buy start begins a cycle; its sell window starts `(sell - buy) mod L` hours later
-  and must end by `as_of`.
+  and must end by `as_of`. When the realm's clock changes inside a cycle (two days a
+  year) that slot is an hour off the sell hour; the window then starts at the slot an
+  hour earlier or later that carries the sell hour (P15, finding E-7), and where it is
+  if neither does (the hour the clock skips). Both windows stay 3 elapsed hours long.
 - **Forecast issue slots**: forecasts are issued only at slots where the sku is priced,
   for the model and the naive forecast alike. Residual quantiles are numpy's linear
   percentiles; the pooling group is (house, tier, item class), unknown class its own
@@ -201,7 +204,9 @@ runs; `fah stats`, `fah model-quality`). Decisions the sections above left open:
 - **Once a day.** The daily seasonal run and the full recompute each store the `as_of`
   of their last finished run in the `setting` row `stats_job:<house>` (keys `seasonal`
   and `full`; the recompute once the residual cache is saved) and are due when that is
-  older than 05:00 realm time of the current day. So a seasonal run that finds no sku
+  older than 05:00 realm time of the current day (05:00 on the realm's clock; until P15
+  it was 5 hours after the realm's midnight, 06:00 and 04:00 on the two clock-change
+  days). So a seasonal run that finds no sku
   with enough history (a house's first days) still counts as done, and a run that
   fails during the recompute is followed by one that repeats the recompute alone.
   `fah stats --seasonal` forces the seasonal run only; the recompute follows its own

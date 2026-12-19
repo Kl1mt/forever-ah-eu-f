@@ -25,6 +25,7 @@ import math
 import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from datetime import time as clock_time
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +37,15 @@ from psycopg.types.json import Jsonb
 from fah.analytics import forecast as fc
 from fah.analytics import seasonality as seas
 from fah.analytics import stats
-from fah.analytics.series import HourGrid, build_grid, day_start, realm_day, slot_time, to_utc
+from fah.analytics.series import (
+    REALM_TZ,
+    HourGrid,
+    build_grid,
+    day_start,
+    realm_day,
+    slot_time,
+    to_utc,
+)
 from fah.db.jobs import job
 
 log = logging.getLogger(__name__)
@@ -178,7 +187,9 @@ def daily_due(conn: psycopg.Connection, house_id: int, as_of: datetime, what: st
     """Once a realm day, at the first run from 05:00 realm time on: true until a run of
     the day has finished `what` ('seasonal' or 'full') and marked it with its `as_of`.
     The mark, not the rows written: a house's first seasonal runs write none (P15)."""
-    run_at = day_start(realm_day(as_of)) + timedelta(hours=SEAS_HOUR)
+    # 05:00 on the realm's clock, not 5 hours after its midnight: on the two days a year
+    # the clock changes those are 06:00 and 04:00 (P15, finding E-7).
+    run_at = datetime.combine(realm_day(as_of), clock_time(SEAS_HOUR), REALM_TZ)
     if as_of < run_at:
         return False
     last = _marks(conn, house_id).get(what)

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import numpy as np
 import polars as pl
 import psycopg
 import pytest
@@ -18,6 +19,8 @@ import pytest
 from fah import cli, worker
 from fah.analytics import forecast as fc
 from fah.analytics import rollup, stats_job
+from fah.analytics import seasonality as seas
+from fah.analytics.series import realm_bins, slot_of
 from fah.blizzard.client import RESPONSE_DEADLINE_SECONDS, BlizzardClient, BlizzardError
 from fah.collector import archive, poller
 from fah.config import Secret, Settings
@@ -374,3 +377,49 @@ def test_e6_stored_price_of_zero_is_no_price(db: psycopg.Connection, tmp_path: P
     assert {"fv", "z"} <= set(rows[1][6])
     cache = stats_job.load_cache(tmp_path, 111)
     assert cache.filter(pl.col("r").is_infinite() | pl.col("rn").is_infinite()).height == 0
+
+
+# ---------------------------------------------------------------- E-7
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("at", "due"),
+    [
+        # 2027-03-28: 02:00 CET becomes 03:00 CEST, so 05:00 realm time is 03:00 UTC
+        (datetime(2027, 3, 28, 2, 59, tzinfo=UTC), False),  # 04:59 realm time
+        (datetime(2027, 3, 28, 3, 0, tzinfo=UTC), True),  # 05:00 (the run waited for 06:00)
+        # 2027-10-31: 03:00 CEST becomes 02:00 CET, so 05:00 realm time is 04:00 UTC
+        (datetime(2027, 10, 31, 3, 30, tzinfo=UTC), False),  # 04:30 (the run came at 04:00)
+        (datetime(2027, 10, 31, 4, 0, tzinfo=UTC), True),  # 05:00
+        (datetime(2027, 6, 15, 2, 59, tzinfo=UTC), False),  # a summer day: 04:59
+        (datetime(2027, 6, 15, 3, 0, tzinfo=UTC), True),
+    ],
+)
+def test_e7_daily_run_is_due_at_five_realm_time_on_clock_change_days(
+    db: psycopg.Connection, at: datetime, due: bool
+) -> None:
+    """The daily run was due 5 elapsed hours after the realm midnight: 06:00 realm time
+    on the 23-hour day and 04:00 on the 25-hour day, where the spec says 05:00."""
+    migrate(db)
+    assert stats_job.daily_due(db, 111, at, "seasonal") is due
+
+
+@pytest.mark.parametrize(
+    ("last", "high"),
+    [
+        (datetime(2027, 4, 2, 22, tzinfo=UTC), (12, 13)),  # across 2027-03-28 (23 hours)
+        (datetime(2027, 11, 5, 23, tzinfo=UTC), (13, 14)),  # across 2027-10-31 (25 hours)
+    ],
+)
+def test_e7_sell_window_of_the_cycle_across_a_clock_change(
+    last: datetime, high: tuple[int, int]
+) -> None:
+    """A daily cycle: buy window from 00:00, sell window from 12:00 realm time. The sell
+    window was found 12 elapsed hours after the buy start: 13:00 on the 23-hour day,
+    11:00 on the 25-hour day. With the price high in two of the window's three hours,
+    that one cycle looked at one high hour instead of two and counted as a miss."""
+    slots = np.arange(slot_of(last) - 10 * 24 + 1, slot_of(last) + 1)
+    _how, hod, _day = realm_bins(slots)
+    y = np.where(np.isin(hod, high), 1.0, 0.0)
+    assert seas._consistency(y, hod, 0, 0, 12, 24, 0.5) == 1.0
