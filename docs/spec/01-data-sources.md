@@ -17,6 +17,10 @@ Facts and their certainty are in `docs/plan/FACTS.md`. This spec says how the co
   parser rejects, section 5. P15: this line said `en_US` first "then any"; the code has
   read `en_GB` first since P02 and every stored name comes from it).
 - One shared `httpx.Client` with HTTP/2 off, gzip on, timeouts 10 s connect and 120 s read.
+  The read timeout is the longest silence between two pieces of a body; a whole response
+  of a `GET` must also arrive within 120 s (P15: a server that trickled could hold a poll
+  cycle without end; a download takes under 1 s). A response cut off there counts as a
+  timeout and is retried like one.
 - Retries: on connection errors, timeouts, 429, 500, 502, 503 and 504, up to 4 tries
   with waits of 2, 5 and 15 s between them; a `Retry-After` header replaces the wait, up
   to 300 s. A 404 with a valid token is a real "not found". The worker's waits end at
@@ -49,7 +53,8 @@ each once; the worker refuses at start a house that has no row in the `house` ta
 
 Poller loop, for each stream (timing below):
 
-0. Process the stream's archived backlog, oldest first (section 3).
+0. Process the stream's archived backlog, oldest first (section 3), at most 3 snapshots
+   a poll (P15); the rest waits for the following polls.
 1. `GET` with `If-Modified-Since: <newest snapshot ts held for this stream>`, processed
    or archived.
 2. `304`: nothing to do.
@@ -57,14 +62,24 @@ Poller loop, for each stream (timing below):
    newest one held, ignore the body. Otherwise hand the body to the pipeline (spec 03
    and 04). A body that is not valid JSON (a cut-off transfer) is not archived and
    nothing is recorded, so `If-Modified-Since` does not move and the next poll fetches
-   the snapshot again (P13).
+   the snapshot again (P13). The same holds for a `Last-Modified` more than 5 minutes
+   ahead of the worker's clock (P15, finding A-9; never observed): stored, it would be
+   sent as `If-Modified-Since` and hide every snapshot until the clock reached it. A
+   snapshot can be fetched 2 to 25 s after its `Last-Modified`, so the 5 minutes only
+   allow for a clock that is off; a time that far ahead still lies in the same hour and
+   before the stream's next snapshot. The stream's error in the `poll` job names both
+   times.
 4. Any other status: log, count the failure, try again next cycle.
 
 Snapshots of a stream are processed in time order, and the backlog is never read behind
 the newest processed snapshot. So while step 0 cannot finish, because a replay holds the
-stream or because recovery fails, steps 1 to 3 still run (Blizzard serves a snapshot
-for an hour only), but a new body is only archived as raw JSON; a later poll processes
-it after the older ones (P15). A failing recovery is the stream's error in the `poll`
+stream, because recovery fails or because more than 3 snapshots wait, steps 1 to 3 still
+run (Blizzard serves a snapshot for an hour only), but a new body is only archived as
+raw JSON; a later poll processes it after the older ones (P15). The limit of 3 keeps a
+cycle near the 3-minute interval when all six streams are behind (about 10 s a
+snapshot on the big houses), so after a long outage or a restore no stream waits for
+another's backlog; a stream still catches up at 60 snapshots an hour or more. A failing
+recovery is the stream's error in the `poll`
 job on every cycle until the archived snapshot it fails on is repaired or removed.
 
 **Poll timing.** Blizzard rebuilds every house once an hour (FACTS.md, D4: at :03 on
@@ -110,10 +125,16 @@ Files are written to a temporary name and renamed, so a crash never leaves a par
 A snapshot found in the archive but not in the database (a crash between archive and
 commit, a failed database step, or a body that was only archived) is processed at the
 start of the stream's next poll: from its normalized file when that exists (the raw body
-is not read again), else from its raw body. A raw body already recorded as
-`schema_drift` is skipped; one that is no longer valid JSON is recorded as
-`schema_drift` once and then skipped. The newest archived time, not only the newest
-processed one, is sent as `If-Modified-Since`.
+is not read again), else from its raw body. A normalized file that cannot be read counts
+as missing while the raw body is still there (P15): the body is normalized again and
+the file rewritten; without a raw body the recovery fails (section 2) until the file is
+removed. A raw body already recorded as
+`schema_drift` is skipped; one that is no longer valid JSON, or whose file can no longer
+be decoded (P15), is recorded as `schema_drift` once and then skipped: one lost snapshot
+instead of a recovery that fails on every poll. Each snapshot processed from the archive
+is logged as a `pipeline` job, like one processed straight from the fetch (P15; before,
+it left no row). The newest archived time, not only the newest processed one, is sent
+as `If-Modified-Since`.
 The pipeline can be replayed from the normalized archive (`fah replay`, spec 04 section 7).
 
 ## 4. Drift
@@ -164,7 +185,11 @@ before the poll. A call is one item, media or tooltip request with its retries (
 tries at Blizzard, up to 3 at Wowhead); icon downloads are not counted. A call that is
 already running is not cut short, so a slow one (retries, a read timeout of up to 120 s)
 can still delay the poll. `fah items backfill` drains the queue at once, without the
-hourly caps.
+hourly caps. Only one metadata run works at a time (P15, finding A-28; a PostgreSQL
+advisory lock): `fah items backfill` and `fah items tooltips` wait for a run that is
+at work and say so (the worker's ends before its next poll), and while a command
+holds the lock the worker skips its own metadata run, without a `job_run` row; polling
+and the pipeline go on.
 
 1. **Blizzard** `GET /data/wow/item/{id}`. On 200 store name (all locales), quality,
    class and subclass ids and names, item level, required level, inventory type,

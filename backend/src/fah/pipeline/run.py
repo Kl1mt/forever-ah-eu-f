@@ -13,14 +13,17 @@ from __future__ import annotations
 import logging
 import resource
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import orjson
 import polars as pl
 import psycopg
+import zstandard
 from psycopg.types.json import Jsonb
 
 from fah.analytics.latest import refresh_stream
@@ -62,7 +65,7 @@ class SnapshotResult:
     house: int
     kind: str
     ts: datetime
-    status: str  # processed | already_done | drift | paused
+    status: str  # processed | already_done | drift | paused | waiting (see `recover`)
     snapshot_id: int | None = None
     n_rows: int = 0
     n_skus: int = 0
@@ -529,16 +532,7 @@ def ingest(
             max_gap_min=DEFAULT_PARAMS.max_gap_min,
         )
     except SchemaDriftError as exc:
-        result.status, result.error = "drift", str(exc)
-        record_diagnostic(
-            conn,
-            "schema_drift",
-            {"kind": kind, "ts": ts.astimezone(UTC).isoformat(), "error": str(exc)},
-            house_id=house,
-            ok=False,
-        )
-        log.error("schema drift in %s/%s at %s: %s", house, kind, ts, exc)
-        return result
+        return _record_drift(conn, result, str(exc))
     t2 = time.perf_counter()
     result.stats = stats.as_dict()
     _record_normalize_counters(conn, house, kind, ts, stats)
@@ -557,6 +551,21 @@ def ingest(
         result=result,
         data_dir=root.parent,
     )
+
+
+def _record_drift(conn: psycopg.Connection, result: SnapshotResult, error: str) -> SnapshotResult:
+    """The snapshot cannot be processed, now or later: a `schema_drift` diagnostic, which
+    also makes recovery skip its archived body (`drift_recorded`)."""
+    result.status, result.error = "drift", error
+    record_diagnostic(
+        conn,
+        "schema_drift",
+        {"kind": result.kind, "ts": result.ts.astimezone(UTC).isoformat(), "error": error},
+        house_id=result.house,
+        ok=False,
+    )
+    log.error("schema drift in %s/%s at %s: %s", result.house, result.kind, result.ts, error)
+    return result
 
 
 def read_norm(path: Path) -> pl.DataFrame:
@@ -585,52 +594,88 @@ def _record_normalize_counters(
         )
 
 
-def recover(conn: psycopg.Connection, root: Path, house: int, kind: Kind) -> list[SnapshotResult]:
+Step = Callable[[], SnapshotResult]
+
+
+def recover(
+    conn: psycopg.Connection,
+    root: Path,
+    house: int,
+    kind: Kind,
+    limit: int | None = None,
+    logged: Callable[[Step], SnapshotResult] = lambda step: step(),
+) -> list[SnapshotResult]:
     """Process archived snapshots newer than the stream's last processed one, oldest
-    first: from the normalized file when it exists, else from the raw body (unless that
-    body was already found to drift). This is how a crash between archive and commit
-    is recovered."""
+    first: from the normalized file when it exists and can be read, else from the raw
+    body (unless that body was already found to drift; one that cannot be decoded is
+    recorded as drift here). This is how a crash between archive and commit is
+    recovered. With `limit`, at most that many are handled; when more are left, the
+    list ends with a `waiting` result for the next one, which was not touched.
+    `logged` runs the processing of one snapshot (the poller logs it as a `pipeline`
+    job, like a body processed straight from the fetch)."""
     last = last_processed(conn, house, kind)
     after = last[0] if last else None
     results: list[SnapshotResult] = []
     norms = {s.ts: s for s in archive.list_snapshots(root, "norm", house, kind, after=after)}
     raws = {s.ts: s for s in archive.list_snapshots(root, "json", house, kind, after=after)}
     for ts in sorted(norms.keys() | raws.keys()):
+        if limit is not None and len(results) >= limit:
+            results.append(SnapshotResult(house=house, kind=kind, ts=ts, status="waiting"))
+            break
         raw = raws.get(ts)
         fetched_at = (
             datetime.fromtimestamp(raw.path.stat().st_mtime, UTC) if raw is not None else None
         )
+        frame: pl.DataFrame | None = None
         if ts in norms:
+            try:
+                frame = read_norm(norms[ts].path)
+            except (pl.exceptions.PolarsError, OSError):
+                if raw is None:
+                    raise  # nothing to fall back on: the stream's error until it is removed
+                log.exception(
+                    "normalized file of %s/%s %s cannot be read; using the raw body",
+                    house, kind, ts,
+                )  # fmt: skip
+        if frame is not None:
             log.info("recovering %s/%s %s from the normalized archive", house, kind, ts)
-            result = SnapshotResult(house=house, kind=kind, ts=ts, status="processed")
-            results.append(
-                process_frame(
-                    conn,
-                    house=house,
-                    kind=kind,
-                    ts=ts,
-                    frame=read_norm(norms[ts].path),
-                    fetched_at=fetched_at,
-                    n_bytes=archive.raw_json_size(raw.path) if raw else None,
-                    norm_path=norms[ts].path,
-                    result=result,
-                    data_dir=root.parent,
-                )
+            step: Step = partial(
+                process_frame,
+                conn,
+                house=house,
+                kind=kind,
+                ts=ts,
+                frame=frame,
+                fetched_at=fetched_at,
+                n_bytes=archive.raw_json_size(raw.path) if raw else None,
+                norm_path=norms[ts].path,
+                result=SnapshotResult(house=house, kind=kind, ts=ts, status="processed"),
+                data_dir=root.parent,
             )
         elif raw is not None and not drift_recorded(conn, house, kind, ts):
             log.info("recovering %s/%s %s from the raw archive", house, kind, ts)
-            results.append(
-                ingest(
+            try:
+                body = archive.read_raw_json(raw.path)
+            except zstandard.ZstdError as exc:
+                # A damaged file stays damaged: one lost snapshot, recorded once, instead
+                # of a recovery that fails on every poll and holds the stream's later ones.
+                lost = SnapshotResult(house=house, kind=kind, ts=ts, status="drift")
+                step = partial(_record_drift, conn, lost, f"archived body cannot be decoded: {exc}")
+            else:
+                step = partial(
+                    ingest,
                     conn,
                     root,
                     house=house,
                     kind=kind,
                     ts=ts,
-                    body=archive.read_raw_json(raw.path),
+                    body=body,
                     fetched_at=fetched_at,
                     write_raw=False,
                 )
-            )
-        if results and results[-1].status == "paused":
+        else:
+            continue
+        results.append(logged(step))
+        if results[-1].status == "paused":
             break  # a replay holds the stream; keep time order, retry next poll
     return results

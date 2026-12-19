@@ -25,6 +25,10 @@ Conventions:
   rounded half up (100, 104, 98, 103 gives 101.5, stored 102). Medians of logs and
   ratios stay floats.
 - "First non-NULL of a, b, c" means exactly that: a value of 0 is a value.
+- A stored `mkt_price` or `median_mkt` of 0 or less is no price (P15, finding E-6): the
+  job reads it as NULL. Nothing stores one since P15 (spec 03: a price of 0 is no
+  price); an older row would otherwise put `ln(0)` into `z`, the trend and the
+  residuals and fail the house's run.
 
 ## 1. Fair value and volatility
 
@@ -181,7 +185,10 @@ runs; `fah stats`, `fah model-quality`). Decisions the sections above left open:
   no point has `e_hod` = 0.
 - **Consistency cycles**: every slot in the last 30 days whose hour (of day or week) is
   the buy start begins a cycle; its sell window starts `(sell - buy) mod L` hours later
-  and must end by `as_of`.
+  and must end by `as_of`. When the realm's clock changes inside a cycle (two days a
+  year) that slot is an hour off the sell hour; the window then starts at the slot an
+  hour earlier or later that carries the sell hour (P15, finding E-7), and where it is
+  if neither does (the hour the clock skips). Both windows stay 3 elapsed hours long.
 - **Forecast issue slots**: forecasts are issued only at slots where the sku is priced,
   for the model and the naive forecast alike. Residual quantiles are numpy's linear
   percentiles; the pooling group is (house, tier, item class), unknown class its own
@@ -197,7 +204,9 @@ runs; `fah stats`, `fah model-quality`). Decisions the sections above left open:
 - **Once a day.** The daily seasonal run and the full recompute each store the `as_of`
   of their last finished run in the `setting` row `stats_job:<house>` (keys `seasonal`
   and `full`; the recompute once the residual cache is saved) and are due when that is
-  older than 05:00 realm time of the current day. So a seasonal run that finds no sku
+  older than 05:00 realm time of the current day (05:00 on the realm's clock; until P15
+  it was 5 hours after the realm's midnight, 06:00 and 04:00 on the two clock-change
+  days). So a seasonal run that finds no sku
   with enough history (a house's first days) still counts as done, and a run that
   fails during the recompute is followed by one that repeats the recompute alone.
   `fah stats --seasonal` forces the seasonal run only; the recompute follows its own
@@ -211,5 +220,7 @@ runs; `fah stats`, `fah model-quality`). Decisions the sections above left open:
   half-width on that side (clipped to 0.5 to 3), applied around the median by the next
   live forecasts. Each week's factor is measured on the raw quantiles.
 - **Loads.** The hourly run reads `sku_day` for 38 days and `sku_hour` for 8 days for skus
-  with two covered days in the last six (the rest: 26 hours), all through COPY. The daily
+  with a covered day in the last six (the rest: 26 hours), all through COPY. Until P15
+  it took two such days, the least a fair value needs; a sku with yesterday and today
+  covered and 48 points then had `vol` NULL against section 1 (finding E-8). The daily
   runs read 38 or 68 days of `sku_hour` in chunks of 100 skus.

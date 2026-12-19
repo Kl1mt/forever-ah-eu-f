@@ -25,9 +25,20 @@ cd /opt/fah && DC="docker compose -f deploy/docker-compose.yml -f deploy/docker-
 | backups | `data/backups/` | pulled off the VPS by your computer (section 3) |
 
 Daily jobs run at 05:00 Paris time: maintenance (partitions, retention, archive pruning,
-vacuum, sizes), then the backup. Retention (`deploy/.env`, chosen 2026-12-17):
-`HOURLY_RETENTION_DAYS=70`, `RAW_RETENTION_DAYS=14`. The projection is in
-`docs/plan/STATUS.md` ("Data collection").
+vacuum, sizes), then the backup. Retention (`deploy/.env`): `HOURLY_RETENTION_DAYS=70`
+(chosen 2026-12-17) and `RAW_RETENTION_DAYS=30` (2026-12-18; 14 before). The projection
+is in `docs/plan/STATUS.md` ("Data collection").
+
+- Hourly history: the 70 days are counted back from the newest processed snapshot, not
+  from the clock, so nothing is dropped while nothing is collected. A piece goes only
+  when every day in it has its daily rows; the maintenance first fills a day that lacks
+  them. If a piece is still refused, the System page shows the diagnostic
+  `hourly_retention` as "check" (no alert is sent): its result names the piece and the
+  house and day, and `fah rollup --from DAY --to DAY` is the fix. The first drop is the
+  December 2026 partition on 2027-03-12.
+- The job list, the diagnostics and the alert history are kept 90 days (the last two
+  runs of each job, the newest diagnostic of each kind and each rule's last event stay
+  longer). The first rows go on 2027-03-15.
 
 ## 2. Update
 
@@ -135,9 +146,38 @@ check fails it prints `restore FAILED` and exits non-zero: read the lines above 
 dump that is missing or cut short is refused before the old database is touched.
 
 Restoring a dump that is not the newest gives the database as it was at that dump's
-last snapshot: day files of later days are left out and later hours are deleted. Hourly
-files of days that retention had already dropped are skipped. `fah restore` returns
-these as `after_dump_files`, `after_dump_rows` and `hourly_skipped`.
+last snapshot: day files of later days are left out, later hours are deleted and the
+daily rows of the last two days are computed again from the restored hours. Hourly
+files of days that retention had already dropped are skipped. `fah restore` prints a
+line for each of the two when it happened ("... were not loaded"); for the newest dump
+before the first retention drop it prints neither.
+
+**After a live restore of a dump that is not the newest, clean the day files once.**
+The day files of the days after that dump stay in `data/backups/`, and they belong to
+the state the restore replaced. The next backup removes the unfinished file of the old
+"today" and writes the last three days again, but a finished day's file that it does
+not write again stays, and every later restore would load it: the restore check then
+reports FAILED (more `sku_hour` and `sku_day` rows than the backup counted, hourly rows
+of snapshots the database does not have). So, right after `restore.sh live` of an older
+dump (`D` is the date in the dump's name):
+
+```bash
+D=2026-12-16
+mkdir -p data/backups/replaced
+for f in data/backups/hourly/sku_hour-* data/backups/daily/sku_day-*; do
+  d=${f##*/}; d=${d#*-}; d=${d:0:10}
+  if [[ "$d" > "$D" ]]; then mv "$f" data/backups/replaced/; fi
+done
+$DC exec worker fah backup --rewrite-from $D
+bash deploy/restore.sh test
+```
+
+Move the files at once; run the `fah backup` line when the worker has worked through
+the archive (`fah status`: every stream's latest snapshot is of this hour), so that
+the files it writes hold the recovered hours too.
+`data/backups/replaced/` is then the only copy of those days for the newer dumps you
+did not restore: keep it until you are sure you will not go back to one of them (to do
+so, move the files back first), then delete it. Your off-site copy still has them too.
 
 The worker then processes the snapshots still in the archive since the dump (up to
 3 days of raw JSON; normalized files for `RAW_RETENTION_DAYS`, 30 on the VPS since

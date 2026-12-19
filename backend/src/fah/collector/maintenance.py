@@ -12,11 +12,11 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
-from fah.analytics import diagnostics
+from fah.analytics import diagnostics, rollup
 from fah.analytics.rollup import apply_hourly_retention
 from fah.collector import archive
 from fah.config import Settings
-from fah.db.jobs import close_abandoned, job, record_diagnostic
+from fah.db.jobs import close_abandoned, job, prune_logs, record_diagnostic
 from fah.metadata.coverage import diagnostic_d3
 from fah.strategy import generate
 
@@ -25,16 +25,6 @@ log = logging.getLogger(__name__)
 REALM_TZ = ZoneInfo("Europe/Paris")
 DAILY_AT = time(5, 0)
 DISK_WARN_PCT = 80.0
-_SIZED_TABLES = (
-    "snapshot",
-    "sku_hour",
-    "sku_day",
-    "book_level",
-    "sku",
-    "item",
-    "job_run",
-    "diagnostic",
-)
 
 
 def daily_slot(now: datetime) -> datetime:
@@ -67,15 +57,17 @@ def ensure_partitions(conn: psycopg.Connection, now: datetime) -> list[str]:
 
 
 def table_sizes(conn: psycopg.Connection) -> dict[str, int]:
-    sizes: dict[str, int] = {}
-    for t in _SIZED_TABLES:
-        row = conn.execute(
-            "SELECT coalesce(sum(pg_total_relation_size(c.oid)), 0) FROM pg_class c"
-            " WHERE c.oid = to_regclass(%s) OR c.oid IN"
-            " (SELECT inhrelid FROM pg_inherits WHERE inhparent = to_regclass(%s))",
-            (t, t),
-        ).fetchone()
-        sizes[t] = int(row[0]) if row else 0
+    """Bytes of every table with its indexes (a partitioned table with all its pieces),
+    largest first, and of the whole database. From the catalogue: the list kept by hand
+    had missed `opportunity` and every table added after P07 (P15)."""
+    rows = conn.execute(
+        "SELECT c.relname, coalesce((SELECT sum(pg_total_relation_size(t.relid))"
+        " FROM pg_partition_tree(c.oid) t), pg_total_relation_size(c.oid)) AS bytes"
+        " FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+        " WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition"
+        " ORDER BY bytes DESC, c.relname"
+    ).fetchall()
+    sizes = {str(t): int(n) for t, n in rows}
     row = conn.execute("SELECT pg_database_size(current_database())").fetchone()
     sizes["database"] = int(row[0]) if row else 0
     return sizes
@@ -105,12 +97,17 @@ def run_daily(
         detail["abandoned_jobs"] = close_abandoned(conn)
         detail["prune_json"] = archive.prune(root, "json", archive.RAW_JSON_RETENTION_DAYS, now)
         detail["prune_norm"] = archive.prune(root, "norm", settings.raw_retention_days, now)
-        detail["hourly_retention"] = apply_hourly_retention(
+        detail["rollup_filled"] = rollup.fill_missing_days(
             conn, settings.hourly_retention_days, now
         )
+        kept = apply_hourly_retention(conn, settings.hourly_retention_days, now)
+        detail["hourly_retention"] = kept
+        # A refused piece keeps every newer one too: the System page marks the row.
+        record_diagnostic(conn, "hourly_retention", kept, ok=not kept["refused"])
         detail["d3"] = diagnostic_d3(conn)["n_in_both"]
         detail["lifecycle"] = diagnostics.record_daily(conn, now)
         detail["opportunities_pruned"] = generate.prune(conn, now)
+        detail["logs_pruned"] = prune_logs(conn, now)
         for t in ("snapshot", "sku", "item", "book_level", "sku_day"):
             conn.execute(f"VACUUM (ANALYZE) {t}")
         conn.execute("ANALYZE sku_hour")

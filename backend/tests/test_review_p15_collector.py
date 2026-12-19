@@ -83,18 +83,29 @@ def _archived(root: Path, form: archive.Form = "json") -> list[datetime]:
 # ---------------------------------------------------------------- A-3
 
 
+def _refuse(url: str, ts: datetime | None) -> None:
+    """Make the database refuse the snapshot at `ts` (a failed database step, so its
+    recovery fails on every poll), or accept every snapshot again with None. Until P15
+    session 3 these tests damaged the normalized file instead; recovery now falls back
+    to the raw body then (`test_a3_damaged_normalized_file_falls_back_to_the_raw_body`)."""
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute("ALTER TABLE snapshot DROP CONSTRAINT IF EXISTS refused")
+        if ts is not None:
+            c.execute(
+                f"ALTER TABLE snapshot ADD CONSTRAINT refused CHECK (ts <> '{ts.isoformat()}')"
+            )
+
+
 @pytest.mark.db
 def test_a3_failing_recovery_does_not_stop_the_fetch(url: str, root: Path) -> None:
-    """A snapshot left in the archive whose normalized file is damaged: recovery raises
-    on every poll. The GET used to be skipped, so the stream's later snapshots were
-    never fetched and were lost when Blizzard replaced them."""
+    """A snapshot left in the archive that the database refuses: recovery raises on
+    every poll. The GET used to be skipped, so the stream's later snapshots were never
+    fetched and were lost when Blizzard replaced them."""
     client = Blizzard(TS)
     assert _cycle(url, client, root) == ["processed", "processed"]
     t1, t2 = TS + HOUR, TS + 2 * HOUR
     archive.write_raw_json(root, 111, "auctions", t1, BODIES["auctions"])
-    norm = archive.snapshot_path(root, "norm", 111, "auctions", t1)
-    norm.parent.mkdir(parents=True, exist_ok=True)
-    norm.write_bytes(b"not a parquet file")
+    _refuse(url, t1)
 
     client.ts, client.calls = t2, []
     assert _cycle(url, client, root) == ["error", "processed"]
@@ -112,8 +123,8 @@ def test_a3_failing_recovery_does_not_stop_the_fetch(url: str, root: Path) -> No
 
     # Blizzard answers 304 now; the failing recovery is still reported
     assert _cycle(url, client, root) == ["error", "not_modified"]
-    # the damaged file is removed: the backlog is processed from the raw bodies, in order
-    norm.unlink()
+    # the cause is repaired: the backlog is processed from the archive, in order
+    _refuse(url, None)
     assert _cycle(url, client, root) == ["not_modified", "not_modified"]
     assert _auction_rows(url) == [(TS, None, False), (t1, TS, True), (t2, t1, True)]
     assert _archived(root, "norm") == [TS, t1, t2]
@@ -127,9 +138,7 @@ def test_a3_cut_body_is_not_archived_while_recovery_fails(url: str, root: Path) 
     assert _cycle(url, client, root) == ["processed", "processed"]
     t1, t2 = TS + HOUR, TS + 2 * HOUR
     archive.write_raw_json(root, 111, "auctions", t1, BODIES["auctions"])
-    norm = archive.snapshot_path(root, "norm", 111, "auctions", t1)
-    norm.parent.mkdir(parents=True, exist_ok=True)
-    norm.write_bytes(b"not a parquet file")
+    _refuse(url, t1)
 
     class Cut(Blizzard):
         def get(

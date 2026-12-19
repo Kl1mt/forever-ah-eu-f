@@ -1,0 +1,17 @@
+== the old VPS: this morning's backup, pulled to the user's computer
+== the new VPS: an empty database; the off-site copy is put into data/backups/
+   before start: fah-20261219T122402Z.dump
+   before start: fah-20261219T122402Z.json
+== 'start': the worker's first cycle on the new server, the same day
+   | [worker] daily maintenance ran
+   | [worker] first cycle at 2026-12-19 14:24 UTC: backup due = True
+   | [worker] backup written: fah-20261219T142403Z.dump | hourly files written: {} | daily files written: {} | dumps removed: ['fah-20261219T122402Z']
+   after start:  fah-20261219T142403Z.dump
+   after start:  fah-20261219T142403Z.json
+   newest side file fah-20261219T142403Z.json {'snapshot': 0, 'sku_hour': 0, 'sku_day': 0, 'app_user': 1, 'trade': 0}
+== 'restore.sh live <newest dump>': the newest dump is now the one of the empty database
+   | restoring /tmp/claude-0/s/086641157894/scratchpad/j/repro/new_vps/app.S3ZoVx/data/backups/db/fah-20261219T142403Z.dump into database fah_rev_j_new ...
+   | sku_hour                        0            0
+   | snapshot                        0            0
+   | 0 hourly files, 0 sku_hour rows, 0 daily files, 0 sku_day rows, 0.3 s
+   | restore OK: every count matches

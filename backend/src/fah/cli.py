@@ -146,6 +146,17 @@ def _cmd_restore(args: argparse.Namespace) -> int:
         f" {result['daily_files']} daily files, {result['daily_rows']:,} sku_day rows,"
         f" {result['seconds']} s"
     )
+    if result["hourly_skipped"]:
+        print(
+            f"{result['hourly_skipped']} hourly files of days before the oldest sku_hour"
+            " piece were not loaded"
+        )
+    if result["after_dump_files"] or result["after_dump_rows"]:
+        print(
+            f"not the newest dump: {result['after_dump_files']} day files after its last"
+            f" snapshot were not loaded, {result['after_dump_rows']:,} later sku_hour rows"
+            " deleted, the last two days rolled up again"
+        )
     print("restore OK: every count matches" if result["ok"] else "restore check FAILED")
     if args.migrate:
         applied = result["migrated"]
@@ -166,6 +177,16 @@ def _cmd_maintenance(args: argparse.Namespace) -> int:
         detail = run_daily(conn, settings)
     print(orjson.dumps(detail, option=orjson.OPT_INDENT_2, default=str).decode())
     return 0
+
+
+def _metadata_waits() -> None:
+    """Said by `fah items backfill` and `fah items tooltips` when they have to wait."""
+    print(
+        "another metadata run is at work: waiting for it to end (the worker's stops before"
+        " its next poll, within about 3 minutes; the worker then leaves the queue to this"
+        " command until it is done)",
+        flush=True,
+    )
 
 
 def _cmd_items_backfill(args: argparse.Namespace) -> int:
@@ -195,7 +216,7 @@ def _cmd_items_backfill(args: argparse.Namespace) -> int:
             print(orjson.dumps(vendor.load(conn, client)).decode())
         print(f"queue: {metadata.queue_size(conn):,} items due")
         budget = metadata.Budget(blizzard=args.max_blizzard, wowhead=args.max_wowhead)
-        with job(conn, "metadata") as jr:
+        with metadata.lock(conn, wait=True, waiting=_metadata_waits), job(conn, "metadata") as jr:
             jr.detail = metadata.run(
                 conn, client, wowhead, http, settings.data_dir / "icons", budget
             )
@@ -224,7 +245,7 @@ def _cmd_items_tooltips(args: argparse.Namespace) -> int:
         )
         budget = metadata.Budget(blizzard=0, wowhead=args.max_wowhead)
         c = metadata.Counters()
-        with job(conn, "metadata") as jr:
+        with metadata.lock(conn, wait=True, waiting=_metadata_waits), job(conn, "metadata") as jr:
             metadata.run_suffixes(conn, wowhead, budget, c, lambda: False)
             metadata.run_tooltips(conn, wowhead, budget, c, lambda: False)
             jr.detail = c.as_dict()

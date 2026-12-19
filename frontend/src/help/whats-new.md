@@ -2,6 +2,22 @@
 
 Changes you can see, newest first.
 
+## 2026-12-19 · Review, third part: logs, catching up after an outage
+
+- **Logs are kept 90 days.** The list of fired alerts, and the job runs and diagnostics
+  on the System page, go back 90 days; older entries are removed once a day. The last
+  time each rule fired, the newest successful run of each job and the newest result of
+  each diagnostic stay. Nothing is that old before the middle of March 2027.
+- **After an outage the houses catch up together.** Snapshots that were downloaded but
+  not yet processed are worked off a few per data stream each round, so one stream's
+  backlog no longer holds back the others. A damaged file in the archive is skipped or
+  rebuilt by itself instead of stopping its stream.
+- **Statistics.** A new item shows its volatility a day earlier, once yesterday and
+  today hold 48 hourly prices. On the two days a year the clocks change, the daily run
+  comes at 05:00 realm time as on every other day.
+- **System page.** The size figures cover every table of the database, and the worker
+  no longer shows as unhealthy during the long recompute on Mondays.
+
 ## 2026-12-18 · Review, second part: budget, plans, crafting
 
 - **Your stock now counts against the budget.** The daily plan spends the budget less

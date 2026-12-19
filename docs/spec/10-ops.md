@@ -37,6 +37,13 @@ PR description ends with those commands.
   written is logged and does not stop the loop). The daily maintenance is tried once
   per 05:00 slot by a running worker, also when it fails; a restarted worker tries a
   failed slot again.
+- The worker's health check wants a heartbeat (`data/state/worker.heartbeat`) of the
+  last 10 minutes. The worker writes it at the start and the end of every cycle and,
+  since P15, before each chunk of 100 skus of the residual recompute (spec 06 section
+  6): the Monday recompute alone took 12 minutes for the three houses with two days of
+  history (measured 2026-12-16) and reads more rows with every day of history, so a
+  wider window would be a guess. Docker only reports `unhealthy` (`docker compose
+  ps`); nothing restarts the worker for it.
 - Swap: the bootstrap script adds a 2 GB swap file if the VPS has none.
 
 ## 2. First install (`deploy/bootstrap.sh`, written in P02)
@@ -175,7 +182,14 @@ maintenance; retried an hour after a failure, never every cycle):
   newest backup, so for an older dump the files of later days are left out, `sku_hour`
   rows after that snapshot are deleted and, when anything was left out or deleted, the
   last two realm days of `sku_day` are rolled up again from the restored hours. For the
-  newest dump nothing is left out and nothing is rolled up. A dump without snapshots
+  newest dump nothing is left out and nothing is rolled up. The command prints a line
+  for the skipped hourly files and one for what it left out and deleted after the dump
+  (P15). The files left out stay in the folder: after a **live** restore of an older dump
+  they are of the state that was replaced, and a later backup keeps the finished days it
+  does not write again, so a later restore would load them and fail its count check
+  (reproduced in P15 session 3). Until restore does it itself they are moved away by
+  hand and the days from the dump on are written again with `fah backup --rewrite-from`
+  (`docs/operations.md` section 4). A dump without snapshots
   gets no day file. A day file that cannot be read ends the restore with an error that
   names it (the database then holds the dump and the files loaded before it).
   `deploy/restore.sh test` does that into `fah_restore` and drops it;
@@ -195,8 +209,12 @@ maintenance; retried an hour after a failure, never every cycle):
   when an hourly or daily job fails twice in a row. The `api` service evaluates them on a
   five-minute timer, independent of the worker, so a dead worker cannot silence them.
 - The daily maintenance job creates the `sku_hour` partitions (week pieces) of the coming
-  eight days, applies retention (spec 02 section 7), prunes the raw archive, vacuums,
-  records table sizes and disk use in `diagnostic`.
+  eight days, applies retention (spec 02 section 7; first it rolls up a house-day that
+  lacks its daily rows, and it stores the result as the diagnostic `hourly_retention`,
+  spec 03 section 6), prunes the raw archive, deletes the
+  rows of `job_run`, `diagnostic` and `alert_event` older than 90 days (P15; spec 02
+  section 7 lists the rows it keeps; the counts are in the job's detail as
+  `logs_pruned`), vacuums, records table sizes and disk use in `diagnostic`.
 - If the Discord webhook is not configured, alerts appear only in the app; the System
   page shows a banner for any active built-in alert.
 - As built (P11): `fah.alerts.timer` runs as an asyncio task started by the api's

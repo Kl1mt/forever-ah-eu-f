@@ -24,7 +24,8 @@ item only: it is logged and marked for a later try, and the run goes on.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -54,6 +55,9 @@ UNKNOWN_RETRY = timedelta(days=7)
 FAILURE_RETRY = timedelta(hours=1)
 SUFFIX_RETRY = timedelta(days=7)
 BATCH = 100
+# Advisory lock class (its own: 4040 streams, 7310 ledger, 0x0C4AF7 crafting): one
+# metadata run at a time, the worker's or a `fah items` command's (P15, finding A-28).
+METADATA_LOCK = 5151
 # Icon downloads that may fail in passing before the icon step ends for this run: an
 # icon host that is down is not asked for every waiting icon at every run.
 ICON_FAILURES_PER_RUN = 3
@@ -553,6 +557,28 @@ def run_icons(
 
 
 # -- the job --------------------------------------------------------------------------
+
+
+@contextmanager
+def lock(
+    conn: psycopg.Connection, *, wait: bool, waiting: Callable[[], None] = lambda: None
+) -> Iterator[bool]:
+    """Hold the metadata lock for the block; yields whether it is held. Two runs at
+    once would fetch the same items twice and write the same rows. With `wait` the
+    lock is waited for (`waiting()` is called first when it is taken); without, the
+    block gets False and must do nothing. A session lock: it ends with the connection."""
+    key = (METADATA_LOCK, 0)
+    held = bool(conn.execute("SELECT pg_try_advisory_lock(%s, %s)", key).fetchone()[0])  # type: ignore[index]
+    if not held and wait:
+        waiting()
+        conn.execute("SELECT pg_advisory_lock(%s, %s)", key)
+        held = True
+    try:
+        yield held
+    finally:
+        if held:
+            with suppress(psycopg.Error):  # a lost connection has released it already
+                conn.execute("SELECT pg_advisory_unlock(%s, %s)", key)
 
 
 def run(

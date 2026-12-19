@@ -1,14 +1,125 @@
 # P15 review report
 
 The review of everything built in P01 to P14 against the specs and `FACTS.md`
-(`docs/plan/phases/P15-review.md`). Three sessions; this file grows with each.
+(`docs/plan/phases/P15-review.md`). Four sessions; this file grows with each. Session 3's
+finding tables are in `docs/plan/review-P15-session3.md`.
 
 | Session | Date | Areas | State |
 |---|---|---|---|
 | 1 | 2026-12-18 | A collection and metadata, B lifecycle and sales, C database | read; 5 defects fixed; open findings below |
 | 1, continued | 2026-12-18 | the fixes of A, B, C; B-9 and B-10 measured | B-1 and B-9 coded; 32 more findings fixed, 3 in part; C-8 decided (90 days), to build in session 3 |
 | 2 | 2026-12-18 | D fees, strategies, plan and per-user feed; E statistics, seasonality, forecast; F recipes and crafting; carried over A-12, A-13, B-3, B-10, X-2, X-5 | read; 16 defects fixed and 3 decisions of the user built, each with tests; open findings and decisions below |
-| 3 | | G ledger, H API, I frontend, J alerts, K tests, L operations; C-8; the list "For session 3" | not started |
+| 3 | 2026-12-18 and 19 | G ledger, sell advisor and alerts; H login and data endpoints; I frontend logic; J deploy; L hard rules; the points carried over from sessions 1 and 2 (C-8 among them) | read: 59 confirmed findings, none fixed yet (`docs/plan/review-P15-session3.md`); 19 carried-over points fixed, each with a test; 19 questions for the user |
+| 4 | | the fixes of the 59 findings; K tests; the closing summary | not started |
+
+## Summary for the user (session 3)
+
+**What was looked at.** The output you pasted after the deploy of session 2; then the six
+areas that were left: the ledger and the sell advisor, the alerts, the login and the
+users, the data the pages ask for, the logic of the pages themselves, the server setup,
+and a sweep of the whole repository for breaches of the hard rules. Seven reviewers read
+the code against specs 09 and 10. Two fixers worked through what sessions 1 and 2 had
+left open.
+
+**This session did not finish the phase.** The account's usage limit stopped all nine
+helpers fifteen minutes in; they were continued twelve hours later, a few at a time. The
+reviews are complete and the carried-over points are fixed. **The 59 defects the six
+reviews found are not fixed yet**, and the review of the tests (area K) has not started.
+Both go to one more session.
+
+**The server checks.**
+
+- The recipe refresh works against Blizzard's live API: 12 professions, 2,494 recipes,
+  no missing page. This was the open check of session 2.
+- All six streams are at pipeline version 4. No re-posted lone listing is counted as
+  sold any more. No price of zero is stored.
+- "At the same price the newest listing sells first" holds for 99.6% of the cases on
+  the server, not for all: 270 of 62,496 partial purchases left a newer listing at the
+  same price untouched. The 12-hour sample had none. I do not know the cause. The sales
+  rule built on it stays right in almost every case, so I left it; the measurement is in
+  `FACTS.md`. Check 10 in `scripts/p15-checks.sql` shows whether the exceptions cluster.
+
+**Fixed in this session (19 points, each with a test that failed before).**
+
+- *The logs are kept 90 days*, as you decided. The alert history, the job runs and the
+  diagnostics older than that are deleted once a day. The review found that the two
+  keep rules you approved would have deleted rows that jobs still read, so the delete
+  spares more: the newest successful run of each job and house, the newest result of
+  each diagnostic per data stream, the last firing of each rule and each user's newest
+  digest.
+- *A stream no longer stalls on a damaged archive file*; an unreadable download is
+  recorded once and skipped, a damaged processed file is rebuilt from the download.
+- *A time stamp from Blizzard that lies in the future* is refused instead of stopping
+  the stream until that time.
+- *After an outage the streams catch up side by side*, three stored snapshots per
+  stream and round, instead of one stream after the other.
+- *One request to Blizzard cannot hold the worker for ever* (120 seconds in all).
+- *The worker is no longer reported unhealthy during the Monday recompute.*
+- *`fah items backfill` and the worker's own item run no longer run at once.*
+- *Statistics:* a stored price of 0 cannot fail a house's run; on the two clock-change
+  days the daily run comes at 05:00 realm time; a new item gets its volatility a day
+  earlier.
+- *Database:* two workers creating the same weekly piece no longer collide; the hourly
+  retention counts from the newest snapshot, so a long outage cannot drop history the
+  statistics still read; a day without daily rows is filled before its hours are
+  dropped; the hourly rollup's delete uses an index; the size figures cover all 33
+  tables; `fah restore` says what it skipped.
+
+**What the six reviews found: 59 defects, each with a failing test, none fixed yet.**
+The ones that matter:
+
+- *The API can freeze for 30 seconds.* A login that arrives while the four database
+  connections are busy blocks every request, then fails. Seen in 5 of 18 logins during
+  another user's page load on the dev data. No account is needed to cause it.
+- *Editing a trade can change its profit.* The form cuts the time to the minute, which
+  can reorder the purchase lots (1,850 c of realised profit became 850 c) and removes
+  the trade's link to the advice it came from.
+- *One user's typo hides a deal from everyone.* 1,050 units logged against a 60-unit
+  deal take it off every other user's list until the next snapshot.
+- *A failed live restore damages the backups.* The worker starts again and backs up the
+  half-restored database over the last three day files and the dump just used. And the
+  "new server" procedure as written starts the worker before the restore, with the same
+  effect. **Until this is fixed: copy `data/backups` elsewhere before a live restore,
+  and on a new server restore before the worker starts.**
+- *The login lock can be paced around* (four wrong passwords per 15 minutes: 384 guesses
+  a day without a lock; the spec says about 20), and the password-change form counts no
+  wrong attempts.
+- *A gold amount typed with a decimal comma is read wrongly*: `1,5` becomes 15 g, `12,5`
+  becomes 125 g.
+- *The opportunity list is cut at 1,000 rows before your own filters.* Above 1,000
+  active rows the tab counts and the list disagree, and a profile can get an empty plan.
+  Whether the server is above 1,000 is not known.
+- *Alerts:* a rule switched off while its condition held never fires again; one failed
+  message makes Discord get the others up to five times; the morning message can give
+  limits from two-day-old data without saying so.
+- *Saving the Settings page* writes back everything as it was when the page opened and
+  so deletes views saved elsewhere in between.
+- *After a failed session check* the next person to log in on that browser can see the
+  previous user's data from the page cache.
+- *From about late February 2027 the chart's "All" range would be empty* for items
+  whose hourly rows have been dropped.
+
+**Found right.** All 64 routes sit behind a session, the admin check, the cross-site
+protection and the forced password change as the spec says. Each user's ledger, rules
+and alerts are private. The cost-basis arithmetic matches the spec, also on 300 random
+ledgers. No secret is in the working tree or in any of the 336 commits. No float money,
+no time-zone breach and no source of data other than Blizzard and Wowhead was found in
+the backend. Text typed by a user cannot ping or link in Discord. The public dev dataset
+cannot contain accounts, ledgers, settings or the webhook.
+
+**Not verified here.** Docker does not run in this environment: nothing was built or
+started, Caddy was read and not run, and the deploy findings rest on the real scripts
+with stubbed system commands. Query times were checked on small data only. Nothing ran
+in a real browser. The frontend review did not reach the item, market, help and system
+pages. The effect of the statistics change on the hourly run's duration on the server
+is not measured (compare the `stats` job's time after the deploy).
+
+**Your decisions.** They are listed under "Questions for the user" below, each with what
+I would do. Seven of them decide how a fix is built; the next session needs those.
+
+**What you do.** Deploy as usual (two small migrations apply themselves), run check 10
+when convenient, and start a new session with "Continue phase P15". Commands in
+`STATUS.md` and in the pull request.
 
 ## Summary for the user (session 2)
 
@@ -781,3 +892,162 @@ To check there: `.unique("sku_id")` picks an arbitrary row when a sku is in both
 streams; `recipes.py:443-452` joins without house or time; `item_search` orders without
 a unique tie-break; `create_user` race (500 instead of 409); `create_rule`
 count-then-insert race; `ILIKE` wildcards not escaped in the crafting search.
+
+## Session 3 (2026-12-18 and 19): areas G to L, the carried-over fixes
+
+**The reviewers' sections, finding by finding, are in `docs/plan/review-P15-session3.md`;
+the failing tests and scripts behind them in `docs/plan/review-P15-repro/`.** This part
+holds the server checks, the state of what was carried over, the counts, the questions
+and the list for session 4.
+
+### Method
+
+Seven reviewers (G1 ledger and sell advisor, G2 alerts, h1 login and users, H2 data
+endpoints, i frontend logic, J deploy, L hard rules) and two fixers for the carried-over
+points (`opsa` collector, pipeline, statistics job; `opsb` database, retention, restore),
+all subagents on the same model, each with the spec and the files and no conclusion to
+confirm. The reviewers changed nothing; the fixers worked in their own working copies,
+a failing test first, one commit per item; I read the retention's delete and the
+statistics change before taking the commits over. All nine were stopped by the account's
+usage limit about fifteen minutes after their start and were continued the next day, at
+most four at a time. Baseline 719 backend tests; after the fixes 757, `ruff`, `ruff
+format --check` and `mypy` clean; the frontend's help tests pass (no other frontend file
+changed).
+
+### The server checks of 2026-12-18 (after the deploy of session 2, pasted by the user)
+
+| Check | Result | Consequence |
+|---|---|---|
+| `fah recipes load` | 12 professions, 2,494 recipes (2,311 ok, 183 service), 14 overrides; two HTTP 500 answers retried with success | F-3's refusal of a missing profession or tier holds on the live index; the open check of session 2 is closed |
+| 1 duplicate ids | 5 snapshots | as measured before |
+| 2 vendor prices from an embedded tooltip | no row | the corrected query is right |
+| 3 replay | six streams at version 4, 80 snapshots, 79 with flows | rule d (B-10) is in the stored history |
+| 4 row ratio | smallest 0.734 to 0.786 per stream, 0.856 to 0.896 within an hour | unchanged; the threshold 0.5 has room |
+| 5 lone listings, auctions, 3 days | likely sold 1,403,004 units and 7,436,150 g; lone listings 119,915 units (8.5%) and 306,251 g (4.1%; 5.6% before rule d); re-posted 0 | rule d works; what is left has no successor at or below its price |
+| 6 dearest lone "sales" | Teebu's Blazing Longsword 4,500 g, 3,501 g (111) and 3,500 g (114) remain; the 8,701 g one is gone | three "sales" of one rare sword in two days with no listing after them: decision S6 (a cap), not a rule of the lifecycle |
+| 7 newest first (C4) | 270 violations in 62,496 same-price fills (0.43%): 111 137 of 26,839, 114 97 of 25,423, 117 36 of 10,234 | see below |
+| 8 prices of zero | 0 and 0 | A-13 has nothing stored to repair |
+| 9 lone listings by price, whole history | lone 367,603 g of 8,763,961 g (4.2%); none followed by a new listing below or at the price; followed by one above it: 17,456 listings, 61,633 g; from 1,000 g up 6 of 38 listings and 14,841 g of 86,234 g | the 17% of the top band is S6's case |
+
+**Check 7.** The counter is right (`lifecycle.py`, the D2 block: a partial fill of a
+listing while another survivor of the sku at the same price, first seen at a later
+snapshot, kept its whole quantity). "First seen later" means "posted later" without
+exception, so these are 270 real cases in which the newest listing at a price was not
+taken first. The dev sample had 0 in 2,196, where a uniform 0.43% would give 9; so they
+are not spread evenly over items and hours. Two candidates, neither verified: a buyer's
+own listing is skipped (a flipper who holds the newest listing at a price and buys
+through that price), or Blizzard's snapshot is minutes out of date for some listings
+(the fill happened before the newer listing was posted). Rule c of spec 04 section 4
+(B-9) errs in at most about this share of the cases it decides and is kept. `FACTS.md`
+has the measurement. Check 10 (new) gives the violations by gap length, by realm hour
+and the ten snapshots with most. An in-game check would settle the first candidate:
+with your own listing the newest at the lowest price, does a purchase skip it?
+
+### Carried over from sessions 1 and 2
+
+| Id | State now |
+|---|---|
+| C-8 | **fixed** (T): `db.jobs.prune_logs` in the daily maintenance, `LOG_RETENTION_DAYS` 90, migration 0017 (four indexes: three by time for the delete, one `(rule_id, fired_at DESC)` for "Last fired"). The delete keeps more than the two rules decided, because readers need it: the two newest finished runs per job; the newest `ok` run per job, house, one-user flag and `from` flag (the "is a run due" tests and the hourly rollup read it); the newest diagnostic per name, house and stream (`schema_drift` is read per stream; a missing house is a house of its own); the newest event per rule ("Last fired") and the newest digest per user. `alert_state` is not touched. An event that waited 90 days for Discord is deleted unsent. 508,256 synthetic rows: the delete uses the indexes. Specs 02 s7 and 10 s5 |
+| C-6 | **in part** (T): before the retention the maintenance fills a house-day that has hours and no daily row (insert only: it never deletes a daily row, the fault of the first proposal), and writes a diagnostic `hourly_retention` (`ok` false when a piece was refused). The guard still tests "has rows", not "complete". A refusal still alerts nobody: a diagnostic with `ok` false only shows as "check" on the System page; a built-in rule belongs to the alert fixes of session 4 |
+| C-11 create | **fixed** (T): migration 0018, the function waits 10 s for its lock and two creators of one piece both succeed |
+| A-3 rest | **fixed** (T): an undecodable archived body is one `schema_drift` and skipped; a damaged normalized file is rebuilt from the raw body while that is there. Two earlier tests made recovery fail with exactly that input; their trigger was changed (a constraint that refuses the snapshot), no expected value |
+| A-9 | **fixed** (T): a `Last-Modified` more than 5 minutes ahead of the clock is an error of that poll; `poll_all` takes the clock |
+| A-14 | **design, not built** (about 35 lines and a changed worker loop; an outage over 3 days would still lose bodies to the prune). In the session 3 file |
+| A-28 | **fixed** (T): one metadata run at a time (advisory lock); the commands wait and say so, the worker skips its step for that cycle |
+| heartbeat | **fixed** (T): the worker beats before each chunk of the recompute; the check stays at 10 minutes |
+| recovery backlog | **fixed** (T): 3 archived snapshots per stream and poll |
+| recovered snapshots in `job_run`; no total deadline | both confirmed and **fixed** (T): a `pipeline` row per recovered snapshot; a response must arrive within 120 s in all |
+| retention cutoff by wall clock | **fixed** (T) for the hourly pieces: counted from the newest processed snapshot. The archive and the logs stay by the clock on purpose (a broken server must not fill its disk) |
+| rollup delete without house | **fixed** (T) |
+| `_SIZED_TABLES` | **fixed** (T): read from the catalogue, 33 tables |
+| `fah restore` output, `docs/operations.md` | **fixed** |
+| day files after restoring an older dump | **confirmed, not fixed in code**: the next restore reports FAILED and loads rows of the replaced state. A procedure is in `docs/operations.md` section 4 (run on dummy files). Automatic clean-up is a question for the user (it removes the only copy of those days for the newer dumps) |
+| scratch database name in `test_backup.py` | **fixed** |
+| "up to 77 days" | true as written; no change |
+| E-6 | **fixed** (T): the statistics job reads a stored price of 0 or less as no price, in its two loaders |
+| E-7 | **fixed** (T) in both halves; what is left is a choice for the spec (a sell or buy hour that is the skipped or doubled hour): at most one cycle of about 4 or 29 moves |
+| E-8 | **fixed** (T): `CANDIDATE_PAST_DAYS` 2 to 1; the hourly run reads a week of hours for more thin skus. Not measured on the server |
+| rebuild a refused hour | **design, not built**. In the session 3 file |
+| `collector_stale` | **read, to fix in session 4**: spec 01 line 93 is the wrong sentence; the poller, `/api/health` and `fah status` report healthy while one stream is stuck, snapshots are unprocessed or only an unconfigured house is fresh; the alert engine (per stream) is right |
+| X-1, the other paths | **refuted** (g1-9): edit, craft logging and CSV import cannot take units from another user's deal; they store unchecked ids only |
+| to-check list of area D | four confirmed as findings (h2-7 `LIMIT 1000`, h2-8 Blackwater dips, h2-9 the cycle row, h2-11 `item_search`), one confirmed as g1-1 (units without an upper bound), `peak_candidates` confirmed but without effect (l-0: the stored forecast is already whole coppers); vendor confidence 1.0 is the spec's rule |
+| X-3, X-4, the chart bar across the maintenance gap (B-3) | **open, session 4** (fix notes for X-4 and the bar are in section H2) |
+| D1-3, the six analytics constants, the test gaps of A, B, E, F | **open, session 4** (area K) |
+
+Found by the fixers on the way, not fixed (in the session 3 file): raw bodies are pruned
+by date whether processed or not, so the 05:00 prune can fall into a backlog that is
+being worked off; an alert that could not be sent is sent whenever the webhook comes
+back, however old; the token request and the Wowhead client have no total deadline.
+
+### Areas G to L: 59 confirmed findings
+
+| Area | numbers | data | security | robustness | clarity | all |
+|---|---|---|---|---|---|---|
+| G1 ledger, inventory, sell advisor | 4 | 2 | 1 | 6 | 2 | 15 |
+| G2 alerts | | | | 4 | 2 | 6 |
+| h1 login, users, admin | | | 2 | 2 | | 4 |
+| H2 data endpoints | 1 | | | 6 | 5 | 12 |
+| i frontend logic | 2 | 3 | 1 | 3 | 2 | 11 |
+| J deploy and operations | | 2 | 1 | 2 | 3 | 8 |
+| L hard rules | 1 | | | | 2 | 3 |
+| | 8 | 7 | 5 | 23 | 16 | 59 |
+
+State of all 59: **recorded for session 4**, none fixed. Five were found from two sides
+and are one fix each (the trade edit's time and opportunity id, the "Move" type, the
+decimal comma, the 31 days). Area K (tests) is not started.
+
+### Questions for the user
+
+The first seven decide how a fix is built. "I would" is the reviewer's proposal read
+against the spec, not a decision.
+
+| # | Question | I would |
+|---|---|---|
+| Q1 | A gold amount typed as `12,5`: refuse it, or read it as 12.5? Today it becomes 125 g (g1-14, i-1) | refuse it with "use a point": a comma is also the thousands sign (`1,234`) |
+| Q2 | Units logged against a deal count against it for every user (g1-1). Cap at the deal's stored quantity, or at the quantity that user was shown after sizing? | the deal's stored quantity: one rule for everyone |
+| Q3 | The login lock (h1-1): four wrong passwords per 15 minutes never lock (384 a day); the spec says "about 20". Change the code or the sentence? | the code: count wrong passwords over a day as well |
+| Q4 | Anyone who knows a login name can keep it locked with five requests a day; the right password is refused during the lock and only an api restart ends it (h1). Accept? | keep the lock per name (it is what stops guessing), and add a command for the admin that lifts a lock |
+| Q5 | Logout only deletes the browser's cookie; a copied cookie works for its 30 days, and old cookies work again after an account is disabled and enabled (h1). Should the server end sessions? | yes: logout, disable and a password change end every session of that user |
+| Q6 | A user whose home is a faction house gets Blackwater dips only because another user chose Blackwater as home (h2-8). Offer them to everyone, to nobody, or by a setting? | to nobody without a setting; the routes between houses stay as they are |
+| Q7 | The morning message when the data is old (G2-5): warn, or leave the limits out? | leave the limits out and say why, from the same age at which the pages say "stale" |
+| Q8 | A CSV file imported twice doubles the ledger; "Check" says the rows are fine both times (G1). Should "Check" say that rows are already there? | yes |
+| Q9 | Built-in alerts (stale collector, full disk, failed job) are posted to the Discord channel all users read (G2). Wanted? Your answer of 2026-12-16 was "to the admin only" | in the app for admins only; nothing in the shared channel |
+| Q10 | Should the digest respect quiet hours (G2)? | yes |
+| Q11 | "I bought this" fills the form with the total, not the price each (i). Change? | the price each, as the row shows it |
+| Q12 | Should a tick on the Dashboard clear when the plan offers the same item again that day (i)? | yes |
+| Q13 | After a live restore of an older dump, should the restore move the day files of the replaced state aside by itself (`opsb`, about 45 lines)? | yes, into a dated folder, never delete |
+| Q14 | Protect `main` on GitHub so the server's deploy key can only push `dev-data` (J)? | yes (a setting on GitHub, yours to make) |
+| Q15 | Nothing outside the server watches it: if the server or the api is down no alert can be sent (J). An outside check of `/api/health`? | a free uptime monitor on `/api/health`; your choice of service |
+| Q16 | The restore test builds a full copy inside the live database and stops fitting the disk about late February 2027 (J, computed) | decide with P17's disk decision |
+| Q17 | Should a vendor price read from Wowhead (118 of 668 dev items) lower a vendor flip's confidence (H2)? | leave it; P17 |
+| Q18 | Check 7: keep rule c of spec 04 section 4 although "newest first" has 0.43% exceptions? | keep it; run check 10; one in-game check (your own newest listing: is it skipped?) |
+| Q19 | Three measurements that would turn COMMUNITY facts into MEASURED ones (L): one sale mail on a faction house (the 5% cut), one posting and one sale on Blackwater (S7), and the `price_changed` and `sku_changed` sums of `fah diagnostics` on the server | when convenient |
+| S1 to S8 | the eight decisions of session 2 above ("Decisions for the user") | with P16 and P17, as proposed there |
+
+**Answered by the user on 2026-12-19:** Q1 to Q4, Q6 and Q7 as proposed (for Q6: no
+setting is built in this phase, so a user sees dips on the home house only). Q5: yes,
+logout and disabling end the user's sessions on the server; logging out on one device
+then logs the user out on all, which the user accepted. Q8 to Q19 are not answered.
+
+### For session 4
+
+1. Q8 to Q13 where a fix depends on one (Q1 to Q7 are answered).
+2. Fix the 59 findings, a failing test first: each has one in `docs/plan/review-P15-repro/`.
+   Suggested split, by files so that fixers do not collide: (a) the ledger and the trade
+   form (G1, with i-2, i-3, i-4, X-3); (b) the api's event loop and input checks, the
+   login (h1, the robustness findings of H2 and G1, X-4); (c) the opportunity list, the
+   market endpoints and the chart (the rest of H2, the bar across the maintenance gap);
+   (d) the alerts (G2, l-3, a built-in rule for a refused hourly retention,
+   `collector_stale` with its spec sentence); (e) the pages (i, l-1, l-2); (f) deploy and
+   restore (J, Q13, the raw prune rule). The reviewers' "spec to correct" lists go with
+   the fixes.
+3. Area K: the three fee tests of D1-3, tests for the six analytics constants, the
+   mutations listed under areas A and B, the weak tests of area F, the worked examples
+   of specs 01 to 03, 09 and 10 against the tests.
+4. The "to check" lists of the seven sections; the parts of the frontend the review did
+   not reach (`Item.tsx`, `ItemAnalytics.tsx`, `ItemChart.tsx`, `Market.tsx`, `Help.tsx`,
+   `System.tsx`).
+5. At the end: delete `docs/plan/review-P15-repro/`, write the closing summary, tick P15.
+
+Run at most three or four subagents at a time: eight or nine at once used up the
+account's 5-hour limit in fifteen minutes, twice in this phase.

@@ -131,6 +131,11 @@ sku_latest(house_id SMALLINT, sku_id INT, kind TEXT, ts timestamptz, snapshot_id
   partition `sku_hour_YYYYMM` (made before 0016: December 2026 on the VPS) keeps it. The SQL
   function `ensure_sku_hour_partition(ts)` creates the one holding `ts` and the pipeline
   calls it before insert; `ensure_sku_hour_partitions(lo, hi)` covers a range (imports).
+  A piece that exists is returned without a lock. Making one needs an exclusive lock on
+  `sku_hour`: the function waits at most 10 s for it (migration 0018, P15) and then fails
+  with `lock_not_available`, so the caller's job fails and its next run tries again,
+  instead of every reader waiting behind it. Two sessions that make the same piece at
+  once both get its name (before 0018 the second failed with "relation already exists").
 - If an item ever appears in both streams of a house at the same `ts`, the second
   stream's `sku_hour` and `book_level` rows for it are skipped (`ON CONFLICT DO NOTHING`)
   and counted in the pipeline job's `conflicts`.
@@ -330,9 +335,14 @@ rows go to user 1 when the admin has professions, else to 0) and `app_user.last_
   `(sku_id)`, `(recipe_id)` where it is not NULL and `(profile)`, and `(generated_at)` on
   all rows for the 90-day prune (0007, 0009, 0012). There is no index on score: a feed
   reads the active rows of its houses and sorts them.
-- `alert_event`: `(user_id, fired_at DESC)`, `(event_id)` where `delivered = false`, and
-  the unique `(user_id, kind, subject)` for briefing and digest; none on `rule_id`.
+- `alert_event`: `(user_id, fired_at DESC)`, `(event_id)` where `delivered = false`, the
+  unique `(user_id, kind, subject)` for briefing and digest, and (0017)
+  `(rule_id, fired_at DESC)` where `rule_id` is not NULL: the newest event of a rule,
+  for "Last fired" on the Alerts page and for the 90-day delete, which keeps it.
   `job_run`: `(job, started_at DESC)`. `diagnostic`: `(name, run_at DESC)`.
+  0017 also adds the time alone, `job_run (started_at)`, `diagnostic (run_at)` and
+  `alert_event (fired_at)`: the daily delete of section 7 finds the rows that crossed
+  the 90-day line by it (every other index leads with another column).
 
 ## 7. Volume and retention
 
@@ -342,12 +352,34 @@ planning estimate:
 
 | Data | Rate (measured) | Retention (config) |
 |---|---|---|
-| `sku_hour` | 65,600 rows per hour (house 111: 29,461 + 1,427; 114: 26,656 + 1,412; 117: 5,425 + 1,198); 9.8 MB per hour with indexes (7.0 heap + 2.8 index), about 235 MB per day, 7 GB per month, before P04's flow columns are filled | `HOURLY_RETENTION_DAYS=70` (P13; the weekly forecast recompute reads 68 days); partitions wholly older are dropped, oldest first, once every (house, realm day) they hold has `sku_day` rows (spec 03 section 6), so a week piece makes it up to 77 days held. The December 2026 monthly partition (made before week pieces) goes only when the whole month is older, on 2027-03-12: up to 86 days until then |
+| `sku_hour` | 65,600 rows per hour (house 111: 29,461 + 1,427; 114: 26,656 + 1,412; 117: 5,425 + 1,198); 9.8 MB per hour with indexes (7.0 heap + 2.8 index), about 235 MB per day, 7 GB per month, before P04's flow columns are filled | `HOURLY_RETENTION_DAYS=70` (P13; the weekly forecast recompute reads 68 days); partitions wholly older are dropped, oldest first, once every (house, realm day) they hold has `sku_day` rows (spec 03 section 6), so a week piece makes it up to 77 days held. The days are counted back from the newest processed snapshot, not from the clock (P15): while nothing is collected (the worker down, a stream the API changed) nothing is dropped, because the statistics look back from that snapshot; `sku_hour` does not grow then either. The raw and the normalized archive and the 90 days of the logs below are counted from the clock: the raw archive and the logs grow while the collector is broken, and a server that stays broken must not fill its disk. The December 2026 monthly partition (made before week pieces) goes only when the whole month is older, on 2027-03-12: up to 86 days until then |
 | `sku_day` | about 65,000 rows per day planned; the VPS measured about 100,000 (325,406 rows, 106 MB, after about three realm days, 2026-12-17), about 1 GB per month | forever (P17 decides on thinning old rows: about 13 GB a year) |
 | `book_level` | 180,000 rows, replaced hourly | latest only |
 | normalized raw archive | 2.9 MB per hour, 70 MB per day (VPS: 78) | `RAW_RETENTION_DAYS=14` (P13) |
 | raw JSON (zstd level 6) | 5.6 MB per hour, 134 MB per day | 3 days |
-| `job_run`, `diagnostic`, `alert_event` | not measured on the VPS; the P15 review estimates about 490,000 rows and 350 MB a year together | none yet: kept for ever. Decided by the user on 2026-12-18 (review P15 C-8): 90 days, always keeping the two newest finished runs per job and the newest `diagnostic` per (name, house); the daily maintenance deletes older rows once this is built (P15 session 3) |
+| `job_run`, `diagnostic`, `alert_event` | not measured on the VPS; the P15 review estimates about 490,000 rows and 350 MB a year together | 90 days (`LOG_RETENTION_DAYS` in `fah.db.jobs`; the user's decision of 2026-12-18, review P15 C-8): the daily maintenance deletes older rows, except the rows below |
+
+Rows the 90-day delete keeps whatever their age, because a reader asks for them (P15;
+"newer" is by time, and of two rows with the same time both stay):
+
+- `job_run`: the two newest finished runs (`ok` or `failed`) of each job (`job_failed`
+  reads them), and the newest `ok` run of each job, told apart by the house in its
+  `detail` and by whether the `detail` has `user` or `from`. The "is a run due" tests read
+  that run: generation and crafting per house (a one-user crafting run has `user` and
+  does not count), the hourly rollup (`fah rollup` has `from` and does not count), the
+  weekly recipes load.
+- `diagnostic`: the newest row of each name, house and stream (`kind` in the result).
+  The System page and the weekly model check read the newest per name and house, the
+  `schema_drift` alert the newest per stream.
+- `alert_event`: the newest event of each rule ("Last fired" on the Alerts page) and
+  the newest digest of each user (the next digest lists what that one did not). An
+  event that has waited 90 days for Discord is deleted unsent.
+
+So the job list and the diagnostics history of the System page, the alert history of the
+Alerts page and `fah diagnostics --days N` (its count of auctions with a quantity over
+one) go back 90 days. No automatic reader looks further back than these rows and a
+week (the job times of the System page: 7 days of `job_run`; the lifecycle gate: 3 days
+of `diagnostic`).
 
 P02 asks the user for the VPS disk size (`df -h`) and sets the two retention values so
 that projected use stays under 60% of the disk. A daily job checks free space (spec 10).

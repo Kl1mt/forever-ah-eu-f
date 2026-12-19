@@ -57,13 +57,21 @@ FROM sku_hour
 WHERE ts >= %(lo)s AND ts < %(hi)s
 GROUP BY 1, 2, 3""",
     "DELETE FROM tmp_day WHERE day < %(first)s OR day > %(last)s OR day = ANY(%(keep)s::date[])",
+    # by house too: no index of sku_day leads with the day, (house_id, day) serves (P15)
     """DELETE FROM sku_day d
-WHERE d.day BETWEEN %(first)s AND %(last)s AND NOT d.day = ANY(%(keep)s::date[])
+WHERE d.house_id = ANY(%(houses)s::int[])
+  AND d.day BETWEEN %(first)s AND %(last)s AND NOT d.day = ANY(%(keep)s::date[])
   AND NOT EXISTS (SELECT 1 FROM tmp_day t
                   WHERE t.house_id = d.house_id AND t.sku_id = d.sku_id AND t.day = d.day)""",
     f"INSERT INTO sku_day (house_id, sku_id, day, {_DAY_COLUMNS})"  # noqa: S608
     f" SELECT house_id, sku_id, day, {_DAY_COLUMNS} FROM tmp_day"
     f" ON CONFLICT (house_id, sku_id, day) DO UPDATE SET {_SET}",
+)
+_FILL_SQL: tuple[str, ...] = (
+    _ROLLUP_SQL[0],
+    "DELETE FROM tmp_day WHERE house_id <> %(house)s OR day <> %(day)s",
+    f"INSERT INTO sku_day (house_id, sku_id, day, {_DAY_COLUMNS})"  # noqa: S608
+    f" SELECT house_id, sku_id, day, {_DAY_COLUMNS} FROM tmp_day ON CONFLICT DO NOTHING",
 )
 
 
@@ -104,12 +112,14 @@ def rollup_range(
     d1 = date.fromisoformat(last) if isinstance(last, str) else last
     d0, d1 = d0 - timedelta(days=pad_days), d1 + timedelta(days=pad_days)
     keep = _protected_days(conn, d0, d1)
+    houses = [int(r[0]) for r in conn.execute("SELECT house_id FROM house").fetchall()]
     params: dict[str, Any] = {
         "lo": day_start(d0),
         "hi": day_start(d1 + timedelta(days=1)),
         "first": d0,
         "last": d1,
         "keep": keep,
+        "houses": houses,
     }
     with conn.transaction(), conn.cursor() as cur:
         for stmt in _ROLLUP_SQL:
@@ -188,14 +198,54 @@ def missing_rollup_days(conn: psycopg.Connection, partition: str) -> list[tuple[
     return [(int(h), d) for h, d in rows]
 
 
+def retention_cutoff(conn: psycopg.Connection, retention_days: int, now: datetime) -> datetime:
+    """Hourly data is kept `retention_days` back from the newest processed snapshot, not
+    from the clock: the statistics look back from that snapshot, and while nothing is
+    collected (the worker down, a stream the API changed) no history may go, nor does
+    `sku_hour` grow (P15). Never later than by the clock; by the clock when there is no
+    processed snapshot."""
+    row = conn.execute("SELECT max(ts) FROM snapshot WHERE processed_at IS NOT NULL").fetchone()
+    newest = row[0] if row is not None and row[0] is not None else now
+    return min(now, newest) - timedelta(days=retention_days)
+
+
+def fill_missing_days(conn: psycopg.Connection, retention_days: int, now: datetime) -> list[str]:
+    """Before the retention: roll up the (house, realm day) pairs that have hours and no
+    `sku_day` row in the pieces due to go, so that one missed day does not hold back
+    every drop until someone runs `fah rollup` (P15, C-6). It only inserts rows of such
+    a pair; a row that exists is never changed or deleted, whatever is left of its
+    hours (a restored database holds daily rows whose hours were never loaded)."""
+    cutoff = retention_cutoff(conn, retention_days, now)
+    filled: list[str] = []
+    for name, _lo, hi in partition_bounds(conn):
+        if hi > cutoff:
+            continue
+        for house, day in missing_rollup_days(conn, name):
+            params = {
+                "lo": day_start(day),
+                "hi": day_start(day + timedelta(days=1)),
+                "house": house,
+                "day": day,
+            }
+            with conn.transaction(), conn.cursor() as cur:
+                for stmt in _FILL_SQL:
+                    cur.execute(stmt, params)
+                if cur.rowcount:
+                    filled.append(f"{house}/{day.isoformat()}")
+    if filled:
+        log.warning("rolled up %d house-days that had no sku_day rows: %s", len(filled), filled)
+    return filled
+
+
 def apply_hourly_retention(
     conn: psycopg.Connection, retention_days: int, now: datetime
 ) -> dict[str, Any]:
-    """Drop `sku_hour` partitions wholly older than `retention_days`, but only when
-    every (house, day) they hold is present in `sku_day`."""
+    """Drop `sku_hour` partitions wholly older than `retention_days` (counted from the
+    newest processed snapshot, `retention_cutoff`), but only when every (house, day)
+    they hold is present in `sku_day`."""
     from psycopg import sql
 
-    cutoff = now - timedelta(days=retention_days)
+    cutoff = retention_cutoff(conn, retention_days, now)
     dropped: list[str] = []
     refused: dict[str, Any] = {}
     for name, _lo, hi in partition_bounds(conn):

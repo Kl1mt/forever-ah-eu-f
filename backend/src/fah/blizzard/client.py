@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import format_datetime, parsedate_to_datetime
@@ -27,6 +27,11 @@ TOKEN_URL = "https://oauth.battle.net/token"  # noqa: S105
 BACKOFF_SECONDS = (2.0, 5.0, 15.0, 30.0)
 MAX_TRIES = 4
 MAX_RETRY_AFTER_SECONDS = 300.0
+# The read timeout limits the silence between two pieces of a body, not the body: a
+# server that trickles would hold the poll cycle, and every other stream, without end.
+# A whole response gets as long as one silence may last; a download takes under 1 s
+# (FACTS.md). Checked when a piece arrives, so a try ends at most a read timeout later.
+RESPONSE_DEADLINE_SECONDS = 120.0
 TOKEN_REFRESH_MARGIN_SECONDS = 600.0
 DEFAULT_MAX_RPS = 20.0
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -118,6 +123,24 @@ class RateLimiter:
             self._next = max(now, self._next) + self._interval
         if delay > 0:
             self._sleep(delay)
+
+
+class _Deadline(httpx.SyncByteStream):
+    """A response stream that stops with a read timeout once `expired()` is true."""
+
+    def __init__(self, inner: httpx.SyncByteStream, expired: Callable[[], bool]) -> None:
+        self._inner, self._expired = inner, expired
+
+    def __iter__(self) -> Iterator[bytes]:
+        for chunk in self._inner:
+            if self._expired():
+                raise httpx.ReadTimeout(
+                    f"no complete response within {RESPONSE_DEADLINE_SECONDS:.0f} s"
+                )
+            yield chunk
+
+    def close(self) -> None:
+        self._inner.close()
 
 
 class BlizzardClient:
@@ -248,9 +271,10 @@ class BlizzardClient:
             token = self.token()
 
             def send(token: str = token) -> httpx.Response:
-                return self._http.get(
-                    url, params=query, headers={"Authorization": f"Bearer {token}", **extra}
+                request = self._http.build_request(
+                    "GET", url, params=query, headers={"Authorization": f"Bearer {token}", **extra}
                 )
+                return self._read_in_time(request)
 
             response = self._send_with_retries(path, send)
             if response.status_code == 401 and not refreshed:
@@ -274,6 +298,18 @@ class BlizzardClient:
                 if k.lower() not in {"set-cookie", "authorization"}
             },
         )
+
+    def _read_in_time(self, request: httpx.Request) -> httpx.Response:
+        """Send, and read the whole body within `RESPONSE_DEADLINE_SECONDS`."""
+        deadline = self._clock() + RESPONSE_DEADLINE_SECONDS
+        response = self._http.send(request, stream=True)
+        try:
+            assert isinstance(response.stream, httpx.SyncByteStream)
+            response.stream = _Deadline(response.stream, lambda: self._clock() > deadline)
+            response.read()
+        finally:
+            response.close()
+        return response
 
     def conditional_get(
         self, path: str, namespace: str, if_modified_since: datetime | None = None

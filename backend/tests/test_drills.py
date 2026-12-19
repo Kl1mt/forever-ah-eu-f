@@ -63,11 +63,15 @@ def root(tmp_path: Path) -> Path:
     return tmp_path / "raw"
 
 
-def _cycle(url: str, client: Any, root: Path) -> list[str]:
-    """One worker cycle: a fresh connection, poll every stream, survive anything."""
+def _cycle(
+    url: str, client: Any, root: Path, now: Callable[[], datetime] | None = None
+) -> list[str]:
+    """One worker cycle: a fresh connection, poll every stream, survive anything.
+    `now` is the poller's clock for a drill whose snapshot times are not in the past."""
+    clock = now or (lambda: datetime.now(UTC))
     try:
         with psycopg.connect(url, autocommit=True) as conn:
-            out = poller.poll_all(conn, client, root=root, ruleset_id=2, houses=(111,))
+            out = poller.poll_all(conn, client, root=root, ruleset_id=2, houses=(111,), now=clock)
             return [o.status for o in out]
     except Exception as exc:  # the worker logs it and goes on
         return [f"cycle failed: {type(exc).__name__}"]
@@ -281,9 +285,13 @@ def test_month_boundary_without_a_partition(url: str, root: Path) -> None:
         for name in ("sku_hour_202701", "sku_hour_202702", "sku_hour_20270125"):
             c.execute(f"DROP TABLE IF EXISTS {name}")
     client = Blizzard(jan)
-    assert _cycle(url, client, root) == ["processed", "processed"]
+
+    def clock() -> datetime:  # P15: a `Last-Modified` ahead of the poller's clock is refused
+        return client.ts + timedelta(seconds=30)
+
+    assert _cycle(url, client, root, clock) == ["processed", "processed"]
     client.ts = feb  # no maintenance ran: the pipeline creates February itself
-    assert _cycle(url, client, root) == ["processed", "processed"]
+    assert _cycle(url, client, root, clock) == ["processed", "processed"]
     with psycopg.connect(url) as c:
         parts = c.execute(
             "SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid"

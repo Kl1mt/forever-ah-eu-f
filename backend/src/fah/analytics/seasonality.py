@@ -129,8 +129,14 @@ def _consistency(
     starts = starts[starts + off + WIN - 1 <= t_last]
     if len(starts) == 0:
         return math.nan
+    # A clock change inside a cycle (two days a year) shifts the hour of the week against
+    # the elapsed hours: the slot an hour earlier or later then carries the sell hour.
+    sells = starts + off
+    for step in (-1, 1):
+        near = np.clip(sells + step, 0, t_last - WIN + 1)
+        sells = np.where((bins[sells] != sell) & (bins[near] == sell), near, sells)
     b = nanmedian(y[starts[:, None] + np.arange(WIN)[None, :]])
-    s = nanmedian(y[starts[:, None] + off + np.arange(WIN)[None, :]])
+    s = nanmedian(y[sells[:, None] + np.arange(WIN)[None, :]])
     ok = ~np.isnan(b) & ~np.isnan(s)
     if ok.sum() < MIN_CYCLES:
         return math.nan

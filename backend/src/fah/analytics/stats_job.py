@@ -7,9 +7,10 @@ functions of `stats`, `seasonality` and `forecast` on all its skus at once and w
 Loads, to keep the hourly run small:
 
 - `sku_day` of the last 38 days for the skus of the newest snapshots;
-- `sku_hour` of the last 8 days for the skus that can have a fair value (two covered
-  days in the last six, so that today can make the third), of the last 26 hours (and the
-  current realm day) for the others;
+- `sku_hour` of the last 8 days for the skus that can have a volatility or a fair value
+  (a covered day in the last six: with today it can hold the 48 points `vol` needs; a
+  fair value needs two, so that today can make the third), of the last 26 hours (and
+  the current realm day) for the others;
 - for the daily seasonality run and the full residual recompute, 68 days of `sku_hour`
   in chunks of skus.
 
@@ -23,7 +24,9 @@ import io
 import logging
 import math
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta
+from datetime import time as clock_time
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +38,15 @@ from psycopg.types.json import Jsonb
 from fah.analytics import forecast as fc
 from fah.analytics import seasonality as seas
 from fah.analytics import stats
-from fah.analytics.series import HourGrid, build_grid, day_start, realm_day, slot_time, to_utc
+from fah.analytics.series import (
+    REALM_TZ,
+    HourGrid,
+    build_grid,
+    day_start,
+    realm_day,
+    slot_time,
+    to_utc,
+)
 from fah.db.jobs import job
 
 log = logging.getLogger(__name__)
@@ -47,7 +58,12 @@ SEAS_SLOTS = (30 + 8) * 24
 FULL_SLOTS = (fc.KEEP_DAYS + 30 + 10) * 24
 SEAS_HOUR = 5  # realm time of the daily run
 FULL_ALL_WEEKDAY = 0  # Monday: residuals of every sku; other days tiers A and B
-CANDIDATE_PAST_DAYS = 2
+CANDIDATE_PAST_DAYS = 1  # 2 until P15 (finding E-8): `vol` of yesterday and today was lost
+
+# A stored price of 0 or less is no price (P15, findings A-13 and E-6): it is read as
+# NULL, which every statistic already leaves out. Its logarithm, -inf, gave z = -inf,
+# -inf residuals and a NaN quantile that failed the house's whole run.
+_PRICE = "CASE WHEN {0} > 0 THEN {0} END"
 
 HOURS_SCHEMA = {"sku_id": pl.Int64, "us": pl.Int64, "mkt_price": pl.Int64, "qty": pl.Int64}
 DAYS_SCHEMA = {"sku_id": pl.Int64, "day": pl.Date, "median_mkt": pl.Int64, "n_snapshots": pl.Int64}
@@ -93,7 +109,8 @@ def load_hours(
 ) -> pl.DataFrame:
     df = read_frame(
         conn,
-        "SELECT sku_id, (extract(epoch FROM ts) * 1000000)::bigint, mkt_price, qty"
+        f"SELECT sku_id, (extract(epoch FROM ts) * 1000000)::bigint,"  # noqa: S608
+        f" {_PRICE.format('mkt_price')}, qty"
         " FROM sku_hour WHERE house_id = %s AND ts > %s AND ts <= %s AND sku_id = ANY(%s)",
         (house_id, lo, hi, skus),
         HOURS_SCHEMA,
@@ -107,7 +124,8 @@ def load_days(
     conn: psycopg.Connection, house_id: int, skus: list[int] | None, first: Any, last: Any
 ) -> pl.DataFrame:
     q = (
-        "SELECT sku_id, day, median_mkt, n_snapshots FROM sku_day"
+        f"SELECT sku_id, day, {_PRICE.format('median_mkt')}, n_snapshots"  # noqa: S608
+        " FROM sku_day"
         " WHERE house_id = %s AND day >= %s AND day <= %s"
     )
     params: tuple[Any, ...] = (house_id, first, last)
@@ -170,7 +188,9 @@ def daily_due(conn: psycopg.Connection, house_id: int, as_of: datetime, what: st
     """Once a realm day, at the first run from 05:00 realm time on: true until a run of
     the day has finished `what` ('seasonal' or 'full') and marked it with its `as_of`.
     The mark, not the rows written: a house's first seasonal runs write none (P15)."""
-    run_at = day_start(realm_day(as_of)) + timedelta(hours=SEAS_HOUR)
+    # 05:00 on the realm's clock, not 5 hours after its midnight: on the two days a year
+    # the clock changes those are 06:00 and 04:00 (P15, finding E-7).
+    run_at = datetime.combine(realm_day(as_of), clock_time(SEAS_HOUR), REALM_TZ)
     if as_of < run_at:
         return False
     last = _marks(conn, house_id).get(what)
@@ -267,15 +287,24 @@ def save_cache(state_dir: Path, house_id: int, cache: pl.DataFrame) -> None:
 
 
 def full_residuals(
-    conn: psycopg.Connection, house_id: int, ids: np.ndarray, as_of: datetime, cut: float
+    conn: psycopg.Connection,
+    house_id: int,
+    ids: np.ndarray,
+    as_of: datetime,
+    cut: float,
+    beat: Callable[[], None] | None = None,
 ) -> pl.DataFrame:
     """Walk-forward residuals of the last 28 days for `ids`, recomputed from history.
     The issue slots are cut into four 7-day segments; each uses the seasonal profile
     computed as of its first slot (the daily run refreshes it daily, the recompute
-    weekly, to keep the cost down; neither reads data after the issue slot)."""
+    weekly, to keep the cost down; neither reads data after the issue slot).
+    `beat` is called before each chunk: the Monday recompute of a house takes minutes,
+    and the worker's health check needs a sign of life more often than that."""
     frames = []
     cur = realm_day(as_of)
     for i in range(0, len(ids), CHUNK):
+        if beat is not None:
+            beat()
         chunk = ids[i : i + CHUNK]
         hours = load_hours(
             conn, house_id, chunk.tolist(), as_of - timedelta(hours=FULL_SLOTS), as_of
@@ -419,6 +448,7 @@ def run_house(
     seasonal: bool | None = None,
     full: str | None = None,
     thresholds: stats.TierThresholds | None = None,
+    beat: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """One statistics run for a house. `seasonal` and `full` ('ab', 'all' or 'none')
     default to the schedule: seasonality and the A/B residual recompute at the first run
@@ -547,7 +577,7 @@ def run_house(
         full = scheduled if daily_due(conn, house_id, as_of, "full") else "none"
     if full != "none":
         sel = ids if full == "all" else ids[np.isin(tiers_np, ["A", "B"])]
-        fresh = full_residuals(conn, house_id, sel, as_of, cut)
+        fresh = full_residuals(conn, house_id, sel, as_of, cut, beat)
         cache = pl.concat([cache.filter(~pl.col("sku_id").is_in(sel.tolist())), fresh])
         detail["full_residuals"] = {"skus": len(sel), "rows": fresh.height}
         lap("full_residuals")
@@ -640,14 +670,16 @@ def run_stats(
     force: bool = False,
     seasonal: bool | None = None,
     full: str | None = None,
+    beat: Callable[[], None] | None = None,
 ) -> None:
-    """The worker's hourly job: every house with a newer snapshot (or all with `force`)."""
+    """The worker's hourly job: every house with a newer snapshot (or all with `force`).
+    `beat` is the worker's heartbeat, written during the long residual recompute."""
     for h in houses:
         if not force and not stats_due(conn, h):
             continue
         with job(conn, "stats") as jr:
             jr.detail = {"house": h}
-            jr.detail.update(run_house(conn, h, state_dir, seasonal=seasonal, full=full))
+            jr.detail.update(run_house(conn, h, state_dir, seasonal=seasonal, full=full, beat=beat))
         if quality_due(conn, h):
             with job(conn, "model_quality") as jq:
                 jq.detail = {"house": h, **run_quality(conn, h, state_dir)}
