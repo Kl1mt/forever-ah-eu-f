@@ -146,6 +146,17 @@ def _cmd_restore(args: argparse.Namespace) -> int:
         f" {result['daily_files']} daily files, {result['daily_rows']:,} sku_day rows,"
         f" {result['seconds']} s"
     )
+    if result["hourly_skipped"]:
+        print(
+            f"{result['hourly_skipped']} hourly files of days before the oldest sku_hour"
+            " piece were not loaded"
+        )
+    if result["after_dump_files"] or result["after_dump_rows"]:
+        print(
+            f"not the newest dump: {result['after_dump_files']} day files after its last"
+            f" snapshot were not loaded, {result['after_dump_rows']:,} later sku_hour rows"
+            " deleted, the last two days rolled up again"
+        )
     print("restore OK: every count matches" if result["ok"] else "restore check FAILED")
     if args.migrate:
         applied = result["migrated"]

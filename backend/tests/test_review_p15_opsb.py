@@ -670,3 +670,57 @@ def test_the_recorded_table_sizes_cover_every_table(db: psycopg.Connection) -> N
     piece = db.execute("SELECT pg_total_relation_size('sku_hour_20310203')").fetchone()
     assert piece is not None and sizes["sku_hour"] >= piece[0] > 0
     assert sum(v for t, v in sizes.items() if t != "database") <= sizes["database"]
+
+
+# ---------------------------------------------------------------- what `fah restore` prints
+
+
+def _restore_result(**over: Any) -> dict[str, Any]:
+    return {
+        "dump": "x.dump",
+        "into": "scratch",
+        "seconds": 1.5,
+        "hourly_files": 32,
+        "hourly_rows": 1000,
+        "hourly_skipped": 0,
+        "after_dump_files": 0,
+        "after_dump_rows": 0,
+        "daily_files": 40,
+        "daily_rows": 80,
+        "counts": {"sku_hour": {"expected": 1000, "restored": 1000}},
+        "migrated": [],
+        "ok": True,
+    } | over
+
+
+@pytest.mark.parametrize(
+    ("over", "lines"),
+    [
+        ({}, []),
+        (
+            {"hourly_skipped": 7},
+            ["7 hourly files of days before the oldest sku_hour piece were not loaded"],
+        ),
+        (
+            {"after_dump_files": 4, "after_dump_rows": 60},
+            [
+                "not the newest dump: 4 day files after its last snapshot were not loaded,"
+                " 60 later sku_hour rows deleted, the last two days rolled up again"
+            ],
+        ),
+    ],
+)
+def test_fah_restore_says_what_it_left_out(
+    over: dict[str, Any], lines: list[str], monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """Restore skips hourly files of dropped pieces and, for an older dump, everything
+    after the dump's last snapshot; the command printed only what it had loaded."""
+    from fah import cli
+    from fah.db import backup
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    monkeypatch.setattr(backup, "restore", lambda *a, **k: _restore_result(**over))
+    assert cli.main(["restore", "x.dump", "--into", "scratch"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == "restore OK: every count matches"
+    assert [x for x in out if "not loaded" in x] == lines

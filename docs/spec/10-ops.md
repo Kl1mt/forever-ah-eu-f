@@ -182,7 +182,14 @@ maintenance; retried an hour after a failure, never every cycle):
   newest backup, so for an older dump the files of later days are left out, `sku_hour`
   rows after that snapshot are deleted and, when anything was left out or deleted, the
   last two realm days of `sku_day` are rolled up again from the restored hours. For the
-  newest dump nothing is left out and nothing is rolled up. A dump without snapshots
+  newest dump nothing is left out and nothing is rolled up. The command prints a line
+  for the skipped hourly files and one for what it left out and deleted after the dump
+  (P15). The files left out stay in the folder: after a **live** restore of an older dump
+  they are of the state that was replaced, and a later backup keeps the finished days it
+  does not write again, so a later restore would load them and fail its count check
+  (reproduced in P15 session 3). Until restore does it itself they are moved away by
+  hand and the days from the dump on are written again with `fah backup --rewrite-from`
+  (`docs/operations.md` section 4). A dump without snapshots
   gets no day file. A day file that cannot be read ends the restore with an error that
   names it (the database then holds the dump and the files loaded before it).
   `deploy/restore.sh test` does that into `fah_restore` and drops it;
