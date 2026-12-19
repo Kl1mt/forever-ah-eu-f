@@ -49,7 +49,8 @@ your inventory and profit are right.
 
 Your settings, characters, trades and plans are yours. The admin can view them read-only
 to help. Other users see none of it, except that a plan can say "in N other plans" without
-naming anyone. Messages in the shared Discord channel carry your name.
+naming anyone. Your Discord messages go to a channel of your own, not to one that other
+users read.
 
 ## Something is wrong {#problem}
 

@@ -27,7 +27,8 @@ PR description ends with those commands.
 - Config through `deploy/.env` (from `env.example`): `BLIZZARD_CLIENT_ID`,
   `BLIZZARD_CLIENT_SECRET`, `POSTGRES_PASSWORD`, `APP_PASSWORD_HASH` (the admin's first
   password only, P09B), `ADMIN_USERNAME`, `SESSION_SECRET`,
-  `SITE_ADDRESS`, `CADDY_PORT`, `PUBLIC_DOMAIN` (public mode only), `DISCORD_WEBHOOK_URL` (optional), retention values.
+  `SITE_ADDRESS`, `CADDY_PORT`, `PUBLIC_DOMAIN` (public mode only), `DISCORD_ADMIN_WEBHOOK_URL` and
+  `DISCORD_USER_WEBHOOKS` (both optional, spec 09 section 4), retention values.
 - The worker is one process with one loop: poll every 3 minutes, and every 20 s
   around the expected hourly snapshot (spec 01 section 2); run the pipeline for
   each new snapshot one at a time; run hourly jobs after the pipeline; run daily jobs at
@@ -270,8 +271,13 @@ maintenance; retried an hour after a failure, never every cycle):
   rows of `job_run`, `diagnostic` and `alert_event` older than 90 days (P15; spec 02
   section 7 lists the rows it keeps; the counts are in the job's detail as
   `logs_pruned`), vacuums, records table sizes and disk use in `diagnostic`.
-- If the Discord webhook is not configured, alerts appear only in the app; the System
-  page shows a banner for any active built-in alert.
+- Built-in alerts go to the admins' Discord channel (`DISCORD_ADMIN_WEBHOOK_URL`) and
+  to no user's channel. Without it they appear only in the app, for admins; the System
+  page shows a banner for any active built-in alert. `fah discord-test` (in the `api` or
+  `worker` container) sends a test message to that channel, `--user NAME` to a user's
+  channel. `DISCORD_WEBHOOK_URL`, the one shared channel until P15, is no longer used:
+  the worker and the api log a warning at start while it is the only Discord variable
+  set.
 - As built (P11): `fah.alerts.timer` runs as an asyncio task started by the api's
   lifespan (`ALERT_TIMER`, default on), first 30 s after start, then every 300 s; each
   run evaluates the built-in rules, sends due briefings and delivers waiting events.
@@ -282,8 +288,9 @@ maintenance; retried an hour after a failure, never every cycle):
   `data/` read-only). `schema_drift`: a `schema_drift` diagnostic newer than the stream's
   newest processed snapshot. Tests: `test_stale_alert_from_the_api_timer_without_a_worker`,
   `test_the_api_starts_its_own_alert_timer`.
-- The webhook URL is a `Secret` (masked in `repr`); `fah.alerts.channels` installs a log
-  filter that redacts webhook paths in httpx's request log lines.
+- Every webhook URL (the admins' and each user's) is a `Secret` (masked in `repr`) and
+  lives in `.env` only; `fah.alerts.channels` installs a log filter that redacts webhook
+  paths in httpx's request log lines.
 
 ## 6. Development data
 

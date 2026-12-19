@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, streamName, type AlertEvent, type Kind, type AlertRule, type AlertsResponse } from '@/lib/api'
-import { BUILTIN_LABEL, describeRule, EVENT_LABEL, eventLink } from '@/lib/alerts'
+import { BUILTIN_LABEL, describeRule, discordLine, EVENT_LABEL, eventLink, TEST_RESULT } from '@/lib/alerts'
 import { formatTime } from '@/lib/format'
 import { useAlertEvents, useAlerts, useAlertWrite, useSession, useSettings } from '@/lib/queries'
 
@@ -135,11 +135,7 @@ function ChannelCard({ d }: { d: AlertsResponse }) {
     mutationFn: () => api<{ event_id: number; discord: 'sent' | 'failed' | 'off' }>('/alerts/test', { method: 'POST' }),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ['alerts', 'events'] })
-      const text = {
-        sent: 'Sent: check the Discord channel.',
-        failed: 'Discord did not accept it; the server retries it with the next run. Check DISCORD_WEBHOOK_URL.',
-        off: 'Stored in the history below. Discord is not configured on the server.',
-      }[r.discord]
+      const text = TEST_RESULT[r.discord]
       setResult(text)
       if (r.discord === 'failed') toast.error(text)
       else toast.success(text)
@@ -153,7 +149,7 @@ function ChannelCard({ d }: { d: AlertsResponse }) {
           infoTo="/help/alerts"
           info={
             <>
-              <p>Every alert shows up in the history below. Discord, when the server has it configured, is a channel shared by all users.</p>
+              <p>Every alert shows up in the history below. On Discord each user has a channel of their own, which the admin sets up; nobody else’s alerts arrive there.</p>
               <p>
                 Quiet hours, the daily plan times, the new-snapshot digest and whether your alerts go to Discord are on the{' '}
                 <Link to="/settings" className="underline">
@@ -166,14 +162,13 @@ function ChannelCard({ d }: { d: AlertsResponse }) {
         >
           Channels
         </CardTitle>
-        <p className="text-label text-muted">
-          {d.discord ? 'Discord is configured: a channel shared by all users, your messages are prefixed with your name.' : 'Discord is not configured on the server (DISCORD_WEBHOOK_URL).'}
+        <p className="text-label text-muted" data-testid="discord-line">
+          {discordLine(d.discord, discordOn)}
         </p>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={d.discord ? 'ok' : 'outline'}>Discord {d.discord ? 'on' : 'off'}</Badge>
-          {d.discord && !discordOn && <Badge variant="warn">your alerts stay in the app</Badge>}
+          <Badge variant={d.discord && discordOn ? 'ok' : 'outline'}>Discord {d.discord && discordOn ? 'on' : 'off'}</Badge>
           <Button size="sm" variant="outline" onClick={() => test.mutate()} disabled={test.isPending}>
             <Send /> {test.isPending ? 'Sending…' : 'Send test message'}
           </Button>

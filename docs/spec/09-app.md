@@ -55,7 +55,7 @@ cannot each get a guess in before the fifth failure counts. The keys are
 `user:<name, lower case>` and `addr:<address>`. A key is forgotten a day after its last
 failure; above 100,000 keys only locked keys and keys with a lockout behind them are
 kept. When an existing account's username is locked, a built-in
-event `login_lockout` (user NULL: admins in the app, and the shared Discord channel)
+event `login_lockout` (user NULL: admins in the app, and the admins' Discord channel)
 says which account and for how long, never the address. A restart of the api clears
 every lockout. As built in P15 (the user's answer Q4, 2026-12-19): the lock stays per
 username, and `fah users unlock <name>` lifts the lock of one account without a
@@ -218,7 +218,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P12 | `GET /api/onboarding` | the user's `onboarding` setting as `state`, `steps` (`id`, `kind` setup or action, `done` computed from the data: see section 2), `open`, `show_wizard`, `show_card` |
 | P12 | `GET /api/readiness?house=` | days of history on the house (default the home house) between its first and newest processed snapshot, `milestones` (`id`, `days`, `reached`) with the day counts of the analytics constants, `next`, and `rules` (the per-item sufficiency constants: `covered_min`, `fv_min_days`, `fv_days`, `vol_min_points`, `rate_min_hours`, `min_daily_days`, `min_weekly_days`) |
 | P12 | `GET /api/help/values` | every value a help article names, as display text keyed by name (`{"values": {...}}`): read from the analytics, strategy, alert and lifecycle constants (`fah.api.help.code_values`) and the `house` table (`cut_<house>`, `deposit_mult_<house>`, `house_<house>`) |
-| P12 | `POST /api/feedback` | a problem report `{"body", "page"?}` (body 1 to 4000 characters after trimming, page cut to 200); 201 with `feedback_id`; at most `FEEDBACK_PER_HOUR` (5) per user an hour, then 429 with `Retry-After`. Adds a built-in `feedback` alert event (admins only; Discord gets one line with the number of open reports and a link, never the text) |
+| P12 | `POST /api/feedback` | a problem report `{"body", "page"?}` (body 1 to 4000 characters after trimming, page cut to 200); 201 with `feedback_id`; at most `FEEDBACK_PER_HOUR` (5) per user an hour, then 429 with `Retry-After`. Adds a built-in `feedback` alert event (admins only; the admins' Discord channel gets one line with the number of open reports and a link, never the text) |
 | P12 | `GET /api/admin/feedback?resolved=`, `PATCH /api/admin/feedback/{id}` | admin only: reports newest first (at most 200) with `username`, and `open`; `{"resolved": bool}` |
 | P16 | `GET /api/backtests`, `GET /api/model-quality` | backtest results, calibration |
 | P05 | `GET /api/diagnostics?name=&house=&latest=` (admin only from P09B) | diagnostics (spec 04 section 5); by default the newest row per name and house; sort `run_at`, `name`, `house_id` |
@@ -246,7 +246,7 @@ sales-derived number, "not enough history" placeholder.
 | Model | P16 | backtest results per strategy and tier, forecast calibration, sales-inference check against own trades |
 | System | P04, grows | diagnostics, job runs, disk use, pipeline version; admins only from P09B |
 | Users | P09B | admin only: accounts (create, reset password, enable or disable, make admin) and a read-only view of one user's settings, characters and plan |
-| Settings | P05, grows | home house, budget, risk profile, characters with their professions, sub-crafting, time zone; from P09B the user's own, plus a password change; from P11 alert settings (quiet hours, daily plan times, digest, whether my alerts go to the shared Discord channel; no per-user webhook) |
+| Settings | P05, grows | home house, budget, risk profile, characters with their professions, sub-crafting, time zone; from P09B the user's own, plus a password change; from P11 alert settings (quiet hours, daily plan times, digest, whether my alerts go to my Discord channel, or one sentence in place of the switch when the admin has set up no channel for the account) |
 
 Settings keys (P05; later phases add theirs): `home_house` (one of `FAH_HOUSES`, default
 111), `budget` (integer copper 0 to 10^15, default 0), `risk_profile` (`conservative`,
@@ -520,7 +520,7 @@ the accent tick box. Lists of actions are rows (tick box, icon, name
 and the limit-order sentence, a 7-day line, the figures), not bordered tables.
 A card's explanation is `info` on its `CardTitle` (the "i" beside the title, `infoTo` the
 help article); a table's is an `InfoPopover` in the `DataTable` toolbar. A sentence that
-reports a value or a state (a total, "Discord is not configured", a stop reason, an input
+reports a value or a state (a total, "No Discord channel is set up for your account", a stop reason, an input
 rule) stays visible under the title. `FilterSheet` holds a page's filters (Market, Flips,
 Crafting). `Table` with `cards` (every `DataTable`, and the hand-written tables that do not
 fit a phone) is a card list under the phone breakpoint.
@@ -656,8 +656,8 @@ Rule kinds:
 | `schema_drift` | the normalizer rejected a snapshot (built in) |
 
 Besides the rules, `POST /api/feedback` (P12) adds an event of kind `feedback` with
-`user_id` NULL (admins only, like the built-ins), delivered to Discord as one line without
-the report's text.
+`user_id` NULL (admins only, like the built-ins), delivered to the admins' Discord channel
+as one line without the report's text.
 
 User rules are evaluated by the worker after each processed snapshot. Built-in rules are
 evaluated by the `api` service on its own five-minute timer, so a stopped or crashed
@@ -665,9 +665,12 @@ worker is still reported. A rule fires once, then again only after its condition
 false at least once (no repeats every hour). Quiet hours are a setting; built-in rules
 ignore them.
 
-Channels: in-app list always; Discord webhook when `DISCORD_WEBHOOK_URL` is set (one
+Channels: in-app list always; Discord when the event's destination has a webhook (one
 message per event, items linked to the app; batch more than five events into one
-message). The channel sits behind an interface so another can be added.
+message). There is no shared channel (owner's choice 2026-12-19): built-in events go to
+the admins' webhook `DISCORD_ADMIN_WEBHOOK_URL`, a user's events to that user's own
+webhook from `DISCORD_USER_WEBHOOKS`. A channel sits behind an interface so another can
+be added.
 
 **Briefing.** At the times in setting `briefing_times` (default 18:00 realm time): the
 daily plan as one Discord message (top five buys, crafts and sells with limit prices,
@@ -713,9 +716,41 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
 - User settings (all in the user's `time_zone`, a deviation from "realm time"):
   `quiet_hours` `{start, end}` or null; `briefing_times` (default `["18:00"]`, at most
   four); `digest` (off), `digest_min_profit` (10,000 copper), `digest_min_confidence`
-  (0.6); `discord` (on): my events also go to the shared channel.
-- Discord: one webhook, `DISCORD_WEBHOOK_URL`, a channel shared by all users (owner's
-  choice 2026-12-16; no per-user webhooks). User events are prefixed `[username]`.
+  (0.6); `discord` (on): my events also go to my Discord channel, if I have one.
+- Discord destinations (owner's choice 2026-12-19, replacing the one shared channel of
+  2026-12-16), `channels.Channels`:
+  - **Admins.** `DISCORD_ADMIN_WEBHOOK_URL`. Every event with `user_id` NULL goes there
+    and nowhere else: the built-in rules, `login_lockout`, `feedback`. Without it these
+    events are not queued (`delivered` NULL): they stay in the app, for admins only, and
+    never go to another channel.
+  - **One channel per user.** `DISCORD_USER_WEBHOOKS`, written by the admin:
+    `login=webhook` pairs separated by commas (`alice=https://discord.com/api/webhooks/...,
+    bob=https://...`; blanks around a pair are ignored; the pair is cut at its first `=`).
+    A login name holds what an account name holds (`[A-Za-z0-9_.-]`, 1 to 32 characters)
+    and is matched as the login matches it: the case does not matter. A name twice, a
+    pair without `=` or without a webhook, or a webhook that does not start with one of
+    Discord's webhook prefixes is a config error at start; no error text shows a piece
+    that could be a webhook. A user's rule events, digest, briefing and test message go
+    to that user's webhook only, and only while the user's `discord` setting is on. A
+    user without an entry gets them in the app only: such events are not queued.
+  - The destination is looked up again when an event is sent. An event that was queued
+    for a destination which has no channel any more (the entry was removed) is taken off
+    the queue (`delivered` NULL) and stays in the app.
+  - `DISCORD_WEBHOOK_URL` (the shared channel until P15) is no longer used and no
+    message goes to it. When it is set and neither new variable is, the worker and the
+    api log one warning at start that names the two new variables
+    (`Settings.discord_notice`).
+  - Webhook URLs are `Secret`s from `.env` only: never in the database, a log line, an
+    API answer or a test. Two entries may name the same webhook (for example the admin's
+    own account and the admins' channel); that is the admin's choice.
+  - `fah discord-test` sends one test message to the admins' channel, `fah discord-test
+    --user NAME` to that user's; exit status 1 when there is no channel or Discord
+    refuses.
+- Delivery (`engine.deliver_pending`, by the worker after each cycle and by the api
+  timer): the waiting events are sent per destination, each destination as its own batch
+  in its own transaction (`engine.deliver_to`), so a webhook that fails holds back nobody
+  else's events. A run starts no further destination after 60 seconds (`RUN_BUDGET_S`);
+  the rest waits for the next run. User events are prefixed `[username]`.
   Links use `APP_URL` (`/item/<sku>?house=<house>`). Sending retries 429 (its
   `retry_after`), 5xx and transport errors three times; any other 4xx is not retried.
   A failed event is retried by the next run, at most five times. More than five waiting
@@ -733,15 +768,20 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
   opportunities that the previous digest did not list; an empty one is stored but
   neither sent nor listed.
 - Endpoints: `GET /api/alerts` (rules with item name and `active` subject count,
-  `discord` = webhook configured, options, defaults; admins also `builtin`),
+  `discord` = a Discord channel is set up for the caller's account, options, defaults;
+  admins also `builtin`),
   `POST /api/alerts` `{kind, params, enabled?}`, `PUT /api/alerts/{id}` `{params?,
   enabled?}` (kind fixed), `DELETE /api/alerts/{id}`, `GET /api/alerts/events?limit&before`
   (`events` with plain `text`, `next_before`, `active` built-ins for admins, `stale`),
-  `POST /api/alerts/test` (an in-app `test` event; `discord`: `sent`, `failed` or `off`).
+  `POST /api/alerts/test` (an in-app `test` event, sent to the caller's own Discord
+  channel and to no other; `discord`: `sent`, `failed`, or `off` when the account has no
+  channel).
   At most 200 rules per user.
 - Pages (P11 frontend): **Alerts** (`/alerts`): the user's rules (item, "fires when" in
   words, state `armed`/`holding (n)`/`off`, last fired; turn on or off, edit, delete;
-  editing keeps the kind), a channels card with "send test message" and its outcome,
+  editing keeps the kind), a channels card that says whether a Discord channel is set
+  up for the account ("No Discord channel is set up for your account. Ask the admin."
+  when there is none), with "send test message" and its outcome,
   admins a built-in card (each built-in rule `clear` or `active` with its streams and
   since when), and the history (50 per page, Newer/Older by `before`, Discord state per
   event, a link to the item). One dialog creates and edits every kind; amounts are typed
@@ -751,5 +791,7 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
   Dashboard sell list) opens a position rule for that house and sku (take profit and stop
   loss in percent, "trend turns falling"). **Settings** has an Alerts card for the six
   keys (quiet hours on/off with two times, up to four daily plan times, digest with
-  profit in gold and confidence, the Discord switch). **Dashboard**: "Recent alerts"
+  profit in gold and confidence, the Discord switch; where the account has no channel,
+  the same sentence stands in place of the switch, here and in the setup wizard,
+  component `DiscordSwitch`). **Dashboard**: "Recent alerts"
   (five newest) and a banner while `active` is non-empty (admins) or `stale` (everyone).

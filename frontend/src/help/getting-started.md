@@ -47,7 +47,8 @@ change every value later in [Settings](/settings).
    Crafting page and the daily plan use the best skill you have in each profession, and
    cross-house trades need a character on both houses.
 4. **Gold and messages** (optional). The gold you have now, the time the daily plan
-   message arrives, and whether your alerts go to the shared Discord channel.
+   message arrives, and whether your alerts go to your Discord channel (the admin sets
+   one up for each user).
 
 ## Your first day {#first-day}
 

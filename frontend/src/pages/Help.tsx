@@ -150,7 +150,7 @@ export function HelpReportPage() {
       <PageHeader title="Report a problem" help={null} />
       <Card>
         <CardHeader>
-          <CardTitle info="The admin reads it in the admin panel. The shared Discord channel only hears that a report arrived, never its text.">
+          <CardTitle info="The admin reads it in the admin panel. The admins’ Discord channel only hears that a report arrived, never its text.">
             <span className="flex items-center gap-2">
               <MessageSquareWarning className="size-4" /> What went wrong?
             </span>

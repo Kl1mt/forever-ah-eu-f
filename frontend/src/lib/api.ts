@@ -128,7 +128,7 @@ export interface UserSettings {
   /** Copper (conservative profit). */
   digest_min_profit: number
   digest_min_confidence: number
-  /** My alerts also go to the shared Discord channel. */
+  /** My alerts also go to my own Discord channel (if the admin has set one up). */
   discord: boolean
   /** P12: the setup wizard and the "getting started" card. */
   onboarding: OnboardingState
@@ -1115,7 +1115,7 @@ export interface AlertRule {
 
 export interface AlertsResponse {
   rules: AlertRule[]
-  /** The shared Discord webhook is configured. */
+  /** A Discord channel is set up for my account (the admin lists them on the server). */
   discord: boolean
   options: { kinds: AlertKind[]; fields: PriceField[]; strategies: Strategy[]; houses: number[] }
   defaults: { min_profit: number; min_confidence: number }

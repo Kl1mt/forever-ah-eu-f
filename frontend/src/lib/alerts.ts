@@ -31,6 +31,25 @@ export const EVENT_LABEL: Record<EventKind, string> = {
 
 export const FIELD_LABEL: Record<PriceField, string> = { min: 'Lowest price', market: 'Market price' }
 
+/** Said in place of a Discord switch when the admin has set up no channel for the account:
+ * a switch would do nothing. */
+export const NO_DISCORD_CHANNEL = 'No Discord channel is set up for your account. Ask the admin.'
+
+/** The line under "Channels" on the Alerts page. `hasChannel`: the admin has set up a
+ * Discord channel for this account; `switchOn`: the user's own Discord setting. */
+export function discordLine(hasChannel: boolean, switchOn: boolean): string {
+  if (!hasChannel) return NO_DISCORD_CHANNEL
+  if (!switchOn) return 'You have a Discord channel of your own, but your alerts stay in the app: Discord is turned off in your settings.'
+  return 'Your alerts, the daily plan and the digest also go to your own Discord channel. Nobody else’s messages arrive there.'
+}
+
+/** What "Send test message" answers, by the outcome the server reports. */
+export const TEST_RESULT: Record<'sent' | 'failed' | 'off', string> = {
+  sent: 'Sent: check your Discord channel.',
+  failed: 'Discord did not accept it; the server tries again with the next run. If it stays so, ask the admin to check the channel of your account.',
+  off: `Stored in the history below. ${NO_DISCORD_CHANNEL}`,
+}
+
 /** Kinds that need one item on one house. */
 export const ITEM_KINDS: AlertKind[] = ['price_below', 'price_above', 'z_below']
 
