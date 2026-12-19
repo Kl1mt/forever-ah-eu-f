@@ -81,10 +81,12 @@ def create_user(raw: RawBody, conn: Conn) -> Response:
         name = users.check_username(body.get("username"))
         password = users.check_password(body.get("password"))
         if users.find_user(conn, name) is not None:
-            raise ApiError(409, f"username {name!r} is taken")
+            raise users.UsernameTakenError(f"username {name!r} is taken")
         user = users.create_user(
             conn, name, auth.hash_password(password), is_admin=is_admin, must_change_password=True
         )
+    except users.UsernameTakenError as exc:
+        raise ApiError(409, str(exc)) from exc
     except users.UserError as exc:
         raise ApiError(422, str(exc)) from exc
     return JSON({"user": user.public()}, status_code=201)

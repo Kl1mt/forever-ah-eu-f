@@ -172,3 +172,48 @@ def test_argon2_runs_two_at_a_time_at_most(monkeypatch: pytest.MonkeyPatch) -> N
     for t in threads:
         t.join()
     assert most == 2
+
+
+@pytest.mark.db
+def test_logins_at_the_same_moment_get_five_guesses_not_one_each(
+    app_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """h1-2 (b): the lock was checked, the password verified and only then the failure
+    counted. In threads, twelve wrong passwords sent together were twelve guesses. A try
+    is counted before the password is checked now."""
+    checked: list[str] = []
+
+    def slow_verify(stored: str, password: str) -> bool:
+        checked.append(password)
+        time.sleep(0.4)  # every request is past the lock check before the first ends
+        return False
+
+    monkeypatch.setattr(auth, "verify_password", slow_verify)
+    codes: list[int] = []
+    with _client(app_db) as c:
+        threads = [
+            threading.Thread(
+                target=lambda i=i: codes.append(_login(c, "bob", f"guess number {i}").status_code)
+            )
+            for i in range(12)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+    assert len(checked) == auth.MAX_FAILURES, f"{len(checked)} passwords were checked"
+    assert sorted(codes) == [401] * 4 + [429] * 8
+
+
+@pytest.mark.db
+def test_a_username_created_meanwhile_is_a_409(
+    api: TestClient, db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """h1-2 (a), `create_race.py`: two requests that create one name both pass the check
+    "is the name free"; the second insert hit the unique index and answered 500."""
+    monkeypatch.setattr(users, "find_user", lambda conn, name: None)  # the check just passed
+    r = api.post("/api/admin/users", json={"username": "Bob", "password": "a long password!"})
+    assert (r.status_code, r.json()) == (409, {"error": "username 'Bob' is taken"})
+    with pytest.raises(users.UsernameTakenError):
+        users.create_user(db, "BOB", BOB_HASH)
+    assert db.execute("SELECT count(*) FROM app_user").fetchone() == (2,)

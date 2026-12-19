@@ -28,6 +28,10 @@ class UserError(ValueError):
     pass
 
 
+class UsernameTakenError(UserError):
+    """Another account has the name (ignoring case)."""
+
+
 @dataclass(frozen=True, slots=True)
 class User:
     user_id: int
@@ -110,12 +114,18 @@ def create_user(
     (P12): a password someone else chose must be replaced at the first login."""
     check_username(username)
     if find_user(conn, username) is not None:
-        raise UserError(f"username {username!r} is taken")
-    row = conn.execute(
-        "INSERT INTO app_user (username, password_hash, is_admin, must_change_password)"  # noqa: S608
-        f" VALUES (%s, %s, %s, %s) RETURNING {_COLS}",
-        (username, password_hash, is_admin, must_change_password),
-    ).fetchone()
+        raise UsernameTakenError(f"username {username!r} is taken")
+    try:
+        with conn.transaction():
+            row = conn.execute(
+                "INSERT INTO app_user (username, password_hash, is_admin, must_change_password)"  # noqa: S608
+                f" VALUES (%s, %s, %s, %s) RETURNING {_COLS}",
+                (username, password_hash, is_admin, must_change_password),
+            ).fetchone()
+    except psycopg.errors.UniqueViolation as exc:
+        # Created between the check above and the insert, by another request or by
+        # `fah users add` (P15 h1-2: requests run in threads).
+        raise UsernameTakenError(f"username {username!r} is taken") from exc
     user = _user(row)
     assert user is not None
     return user

@@ -138,30 +138,51 @@ class Lockout:
     def retry_after(self, addr: str) -> int:
         """Seconds until `addr` may try again; 0 if it is not locked."""
         with self._lock:
-            entry = self._entries.get(addr)
-            if entry is None:
-                return 0
-            left = entry.locked_until - self._now()
-            return max(0, int(left + 0.999))
+            return self._left(addr, self._now())
+
+    def _left(self, key: str, now: float) -> int:
+        entry = self._entries.get(key)
+        if entry is None:
+            return 0
+        return max(0, int(entry.locked_until - now + 0.999))
 
     def fail(self, addr: str) -> int:
         """Record a failure; returns the new retry-after (0 unless now locked)."""
         with self._lock:
+            return self._fail(addr, self._now())
+
+    def attempt(self, *keys: str) -> tuple[int, tuple[int, ...]]:
+        """One try of a password, counted on every key (the username's and the
+        address's) before the password is checked: handlers run in threads (P15 h1-2),
+        and tries that arrive together must not each get a guess in before the fifth
+        failure is counted.
+
+        Returns `(wait, started)`. `wait` is the longest lock among the keys: when it
+        is not 0 nothing was counted and the password must not be checked. Otherwise
+        `started[i]` is the length of the lockout this try started on `keys[i]` (0: none).
+        The try counts as a failure until `succeed` is called for the key."""
+        with self._lock:
             now = self._now()
-            entry = self._entries.setdefault(addr, _Entry())
-            entry.failures = [t for t in entry.failures if now - t < LOCKOUT_SECONDS]
-            entry.failures.append(now)
-            if len(entry.failures) >= MAX_FAILURES:
-                if entry.strikes and now - entry.locked_until >= STRIKE_MEMORY:
-                    entry.strikes = 0
-                seconds = LOCKOUT_STEPS[min(entry.strikes, len(LOCKOUT_STEPS) - 1)]
-                entry.strikes += 1
-                entry.locked_until = now + seconds
-                entry.failures.clear()
-                return seconds
-            if len(self._entries) > 10_000:  # bound memory against address churn
-                self._prune(now)
-            return 0
+            wait = max(self._left(key, now) for key in keys)
+            if wait:
+                return wait, (0,) * len(keys)
+            return 0, tuple(self._fail(key, now) for key in keys)
+
+    def _fail(self, addr: str, now: float) -> int:
+        entry = self._entries.setdefault(addr, _Entry())
+        entry.failures = [t for t in entry.failures if now - t < LOCKOUT_SECONDS]
+        entry.failures.append(now)
+        if len(entry.failures) >= MAX_FAILURES:
+            if entry.strikes and now - entry.locked_until >= STRIKE_MEMORY:
+                entry.strikes = 0
+            seconds = LOCKOUT_STEPS[min(entry.strikes, len(LOCKOUT_STEPS) - 1)]
+            entry.strikes += 1
+            entry.locked_until = now + seconds
+            entry.failures.clear()
+            return seconds
+        if len(self._entries) > 10_000:  # bound memory against address churn
+            self._prune(now)
+        return 0
 
     def strikes(self, addr: str) -> int:
         """Lockouts of `addr` in a row (0 if none)."""

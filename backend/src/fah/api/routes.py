@@ -202,10 +202,8 @@ def login(request: Request, raw: RawBody) -> Response:
         raise ApiError(400, "username is required")
     if not isinstance(password, str) or not password:
         raise ApiError(400, "password is required")
-    name_key = "user:" + username.strip().casefold()[:64]
-    wait = max(st.lockout.retry_after(addr), st.lockout.retry_after(name_key))
-    if wait:
-        raise _locked(wait)
+    name = username.strip()
+    name_key = "user:" + name.casefold()[:64]
     with st.pool.connection() as conn:
         if st.settings.app_password_hash:
             # Also here, not only at start: the API may start before `fah migrate`.
@@ -216,21 +214,26 @@ def login(request: Request, raw: RawBody) -> Response:
         # account, and is not looked up: PostgreSQL's lower() and Python's casefold()
         # differ outside ASCII, so a look-alike name could find an account under a
         # lockout key of its own (P13 security review).
-        name = username.strip()
         user = users.find_user(conn, name) if users.USERNAME_RE.match(name) else None
-        ok = auth.verify_password(user.password_hash if user else "", password)
-        if not ok or user is None:
-            name_locked = st.lockout.fail(name_key)
-            locked = max(st.lockout.fail(addr), name_locked)
-            if name_locked and user is not None:
+    # The try is counted before the password is checked, and no pooled connection is
+    # held while argon2 runs: logins run in threads, several at a time (P15 h1-2).
+    wait, (name_locked, addr_locked) = st.lockout.attempt(name_key, addr)
+    if wait:
+        raise _locked(wait)
+    ok = auth.verify_password(user.password_hash if user else "", password)
+    if not ok or user is None:
+        if name_locked and user is not None:
+            with st.pool.connection() as conn:
                 _lockout_alert(request, conn, user.username, name_locked, name_key)
-            if locked:
-                raise _locked(locked)
-            raise ApiError(401, "wrong username or password")
-        st.lockout.succeed(addr)
-        st.lockout.succeed(name_key)
-        if user.disabled:
-            raise ApiError(403, "this account is disabled")
+        locked = max(name_locked, addr_locked)
+        if locked:
+            raise _locked(locked)
+        raise ApiError(401, "wrong username or password")
+    st.lockout.succeed(addr)
+    st.lockout.succeed(name_key)
+    if user.disabled:
+        raise ApiError(403, "this account is disabled")
+    with st.pool.connection() as conn:
         users.touch_login(conn, user.user_id)
     resp = JSON({"ok": True, "user": _session_user(user)})
     _set_session(request, resp, user)
@@ -288,8 +291,9 @@ def change_password(request: Request, user: UserDep, raw: RawBody) -> Response:
         raise ApiError(422, str(exc)) from exc
     if user.must_change_password and new == current:
         raise ApiError(422, "choose a password different from the one you were given")
+    new_hash = auth.hash_password(new)  # before a pooled connection is taken
     with st.pool.connection() as conn:
-        users.set_password_hash(conn, user.user_id, auth.hash_password(new))
+        users.set_password_hash(conn, user.user_id, new_hash)
         fresh = users.get_user(conn, user.user_id)
     assert fresh is not None
     resp = JSON({"ok": True})
