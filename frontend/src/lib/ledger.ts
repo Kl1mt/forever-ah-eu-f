@@ -16,6 +16,12 @@ export interface TradeFormState {
   cut: string
   /** `datetime-local` value in the browser's time zone; empty: now. */
   when: string
+  /**
+   * Edit only: the text the time field starts with for the stored time. The field shows
+   * minutes, the trade has seconds. While `when` still equals this text (or is empty) no
+   * time is sent, and the API keeps the trade's time as stored.
+   */
+  when_stored?: string | null
   strategy: Strategy | ''
   note: string
   opp_id: number | null
@@ -61,7 +67,7 @@ export function tradeBody(f: TradeFormState): { body: TradeInput } | { error: st
     if (f.to_house == null || f.to_house === f.house_id) return { error: 'Pick the house the units move to' }
     body.to_house = f.to_house
   }
-  if (f.when.trim() !== '') {
+  if (f.when.trim() !== '' && f.when !== f.when_stored) {
     const d = new Date(f.when)
     if (Number.isNaN(d.getTime())) return { error: 'Enter a valid time' }
     body.ts = d.toISOString()

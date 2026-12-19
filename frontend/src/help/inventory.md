@@ -10,7 +10,8 @@ The tool cannot see your trades: log them, or the positions and profit are wrong
 trade" (on this page and the Item page) takes the item, the type, the house, the quantity
 and the price (each or in total). The cut is computed when left empty; the time is now when
 left empty. When you edit a sale, the cut follows the new price and quantity unless you
-typed your own cut. Types:
+typed your own cut. An edit keeps the trade's time unless you change it, and it keeps the
+plan the trade was logged from. Types:
 
 - **Buy**, **Sale**, **Vendor sale**;
 - **Craft** (the product of a craft), **Lost deposit** (a listing that expired);

@@ -86,3 +86,34 @@ def test_g1_9_an_edit_cannot_set_or_change_the_opportunity(pair: Two) -> None:
         assert r.status_code == 200, r.text
     got = dict(db.execute("SELECT trade_id, opp_id FROM trade").fetchall())
     assert got == {plain: None, linked: opp_id}
+
+
+# -- g1-4 = i-3: an edit that names no time keeps the trade's time -------------------------
+
+
+@pytest.mark.db
+def test_g1_4_an_edit_without_a_time_keeps_the_trades_time(pair: Two) -> None:
+    """The edit form shows the time to the minute. It now sends a time only when the user
+    changed it, and a `PUT` without `ts` keeps the stored time, seconds included: the
+    order of the lots and the profit of an earlier sale stay as they were."""
+    a, _, db = pair
+    a.post("/api/trades", json=_trade("buy", 10, 100, ts="2026-12-10T12:00:10Z"))
+    b2 = a.post("/api/trades", json=_trade("buy", 10, 200, ts="2026-12-10T12:00:20Z")).json()
+    s = a.post("/api/trades", json=_trade("sell", 10, 300, ts="2026-12-10T12:00:40Z")).json()
+    before = a.get("/api/pnl?from=2026-12-01&to=2026-12-31").json()["total"]
+    assert before == 2850 - 1000
+    for ts in (None, ""):
+        edit = _trade("buy", 10, None, total=2000, ts=ts, note="typo fixed")
+        assert a.put(f"/api/trades/{b2['trade_ids'][0]}", json=edit).status_code == 200
+    edit = _trade("sell", 10, None, total=3000, note="x")
+    del edit["ts"]
+    r = a.put(f"/api/trades/{s['trade_ids'][0]}", json=edit)
+    assert r.status_code == 200, r.text  # was: 400 "... but only 0 are held then"
+    assert a.get("/api/pnl?from=2026-12-01&to=2026-12-31").json()["total"] == before
+    times = [f"{t:%H:%M:%S}" for (t,) in db.execute("SELECT ts FROM trade ORDER BY trade_id")]
+    assert times == ["12:00:10", "12:00:20", "12:00:40"]
+    # a time in the body still moves the trade
+    edit = _trade("sell", 10, None, total=3000, ts="2026-12-11T09:30:00Z")
+    assert a.put(f"/api/trades/{s['trade_ids'][0]}", json=edit).status_code == 200
+    got = db.execute("SELECT ts FROM trade ORDER BY ts DESC LIMIT 1").fetchone()
+    assert got is not None and f"{got[0]:%d %H:%M:%S}" == "11 09:30:00"

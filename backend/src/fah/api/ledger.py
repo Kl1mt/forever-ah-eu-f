@@ -327,9 +327,11 @@ def create_trade(request: Request, raw: RawBody, conn: Conn) -> Response:
 
 @private.put("/trades/{trade_id}")
 def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> Response:
-    """Edit a trade: the body replaces the row, except the link to its opportunity. The
-    trade keeps its `opp_id` and the body's is ignored (the prediction was kept when the
-    trade was logged; an edit that dropped the link would empty the deal's score)."""
+    """Edit a trade: the body replaces the row, with two exceptions. The trade keeps its
+    `opp_id` and the body's is ignored (the prediction was kept when the trade was logged;
+    an edit that dropped the link would empty the deal's score). A body without `ts`
+    keeps the trade's time: the ledger is ordered by time, so an edit of a note must not
+    move the trade ("now" is the default of a new trade only)."""
     body = _body(raw)
     uid = _uid(request)
     old = next((t for t in store.load_trades(conn, uid) if t.trade_id == trade_id), None)
@@ -344,7 +346,7 @@ def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> R
         batch=old.batch,
         source=old.source,
     )
-    t = replace(t, opp_id=old.opp_id)
+    t = replace(t, opp_id=old.opp_id, ts=old.ts if body.get("ts") in (None, "") else t.ts)
     if old.batch is not None and t.side != old.side:
         raise ApiError(400, "a craft row keeps its side; delete the craft instead")
     try:

@@ -175,7 +175,7 @@ export function TradeDialog({ init, onClose, onSaved }: { init: TradeFormInit; o
           </div>
         )}
         <div className={field}>
-          <Label htmlFor="tf-when">Time (empty: now)</Label>
+          <Label htmlFor="tf-when">{edit ? 'Time (empty: unchanged)' : 'Time (empty: now)'}</Label>
           <Input id="tf-when" type="datetime-local" value={f.when} onChange={(e) => set({ when: e.target.value })} />
         </div>
         <div className={field}>

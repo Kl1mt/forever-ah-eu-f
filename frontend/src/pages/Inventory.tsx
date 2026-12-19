@@ -452,7 +452,11 @@ function ScoresCard({ user }: { user?: number }) {
 
 const SIDES_FILTER: (TradeSide | '')[] = ['', 'buy', 'sell', 'vendor_sell', 'craft_in', 'craft_out', 'deposit_lost', 'adjust', 'move']
 
-function editInit(t: Trade): TradeFormInit {
+/** The edit form of a stored trade. The time field shows the stored time to the minute;
+ * `when_stored` lets the form send no time while that text is unchanged, so saving an edit
+ * does not move the trade inside its minute. */
+export function editInit(t: Trade): TradeFormInit {
+  const when = toLocalInput(t.ts)
   return {
     trade_id: t.trade_id,
     item: { sku_id: t.sku_id, name: t.name ?? null, quality: t.quality, icon: t.icon, suffix_name: t.suffix_name },
@@ -464,7 +468,8 @@ function editInit(t: Trade): TradeFormInit {
     price_mode: 'total',
     price: formatGold(t.total),
     cut: editCut(t),
-    when: toLocalInput(t.ts),
+    when,
+    when_stored: when,
     strategy: t.strategy ?? '',
     note: t.note,
   }
