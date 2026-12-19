@@ -17,7 +17,10 @@
 
 ## Recorded, not fixed
 
-(none yet)
+| id | why not | proposal | proposed phase |
+|---|---|---|---|
+| b-1 (new, seen while fixing h1-2) | Not a finding of the review, and a new answer of the API. In threads, logins wait for one of two argon2 slots while each holds a worker thread (there are forty). A flood of logins from many addresses (Caddy allows ten a minute per address) can keep the forty busy, and other requests then wait for a thread. Nothing freezes for 30 seconds any more and no request fails; before the fix one login a time stalled everybody, so this is better than it was, not worse. | Let at most about ten logins be in progress and answer the eleventh at once with 503 and `Retry-After`. About 8 lines in `routes.login` and one test. | P16 |
+| h1 question 1 (the lock per name) | Answered by the user (Q4): the lock stays per name. What stays true with it: whoever knows a login name can lock it again within seconds after `fah users unlock`, by five more wrong passwords. | Only if it ever happens: let a browser that logged in before try the right password during a lock (the reviewer's "known device" idea). | none now |
 
 ## Spec corrected
 
@@ -56,7 +59,13 @@
 
 - **Two requests that create the same user**: a defect once handlers run in threads, as
   the reviewer said. Fixed with h1-2 (a): 409. `repro/create_race.py` as a test with
-  the check forced to pass.
+  the check forced to pass. Also run as the reviewer ran it, against the real server
+  (uvicorn) on this branch: five rounds of 8 parallel creates, each round one 201 and
+  seven 409, no 500.
+- **`repro/loop_freeze.py` against the real server on this branch**: the four slow
+  queries are answered after 2.0 s (the reviewer: 31 s), the login 200 after 1.2 s
+  (500 after 30 s), the health check at once (29 s). `repro/natural_freeze.py` needs
+  the reviewer's copy of the dev dataset and was not run.
 - **Address keys and username keys share one name space** (`X-Real-IP: user:bob`):
   fixed in the h1-1 commit, the address key is `addr:<address>` now.
   `test_review_p15_h1.py::test_an_address_named_like_a_username_key_locks_no_account`
@@ -94,6 +103,72 @@
   the server lifts the lock; nothing is restarted.
 
 ## For the lead
+
+**Decisions for the user (none blocks the merge).**
+
+- An admin who sets their own password in the admin panel (`PATCH /api/admin/users/{id}`
+  with their own id) is logged out by it, without being asked for the current password.
+  The spec now says so. Should the admin stay logged in (a new cookie, as in Settings),
+  or should the panel send the admin to Settings for their own password? Not changed.
+- b-1 above (a bound on logins in progress): build it in P16 or leave it.
+
+**Deploy.** Migration 0019 adds two columns to `app_user`, and the api reads them on
+every request: as with 0015, `fah migrate` must have run before the new api answers
+(until then logins and every page answer 500). Nobody is logged out by the upgrade.
+
+**Text for `docs/operations.md` (fixer f's file; I did not edit it).** The row of the
+troubleshooting table that reads "Everyone locked out of login (429) | the api log |
+Lockouts are in memory: `$DC restart api` clears them all." becomes two rows:
+
+```
+| One user is locked out of login (429 "too many failed logins") | the alert "Login lockout" in the app or in Discord names the account | `$DC exec worker fah users unlock <name>`. The lock on the name, and on the addresses the wrong passwords came from, is lifted at that user's next login; nothing restarts. Five wrong passwords in 15 minutes lock a name (15 minutes, then 1 hour, 6 hours, a day), twenty in a day lock it for a day. |
+| Everyone is locked out of login (429) | the api log: `$DC logs api \| grep -i lock` | Lockouts are in memory: `$DC restart api` clears them all. |
+```
+
+And one line where the guide lists the `fah users` commands: "`fah users disable <name>`
+followed by `fah users enable <name>` logs that user out on every device without
+changing the password. A logout in the app does the same for the user who logs out."
+
+**To confirm on the server (the review's "To check", Caddy is not installed here).**
+Five wrong logins with `curl -H 'X-Real-IP: 1.2.3.4' -H 'X-Forwarded-For: 1.2.3.4'`,
+then the sixth from the same machine must answer 429 (the forged header moved no
+lock); the eleventh login post within a minute must get Caddy's own 429.
+
+**Edits outside my files.**
+
+- `backend/src/fah/api/ledger.py`, `alerts.py`, `market.py`: only the mechanical h1-2
+  edit (commit 2c8f900): `async def` to `def`, a parameter `raw: RawBody` before `conn`,
+  and `_body(raw)` / `parse_json(raw)` where the body was awaited. In `ledger.py` the
+  helper `_read` is gone, in `alerts.py` `_body` takes the bytes.
+- `docs/spec/02-data-model.md` section 5, `app_user`: four comment lines for the two
+  columns of migration 0019.
+- `frontend/src/help/admin.md` (Users: disabling logs out everywhere; System: the lock
+  rules, twenty a day, the unlock command; the new value `{{lockout_day_failures}}` is
+  served by `api/help.py`) and `frontend/src/help/getting-started.md` (Settings: logout
+  logs out everywhere, the limit on wrong current passwords). Help text only; no
+  frontend code. The help test, `typecheck`, `lint` and `npm test` were run.
+
+**For the other fixers.**
+
+- Fixer a (`api/ledger.py`, g1-8): a NUL in the note of the trade form is covered by the
+  central check: every JSON body goes through `common.parse_json`, which answers 400
+  (the g1 reproduction expects 400). The CSV import is not covered: its body is not
+  JSON. A NUL in a CSV cell stays with fixer a.
+- Fixer c (`api/market.py`, `api/crafting.py`): no edit of mine beyond h1-2. A NUL in
+  `q` and an `offset` over 10,000,000 never reach those handlers (`common.query_refusal`
+  in the app's first middleware). `sku_book` still declares `offset` without an upper
+  bound in its signature; adding `le=MAX_OFFSET` there is tidy, not needed. h2-2 and
+  h2-5 are untouched.
+- Fixer e (frontend, i-10): `POST /api/logout` now ends every session of the user on
+  the server. With a cookie that is no longer valid it answers 401 as before.
+- Alerts: the `login_lockout` event is written as before (same kind, same text), now
+  also for a lock that a wrong current password in `POST /api/password` started and for
+  the 24-hour lock after twenty failures in a day. It still goes to the one shared
+  Discord channel; the user's wish for a separate admin channel is not mine.
+
+**Existing tests whose expectation I changed.** None.
+
+**Other.**
 
 - `tests/test_alerts.py::test_discord_retries_and_never_logs_the_url` fails when it runs
   after `tests/test_users.py` in one pytest run (the command line's `main` sets the
