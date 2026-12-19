@@ -454,6 +454,11 @@ Help entry until opened, which stores the newest date in `onboarding.seen_news`.
 problem" (menu and help pages) opens `/help/report?from=<page>`; admins read the reports
 at `/admin/feedback` (a button on Users with the open count) and mark them resolved. The
 "getting started" article shows the card even when dismissed.
+As built in P15 (the code review of the pages' logic): a page that throws while it renders
+shows "Something went wrong on this page" with "Reload" and a link to the Dashboard, not
+a blank screen, and never the error's own text (`components/ErrorBoundary.tsx`: one
+boundary around the routes and one around the page inside the frame, so the navigation
+stays; opening another page leaves the message).
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

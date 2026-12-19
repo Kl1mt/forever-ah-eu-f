@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { PageBoundary } from '@/components/ErrorBoundary'
 import { Layout } from '@/components/Layout'
 import { PasswordRequiredPage } from '@/components/onboarding/PasswordRequired'
 import { WizardPage } from '@/components/onboarding/Wizard'
@@ -72,35 +73,39 @@ export function App() {
   return (
     <BrowserRouter>
       <UnauthorizedRedirect />
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route element={<RequireSession />}>
-          <Route path="welcome" element={<WizardPage />} />
-          <Route element={<Layout />}>
-            <Route index element={<DashboardPage />} />
-            <Route path="market" element={<MarketPage />} />
-            <Route path="flips" element={<FlipsPage />} />
-            <Route path="crafting" element={<CraftingPage />} />
-            <Route path="crafting/:recipeId" element={<RecipePage />} />
-            <Route path="help" element={<HelpIndexPage />} />
-            <Route path="help/report" element={<HelpReportPage />} />
-            <Route path="help/:slug" element={<HelpArticlePage />} />
-            <Route path="item/:skuId" element={<ItemPage />} />
-            <Route path="inventory" element={<InventoryPage />} />
-            <Route path="alerts" element={<AlertsPage />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route element={<RequireAdmin />}>
-              <Route path="system" element={<SystemPage />} />
-              <Route path="admin" element={<AdminPage />} />
-              <Route path="admin/feedback" element={<AdminFeedbackPage />} />
-              <Route path="admin/users/:userId" element={<AdminUserPage />} />
-              <Route path="admin/users/:userId/inventory" element={<AdminUserInventoryPage />} />
+      {/* A page that throws while rendering shows a message, not a blank screen. The
+          Layout has a second boundary around the page, so its navigation stays. */}
+      <PageBoundary>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route element={<RequireSession />}>
+            <Route path="welcome" element={<WizardPage />} />
+            <Route element={<Layout />}>
+              <Route index element={<DashboardPage />} />
+              <Route path="market" element={<MarketPage />} />
+              <Route path="flips" element={<FlipsPage />} />
+              <Route path="crafting" element={<CraftingPage />} />
+              <Route path="crafting/:recipeId" element={<RecipePage />} />
+              <Route path="help" element={<HelpIndexPage />} />
+              <Route path="help/report" element={<HelpReportPage />} />
+              <Route path="help/:slug" element={<HelpArticlePage />} />
+              <Route path="item/:skuId" element={<ItemPage />} />
+              <Route path="inventory" element={<InventoryPage />} />
+              <Route path="alerts" element={<AlertsPage />} />
+              <Route path="settings" element={<SettingsPage />} />
+              <Route element={<RequireAdmin />}>
+                <Route path="system" element={<SystemPage />} />
+                <Route path="admin" element={<AdminPage />} />
+                <Route path="admin/feedback" element={<AdminFeedbackPage />} />
+                <Route path="admin/users/:userId" element={<AdminUserPage />} />
+                <Route path="admin/users/:userId/inventory" element={<AdminUserInventoryPage />} />
+              </Route>
+              <Route path="dev/components" element={<DevComponentsPage />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Route>
-            <Route path="dev/components" element={<DevComponentsPage />} />
-            <Route path="*" element={<NotFoundPage />} />
           </Route>
-        </Route>
-      </Routes>
+        </Routes>
+      </PageBoundary>
     </BrowserRouter>
   )
 }

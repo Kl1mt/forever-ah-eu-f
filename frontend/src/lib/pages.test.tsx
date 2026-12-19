@@ -1,7 +1,10 @@
 // The logic of the pages, tested with the page rendered: what a form shows and sends,
 // what a save marks as out of date (code review, area i).
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import { Link, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PageBoundary } from '@/components/ErrorBoundary'
 import { WizardPage } from '@/components/onboarding/Wizard'
 import { ruleParams, type RuleForm } from '@/lib/alerts'
 import { USE_A_POINT } from '@/lib/format'
@@ -134,5 +137,64 @@ describe('a gold amount typed with a decimal comma', () => {
     expect(ruleParams({ ...form, kind: 'price_below' })).toEqual({ error: USE_A_POINT })
     // Confidence is a plain number, where the comma was and is read as the decimal sign.
     expect(ruleParams({ ...form, min_profit: '2.5' })).toEqual({ params: { min_profit: 25_000, min_confidence: 0.6 } })
+  })
+})
+
+// i-7: no error boundary anywhere, so a page that threw while rendering left a blank
+// screen. (The amount that showed it, 13 digits of gold in a field with a live preview, is
+// refused by parseGold now.)
+describe('a very large amount in a gold field', () => {
+  it('Settings: 13 digits show the "too much" message and the page stays', async () => {
+    server()
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    show(<SettingsPage />)
+    type(await screen.findByLabelText('Budget'), '1000000000000') // 10^16 copper, above 2^53
+    expect(screen.getByText('Too much: 100,000,000,000 gold at most')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(errors).not.toHaveBeenCalled()
+  })
+})
+
+describe('a page that throws while it renders', () => {
+  function Broken(): never {
+    throw new RangeError('not an integer copper amount: 10000000000000000')
+  }
+  function Sometimes() {
+    const [broken, setBroken] = useState(false)
+    if (broken) throw new Error('secret detail of the failure')
+    return <button onClick={() => setBroken(true)}>Break</button>
+  }
+
+  it('shows a message with a way out instead of a blank screen, without the error text', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    show(
+      <PageBoundary>
+        <Broken />
+      </PageBoundary>,
+    )
+    expect(screen.getByRole('alert').textContent).toContain('Something went wrong on this page')
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
+    expect(document.body.textContent).not.toContain('copper amount')
+  })
+
+  it('shows the next page again after a click in the navigation', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    show(
+      <>
+        <Link to="/other">Other page</Link>
+        <PageBoundary>
+          <Routes>
+            <Route path="/" element={<Sometimes />} />
+            <Route path="/other" element={<p>The other page</p>} />
+          </Routes>
+        </PageBoundary>
+      </>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Break' }))
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('secret detail')
+    fireEvent.click(screen.getByText('Other page'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('The other page')).toBeTruthy()
   })
 })

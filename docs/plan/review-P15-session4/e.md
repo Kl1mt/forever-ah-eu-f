@@ -8,8 +8,9 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 | Id | What holds now | Test | Commit |
 |---|---|---|---|
-| i-1 (= g1-14), answer Q1 | A gold amount with a decimal comma (`12,5`, `0,07`, `0,500`) is refused; it is not read as 12.5 and no longer as 125 g. The form says "Use a point for decimals (12.5); a comma only groups thousands (1,500)" and saves nothing. `1,500` is still 1,500 g. This holds for the trade form (price and cut), the wallet form (which had no message at all), the rule dialog of Alerts, Settings (budget, digest profit) and the wizard (budget, wallet). | `format.test.ts` "takes a comma only where it groups thousands", "refuses a comma typed as the decimal sign", `goldError`; `ledger.test.ts` "refuses a price or a cut with a decimal comma"; `pages.test.tsx` "a gold amount typed with a decimal comma" (7 tests, one per form) | this commit |
-| i-7, first half | `parseGold` refuses more than 10^15 copper (100,000,000,000 g, the most the API stores), so it never returns a number that is not exact. The form says "Too much: 100,000,000,000 gold at most". The live preview of Settings and the wizard no longer throws on 13 digits. | `format.test.ts` "refuses more than the largest amount the API stores", `goldError` "says when the amount is too large" | this commit |
+| i-1 (= g1-14), answer Q1 | A gold amount with a decimal comma (`12,5`, `0,07`, `0,500`) is refused; it is not read as 12.5 and no longer as 125 g. The form says "Use a point for decimals (12.5); a comma only groups thousands (1,500)" and saves nothing. `1,500` is still 1,500 g. This holds for the trade form (price and cut), the wallet form (which had no message at all), the rule dialog of Alerts, Settings (budget, digest profit) and the wizard (budget, wallet). | `format.test.ts` "takes a comma only where it groups thousands", "refuses a comma typed as the decimal sign", `goldError`; `ledger.test.ts` "refuses a price or a cut with a decimal comma"; `pages.test.tsx` "a gold amount typed with a decimal comma" (7 tests, one per form) | 7d7e145 |
+| i-7, first half | `parseGold` refuses more than 10^15 copper (100,000,000,000 g, the most the API stores), so it never returns a number that is not exact. The form says "Too much: 100,000,000,000 gold at most". The live preview of Settings and the wizard no longer throws on 13 digits. | `format.test.ts` "refuses more than the largest amount the API stores", `goldError` "says when the amount is too large"; `pages.test.tsx` "Settings: 13 digits show the "too much" message and the page stays" | 7d7e145 |
+| i-7, second half | A page that throws while it renders shows "Something went wrong on this page" with a Reload button and a link to the Dashboard, not a blank screen. The error's own text is not shown. One boundary is around the routes, one around the page inside the frame (the navigation stays); opening another page leaves the message. | `pages.test.tsx` "a page that throws while it renders" (2 tests) | this commit |
 
 ## Recorded, not fixed
 
@@ -20,11 +21,15 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 
 - `docs/spec/09-app.md` section 2, the paragraph "Gold amounts read ...": "Typed gold input accepts `1500`, `1,500`, `12.5` ... or `12g 34s 56c`" now also says what a comma means: it is read only where it groups thousands, any other comma is refused with the "use a point" message, and which forms show it; and that an amount above 10^15 copper is refused.
 
+- `docs/spec/09-app.md` section 2: a new paragraph "As built in P15 (the code review of the pages' logic)" before the Playwright sentence. It holds what the fixes of this area changed; first the error boundary.
+
 ## To check: results
 
 ## For what's new
 
 - A gold amount typed with a comma as the decimal sign (`12,5`) is no longer saved as 125 gold. The field asks you to use a point (`12.5`) and saves nothing until you do. `1,500` is still 1,500 gold. This holds everywhere gold is typed: the trade form, the wallet, alert rules, Settings and the setup wizard. (Help: a new question "How do I type a gold amount?" and a link from the Inventory article.)
+
+- If a page ever fails to draw, you now see "Something went wrong on this page" with a Reload button, not an empty screen.
 
 ## For the lead
 

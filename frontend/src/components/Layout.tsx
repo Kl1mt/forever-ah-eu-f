@@ -19,6 +19,7 @@ import {
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { CommandPalette } from '@/components/CommandPalette'
+import { PageBoundary } from '@/components/ErrorBoundary'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { Dialog } from '@/components/ui/dialog'
 import { helpFor, newestNews } from '@/help'
@@ -216,7 +217,9 @@ export function Layout() {
         </header>
         <main className="mx-auto max-w-[1280px] min-w-0 px-4 pt-4 pb-24 md:px-10 md:pt-7 md:pb-20">
           <div key={pathname} className="animate-rise">
-            <Outlet />
+            <PageBoundary>
+              <Outlet />
+            </PageBoundary>
           </div>
         </main>
       </div>
