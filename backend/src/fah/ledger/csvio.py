@@ -23,13 +23,22 @@ Columns, in this order (a header line is required on import; extra columns are i
 
 Export writes every column, money as integer copper, `batch` renumbered 1, 2, ... in
 order of first use, so exporting, importing into an empty ledger and exporting again
-gives the same text.
+gives the same text. That holds for the rows: the predictions kept at "I bought this" and
+"I crafted this" (`trade_advice`) are not in the file, so an imported ledger has no advice
+scores, and `opp_id` is only a label there.
+
+A spreadsheet runs a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return
+as a formula. Export therefore writes an apostrophe before a text cell (`item_name`,
+`note`, `source`) that starts so (`safe_text`), and import takes it off again
+(`plain_text`): a note `=1+1` is `'=1+1` in the file and `=1+1` in the ledger. The number
+columns stay numbers (`qty` of an adjustment is `-5`).
 """
 
 from __future__ import annotations
 
 import csv
 import io
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -78,6 +87,20 @@ class Row:
 
 class CsvError(ValueError):
     pass
+
+
+_FORMULA = re.compile(r"'*[=+\-@\t\r]")  # apostrophes, then a character that starts a formula
+
+
+def safe_text(v: str) -> str:
+    """A text cell for a spreadsheet: one apostrophe before a text that starts a formula
+    (or that starts with apostrophes followed by one, so that `plain_text` reverses it)."""
+    return "'" + v if _FORMULA.match(v) else v
+
+
+def plain_text(v: str) -> str:
+    """The text of a cell written by `safe_text`: its one added apostrophe taken off."""
+    return v[1:] if v.startswith("'") and _FORMULA.match(v) else v
 
 
 def _int(v: str, name: str) -> int | None:
@@ -169,8 +192,8 @@ def parse(text: str) -> tuple[list[Row], list[dict[str, Any]]]:
                     opp_id=_int(get("opp_id"), "opp_id"),
                     batch=get("batch").strip() or None,
                     to_house=_int(get("to_house"), "to_house"),
-                    note=get("note"),
-                    source=get("source").strip() or "csv",
+                    note=plain_text(get("note")),
+                    source=plain_text(get("source").strip()) or "csv",
                 )
             )
         except CsvError as exc:
@@ -195,7 +218,7 @@ def export(rows: list[dict[str, Any]]) -> str:
                 r["house_id"],
                 r["sku_id"],
                 "" if r.get("item_id") is None else r["item_id"],
-                r.get("item_name") or "",
+                safe_text(r.get("item_name") or ""),
                 r["side"],
                 r["qty"],
                 r["unit_price"],
@@ -205,8 +228,8 @@ def export(rows: list[dict[str, Any]]) -> str:
                 "" if r.get("opp_id") is None else r["opp_id"],
                 "" if b is None else labels[b],
                 "" if r.get("to_house") is None else r["to_house"],
-                r.get("note") or "",
-                r.get("source") or "",
+                safe_text(r.get("note") or ""),
+                safe_text(r.get("source") or ""),
             ]
         )
     return out.getvalue()

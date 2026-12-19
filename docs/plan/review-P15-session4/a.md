@@ -18,6 +18,7 @@ another file is named.
 | g1-11 | A unit price and a total given together must agree: the total is unit price x quantity, or the unit price is the total per unit rounded half up (the two shapes the form and the export write; `core.money_agrees`). Anything else is a 400 in the form ("unit price 100 x 10 is not the total 5; give one of the two") and an error of its line in the import, in "Check" too. An exported file still imports again. | `test_g1_11_money_agrees`, `test_g1_11_a_unit_price_and_a_total_that_disagree` | (g1-11) |
 | g1-12 | The import refuses a time in the future, as the form does (more than 5 minutes ahead: "ts must not be in the future", with the line). "Check" says so before the import. | `test_g1_12_the_import_refuses_a_time_in_the_future` | (g1-12) |
 | g1-13 | A trade that another request deleted between the read and the write of an edit or a delete is a 404 "no such trade", where it was an HTTP 500 (`KeyError`). Nothing wrong was stored before either. | `test_g1_13_a_trade_gone_since_it_was_read_is_a_404` (delete, put) | (g1-13) |
+| g1-10 | An exported text cell does not start a spreadsheet formula. `item_name`, `note` and `source` get one apostrophe in front when they start with `=`, `+`, `-`, `@`, a tab or a carriage return (`csvio.safe_text`); the import takes it off again (`csvio.plain_text`), so export, import and export still give the same text and the ledger keeps the note as typed. The number columns stay numbers (`qty` of an adjustment is `-2`). | `test_g1_10_text_cells_are_escaped_and_read_back`, `test_g1_10_exported_text_cells_do_not_start_a_formula` | (g1-10) |
 
 ## Recorded, not fixed
 
@@ -41,6 +42,14 @@ another file is named.
 - `docs/spec/09-app.md` section 1, row of `POST /api/trades`: new sentence with the limits
   of g1-7 (quantity, money) and the rule of g1-11 (a unit price and a total given
   together must agree).
+- `docs/spec/09-app.md` section 1, row of the CSV endpoints: the import has the limits and
+  checks of the form (g1-7, g1-11, g1-12), and the export writes an apostrophe before a
+  text cell that would start a formula (g1-10).
+- `backend/src/fah/ledger/csvio.py`, module docstring ("exporting, importing into an empty
+  ledger and exporting again gives the same text"): true for the rows. Added: the
+  predictions kept at "I bought this" and "I crafted this" (`trade_advice`) are not in
+  the file, so an imported ledger has no advice scores and `opp_id` is only a label
+  there. Added: the apostrophe rule of g1-10.
 
 ## To check: results
 
@@ -56,6 +65,13 @@ another file is named.
 - Inventory, "Advice against outcome": a craft logged with "I crafted this" from a craft
   plan is listed now, with the plan's predicted profit against what the products made.
   Crafts logged before this change have no prediction and stay out of the list.
+- Inventory, Export: a note, a source or an item name that starts with =, +, - or @ is
+  written with an apostrophe in front, so a spreadsheet shows it as text and does not
+  run it as a formula. Import takes the apostrophe off again.
+- Inventory, Import: a file row is checked like the form. A quantity over 10,000,000, an
+  amount over 10^15 copper, a time in the future, and a unit price that does not match
+  the total are named with their line by "Check", where some of them were imported or
+  ended in "internal error".
 
 ## For the lead
 
