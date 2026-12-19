@@ -20,6 +20,7 @@ from fah.api import auth, timing
 from fah.api.common import JSON, ApiError, parse_json
 from fah.api.routes import Conn, admin, private, user_id
 from fah.api.usersettings import MAX_BRIEFINGS, MAX_VIEWS
+from fah.db import jobs
 from fah.pipeline.lifecycle import DEFAULT_PARAMS
 from fah.strategy import advisor, allocator, crafting, fees, planner
 from fah.strategy.generate import SALES_WINDOW_DAYS
@@ -129,6 +130,8 @@ def code_values() -> dict[str, str]:
         # operations (P13)
         "route_times_keep": num(timing.KEEP),
         "lockout_steps": ", ".join(_duration(s) for s in auth.LOCKOUT_STEPS),
+        # log retention (spec 02 section 7)
+        "log_retention_days": num(jobs.LOG_RETENTION_DAYS),
     }
     for tier, f in planner.TIER_FACTOR.items():
         v[f"tier_factor_{tier.lower()}"] = f"{f:.1f}"

@@ -30,6 +30,9 @@ diagnostics that check the sales inference, item-name coverage and the pipeline 
 Its Performance card lists the slowest API routes since the api last started (middle and
 95th-percentile response time of each route's last {{route_times_keep}} calls) and how long each
 background job took over the last week; check it when a page feels slow.
+The job runs, the diagnostics and the alert history are kept {{log_retention_days}} days. The
+newest successful run of each job and the newest result of each diagnostic stay, however
+old; the size figures cover every table of the database.
 
 Backups run every day after the maintenance job, into `data/backups/` on the server. A
 login name that is locked out a second time within a day stays locked longer each time

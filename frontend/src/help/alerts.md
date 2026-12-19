@@ -33,6 +33,9 @@ In [Settings](/settings):
 
 "Send test message" checks that messages arrive.
 
+The list of fired alerts goes back {{log_retention_days}} days. Older entries are removed
+once a day; the last time each rule fired stays, however old.
+
 ## When data is late {#stale}
 
 When no new snapshot has arrived for {{stale_minutes}} minutes, the Dashboard shows a banner:
