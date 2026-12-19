@@ -201,3 +201,31 @@ def test_recovery_backlog_is_worked_off_a_few_snapshots_a_cycle(url: str, root: 
     rows = _auction_rows(url)
     assert [r[1] for r in rows] == [None, *times[:-1]]  # each follows the one before it
     assert all(r[2] for r in rows[1:])  # so every transition has its flows
+
+
+# ---------------------------------------------------------------- recovered snapshots in job_run
+
+
+@pytest.mark.db
+def test_recovered_snapshot_writes_a_pipeline_row(url: str, root: Path) -> None:  # noqa: F811
+    """Only a body processed straight from the fetch was logged as a `pipeline` job. A
+    snapshot processed from the archive (after a crash, a replay, a backlog) left no
+    row: no timings, no counters, and a drift found there was no failed job."""
+    client = Blizzard(TS)
+    assert _cycle(url, client, root) == ["processed", "processed"]
+    t1, t2 = TS + HOUR, TS + 2 * HOUR
+    archive.write_raw_json(root, 111, "auctions", t1, BODIES["auctions"])
+    bad = archive.snapshot_path(root, "json", 111, "auctions", t2)
+    bad.write_bytes(b"not a zstd frame" * 10)
+    assert _cycle(url, client, root) == ["not_modified", "not_modified"]
+    with psycopg.connect(url) as c:
+        rows = c.execute(
+            "SELECT detail->>'ts', detail->>'status', status, detail->'timings' ? 'store'"
+            " FROM job_run WHERE job = 'pipeline' AND detail->>'kind' = 'auctions'"
+            " ORDER BY job_run_id"
+        ).fetchall()
+    assert rows == [
+        (TS.isoformat(), "processed", "ok", True),
+        (t1.isoformat(), "processed", "ok", True),
+        (t2.isoformat(), "drift", "failed", False),
+    ]

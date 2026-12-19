@@ -13,8 +13,10 @@ from __future__ import annotations
 import logging
 import resource
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -592,15 +594,25 @@ def _record_normalize_counters(
         )
 
 
+Step = Callable[[], SnapshotResult]
+
+
 def recover(
-    conn: psycopg.Connection, root: Path, house: int, kind: Kind, limit: int | None = None
+    conn: psycopg.Connection,
+    root: Path,
+    house: int,
+    kind: Kind,
+    limit: int | None = None,
+    logged: Callable[[Step], SnapshotResult] = lambda step: step(),
 ) -> list[SnapshotResult]:
     """Process archived snapshots newer than the stream's last processed one, oldest
     first: from the normalized file when it exists and can be read, else from the raw
     body (unless that body was already found to drift; one that cannot be decoded is
     recorded as drift here). This is how a crash between archive and commit is
     recovered. With `limit`, at most that many are handled; when more are left, the
-    list ends with a `waiting` result for the next one, which was not touched."""
+    list ends with a `waiting` result for the next one, which was not touched.
+    `logged` runs the processing of one snapshot (the poller logs it as a `pipeline`
+    job, like a body processed straight from the fetch)."""
     last = last_processed(conn, house, kind)
     after = last[0] if last else None
     results: list[SnapshotResult] = []
@@ -627,20 +639,18 @@ def recover(
                 )  # fmt: skip
         if frame is not None:
             log.info("recovering %s/%s %s from the normalized archive", house, kind, ts)
-            result = SnapshotResult(house=house, kind=kind, ts=ts, status="processed")
-            results.append(
-                process_frame(
-                    conn,
-                    house=house,
-                    kind=kind,
-                    ts=ts,
-                    frame=frame,
-                    fetched_at=fetched_at,
-                    n_bytes=archive.raw_json_size(raw.path) if raw else None,
-                    norm_path=norms[ts].path,
-                    result=result,
-                    data_dir=root.parent,
-                )
+            step: Step = partial(
+                process_frame,
+                conn,
+                house=house,
+                kind=kind,
+                ts=ts,
+                frame=frame,
+                fetched_at=fetched_at,
+                n_bytes=archive.raw_json_size(raw.path) if raw else None,
+                norm_path=norms[ts].path,
+                result=SnapshotResult(house=house, kind=kind, ts=ts, status="processed"),
+                data_dir=root.parent,
             )
         elif raw is not None and not drift_recorded(conn, house, kind, ts):
             log.info("recovering %s/%s %s from the raw archive", house, kind, ts)
@@ -650,10 +660,10 @@ def recover(
                 # A damaged file stays damaged: one lost snapshot, recorded once, instead
                 # of a recovery that fails on every poll and holds the stream's later ones.
                 lost = SnapshotResult(house=house, kind=kind, ts=ts, status="drift")
-                results.append(_record_drift(conn, lost, f"archived body cannot be decoded: {exc}"))
-                continue
-            results.append(
-                ingest(
+                step = partial(_record_drift, conn, lost, f"archived body cannot be decoded: {exc}")
+            else:
+                step = partial(
+                    ingest,
                     conn,
                     root,
                     house=house,
@@ -663,7 +673,9 @@ def recover(
                     fetched_at=fetched_at,
                     write_raw=False,
                 )
-            )
-        if results and results[-1].status == "paused":
+        else:
+            continue
+        results.append(logged(step))
+        if results[-1].status == "paused":
             break  # a replay holds the stream; keep time order, retry next poll
     return results

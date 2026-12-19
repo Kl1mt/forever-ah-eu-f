@@ -127,8 +127,10 @@ the file rewritten; without a raw body the recovery fails (section 2) until the 
 removed. A raw body already recorded as
 `schema_drift` is skipped; one that is no longer valid JSON, or whose file can no longer
 be decoded (P15), is recorded as `schema_drift` once and then skipped: one lost snapshot
-instead of a recovery that fails on every poll. The newest archived time, not only the
-newest processed one, is sent as `If-Modified-Since`.
+instead of a recovery that fails on every poll. Each snapshot processed from the archive
+is logged as a `pipeline` job, like one processed straight from the fetch (P15; before,
+it left no row). The newest archived time, not only the newest processed one, is sent
+as `If-Modified-Since`.
 The pipeline can be replayed from the normalized archive (`fah replay`, spec 04 section 7).
 
 ## 4. Drift

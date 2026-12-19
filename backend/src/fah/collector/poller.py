@@ -118,7 +118,15 @@ def _recover(
     it is not: `PAUSED` (a replay holds the stream), `WAITING` (`RECOVER_PER_POLL`
     snapshots were processed and more are left) or the error of a failed recovery."""
     try:
-        for res in run.recover(conn, root, house, kind, limit=RECOVER_PER_POLL):
+        backlog = run.recover(
+            conn,
+            root,
+            house,
+            kind,
+            limit=RECOVER_PER_POLL,
+            logged=lambda step: _process_logged(conn, step),
+        )
+        for res in backlog:
             if res.status == WAITING:
                 log.info(
                     "%s/%s: the backlog from %s on waits for the next poll", house, kind, res.ts
