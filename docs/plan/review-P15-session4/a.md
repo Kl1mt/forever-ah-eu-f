@@ -25,6 +25,7 @@ another file is named.
 | l-2 | The totals of `/api/positions` name the part that is only a cost: `liquidation_at_cost` and `fair_at_cost` (positions that are not listed, or have no fair value, count at their cost). The Inventory tiles "Net worth", "If sold now" and "At fair value" write "of which X at cost" under the number when there is such a part. When the whole total would be cost, "If sold now" reads "none of it is listed now", "At fair value" shows the "not enough history" mark and "Unrealized" a dash. The net worth chart draws `at_cost` as a dashed line when any day has such a part (the field was sent and never read). | `test_l_2_totals_say_which_part_is_only_the_cost`; `frontend/src/lib/ledger.test.ts` ("valuedPart") | (l-2) |
 | X-3 | `store.close_min_lookup` names the houses of the ledger (`house_id = ANY(...)`, the houses the user's trades and moves touch), so the primary key of `sku_day` (house, sku, day) serves the query. The result is pinned by a test: the day's price per house and sku, else the latest earlier one of up to 7 days; nothing for a house or a sku that was not asked for. `EXPLAIN ANALYZE` on 3,510,000 synthetic rows (3 houses, 10,000 skus, 117 days; a ledger over 200 skus on 2 houses, 56 days): before, a bitmap scan of `sku_day_house_day` over 1,680,000 index entries with 548,800 rows removed by the filter per worker, 529 ms; now, a bitmap scan of `sku_day_pkey` with `house_id = ANY` and `sku_id = ANY` as index conditions over 22,400 entries, 19 ms. | `test_x_3_close_min_lookup_reads_the_houses_of_the_ledger` | (X-3) |
 | Q8 (the user's answer: yes) | "Check" says how many rows of the file are already in the ledger. The answer of `POST /api/trades/import` (dry run and import) carries `duplicates`: rows with the same time, house, item, type, quantity and total as a ledger row, each ledger row matching one file row. The import still appends every row (spec 09). The dialog shows a warning under "N rows are fine", for example "All 2 rows are already in your ledger (same time, house, item, type, quantity and total). Import adds them a second time." | `test_q8_check_names_the_rows_that_are_already_in_the_ledger`; `frontend/src/lib/ledger.test.ts` ("importDuplicates") | (Q8) |
+| Q11 (the user's answer: yes) | "I bought this" opens the trade form with the price **each**: the plan's limit, where it was the plan's cost as a total. A user who bought 3 of 5 and changes only the quantity now logs 3 units at the price each (before: 3 units at the cost of 5). The line under the title names the limit and the plan's cost for all units. The "each / total" switch still takes a total. | `frontend/src/lib/inventory.test.tsx` ("I bought this", 3 tests) | (Q11) |
 
 ## Recorded, not fixed
 
@@ -66,6 +67,8 @@ another file is named.
 - `docs/spec/09-app.md` section 1, row of the CSV endpoints: new sentence on `duplicates`
   (Q8). "As built in P10 (frontend)": after Check a warning names the rows that are
   already in the ledger.
+- `docs/spec/09-app.md` section 1, "As built in P10 (frontend)": "I bought this" prefills
+  the plan's limit as the price each, where the spec said the plan's cost (Q11).
 
 ## To check: results
 
@@ -102,6 +105,10 @@ another file is named.
   ledger (same time, house, item, type, quantity and total). An import always adds its
   rows, so importing the same file twice doubles those trades; the warning shows before
   you press Import.
+- "I bought this" (Flips, Today): the form starts with the plan's quantity and the plan's
+  limit as the price each, where it started with the plan's cost as a total. If you
+  bought fewer units, change the quantity; if you paid less than the limit, change the
+  price. The line under the title names the plan's cost for all units.
 
 ## For the lead
 
@@ -124,6 +131,15 @@ another file is named.
   `net_worth` from the same endpoint. `totals.liquidation_at_cost` is in the answer now
   (type in `lib/api.ts`); the Dashboard does not say "of which X at cost" yet. One line
   there, with `valuedPart` from `lib/ledger.ts`, if the lead wants it.
+- **Q11, one consequence to know.** The task says "the price each (the plan's limit)",
+  and that is what is built. The limit is the highest price of the plan; a plan that
+  buys 30 at 6s and 30 at 7s costs 39g... in short, quantity x limit is more than the
+  plan's cost whenever the book has cheaper levels. A user who presses "Log trade"
+  without a change now logs the limit for every unit (before: the plan's exact cost).
+  The cost is never understated, and the line under the title names the plan's cost. If
+  the lead or the user prefers the plan's average price each (`buy_cost / qty`, rounded
+  half up), it is one line in `boughtInit` (`components/TradeForm.tsx`) and one expected
+  value in `inventory.test.tsx`.
 - My worktree started at `d6977f3` (the merge of pull request 50), without fixer b's
   commit. I fast-forwarded my branch to `claude/epic-ride-sk7zbv` (`ea1bb68`) before the
   first change, so my commits sit on top of the lead's branch.

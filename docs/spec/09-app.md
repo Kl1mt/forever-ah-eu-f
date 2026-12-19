@@ -348,7 +348,9 @@ Editing a trade prefills the form with the stored values, except the cut: a comp
 computed again; only a cut the user typed is shown and sent back. The time is shown to
 the minute and sent only when the user changed it, so an edit of anything else leaves the
 trade at its stored second (the ledger is ordered by time).
-"I bought this" on a flip row prefills the plan's quantity, cost and buy house, keeps
+"I bought this" on a flip row prefills the plan's quantity, the plan's limit as the price
+each (not the plan's cost as a total: a user who bought fewer units changes only the
+quantity; the line under the title names the plan's cost) and the buy house, keeps
 `opp_id` and, for a route, moves the units to the sell house; a craft row and the recipe
 page have "I crafted this" (`POST /api/trades/craft`, the missing reagent named in the
 form). The Item page has "My position" (positions, trades, Log trade) and the average cost

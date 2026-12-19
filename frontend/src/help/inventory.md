@@ -18,7 +18,8 @@ plan the trade was logged from. Types:
 - **Move** (units carried to another house, at their cost), **Adjustment** (a correction).
 
 "I bought this" and "I crafted this" on a plan, and "Sold" on a sell advice, fill the form
-for you. Trades can also be imported from a CSV file (checked first, then saved) and
+for you. "I bought this" starts with the plan's quantity and the plan's limit as the price
+each: change them to what you bought and what you paid. Trades can also be imported from a CSV file (checked first, then saved) and
 exported. An import always adds its rows: importing the same file twice doubles those
 trades. "Check" says how many rows of the file are already in your ledger (same time,
 house, item, type, quantity and total). In the exported file a note that starts with =, +, - or @ has an apostrophe in
