@@ -49,7 +49,8 @@ each once; the worker refuses at start a house that has no row in the `house` ta
 
 Poller loop, for each stream (timing below):
 
-0. Process the stream's archived backlog, oldest first (section 3).
+0. Process the stream's archived backlog, oldest first (section 3), at most 3 snapshots
+   a poll (P15); the rest waits for the following polls.
 1. `GET` with `If-Modified-Since: <newest snapshot ts held for this stream>`, processed
    or archived.
 2. `304`: nothing to do.
@@ -68,9 +69,13 @@ Poller loop, for each stream (timing below):
 
 Snapshots of a stream are processed in time order, and the backlog is never read behind
 the newest processed snapshot. So while step 0 cannot finish, because a replay holds the
-stream or because recovery fails, steps 1 to 3 still run (Blizzard serves a snapshot
-for an hour only), but a new body is only archived as raw JSON; a later poll processes
-it after the older ones (P15). A failing recovery is the stream's error in the `poll`
+stream, because recovery fails or because more than 3 snapshots wait, steps 1 to 3 still
+run (Blizzard serves a snapshot for an hour only), but a new body is only archived as
+raw JSON; a later poll processes it after the older ones (P15). The limit of 3 keeps a
+cycle near the 3-minute interval when all six streams are behind (about 10 s a
+snapshot on the big houses), so after a long outage or a restore no stream waits for
+another's backlog; a stream still catches up at 60 snapshots an hour or more. A failing
+recovery is the stream's error in the `poll`
 job on every cycle until the archived snapshot it fails on is repaired or removed.
 
 **Poll timing.** Blizzard rebuilds every house once an hour (FACTS.md, D4: at :03 on

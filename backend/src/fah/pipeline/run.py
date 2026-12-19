@@ -63,7 +63,7 @@ class SnapshotResult:
     house: int
     kind: str
     ts: datetime
-    status: str  # processed | already_done | drift | paused
+    status: str  # processed | already_done | drift | paused | waiting (see `recover`)
     snapshot_id: int | None = None
     n_rows: int = 0
     n_skus: int = 0
@@ -592,18 +592,24 @@ def _record_normalize_counters(
         )
 
 
-def recover(conn: psycopg.Connection, root: Path, house: int, kind: Kind) -> list[SnapshotResult]:
+def recover(
+    conn: psycopg.Connection, root: Path, house: int, kind: Kind, limit: int | None = None
+) -> list[SnapshotResult]:
     """Process archived snapshots newer than the stream's last processed one, oldest
     first: from the normalized file when it exists and can be read, else from the raw
     body (unless that body was already found to drift; one that cannot be decoded is
     recorded as drift here). This is how a crash between archive and commit is
-    recovered."""
+    recovered. With `limit`, at most that many are handled; when more are left, the
+    list ends with a `waiting` result for the next one, which was not touched."""
     last = last_processed(conn, house, kind)
     after = last[0] if last else None
     results: list[SnapshotResult] = []
     norms = {s.ts: s for s in archive.list_snapshots(root, "norm", house, kind, after=after)}
     raws = {s.ts: s for s in archive.list_snapshots(root, "json", house, kind, after=after)}
     for ts in sorted(norms.keys() | raws.keys()):
+        if limit is not None and len(results) >= limit:
+            results.append(SnapshotResult(house=house, kind=kind, ts=ts, status="waiting"))
+            break
         raw = raws.get(ts)
         fetched_at = (
             datetime.fromtimestamp(raw.path.stat().st_mtime, UTC) if raw is not None else None

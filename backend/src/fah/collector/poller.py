@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 NAMESPACE = "dynamic-forever"
 STALE_AFTER = timedelta(minutes=100)
 PAUSED = "paused"  # `run.SnapshotResult.status` of a snapshot that waits for a replay
+WAITING = "waiting"  # ... of the next archived snapshot when this poll's share is done
 
 # Poll timing (spec 01 section 2). Blizzard rebuilds each house once an hour (FACTS.md,
 # D4), so the next snapshot of a stream is expected one hour after its newest one. From
@@ -42,6 +43,12 @@ SNAPSHOT_PERIOD = timedelta(hours=1)
 # header is taken as wrong and the response refused (P15, finding A-9): stored, it
 # would be sent as `If-Modified-Since` and hide every snapshot until the clock reached it.
 CLOCK_TOLERANCE = timedelta(minutes=5)
+
+# Archived snapshots a stream's recovery processes per poll; the rest waits for the next
+# polls (P15). A snapshot takes about 10 s on the big houses, so with all six streams
+# behind a cycle takes about 3 minutes, the slow poll interval: no stream is fetched
+# later than in a quiet hour, however long the backlog (after a restore, up to 14 days).
+RECOVER_PER_POLL = 3
 
 
 class Client(Protocol):
@@ -108,9 +115,15 @@ def _recover(
 ) -> str | None:
     """Process the stream's archived backlog: a crash between archive and commit left
     files the database does not have. Returns None when the backlog is done, else why
-    it is not: `PAUSED` (a replay holds the stream) or the error of a failed recovery."""
+    it is not: `PAUSED` (a replay holds the stream), `WAITING` (`RECOVER_PER_POLL`
+    snapshots were processed and more are left) or the error of a failed recovery."""
     try:
-        for res in run.recover(conn, root, house, kind):
+        for res in run.recover(conn, root, house, kind, limit=RECOVER_PER_POLL):
+            if res.status == WAITING:
+                log.info(
+                    "%s/%s: the backlog from %s on waits for the next poll", house, kind, res.ts
+                )
+                return WAITING
             out.results.append(res)
             log.info("recovered %s/%s %s: %s", house, kind, res.ts, res.status)
     except Exception as exc:
@@ -141,18 +154,19 @@ def poll_stream(
     kind: Kind,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> PollOutcome:
-    """The archived backlog first, then the fetch. A backlog that cannot be processed
-    (a failing recovery, or a replay holding the stream) does not stop the fetch, since
-    Blizzard serves a snapshot for an hour only, but the new body is then only
-    archived: snapshots are processed in time order, and recovery never goes back to
-    one older than the newest processed (the replay may end during the GET)."""
+    """The archived backlog first, then the fetch. A backlog that is not done (a
+    failing recovery, a replay holding the stream, or more snapshots than one poll
+    takes) does not stop the fetch, since Blizzard serves a snapshot for an hour only,
+    but the new body is then only archived: snapshots are processed in time order, and
+    recovery never goes back to one older than the newest processed (the replay may
+    end during the GET)."""
     out = PollOutcome(house=house, kind=kind, status="not_modified")
     backlog = _recover(conn, root, house, kind, out)
     _fetch(
         conn, client, root, out,
         ruleset_id=ruleset_id, house=house, kind=kind, now=now, archive_only=backlog is not None,
     )  # fmt: skip
-    if backlog is not None and backlog != PAUSED:
+    if backlog not in (None, PAUSED, WAITING):
         out.error = backlog if out.error is None else f"{backlog}; then {out.error}"
         out.status = "error"
     return out

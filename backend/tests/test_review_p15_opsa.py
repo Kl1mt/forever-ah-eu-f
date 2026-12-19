@@ -167,3 +167,37 @@ def test_a9_poll_all_takes_the_clock(url: str, root: Path) -> None:  # noqa: F81
             conn, client, root=root, ruleset_id=2, houses=(111,), now=lambda: client.ts
         )
         assert [o.status for o in out] == ["processed", "processed"]
+
+
+# ---------------------------------------------------------------- the recovery backlog
+
+
+@pytest.mark.db
+def test_recovery_backlog_is_worked_off_a_few_snapshots_a_cycle(url: str, root: Path) -> None:  # noqa: F811
+    """Recovery went through a stream's whole archived backlog before the next stream
+    was fetched. After a restore (up to 14 days of archive a stream, about 10 s a
+    snapshot on the big houses) the last stream was first fetched hours later, and its
+    snapshots of those hours were gone."""
+    n = poller.RECOVER_PER_POLL
+    client = Blizzard(TS)
+    assert _cycle(url, client, root) == ["processed", "processed"]
+    times = [TS + i * HOUR for i in range(2 * n + 3)]  # TS, then 2n+1 archived, then a new one
+    for ts in times[1:-1]:
+        archive.write_raw_json(root, 111, "auctions", ts, BODIES["auctions"])
+    new = client.ts = times[-1]
+
+    def done() -> list[datetime]:
+        return [r[0] for r in _auction_rows(url)]
+
+    # the first n of the backlog; the other stream is fetched and processed in the same
+    # cycle, and the new auctions body is kept for its turn
+    assert _cycle(url, client, root) == ["paused", "processed"]
+    assert done() == times[: n + 1]
+    assert _archived(root)[-1] == new
+    assert _cycle(url, client, root) == ["not_modified", "not_modified"]
+    assert done() == times[: 2 * n + 1]
+    assert _cycle(url, client, root) == ["not_modified", "not_modified"]
+    assert done() == times  # the rest, the new one last
+    rows = _auction_rows(url)
+    assert [r[1] for r in rows] == [None, *times[:-1]]  # each follows the one before it
+    assert all(r[2] for r in rows[1:])  # so every transition has its flows
