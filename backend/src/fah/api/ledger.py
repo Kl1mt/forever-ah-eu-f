@@ -411,7 +411,8 @@ def delete_trade(request: Request, conn: Conn, trade_id: int) -> Response:
 def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
     """ "Crafted k": one `craft_in` row per reagent and one `craft_out` row, tied by a
     batch. A vendor-sold reagent not held is bought at its vendor price first (a `buy`
-    row); a missing auction reagent is a 400 (log its purchase first). With `opp_id` (the
+    row); a missing auction reagent is a 400 (log its purchase first). "Held" is the
+    stock at the craft's time or the stock now, whichever is smaller. With `opp_id` (the
     craft plan the user followed) the prediction is kept on the product row for advice
     scoring, as "I bought this" keeps it on a buy; an id that is not a craft plan of
     this recipe is a 400."""
@@ -454,7 +455,16 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
         " WHERE r.recipe_id = %s AND r.qty > 0 ORDER BY r.item_id",
         (recipe,),
     ).fetchall()
-    held = core.replay(store.load_trades(conn, uid)).positions
+    trades = store.load_trades(conn, uid)
+    held = core.replay(trades).positions
+    # A back-dated craft: a reagent bought after the craft's time cannot have gone into
+    # it, and one sold since is gone. The smaller of the two stocks counts as held.
+    then = core.replay(t for t in trades if t.ts <= ts).positions
+
+    def stock(key: tuple[int, int]) -> int:
+        now, at = held.get(key), then.get(key)
+        return min(now.qty if now else 0, at.qty if at else 0)
+
     batch = store.next_batch(conn)
     adds: list[store.NewTrade] = []
     short: list[str] = []
@@ -464,7 +474,7 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
     for item_id, per, vendor_price, name in reagents:
         sku = _base_sku(conn, int(item_id))
         need = int(per) * k
-        have = 0 if sku is None else (pos.qty if (pos := held.get((house, sku))) else 0)
+        have = 0 if sku is None else stock((house, sku))
         if have < need:
             if vendor_price is None or sku is None:
                 short.append(f"{name or item_id}: need {need}, hold {have}")
