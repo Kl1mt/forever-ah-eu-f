@@ -5,6 +5,7 @@ diagnostics, system and job runs are on the `admin` router."""
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import timedelta
 from typing import Annotated, Any
@@ -32,6 +33,7 @@ from fah.metadata.coverage import coverage
 from fah.pipeline.run import PIPELINE_VERSION
 from fah.strategy import craft_job, generate
 
+log = logging.getLogger(__name__)
 SNAPSHOT_INTERVAL = timedelta(hours=1)
 COVERAGE_TTL_S = 600.0
 
@@ -205,7 +207,7 @@ def login(request: Request, raw: RawBody) -> Response:
     if not isinstance(password, str) or not password:
         raise ApiError(400, "password is required")
     name = username.strip()
-    name_key = "user:" + name.casefold()[:64]
+    name_key = _name_key(name)
     with st.pool.connection() as conn:
         if st.settings.app_password_hash:
             # Also here, not only at start: the API may start before `fah migrate`.
@@ -217,6 +219,8 @@ def login(request: Request, raw: RawBody) -> Response:
         # differ outside ASCII, so a look-alike name could find an account under a
         # lockout key of its own (P13 security review).
         user = users.find_user(conn, name) if users.USERNAME_RE.match(name) else None
+        if user is not None:
+            _lift_on_request(st, conn, user)
     # The try is counted before the password is checked, and no pooled connection is
     # held while argon2 runs: logins run in threads, several at a time (P15 h1-2).
     wait, (name_locked, addr_locked) = st.lockout.attempt(name_key, addr)
@@ -240,6 +244,23 @@ def login(request: Request, raw: RawBody) -> Response:
     resp = JSON({"ok": True, "user": _session_user(user)})
     _set_session(request, resp, user)
     return resp
+
+
+def _name_key(username: str) -> str:
+    """The lockout key of a username: one for every spelling."""
+    return "user:" + username.strip().casefold()[:64]
+
+
+def _lift_on_request(st: Any, conn: psycopg.Connection, user: users.User) -> None:
+    """`fah users unlock <name>` cannot reach the lockout, which is in this process's
+    memory: it sets a flag on the account, and the next login for the name ends here."""
+    if user.unlock_requested and users.take_unlock(conn, user.user_id):
+        was_locked = st.lockout.lift(_name_key(user.username))
+        log.info(
+            "login lock of %s lifted on request (%s)",
+            user.username,
+            "it was locked" if was_locked else "no lock was in force",
+        )
 
 
 def _lockout_alert(

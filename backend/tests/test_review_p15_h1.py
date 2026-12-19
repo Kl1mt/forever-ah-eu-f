@@ -305,3 +305,63 @@ def test_an_address_named_like_a_username_key_locks_no_account(app_db: Any) -> N
         for i in range(5):
             _login(c, f"nobody{i}", "wrong password!", headers={"X-Real-IP": "user:bob"})
         assert _login(c, "bob", BOB_PW, headers={"X-Real-IP": "192.0.2.200"}).status_code == 200
+
+
+# ---------------------------------------------------------------- Q4: lifting a lock
+
+
+def test_lift_forgets_the_username_and_the_addresses_of_its_failures() -> None:
+    clock = [0.0]
+    lock = auth.Lockout(now=lambda: clock[0])
+    for _ in range(5):
+        lock.attempt("user:bob", "addr:1.1.1.1")
+    lock.attempt("user:carol", "addr:2.2.2.2")
+    assert lock.retry_after("user:bob") == lock.retry_after("addr:1.1.1.1") == 900
+    assert lock.lift("user:bob") is True
+    assert lock.retry_after("user:bob") == lock.retry_after("addr:1.1.1.1") == 0
+    assert lock.strikes("user:bob") == 0
+    assert lock.attempt("user:bob", "addr:1.1.1.1") == (0, (0, 0))  # a new count
+    assert lock.lift("user:nobody") is False
+    assert lock.lift("user:carol") is False  # counted, not locked
+    assert "addr:2.2.2.2" not in lock._entries
+
+
+@pytest.mark.db
+def test_fah_users_unlock_lifts_a_lock_without_a_restart(
+    app_db: Any, db: psycopg.Connection, db_url: str, monkeypatch: Any, capsys: Any
+) -> None:
+    """The user's answer Q4: the lock stays per login name, and the admin can lift it
+    with a command. The command runs in another process than the api, so it leaves a
+    request on the account, which the api takes at the next login for that name."""
+    from fah import cli
+
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    home, other = {"X-Real-IP": "198.51.100.7"}, {"X-Real-IP": "203.0.113.9"}
+    with _client(app_db) as c:
+        codes = [_login(c, "Bob", "wrong password!", headers=home).status_code for _ in range(5)]
+        assert codes == [401, 401, 401, 401, 429]
+        assert _login(c, "bob", BOB_PW, headers=home).status_code == 429
+        assert _login(c, "bob", BOB_PW, headers=other).status_code == 429  # the name is locked
+
+        assert cli.main(["users", "unlock", "nobody"]) == 1
+        assert cli.main(["users", "unlock", "BOB"]) == 0
+        assert "bob may try again" in capsys.readouterr().out
+        # bob's own address was locked by the same five failures: it is lifted with it
+        r = _login(c, "bob", BOB_PW, headers=home)
+        assert r.status_code == 200
+        assert db.execute(
+            "SELECT unlock_requested FROM app_user WHERE username = 'bob'"
+        ).fetchone() == (False,)
+        # the request is used up: a later lock holds
+        c.cookies.clear()
+        for _ in range(5):
+            _login(c, "bob", "wrong password!", headers=home)
+        assert _login(c, "bob", BOB_PW, headers=home).status_code == 429
+
+        # a request left when nothing was locked is taken by the next login, not kept
+        assert cli.main(["users", "unlock", "admin"]) == 0
+        assert _login(c, "admin", PASSWORD, headers=other).status_code == 200
+        c.cookies.clear()
+        for _ in range(5):
+            _login(c, "admin", "wrong password!", headers=other)
+        assert _login(c, "admin", PASSWORD, headers=other).status_code == 429

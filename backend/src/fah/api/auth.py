@@ -124,6 +124,8 @@ class _Entry:
     failures: list[float] = field(default_factory=list)  # in the 15-minute window
     day: list[float] = field(default_factory=list)  # within DAY_SECONDS
     locked_until: float = 0.0
+    # the keys counted together with this one (the addresses of a username's failures)
+    peers: dict[str, float] = field(default_factory=dict)
     strikes: int = 0  # lockouts in a row, each within STRIKE_MEMORY of the last one's end
 
 
@@ -179,7 +181,28 @@ class Lockout:
             wait = max(self._left(key, now) for key in keys)
             if wait:
                 return wait, (0,) * len(keys)
-            return 0, tuple(self._fail(key, now) for key in keys)
+            started = tuple(self._fail(key, now) for key in keys)
+            first = self._entries.get(keys[0])
+            if first is not None:  # for `lift`
+                first.peers = {k: t for k, t in first.peers.items() if now - t < DAY_SECONDS}
+                first.peers.update(dict.fromkeys(keys[1:], now))
+            return 0, started
+
+    def lift(self, key: str) -> bool:
+        """Forget `key` and the keys counted together with it in `attempt` during the
+        last day: for a username, the addresses its failed logins came from, which are
+        locked for the same failures. True if one of them was locked. The admin's
+        `fah users unlock` ends here (P15, the user's answer Q4)."""
+        with self._lock:
+            now = self._now()
+            entry = self._entries.pop(key, None)
+            if entry is None:
+                return False
+            locked = entry.locked_until > now
+            for peer in entry.peers:
+                other = self._entries.pop(peer, None)
+                locked = locked or (other is not None and other.locked_until > now)
+            return locked
 
     def _fail(self, addr: str, now: float) -> int:
         entry = self._entries.setdefault(addr, _Entry())

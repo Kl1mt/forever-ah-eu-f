@@ -35,7 +35,14 @@ failure; above 100,000 keys only locked keys and keys with a lockout behind them
 kept. When an existing account's username is locked, a built-in
 event `login_lockout` (user NULL: admins in the app, and the shared Discord channel)
 says which account and for how long, never the address. A restart of the api clears
-every lockout (the admin's way to unlock a user early). Two-factor login: not now
+every lockout. As built in P15 (the user's answer Q4, 2026-12-19): the lock stays per
+username, and `fah users unlock <name>` lifts the lock of one account without a
+restart. The command runs in another process than the api and cannot reach the
+lockout: it sets `app_user.unlock_requested` (migration 0019); the next login for that
+name, right or wrong, takes the request, forgets the username's record and the records
+of the addresses whose failed logins for that name were counted in the last day (they
+are locked for the same failures), and is then tried as the first. A request made when
+nothing was locked is used up the same way. Two-factor login: not now
 (decided 2026-12-17, STATUS "User answers").
 As built in P09B: the cookie value is `<user_id>:<fingerprint>:<random>`, the
 fingerprint being the first 16 hex digits of SHA-256 of the user's password hash, so a

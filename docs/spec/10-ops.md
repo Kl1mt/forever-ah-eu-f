@@ -271,6 +271,10 @@ values in its environment. Never ask the user to paste a secret into the chat.
 - No secret in the repository, the images or the logs. `.env` is mode 600.
 - Session cookie flags as in spec 09; login rate limit; argon2 hash; CSRF header and
   origin check on writes; rate limits per user (P09B).
+- The login lock (spec 09 section 1) is kept in the api's memory: five wrong passwords
+  in 15 minutes, or twenty in a day, per username and per address. A locked user is let
+  in again with `fah users unlock <name>` (no restart, P15); a restart of the api
+  clears every lock.
 - No port open to the internet (`ufw status`: only `tailscale0` allowed); no Docker port
   published on `0.0.0.0`. In public mode (section 3): only `80/tcp` and `443` (tcp, udp)
   are open, both Caddy's, and `ss -tlnp` shows nothing else listening on a public

@@ -42,6 +42,7 @@ class User:
     created_at: datetime | None = None
     last_login_at: datetime | None = None
     must_change_password: bool = False
+    unlock_requested: bool = False  # `fah users unlock`: lift the login lock (P15)
 
     def public(self) -> dict[str, Any]:
         return {
@@ -57,7 +58,7 @@ class User:
 
 _COLS = (
     "user_id, username, password_hash, is_admin, disabled, created_at, last_login_at,"
-    " must_change_password"
+    " must_change_password, unlock_requested"
 )
 
 
@@ -178,6 +179,22 @@ def update_flags(
     out = get_user(conn, user_id)
     assert out is not None
     return out
+
+
+def request_unlock(conn: psycopg.Connection, user_id: int) -> None:
+    """Ask the api to lift the login lock of this account (`fah users unlock`). The lock
+    is in the api's memory; the api takes the request at the next login for the name."""
+    conn.execute("UPDATE app_user SET unlock_requested = true WHERE user_id = %s", (user_id,))
+
+
+def take_unlock(conn: psycopg.Connection, user_id: int) -> bool:
+    """Clear the request; True for the one caller that cleared it."""
+    row = conn.execute(
+        "UPDATE app_user SET unlock_requested = false WHERE user_id = %s AND unlock_requested"
+        " RETURNING user_id",
+        (user_id,),
+    ).fetchone()
+    return row is not None
 
 
 def touch_login(conn: psycopg.Connection, user_id: int) -> None:
