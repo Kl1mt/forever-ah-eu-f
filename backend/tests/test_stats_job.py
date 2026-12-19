@@ -88,3 +88,25 @@ def test_job_on_synthetic_house(db: psycopg.Connection, tmp_path: Path) -> None:
     ).fetchone()
     assert row is not None and row[1]["tiers"]["A"]["6"]["n"] == q["tiers"]["A"]["6"]["n"]
     assert not stats_job.quality_due(db, 111)
+
+
+def test_seasonality_counts_today_among_the_ten_covered_days(db: psycopg.Connection) -> None:
+    """Spec 06 section 4, step 4: "Count the covered days in the last 30 days. Fewer
+    than 10: no seasonality." The daily run picks its skus from the stored days and
+    today is not stored yet: nine stored covered days and a covered today are ten.
+    (P15, area K: the suite passed when the run asked for ten stored days.) Sku 1 has
+    nine full days and today, sku 2 eight and today."""
+    migrate(db)
+    end = datetime(2026, 12, 21, 22, 3, tzinfo=UTC)  # 23:03 realm time: 24 snapshots today
+    skus = [SkuSpec(1, 10, 2_000_000, amp=0.10), SkuSpec(2, 9, 2_000_000, amp=0.10)]
+    seed(db, end, 11 * 24, skus)
+    rollup.rollup_range(db, (end - timedelta(days=12)).date(), end.date(), pad_days=1)
+    covered = db.execute(
+        "SELECT sku_id, count(*) FROM sku_day WHERE house_id = 111 AND n_snapshots >= 12"
+        " AND day < '2026-12-21' GROUP BY 1 ORDER BY 1"
+    ).fetchall()
+    assert covered == [(1, 9), (2, 8)]
+    out = stats_job.run_seasonality(db, 111, end, 0.05)
+    assert out == {"examined": 1, "weekly": 0, "daily": 1}
+    rows = db.execute("SELECT sku_id, seas_kind FROM seasonal_summary WHERE house_id = 111")
+    assert rows.fetchall() == [(1, "daily")]

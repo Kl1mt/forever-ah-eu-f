@@ -91,13 +91,48 @@ The old lines are replaced by the stronger ones (see "For the lead").
 | no DST case for `daily_slot` | new | `test_review_p15_tests.py::test_daily_slot_is_five_on_the_realm_clock` (winter, summer, 2026-10-25, 2027-03-28, each at and just before 05:00) | a fixed UTC+1; `<=` at the slot |
 | the auctions fixture has no bid-only row and only `SHORT` | new; the recorded fixture is left as recorded | `test_pipeline_run.py::test_auction_stream_with_a_bid_only_row_and_every_time_left` (two snapshots of the auctions stream through the pipeline: `n_bid_only`, the book, the state's prices, codes and bounds of all four buckets, a sale inside `ITEM_TOL`, the bid-only row cancelled); `test_normalize.py::test_time_left_codes` and `test_buyout_and_bid_are_optional_on_an_auction` | the live pipeline calling the lifecycle with `commodity=True` for the auctions stream (passed every test before) |
 
+### Item 6: area E, the rest (spec 06)
+
+Line 59 of the review (a stored price of 0, the daily run on clock-change days, the
+volatility a day earlier) was fixed in session 3, each with a test (`test_e6_`, `test_e7_`,
+`test_e8_` in `test_review_p15_opsa.py`); the "Rules no test pins" paragraph is item 2.
+Beyond those I changed 50 more constants and comparisons of `analytics/` by hand. 28 were
+already killed; these passed the suite and fail now:
+
+| Mutation (passed before) | Rule (spec 06) | Test that fails now |
+|---|---|---|
+| `LEVEL_HOURS` 24 to 30, 25, 23 | s5: the level reads the last 24 hours | `test_analytics_forecast.py::test_level_reads_the_last_24_hours` |
+| `POOL_MIN` 200 to 199, 201 | s5: under 200 pooled residuals no forecast | `test_analytics_forecast.py::test_pooled_quantiles_need_200_residuals` |
+| `KEEP_DAYS` 28 to 35, 27; `>` to `>=` | s7: issue slots of the last 28 days | `test_analytics_forecast.py::test_resolve_keeps_the_issue_slots_of_the_last_28_days` |
+| `SLOPE_MIN[14]` 10 to 9, 11 | s2: `slope_14d` needs 10 covered days | `test_analytics_stats.py::test_slope_14d_needs_ten_covered_days` |
+| regime `>` to `>=`; band 0.02 to 0.0205 | s2: `rising` if `> 0.02` | `test_analytics_stats.py::test_regime_band_is_strict_on_both_sides` |
+| tier A gold 1,000,000 to 900,000; tier B sold 5 to 4 | s3: the tier table | `test_analytics_stats.py::test_tier_limits` (each limit from both sides) |
+| detrend window 168 to 144, 169; half 84 to 72, 85; 85 trailing hours | s4 step 1: 168 hours centred, trailing for the latest 84 | `test_analytics_seasonality.py::test_detrend_level_is_centred_and_trailing_for_the_latest_84_hours` |
+| `TRADABLE_CONSISTENCY` 0.7 to 0.5, 0.71; margin 0.05 to 0.048, 0.052 | s4: tradable | `test_analytics_seasonality.py::test_tradable_limits` |
+| `SKILL_GAIN` 0.03 to 0.3, 0.028, 0.032 | s7: skill at 3% below the naive loss | `test_analytics_quality.py::test_skill_needs_a_loss_3_percent_below_the_naive_loss` |
+| `EVAL_HOURS` 7 days to 9 days, plus and minus one hour | s7: scored over the last 7 days | `test_analytics_quality.py::test_forecasts_are_scored_over_the_last_7_days` |
+| coverage range 0.70 to 0.60, 0.90 to 0.95, `<=` to `<`; lower clip 0.5 to 0.8; upper clip 3 to 4 | s7: outside 70% to 90% a factor, clipped to 0.5 to 3 | `test_analytics_quality.py::test_a_band_is_corrected_outside_70_to_90_percent` |
+| the daily run asks for 10 stored covered days (today not counted) | s4 step 4: 10 covered days in the last 30 | `test_stats_job.py::test_seasonality_counts_today_among_the_ten_covered_days` |
+
+Left open: `stats_job.FULL_SLOTS` (the 68 days of history the full recompute loads)
+passes the suite at 38 days. It is a load size, no spec value; a test needs a database
+series of 68 days through the whole job. The pure walk-forward is tested against the
+live forecast (`test_walk_forward_matches_live_forecast`).
+
 ## Recorded, not fixed
 
 Nothing so far.
 
 ## Tests that cannot fail
 
-Nothing so far.
+Assertions that hold whatever the code does, or that check less than they say:
+
+| Test | What was wrong | Now |
+|---|---|---|
+| `test_craft_job.py::test_profession_filter_on_opportunities` | `assert PRODUCT and R3`: two constants of the test file, always true | replaced by a check of the stored opportunity (item 4) |
+| `test_crafting.py::test_worked_example_conservative` | `confidence > 0 and score > 0` | replaced by the values 0.45 and 0.7458 (item 4) |
+| `test_analytics_forecast.py::test_residual_quantiles_own_pooled_none` | the comment says the second group has 59 + 140 = 199 residuals; the 140 are NULL, so it has 59 and the limit of 200 is not tested | left as it is; `test_pooled_quantiles_need_200_residuals` tests 199 and 200 (item 6) |
+| `test_analytics_quality.py::test_skill_and_good_calibration` | `n == 3 * quality.EVAL_HOURS` reads the constant it checks | left as it is; `test_forecasts_are_scored_over_the_last_7_days` says 168 (item 6) |
 
 ## For the lead
 
