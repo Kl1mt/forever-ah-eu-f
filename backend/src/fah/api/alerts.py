@@ -140,7 +140,9 @@ def create_rule(request: Request, raw: RawBody, conn: Conn) -> Response:
 
 @private.put("/alerts/{rule_id}")
 def update_rule(request: Request, raw: RawBody, conn: Conn, rule_id: int) -> Response:
-    """Change params and/or enabled. New params re-arm the rule (its state is cleared)."""
+    """Change params and/or enabled. New params re-arm the rule (its state is cleared),
+    and so does turning it off or on: a rule that is off is not evaluated, so what held
+    before says nothing about now (P15, G2-1)."""
     uid = _uid(request)
     old = _one(conn, uid, rule_id)
     body = _body(raw)
@@ -162,6 +164,8 @@ def update_rule(request: Request, raw: RawBody, conn: Conn, rule_id: int) -> Res
                 "UPDATE alert_rule SET enabled = %s, updated_at = now() WHERE rule_id = %s",
                 (body["enabled"], rule_id),
             )
+            if body["enabled"] != old["enabled"]:
+                conn.execute("DELETE FROM alert_state WHERE rule_id = %s", (rule_id,))
     return JSON(_one(conn, uid, rule_id))
 
 

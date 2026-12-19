@@ -275,6 +275,11 @@ def run_user_rules(
     fired = held = failed = 0
     for uid, urules in by_user.items():
         if uid in disabled:
+            # not evaluated: forget what held, so the rules start afresh when the account
+            # is enabled again (P15, G2-1)
+            conn.execute(
+                "DELETE FROM alert_state WHERE rule_id = ANY(%s)", ([x.rule_id for x in urules],)
+            )
             continue
         try:
             p = prefs(conn, uid, houses)

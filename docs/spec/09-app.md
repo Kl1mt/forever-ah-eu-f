@@ -652,7 +652,10 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
   strategy?}` over the user's own sized opportunities (defaults 1 g and 0.6);
   `position` `{house_id?, sku_id?, gain_pct?, loss_pct?, falling?}`: gain = (liquidation
   value - cost basis) / cost basis, `falling` = regime of `slope_7d`. Any rule may carry
-  `note`. Changing a rule's params clears its state.
+  `note`. Changing a rule's params clears its state, and so does turning the rule off
+  or on (only when the value changes); the rules of a disabled account lose their state
+  at the next evaluation. A rule that comes back therefore behaves like a new one: it
+  fires at the next evaluation if its condition holds then.
 - Quiet hours hold: during them a user rule neither fires nor becomes active, but a
   subject whose condition cleared re-arms; a condition still true when they end fires at
   the next evaluation. In-app events are held too.
