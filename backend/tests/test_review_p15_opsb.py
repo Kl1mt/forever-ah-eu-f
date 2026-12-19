@@ -639,3 +639,34 @@ def test_the_hourly_rollup_does_not_read_all_of_sku_day_to_delete_two_days(
         (first, last),
     ).fetchall() == [(111, 1)]
     assert db.execute("SELECT count(*) FROM sku_day").fetchone() == (450_000 - 3_000 + 1,)
+
+
+# ---------------------------------------------------------------- the recorded sizes
+
+
+def test_the_recorded_table_sizes_cover_every_table(db: psycopg.Connection) -> None:
+    """The daily `sizes` row listed eight tables by hand: `opportunity`, the statistics,
+    the ledger and the alert tables, all added later, were in no figure but the total."""
+    migrate(db)
+    _hours(db, 111, 1, datetime(2031, 2, 5, 12, 3, tzinfo=UTC))
+    sizes = maintenance.table_sizes(db)
+    tables = {
+        str(r[0])
+        for r in db.execute(
+            "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+            " WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition"
+        )
+    }
+    assert {
+        "opportunity",
+        "sku_stats",
+        "sku_latest",
+        "trade",
+        "alert_event",
+        "craft_calc",
+    } <= tables
+    assert set(sizes) == tables | {"database"}
+    # a partitioned table is the sum of its pieces, and a piece is no entry of its own
+    piece = db.execute("SELECT pg_total_relation_size('sku_hour_20310203')").fetchone()
+    assert piece is not None and sizes["sku_hour"] >= piece[0] > 0
+    assert sum(v for t, v in sizes.items() if t != "database") <= sizes["database"]
