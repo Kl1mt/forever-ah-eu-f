@@ -4,14 +4,22 @@ Each names the spec sentence it holds. Nothing here needed a change of the code.
 
 from __future__ import annotations
 
+import contextlib
+import logging
+import signal
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
+from fah import worker
 from fah.analytics import diagnostics
+from fah.collector import maintenance
+from fah.config import Secret, Settings
 from fah.db.migrate import migrate
+from tests.test_drills import Blizzard, url  # noqa: F401 - the fake API and a migrated database
 
 # -- spec 04 section 5: the gate ----------------------------------------------------------
 
@@ -58,3 +66,89 @@ def test_the_lifecycle_gate_fails_above_5_percent(
         ).fetchall()
     )
     assert rows == {"lifecycle_gate": status == "pass", "D1": d1 <= 5, "D2": d2 <= 5}
+
+
+# -- spec 10 section 2: the worker's cycle and its daily slot -----------------------------
+
+
+@pytest.mark.db
+def test_one_worker_cycle_with_the_real_steps(
+    url: str,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """P15, area A: `Worker.run` was tested with every step replaced by a recorder, which
+    accepts any arguments. Here the loop runs once with its real steps; only what needs
+    the network is replaced (the Blizzard client by the drills' fake, the vendor list,
+    the recipe refresh, the metadata run). Both streams are processed and every job of
+    the cycle ends `ok`, in the order of spec 10 section 2."""
+    settings = Settings(
+        blizzard_client_id="id",
+        blizzard_client_secret=Secret("not-a-secret"),
+        database_url=Secret(url),
+        data_dir=tmp_path,
+        houses=(111,),
+    )
+    fake = Blizzard(datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=5))
+    monkeypatch.setattr(signal, "signal", lambda *a: None)
+    monkeypatch.setattr(
+        worker.BlizzardClient,
+        "from_settings",
+        classmethod(lambda cls, s, **kw: contextlib.nullcontext(fake)),
+    )
+    monkeypatch.setattr(worker.Worker, "_load_vendors", lambda self, client: None)
+    monkeypatch.setattr(worker.Worker, "_refresh_recipes", lambda self, conn, client: None)
+    monkeypatch.setattr(worker, "run_metadata", lambda *a, **kw: None)
+    with caplog.at_level(logging.WARNING):
+        assert worker.Worker(settings).run(once=True) == 0
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []
+    with psycopg.connect(url) as c:
+        streams = c.execute(
+            "SELECT kind, n_rows, flows_done FROM snapshot ORDER BY kind"
+        ).fetchall()
+        runs = c.execute("SELECT job, status FROM job_run ORDER BY job_run_id").fetchall()
+    assert streams == [("auctions", 300, False), ("commodities", 300, False)]
+    # the pipeline for each new snapshot, the hourly jobs after it, then the daily ones
+    # (due on a new database); no crafting row: no recipe is loaded
+    assert runs == [
+        ("poll", "ok"),
+        ("pipeline", "ok"),
+        ("pipeline", "ok"),
+        ("rates", "ok"),
+        ("rollup", "ok"),
+        ("stats", "ok"),
+        ("model_quality", "ok"),
+        ("opportunities", "ok"),
+        ("alerts", "ok"),
+        ("maintenance", "ok"),
+        ("backup", "ok"),
+    ]
+    assert worker.heartbeat_path(settings).exists()
+
+
+PARIS_5 = [  # now (UTC), the slot (UTC)
+    # winter: 05:00 in Paris is 04:00 UTC
+    ((2026, 12, 16, 4, 30), (2026, 12, 16, 4, 0)),
+    ((2026, 12, 16, 4, 0), (2026, 12, 16, 4, 0)),
+    ((2026, 12, 16, 3, 59), (2026, 12, 15, 4, 0)),
+    # summer: 03:00 UTC
+    ((2027, 6, 1, 3, 0), (2027, 6, 1, 3, 0)),
+    ((2027, 6, 1, 2, 59), (2027, 5, 31, 3, 0)),
+    # 2026-10-25, clocks go back at 01:00 UTC: 05:00 is 04:00 UTC, 25 hours after the 24th's
+    ((2026, 10, 25, 3, 30), (2026, 10, 24, 3, 0)),
+    ((2026, 10, 25, 4, 0), (2026, 10, 25, 4, 0)),
+    # 2027-03-28, clocks go forward at 01:00 UTC: 05:00 is 03:00 UTC, 23 hours after the 27th's
+    ((2027, 3, 28, 2, 59), (2027, 3, 27, 4, 0)),
+    ((2027, 3, 28, 3, 0), (2027, 3, 28, 3, 0)),
+]
+
+
+@pytest.mark.parametrize(("now", "slot"), PARIS_5)
+def test_daily_slot_is_five_on_the_realm_clock(now: tuple[int, ...], slot: tuple[int, ...]) -> None:
+    """Spec 10 section 2: "run daily jobs at 05:00 realm time". (P15, area A: no test of
+    `daily_slot` on a clock-change day.) The slot is the most recent 05:00 in
+    Europe/Paris at or before `now`, also on the two days a year with 25 or 23 hours."""
+    got = maintenance.daily_slot(datetime(*now, tzinfo=UTC))  # type: ignore[misc]
+    assert got == datetime(*slot, tzinfo=UTC)  # type: ignore[misc]
+    assert got.astimezone(maintenance.REALM_TZ).hour == 5

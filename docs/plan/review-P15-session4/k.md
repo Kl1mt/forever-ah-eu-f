@@ -80,6 +80,17 @@ The rest of that paragraph, "no test for":
 
 The old lines are replaced by the stronger ones (see "For the lead").
 
+### Item 5: area A's test gaps (collector, worker)
+
+| Gap | State | Test | Mutation it fails under |
+|---|---|---|---|
+| `Worker.run` untested | Session 3 tests run the real loop, but with every step replaced by a recorder that accepts any arguments | new: `test_review_p15_tests.py::test_one_worker_cycle_with_the_real_steps` (the loop once with its real steps against the drills' fake API; both streams processed, the eleven `job_run` rows `ok` in the order of spec 10 s2, nothing logged as an error) | a wrong argument list in the call of the statistics run or of the alerts (both passed every test before) |
+| a failing recovery | closed in session 3 | `test_review_p15_collector.py::test_a3_failing_recovery_does_not_stop_the_fetch` and `..._cut_body_is_not_archived_while_recovery_fails` | |
+| "paused, then a newer snapshot" | closed in session 3 | `test_review_p15_collector.py::test_a4_snapshot_paused_by_a_replay_is_not_skipped` | |
+| the drift drill covers one required key | new | `test_normalize.py::test_every_required_key_is_required` (four keys of an auction row, five of a commodity row; spec 01 s4) | `quantity`, `time_left` or `id` read with a default |
+| no DST case for `daily_slot` | new | `test_review_p15_tests.py::test_daily_slot_is_five_on_the_realm_clock` (winter, summer, 2026-10-25, 2027-03-28, each at and just before 05:00) | a fixed UTC+1; `<=` at the slot |
+| the auctions fixture has no bid-only row and only `SHORT` | new; the recorded fixture is left as recorded | `test_pipeline_run.py::test_auction_stream_with_a_bid_only_row_and_every_time_left` (two snapshots of the auctions stream through the pipeline: `n_bid_only`, the book, the state's prices, codes and bounds of all four buckets, a sale inside `ITEM_TOL`, the bid-only row cancelled); `test_normalize.py::test_time_left_codes` and `test_buyout_and_bid_are_optional_on_an_auction` | the live pipeline calling the lifecycle with `commodity=True` for the auctions stream (passed every test before) |
+
 ## Recorded, not fixed
 
 Nothing so far.

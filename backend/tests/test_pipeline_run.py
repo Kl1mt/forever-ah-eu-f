@@ -234,6 +234,103 @@ def test_flows_between_two_snapshots(mdb: psycopg.Connection, root: Path) -> Non
     assert stored.frame["censored"].all()
 
 
+def _auc(rows: list[tuple[int, int, int | None, int | None, str]]) -> bytes:
+    """rows: (auction id, item id, buyout, bid, time_left); one unit each"""
+    out = []
+    for a, i, buyout, bid, t in rows:
+        row: dict[str, Any] = {"id": a, "item": {"id": i}, "quantity": 1, "time_left": t}
+        if buyout is not None:
+            row["buyout"] = buyout
+        if bid is not None:
+            row["bid"] = bid
+        out.append(row)
+    return orjson.dumps({"auctions": out})
+
+
+def test_auction_stream_with_a_bid_only_row_and_every_time_left(
+    mdb: psycopg.Connection, root: Path
+) -> None:
+    """P15, area A: the recorded auctions fixture has no bid-only row and SHORT only, so
+    nothing took such rows through the pipeline. Spec 03 section 2: a row without a
+    buyout is counted in `n_bid_only` and takes no part in a price metric or the book.
+    Spec 04: its state row has no price and it is never a sale (section 4 rule a); the
+    buckets of section 1 give the bounds; `ITEM_TOL` applies to the single items."""
+    from fah.pipeline import state as state_files
+
+    p = _auc(
+        [
+            (1, 100, 1080, None, "LONG"),
+            (2, 100, 1040, 900, "LONG"),  # a buyout and a bid
+            (3, 100, None, 500, "VERY_LONG"),  # bid only
+            (4, 200, 300, None, "SHORT"),
+            (6, 300, 50, None, "MEDIUM"),
+        ]
+    )
+    c = _auc(
+        [
+            (2, 100, 1040, 900, "LONG"),
+            (5, 100, 2000, None, "MEDIUM"),  # new
+            (6, 300, 50, None, "MEDIUM"),
+        ]
+    )
+    ts2 = TS + timedelta(hours=1)
+    assert _ingest(mdb, root, "auctions", p).status == "processed"
+
+    def hour(item: int, ts: datetime) -> tuple[Any, ...] | None:
+        return mdb.execute(
+            "SELECT h.qty, h.n_auctions, h.n_bid_only, h.min_price, h.sold_qty, h.sold_value,"
+            " h.ambiguous_qty, h.cancelled_qty, h.expired_qty, h.new_qty"
+            " FROM sku_hour h JOIN sku s USING (sku_id) WHERE s.item_id = %s AND h.ts = %s",
+            (item, ts),
+        ).fetchone()
+
+    assert hour(100, TS) == (2, 2, 1, 1040, None, None, None, None, None, None)
+    book = mdb.execute(
+        "SELECT b.unit_price, b.qty FROM book_level b JOIN sku s USING (sku_id)"
+        " WHERE s.item_id = 100 ORDER BY 1"
+    ).fetchall()
+    assert book == [(1040, 1), (1080, 1)]  # the bid-only row is not a level
+
+    stored = state_files.read_state(state_files.state_path(root.parent, 111, "auctions"))
+    assert stored is not None
+    rows = {r["auction_id"]: r for r in stored.frame.iter_rows(named=True)}
+    m, h = timedelta(minutes=1), timedelta(hours=1)
+    assert {a: (r["unit_price"], r["time_left"]) for a, r in rows.items()} == {
+        1: (1080, 2),
+        2: (1040, 2),
+        3: (None, 3),
+        4: (300, 0),
+        6: (50, 1),
+    }
+    assert {a: (r["exp_lo"] - TS, r["exp_hi"] - TS) for a, r in rows.items()} == {
+        1: (2 * h, 12 * h),
+        2: (2 * h, 12 * h),
+        3: (12 * h, 24 * h),
+        4: (0 * m, 30 * m),
+        6: (30 * m, 2 * h),
+    }
+
+    assert _ingest(mdb, root, "auctions", c, ts2).status == "processed"
+    # 1 is gone, not expirable, and 1,080 <= 1,040 x 1.05 = 1,092 (a commodity would
+    # need 1,080 <= 1,040): sold. 3 is gone and had no buyout: cancelled, never sold.
+    # 5 is new.
+    assert hour(100, ts2) == (2, 2, 0, 1040, 1, 1080, 0, 1, 0, 1)
+    # 4 could have run out since 12:03 (SHORT): ambiguous; its sku is sold out
+    assert hour(200, ts2) == (0, 0, 0, None, 0, 0, 1, 0, 0, 0)
+    stored = state_files.read_state(state_files.state_path(root.parent, 111, "auctions"))
+    assert stored is not None
+    rows = {r["auction_id"]: r for r in stored.frame.iter_rows(named=True)}
+    assert sorted(rows) == [2, 5, 6]
+    # 6, MEDIUM again an hour later: [13:33, 14:03]; 5, new and MEDIUM: a 2-hour auction
+    # posted after 12:03, so it ends in [14:03, 15:03]
+    assert (rows[6]["exp_lo"] - TS, rows[6]["exp_hi"] - TS) == (90 * m, 2 * h)
+    assert (rows[5]["exp_lo"] - TS, rows[5]["exp_hi"] - TS, rows[5]["censored"]) == (
+        2 * h,
+        3 * h,
+        False,
+    )
+
+
 def test_stale_state_is_not_used(root: Path) -> None:
     from fah.pipeline import state as state_files
     from fah.pipeline.lifecycle import empty_state
