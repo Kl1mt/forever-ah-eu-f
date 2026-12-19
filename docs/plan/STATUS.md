@@ -572,6 +572,33 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-19, P15 session 4 (the fixes of the 59 findings): IN PROGRESS, this note is
+  replaced when the session ends.** Branch `claude/epic-ride-sk7zbv` (pushed after every
+  merge). The account's 5-hour usage limit stopped the fixers twice (13:34 and about
+  18:30 UTC); each time their commits survived and they were continued after the reset.
+  - **How the work is split** (one fixer per group of files, each in its own working
+    copy, a failing test first, one commit per finding; the rules they follow are in
+    `docs/plan/review-P15-session4/BRIEF.md`, each fixer's report in
+    `docs/plan/review-P15-session4/<letter>.md` with the sections Fixed / Recorded, not
+    fixed / Spec corrected / To check / For what's new / For the lead):
+    **a** ledger, trade form, Inventory page (G1 without g1-1 and g1-14; i-2, i-3, i-4,
+    i-8; l-0, l-1, l-2; X-3; Q8; Q11). **b** login, sessions, event loop, input checks
+    (h1; h2-3, h2-4, h2-6; Q3, Q4, Q5; migration 0019). **c** data endpoints and the
+    chart (H2 without h2-3, h2-4, h2-6; g1-1 with Q2; X-4; B-3). **d** alerts (G2; l-3;
+    Q7; Q10; `collector_stale`; a built-in rule for a refused hourly retention; old
+    waiting alerts; the Discord channels of Q9). **e** the pages (i-1 = g1-14 with Q1,
+    i-5, i-6, i-7, i-9, i-10, i-11; Q12; the Flips page shows `truncated` of h2-7; the
+    "to check" list of section i; the pages the review did not reach). **f** deploy and
+    restore (J; the raw prune rule; total deadlines of the token and Wowhead requests;
+    Q13). **k** area K (tests only).
+  - **State at 22:15 UTC:** b and c are finished and merged (22 findings and check
+    points fixed). a, d and f are partly done and merged up to their last commit; they
+    were continued after the reset. e and k are not started.
+  - **Resume, if this session ends before the phase does** ("Continue phase P15" =
+    session 5): read the reports in `docs/plan/review-P15-session4/` (the "Fixed" tables
+    say what is done; compare with the split above), start one fixer per unfinished
+    letter with `BRIEF.md` and its section of `docs/plan/review-P15-session3.md`, at
+    most three at a time, then the closing of step 5 of the session 3 Resume note below.
 - **2026-12-19, P15 session 3 (areas G to L and the carried-over points): the six
   areas are read, 59 confirmed findings wait for their fixes; 19 carried-over points
   fixed; session 4 is left.** Branch `claude/gracious-maxwell-y7iocg`, PR 50. The model was
