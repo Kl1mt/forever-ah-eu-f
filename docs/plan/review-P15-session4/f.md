@@ -15,6 +15,7 @@ another file.
 | Q13 (session 3, item 8) | After a live restore of a dump that is not the newest, the restore moves the day files of the later days into `data/backups/replaced-<UTC time>/` by itself and deletes nothing. The files of the dump's own last days (one hourly, two daily) are copied there and written again from the restored database. A test restore and a restore of the newest dump move nothing. With the files copied back, the newer dump restores as before. | `test_q13_a_live_restore_of_an_older_dump_moves_the_later_day_files_aside`, `test_q13_a_test_restore_and_the_newest_dump_move_nothing` | (3) |
 | Q13, second half (found while building it) | A finished day's file is written again when one of its snapshots was processed since the last successful backup. Before, a day older than three days kept the file of its first backup, so a day that the worker recovered from the archive later (after a restore or an outage) was missing in the backup, and the restore check of that backup failed. | `test_q13_a_day_recovered_after_its_file_was_written_is_written_again` | (3) |
 | Raw prune (session 3) | The 05:00 prune keeps a raw body or a normalized file that the worker has not processed yet (a snapshot newer than its stream's newest processed one), also past its 3 days. The upper limit is 14 days by the file's date: a server that stays broken holds at most 14 days of raw bodies, 2.2 GB at 159 MB a day instead of 0.5 GB. The maintenance job's detail counts the files kept this way under `prune_waiting`. | `test_the_prune_keeps_a_body_that_was_not_processed_yet`, `test_the_disk_stays_bounded_while_nothing_is_processed`, `test_the_daily_maintenance_leaves_the_backlog_of_a_stream_in_the_archive` | (4) |
+| Total deadlines (session 3) | The Blizzard token request must arrive whole within 120 s, like an auction request; a Wowhead tooltip within 20 s. A response that trickles past that is cut off and retried like a timeout. Before, both had only a limit for the silence between two pieces, so a slow server could hold the worker's cycle without end. | `test_a_trickling_token_response_is_cut_off`, `test_a_trickling_tooltip_response_is_cut_off`, `test_a_tooltip_in_time_is_read_as_before` | (5) |
 
 ## Recorded, not fixed
 
@@ -41,6 +42,8 @@ another file.
   days. `docs/spec/02-data-model.md` section 7 (the table row of raw JSON and the
   sentence on what is counted from the clock) and `docs/spec/10-ops.md` section 5 say
   the same in a clause.
+- `docs/spec/01-data-sources.md` section 1 (the Blizzard client) and section 5 step 2
+  (Wowhead): one sentence each for the deadline of a whole response.
 
 ## To check: results
 

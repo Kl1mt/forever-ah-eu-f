@@ -9,20 +9,23 @@ import shutil
 import signal
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import psycopg
 import pytest
 from psycopg import conninfo, sql
 
 from fah.analytics import rollup
+from fah.blizzard.client import RESPONSE_DEADLINE_SECONDS, BlizzardClient, BlizzardError
 from fah.collector import archive, maintenance
 from fah.config import Secret, Settings
 from fah.db import backup
 from fah.db.migrate import migrate
+from fah.metadata import wowhead
 from tests.conftest import require_db_url
 from tests.synth_house import SkuSpec, seed
 
@@ -625,3 +628,71 @@ def test_the_daily_maintenance_leaves_the_backlog_of_a_stream_in_the_archive(
     assert {d for d, p in waiting.items() if p.exists()} == {6.0, 5.0, 4.0}
     assert detail["prune_json"] == {"files": 1, "dirs": 1}
     assert detail["prune_waiting"] == {"json": 3, "norm": 0}
+
+
+# ---------------------------------------------------------------- total deadlines
+
+
+def _trickle(clock: list[float], step: float) -> Callable[[], Iterator[bytes]]:
+    """A body that sends one byte every `step` seconds of `clock`, 600 times."""
+
+    def body() -> Iterator[bytes]:
+        for _ in range(600):
+            clock[0] += step
+            yield b" "
+        yield b"{}"
+
+    return body
+
+
+def test_a_trickling_token_response_is_cut_off() -> None:
+    """The auction request got a deadline for the whole response in session 3; the token
+    request before it had only the read timeout, the longest silence between two pieces.
+    A token endpoint that sent a byte every 100 s held the poll cycle as long as it
+    liked."""
+    clock = [0.0]
+    body = _trickle(clock, 100.0)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "token" in str(request.url)
+        assert request.headers["Authorization"].startswith("Basic ")
+        return httpx.Response(200, content=body())
+
+    client = BlizzardClient(
+        "id",
+        Secret("not-a-secret"),
+        transport=httpx.MockTransport(handler),
+        clock=lambda: clock[0],
+        sleep=lambda s: None,
+    )
+    with pytest.raises(BlizzardError, match="token: ReadTimeout after 4 tries"):
+        client.get("/data/wow/ruleset/2/auctions/111", "dynamic-forever")
+    assert clock[0] == 4 * 200.0 and RESPONSE_DEADLINE_SECONDS == 120.0
+
+
+def test_a_trickling_tooltip_response_is_cut_off() -> None:
+    """The Wowhead client's 20 s are per read as well: a tooltip that arrived a byte
+    every 15 s held the metadata run, and with it the worker's cycle."""
+    clock = [0.0]
+    body = _trickle(clock, 15.0)
+    http = httpx.Client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, content=body()))
+    )
+    client = wowhead.WowheadClient(http, clock=lambda: clock[0], sleep=lambda s: None)
+    with pytest.raises(wowhead.WowheadError, match="item 19019: ReadTimeout"):
+        client.tooltip(19019)
+    # three tries (two retries), each cut off at the first piece after 20 s (its second)
+    assert wowhead.RESPONSE_DEADLINE_S == 20.0
+    assert client.calls == 3 and clock[0] == 3 * 30.0
+
+
+def test_a_tooltip_in_time_is_read_as_before() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["bonus"] == "1:2"
+        assert request.headers["User-Agent"] == wowhead.USER_AGENT
+        return httpx.Response(200, json={"name": "Thunderfury"})
+
+    client = wowhead.WowheadClient(
+        httpx.Client(transport=httpx.MockTransport(handler)), sleep=lambda s: None
+    )
+    assert client.tooltip(19019, bonus="1:2") == {"name": "Thunderfury"}

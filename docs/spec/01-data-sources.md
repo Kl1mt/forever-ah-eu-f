@@ -20,7 +20,8 @@ Facts and their certainty are in `docs/plan/FACTS.md`. This spec says how the co
   The read timeout is the longest silence between two pieces of a body; a whole response
   of a `GET` must also arrive within 120 s (P15: a server that trickled could hold a poll
   cycle without end; a download takes under 1 s). A response cut off there counts as a
-  timeout and is retried like one.
+  timeout and is retried like one. The token request has the same deadline (P15
+  session 4).
 - Retries: on connection errors, timeouts, 429, 500, 502, 503 and 504, up to 4 tries
   with waits of 2, 5 and 15 s between them; a `Retry-After` header replaces the wait, up
   to 300 s. A 404 with a valid token is a real "not found". The worker's waits end at
@@ -214,7 +215,9 @@ and the pipeline go on.
    or list price. When Blizzard has no usable document for it at the refresh, the row is
    kept as it is and asked again after 7 days.)
    `GET https://nether.wowhead.com/forever/tooltip/item/{id}` with a plain generic
-   `User-Agent`, at most one request per second. A server error (500, 502, 503, 504) or a
+   `User-Agent`, at most one request per second. A whole response must arrive within
+   20 s (P15 session 4; the client's timeout of 20 s limits each read only), else it
+   counts as a transport failure. A server error (500, 502, 503, 504) or a
    transport failure is tried twice more. A 403, a 429 or a server error that names a
    `Retry-After` is not retried (P15): the client pauses for the time named (10 minutes
    when none is named, at most an hour) and sends nothing meanwhile, and the job leaves
