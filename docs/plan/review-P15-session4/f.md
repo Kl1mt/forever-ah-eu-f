@@ -14,6 +14,7 @@ another file.
 | j-5 | A backup refuses to run when the backup folder holds the backups of another database. Each side file now carries `born`, the time the database was set up; a restored database keeps it, a new one has its own. So a worker started on the empty database of a new server can no longer rotate the copied dumps away or become `latest`. The "new VPS" procedure in `docs/operations.md` now starts nothing before the restore: `ENV_FROM=/root/fah.env START=no bash bootstrap.sh`, backups in, `up -d db`, `restore.sh live <dump by name>`. | `test_j5_a_new_database_does_not_back_up_over_the_backups_of_another`, `test_j5_side_files_without_the_set_up_time_decide_nothing`, `test_j5_bootstrap_for_a_restore_starts_nothing_and_takes_the_saved_env`, `test_bootstrap_first_run_as_before` | (2) |
 | Q13 (session 3, item 8) | After a live restore of a dump that is not the newest, the restore moves the day files of the later days into `data/backups/replaced-<UTC time>/` by itself and deletes nothing. The files of the dump's own last days (one hourly, two daily) are copied there and written again from the restored database. A test restore and a restore of the newest dump move nothing. With the files copied back, the newer dump restores as before. | `test_q13_a_live_restore_of_an_older_dump_moves_the_later_day_files_aside`, `test_q13_a_test_restore_and_the_newest_dump_move_nothing` | (3) |
 | Q13, second half (found while building it) | A finished day's file is written again when one of its snapshots was processed since the last successful backup. Before, a day older than three days kept the file of its first backup, so a day that the worker recovered from the archive later (after a restore or an outage) was missing in the backup, and the restore check of that backup failed. | `test_q13_a_day_recovered_after_its_file_was_written_is_written_again` | (3) |
+| Raw prune (session 3) | The 05:00 prune keeps a raw body or a normalized file that the worker has not processed yet (a snapshot newer than its stream's newest processed one), also past its 3 days. The upper limit is 14 days by the file's date: a server that stays broken holds at most 14 days of raw bodies, 2.2 GB at 159 MB a day instead of 0.5 GB. The maintenance job's detail counts the files kept this way under `prune_waiting`. | `test_the_prune_keeps_a_body_that_was_not_processed_yet`, `test_the_disk_stays_bounded_while_nothing_is_processed`, `test_the_daily_maintenance_leaves_the_backlog_of_a_stream_in_the_archive` | (4) |
 
 ## Recorded, not fixed
 
@@ -35,6 +36,11 @@ another file.
 - `docs/operations.md` section 4: the manual clean-up after a live restore of an older
   dump is gone; the section says what the restore does, when to delete the folder and
   how to go back.
+- `docs/spec/01-data-sources.md` section 3: "Kept 3 days" and "Kept
+  `RAW_RETENTION_DAYS`" get a third bullet: a file not processed yet stays, at most 14
+  days. `docs/spec/02-data-model.md` section 7 (the table row of raw JSON and the
+  sentence on what is counted from the clock) and `docs/spec/10-ops.md` section 5 say
+  the same in a clause.
 
 ## To check: results
 

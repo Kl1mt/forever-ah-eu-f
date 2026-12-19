@@ -120,6 +120,14 @@ Every accepted snapshot is written before any processing:
   Kept `RAW_RETENTION_DAYS` (default 14 since P13; measured in P02: 2.9 MB per hour, 70 MB per day
   for six streams). The raw JSON is zstd level 6, 5.6 MB per hour. Paths use the UTC date
   and time of `Last-Modified`.
+- A file the pipeline has not processed yet stays past these periods (P15): a snapshot
+  newer than its stream's newest processed one waits for the recovery below, which
+  takes a few snapshots a poll and none while it fails, and a body that was only
+  archived has no other copy. Such a file goes when its day is older than 14 days
+  (`archive.UNPROCESSED_KEEP_DAYS`; with a longer `RAW_RETENTION_DAYS`, that), so a
+  server that stays broken holds at most 14 days of raw bodies (159 MB a day on the
+  VPS: 2.2 GB instead of 0.5 GB). The maintenance job's detail counts them under
+  `prune_waiting`.
 
 Files are written to a temporary name and renamed, so a crash never leaves a partial file.
 A snapshot found in the archive but not in the database (a crash between archive and

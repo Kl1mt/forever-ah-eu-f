@@ -85,6 +85,12 @@ def disk_use(path: Path) -> dict[str, Any]:
     }
 
 
+def newest_processed(conn: psycopg.Connection) -> dict[tuple[int, str], datetime]:
+    """The newest processed snapshot of every stream, by `(house, kind)`."""
+    rows = conn.execute("SELECT house_id, kind, max(ts) FROM snapshot GROUP BY 1, 2").fetchall()
+    return {(int(h), str(k)): ts for h, k, ts in rows}
+
+
 def run_daily(
     conn: psycopg.Connection, settings: Settings, now: datetime | None = None
 ) -> dict[str, Any]:
@@ -95,8 +101,14 @@ def run_daily(
         detail: dict[str, Any] = {}
         detail["partitions"] = ensure_partitions(conn, now)
         detail["abandoned_jobs"] = close_abandoned(conn)
-        detail["prune_json"] = archive.prune(root, "json", archive.RAW_JSON_RETENTION_DAYS, now)
-        detail["prune_norm"] = archive.prune(root, "norm", settings.raw_retention_days, now)
+        # A file the pipeline has not processed yet waits for the recovery (P15).
+        newest = newest_processed(conn)
+        pruned = {
+            "json": archive.prune(root, "json", archive.RAW_JSON_RETENTION_DAYS, now, newest),
+            "norm": archive.prune(root, "norm", settings.raw_retention_days, now, newest),
+        }
+        detail["prune_waiting"] = {form: res.pop("waiting") for form, res in pruned.items()}
+        detail["prune_json"], detail["prune_norm"] = pruned["json"], pruned["norm"]
         detail["rollup_filled"] = rollup.fill_missing_days(
             conn, settings.hourly_retention_days, now
         )

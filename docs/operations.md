@@ -36,6 +36,10 @@ is in `docs/plan/STATUS.md` ("Data collection").
   `hourly_retention` as "check" (no alert is sent): its result names the piece and the
   house and day, and `fah rollup --from DAY --to DAY` is the fix. The first drop is the
   December 2026 partition on 2027-03-12.
+- Raw archive: raw bodies are kept 3 days, normalized files `RAW_RETENTION_DAYS`. A
+  file the worker has not processed yet (it is behind, or a stream fails) is kept until
+  it is, at most 14 days. The maintenance job's detail shows the count under
+  `prune_waiting` (System page, Jobs); 0 is the normal value.
 - The job list, the diagnostics and the alert history are kept 90 days (the last two
   runs of each job, the newest diagnostic of each kind and each rule's last event stay
   longer). The first rows go on 2027-03-15.

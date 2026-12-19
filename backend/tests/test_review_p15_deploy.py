@@ -19,7 +19,7 @@ import pytest
 from psycopg import conninfo, sql
 
 from fah.analytics import rollup
-from fah.collector import maintenance
+from fah.collector import archive, maintenance
 from fah.config import Secret, Settings
 from fah.db import backup
 from fah.db.migrate import migrate
@@ -560,3 +560,68 @@ def test_q13_a_day_recovered_after_its_file_was_written_is_written_again(live: L
     assert "2031-02-14" not in detail["hourly_written"]
     result = _test_restore(live, backup.latest_dump(live.settings))
     assert result["ok"], result["counts"]
+
+
+# ---------------------------------------------------------------- the raw archive prune
+
+NOW = datetime(2026, 12, 19, 4, 0, tzinfo=UTC)  # the 05:00 maintenance, Paris time
+
+
+def _bodies(root: Path, house: int, days_ago: list[float]) -> dict[float, Path]:
+    return {
+        d: archive.write_raw_json(root, house, "commodities", NOW - timedelta(days=d), b"{}")
+        for d in days_ago
+    }
+
+
+def test_the_prune_keeps_a_body_that_was_not_processed_yet(tmp_path: Path) -> None:
+    """Raw bodies went after three days by their date alone. While the recovery works
+    off a backlog (three snapshots a stream and poll, and none while it fails), new
+    bodies are only archived: the 05:00 prune deleted bodies no snapshot row and no
+    normalized file existed for."""
+    # Stream 111: the newest processed snapshot is six and a half days old.
+    waiting = _bodies(tmp_path, 111, [7.0, 6.0, 5.0, 4.0, 2.0, 20.0])
+    newest = {(111, "commodities"): NOW - timedelta(days=6.5)}
+    # Stream 114 has no processed snapshot at all; stream 117 is up to date.
+    never = _bodies(tmp_path, 114, [5.0, 15.0])
+    done = _bodies(tmp_path, 117, [5.0, 1.0])
+    newest[(117, "commodities")] = NOW - timedelta(days=1)
+
+    result = archive.prune(tmp_path, "json", 3, NOW, newest)
+
+    left = {d for d, p in waiting.items() if p.exists()}
+    assert left == {6.0, 5.0, 4.0, 2.0}  # 7 days: processed; 20 days: past the limit
+    assert {d for d, p in never.items() if p.exists()} == {5.0}  # 15 days: past the limit
+    assert {d for d, p in done.items() if p.exists()} == {1.0}
+    assert result == {"files": 4, "dirs": 4, "waiting": 4}
+
+
+def test_the_disk_stays_bounded_while_nothing_is_processed(tmp_path: Path) -> None:
+    """A server that stays broken must not fill its disk: an unprocessed file goes
+    when it is older than `UNPROCESSED_KEEP_DAYS`, whatever the backlog."""
+    assert archive.UNPROCESSED_KEEP_DAYS == 14
+    files = _bodies(tmp_path, 111, [float(d) for d in range(40)])
+    archive.prune(tmp_path, "json", 3, NOW, {})
+    assert {d for d, p in files.items() if p.exists()} == {float(d) for d in range(15)}
+    # A retention longer than the limit is the limit: normalized files kept 30 days.
+    for d in range(40):
+        path = archive.snapshot_path(tmp_path, "norm", 111, "commodities", NOW - timedelta(days=d))
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"x")
+    archive.prune(tmp_path, "norm", 30, NOW, {})
+    assert len(archive.list_snapshots(tmp_path, "norm", 111, "commodities")) == 31
+
+
+@pytest.mark.db
+def test_the_daily_maintenance_leaves_the_backlog_of_a_stream_in_the_archive(
+    db: psycopg.Connection, tmp_path: Path
+) -> None:
+    migrate(db)
+    settings = Settings(data_dir=tmp_path)
+    root = archive.archive_root(tmp_path)
+    seed(db, NOW - timedelta(days=6.5), 4, SKUS)  # house 111, processed until then
+    waiting = _bodies(root, 111, [7.0, 6.0, 5.0, 4.0])
+    detail = maintenance.run_daily(db, settings, NOW)
+    assert {d for d, p in waiting.items() if p.exists()} == {6.0, 5.0, 4.0}
+    assert detail["prune_json"] == {"files": 1, "dirs": 1}
+    assert detail["prune_waiting"] == {"json": 3, "norm": 0}

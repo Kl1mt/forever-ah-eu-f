@@ -238,7 +238,8 @@ maintenance; retried an hour after a failure, never every cycle):
 - The daily maintenance job creates the `sku_hour` partitions (week pieces) of the coming
   eight days, applies retention (spec 02 section 7; first it rolls up a house-day that
   lacks its daily rows, and it stores the result as the diagnostic `hourly_retention`,
-  spec 03 section 6), prunes the raw archive, deletes the
+  spec 03 section 6), prunes the raw archive (by date; a file not processed yet waits up
+  to 14 days, spec 01 section 3), deletes the
   rows of `job_run`, `diagnostic` and `alert_event` older than 90 days (P15; spec 02
   section 7 lists the rows it keeps; the counts are in the job's detail as
   `logs_pruned`), vacuums, records table sizes and disk use in `diagnostic`.
