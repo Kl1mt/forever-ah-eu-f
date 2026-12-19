@@ -17,6 +17,10 @@ Facts and their certainty are in `docs/plan/FACTS.md`. This spec says how the co
   parser rejects, section 5. P15: this line said `en_US` first "then any"; the code has
   read `en_GB` first since P02 and every stored name comes from it).
 - One shared `httpx.Client` with HTTP/2 off, gzip on, timeouts 10 s connect and 120 s read.
+  The read timeout is the longest silence between two pieces of a body; a whole response
+  of a `GET` must also arrive within 120 s (P15: a server that trickled could hold a poll
+  cycle without end; a download takes under 1 s). A response cut off there counts as a
+  timeout and is retried like one.
 - Retries: on connection errors, timeouts, 429, 500, 502, 503 and 504, up to 4 tries
   with waits of 2, 5 and 15 s between them; a `Retry-After` header replaces the wait, up
   to 300 s. A 404 with a valid token is a real "not found". The worker's waits end at

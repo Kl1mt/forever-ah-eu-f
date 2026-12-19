@@ -7,13 +7,16 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import psycopg
 import pytest
 
 from fah import worker
 from fah.analytics import forecast as fc
 from fah.analytics import rollup, stats_job
+from fah.blizzard.client import RESPONSE_DEADLINE_SECONDS, BlizzardClient, BlizzardError
 from fah.collector import archive, poller
+from fah.config import Secret
 from tests.synth_house import SkuSpec, seed
 from tests.test_review_p15_collector import (  # noqa: F401 - `cycle`, `root`, `url`: fixtures
     BODIES,
@@ -229,3 +232,37 @@ def test_recovered_snapshot_writes_a_pipeline_row(url: str, root: Path) -> None:
         (t1.isoformat(), "processed", "ok", True),
         (t2.isoformat(), "drift", "failed", False),
     ]
+
+
+# ---------------------------------------------------------------- a deadline for a response
+
+
+def test_trickling_response_is_cut_off() -> None:
+    """The read timeout (120 s) is the longest silence between two pieces of a body, not
+    a limit for the body: a server that sent a few bytes every 100 s held the request,
+    and with it the poll cycle and every other stream, for as long as it liked."""
+    clock = [0.0]
+
+    def body() -> Any:
+        for _ in range(600):  # 60,000 s
+            clock[0] += 100.0
+            yield b" "
+        yield b"{}"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "token" in str(request.url):
+            return httpx.Response(200, json={"access_token": "t", "expires_in": 86400})
+        return httpx.Response(200, content=body())
+
+    client = BlizzardClient(
+        "id",
+        Secret("not-a-secret"),
+        transport=httpx.MockTransport(handler),
+        clock=lambda: clock[0],
+        sleep=lambda s: None,
+    )
+    with pytest.raises(BlizzardError, match="ReadTimeout after 4 tries"):
+        client.get("/data/wow/ruleset/2/auctions/111", "dynamic-forever")
+    # four tries, each cut off at the first piece after the deadline (its second, at 200 s)
+    assert RESPONSE_DEADLINE_SECONDS == 120.0
+    assert clock[0] == 4 * 200.0
