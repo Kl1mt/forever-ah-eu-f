@@ -89,7 +89,7 @@ function AlertSettings({
               Quiet hours
             </label>
             <InfoPopover label="About quiet hours" to="/help/alerts">
-              Your alerts wait during quiet hours; one whose condition still holds when they end fires then. System alerts are never held.
+              Your alerts and the digest wait during quiet hours; an alert whose condition still holds when they end fires then. System alerts are never held.
             </InfoPopover>
           </div>
           {quiet && (

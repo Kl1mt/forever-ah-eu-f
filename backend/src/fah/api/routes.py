@@ -273,6 +273,7 @@ def _lockout_alert(
     """Tell the admins (in the app and the shared Discord channel) that an account was
     locked. No address: the channel is shared by every user."""
     from fah.alerts import engine
+    from fah.alerts.channels import escape
 
     st = _state(request)
     webhook = getattr(st, "alert_channel", None) is not None or bool(
@@ -285,8 +286,8 @@ def _lockout_alert(
         None,
         "login_lockout",
         {
-            "text": f"**Login lockout**: the account {username} is locked for {span} after"
-            f" repeated wrong passwords (lockout {n} in a row)."
+            "text": f"**Login lockout**: the account {escape(username)} is locked for {span}"
+            f" after repeated wrong passwords (lockout {n} in a row)."
         },
         subject=username,
         discord=webhook,

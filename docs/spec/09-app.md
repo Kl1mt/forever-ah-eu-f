@@ -671,7 +671,16 @@ message). The channel sits behind an interface so another can be added.
 
 **Briefing.** At the times in setting `briefing_times` (default 18:00 realm time): the
 daily plan as one Discord message (top five buys, crafts and sells with limit prices,
-and yesterday's realized profit).
+and yesterday's realized profit). The message gives no limit that is built on stale
+data (owner's choice 2026-12-19): a house is stale from the age at which the pages say
+so (75 minutes, spec 07 section 7, measured at the time the message is built; a house
+without data is stale). A buy or craft is left out when its buy house or its sell house
+is stale, a sale when its house is; one line per stale house says why ("No limits for
+Alliance: its market data is 6 h old."), and "Nothing to buy, craft or sell right now"
+is not said then. A vendor flip reads "sell to a vendor for X each", not "list at".
+Examples (`test_the_daily_plan_leaves_out_limits_built_on_stale_data`): data 74 minutes
+old: every row; Horde 75 minutes old: its crafts and sales and the routes that sell
+there are left out; every house stale: only the reasons and yesterday's profit.
 
 **As built (P11).** Code in `fah.alerts`: `rules` (pure predicates, `step`, quiet hours),
 `channels` (message text, batching, `DiscordChannel`, `FakeChannel`), `engine` (database
@@ -691,10 +700,16 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
   strategy?}` over the user's own sized opportunities (defaults 1 g and 0.6);
   `position` `{house_id?, sku_id?, gain_pct?, loss_pct?, falling?}`: gain = (liquidation
   value - cost basis) / cost basis, `falling` = regime of `slope_7d`. Any rule may carry
-  `note`. Changing a rule's params clears its state.
+  `note`. Changing a rule's params clears its state, and so does turning the rule off
+  or on (only when the value changes); the rules of a disabled account lose their state
+  at the next evaluation. A rule that comes back therefore behaves like a new one: it
+  fires at the next evaluation if its condition holds then.
 - Quiet hours hold: during them a user rule neither fires nor becomes active, but a
   subject whose condition cleared re-arms; a condition still true when they end fires at
-  the next evaluation. In-app events are held too.
+  the next evaluation. In-app events are held too. The digest is held the same way
+  (owner's choice 2026-12-19): during the quiet hours none is stored or sent, so the
+  first digest after them (with the next snapshot) lists what came meanwhile and is
+  still there. The briefing is not held: the user sets its times.
 - User settings (all in the user's `time_zone`, a deviation from "realm time"):
   `quiet_hours` `{start, end}` or null; `briefing_times` (default `["18:00"]`, at most
   four); `digest` (off), `digest_min_profit` (10,000 copper), `digest_min_confidence`
@@ -704,11 +719,19 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
   Links use `APP_URL` (`/item/<sku>?house=<house>`). Sending retries 429 (its
   `retry_after`), 5xx and transport errors three times; any other 4xx is not retried.
   A failed event is retried by the next run, at most five times. More than five waiting
-  events go as one message, split only at Discord's 2,000 characters.
+  events go as one message, split only at Discord's 2,000 characters: between two
+  events, and inside one event (a digest, a briefing) only when it is too long by
+  itself, and then between two of its rows; only a single row over the limit is
+  shortened (`channels.plan`). The events of each accepted message are marked as sent
+  at once; a run stops at the first message that fails, counts a try for the events of
+  that message and leaves the later ones untried for the next run.
 - Briefing: sent by the api timer within two hours after each time, once per time
   (unique index), to enabled users seen in the last seven days. A digest is a `digest`
-  event per home-house snapshot listing at most ten opportunities that the previous
-  digest did not list; an empty one is stored but neither sent nor listed.
+  event per new processed snapshot of a stream of the home house (its subject is the
+  newest processed snapshot time of each of the house's streams, so the second stream
+  of an hour, processed in a later poll cycle, gets its own digest) listing at most ten
+  opportunities that the previous digest did not list; an empty one is stored but
+  neither sent nor listed.
 - Endpoints: `GET /api/alerts` (rules with item name and `active` subject count,
   `discord` = webhook configured, options, defaults; admins also `builtin`),
   `POST /api/alerts` `{kind, params, enabled?}`, `PUT /api/alerts/{id}` `{params?,

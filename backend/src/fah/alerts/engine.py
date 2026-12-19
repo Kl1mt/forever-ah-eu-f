@@ -187,6 +187,7 @@ def load_opportunities(conn: psycopg.Connection, uid: int) -> tuple[r.Opp, ...]:
                 int(x["sell_price"]),
                 int(x["cons_profit"]),
                 float(x["confidence"]),
+                int(x["buy_cost"]) if x["strategy"] == "craft" else None,
             )
         )
     return tuple(out)
@@ -275,6 +276,11 @@ def run_user_rules(
     fired = held = failed = 0
     for uid, urules in by_user.items():
         if uid in disabled:
+            # not evaluated: forget what held, so the rules start afresh when the account
+            # is enabled again (P15, G2-1)
+            conn.execute(
+                "DELETE FROM alert_state WHERE rule_id = ANY(%s)", ([x.rule_id for x in urules],)
+            )
             continue
         try:
             p = prefs(conn, uid, houses)
@@ -390,26 +396,69 @@ def due_briefing(now: datetime, times: Iterable[str], tz: str) -> datetime | Non
     return best
 
 
-def briefing_text(username: str, plan: Mapping[str, Any], profit: int) -> str:
+def stale_houses(plan: Mapping[str, Any], now: datetime) -> dict[int, float | None]:
+    """The houses of the plan whose market data is stale at `now`, with its age in
+    minutes (None: no data yet). Stale is the age at which the pages say so
+    (`STALE_MINUTES`, spec 07 section 7)."""
+    from fah.api.opportunities import STALE_MINUTES  # late: heavy API module
+
+    out: dict[int, float | None] = {}
+    for s in plan.get("snapshots") or []:
+        age = None if s["ts"] is None else (now - s["ts"]).total_seconds() / 60
+        if age is None or age >= STALE_MINUTES:
+            out[int(s["house_id"])] = age
+    return out
+
+
+def _age_words(minutes: float) -> str:
+    if minutes < 120:
+        return f"{minutes:.0f} min"
+    return f"{minutes / 60:.0f} h" if minutes < 2880 else f"{minutes / 1440:.0f} days"
+
+
+def briefing_text(
+    username: str,
+    plan: Mapping[str, Any],
+    profit: int,
+    stale: Mapping[int, float | None] | None = None,
+    houses: Mapping[int, str] | None = None,
+) -> str:
     """The daily plan as one message (spec 09 Briefing): top five buys, crafts and
-    sells with limit prices, and yesterday's realized profit."""
+    sells with limit prices, and yesterday's realized profit. A row that needs a house in
+    `stale` (`stale_houses`) is left out, and a line per such house says why: a limit
+    built on old prices must not arrive as fresh advice (P15, G2-5)."""
+    stale = stale or {}
     out = [f"**Daily plan for {ch.escape(username)}**"]
+    for h, age in stale.items():
+        why = (
+            "it has no market data yet"
+            if age is None
+            else f"its market data is {_age_words(age)} old"
+        )
+        out.append(f"No limits for {ch.escape((houses or {}).get(h, str(h)))}: {why}.")
 
     def name(x: Mapping[str, Any]) -> str:
         return ch.escape(_name(x))
 
+    def fresh(rows: Any, *keys: str) -> list[Any]:
+        return [x for x in rows or [] if not any(x.get(k) in stale for k in keys)]
+
     sections: tuple[tuple[str, list[Any], Callable[[Any], str]], ...] = (
         (
             "Buy",
-            plan.get("buys") or [],
+            fresh(plan.get("buys"), "buy_house", "sell_house"),
             lambda x: (
                 f"{x['qty']} x {name(x)} at or below {ch.gold(x['max_buy_price'])},"
-                f" list at {ch.gold(x['sell_price'])}"
+                + (
+                    f" sell to a vendor for {ch.gold(x['sell_price'])} each"
+                    if x.get("strategy") == "vendor"  # never listed (P15, l-3)
+                    else f" list at {ch.gold(x['sell_price'])}"
+                )
             ),
         ),
         (
             "Craft",
-            plan.get("crafts") or [],
+            fresh(plan.get("crafts"), "buy_house", "sell_house"),
             lambda x: (
                 f"{x['qty']} x {name(x)}: reagents up to {ch.gold(x['buy_cost'])},"
                 f" list at {ch.gold(x['sell_price'])}"
@@ -417,7 +466,7 @@ def briefing_text(username: str, plan: Mapping[str, Any], profit: int) -> str:
         ),
         (
             "Sell",
-            plan.get("sells") or [],
+            fresh(plan.get("sells"), "house_id"),
             lambda x: f"{x['qty']} x {name(x)}: list at {ch.gold(x['advice']['option']['price'])}",
         ),
     )
@@ -429,7 +478,7 @@ def briefing_text(username: str, plan: Mapping[str, Any], profit: int) -> str:
                 out.append(f"- and {len(rows) - 5} more")
     if plan.get("needs_budget"):
         out.append("No budget set: no buys (Settings).")
-    elif len(out) == 1:
+    elif len(out) == 1:  # not said when a house is stale: there may be something
         out.append("Nothing to buy, craft or sell right now.")
     out.append(f"Realized profit yesterday: {ch.gold(profit)}")
     return "\n".join(out)
@@ -443,6 +492,7 @@ def run_briefings(
     from fah.ledger.core import realm_day
 
     sent = 0
+    names = house_names(conn)
     for uid in _active_users(conn):
         try:
             s = users.read_settings(conn, uid, houses)
@@ -459,8 +509,9 @@ def run_briefings(
             user = users.get_user(conn, uid)
             yesterday = realm_day(now) - timedelta(days=1)
             profit = int(pnl_body(conn, uid, "day", yesterday, yesterday)["total"])
+            plan = build_plan(conn, houses, uid)
             text = briefing_text(
-                user.username if user else str(uid), build_plan(conn, houses, uid), profit
+                user.username if user else str(uid), plan, profit, stale_houses(plan, now), names
             )
             if (
                 add_event(
@@ -483,27 +534,37 @@ def run_briefings(
 def run_digests(
     conn: psycopg.Connection, houses: tuple[int, ...], now: datetime, *, webhook: bool
 ) -> int:
-    """After a new snapshot of a user's home house: one message with the opportunities
-    above the user's digest thresholds that the previous digest did not list."""
+    """After a new snapshot of a stream of a user's home house: one message with the
+    opportunities above the user's digest thresholds that the previous digest did not
+    list."""
     sent = 0
     for uid in _active_users(conn):
         try:
             s = users.read_settings(conn, uid, houses)
             if not s["digest"]:
                 continue
-            row = conn.execute(
-                "SELECT max(ts) FROM snapshot WHERE house_id = %s AND processed_at IS NOT NULL",
-                (s["home_house"],),
-            ).fetchone()
-            snap = None if row is None else row[0]
-            if snap is None:
+            # held like a rule (owner's choice 2026-12-19): none is stored, so the first
+            # digest after the quiet hours lists what came during them
+            if r.in_quiet_hours(now, s["quiet_hours"], s["time_zone"]):
+                continue
+            # the newest processed snapshot of each stream: the two streams of a house
+            # carry the same time and may be processed in two poll cycles (P15, G2-2)
+            subject = ",".join(
+                f"{k}:{ts.isoformat()}"
+                for k, ts in conn.execute(
+                    "SELECT kind, max(ts) FROM snapshot WHERE house_id = %s"
+                    " AND processed_at IS NOT NULL GROUP BY kind ORDER BY kind",
+                    (s["home_house"],),
+                )
+            )
+            if not subject:
                 continue
             last = conn.execute(
                 "SELECT subject, payload->'keys' FROM alert_event WHERE user_id = %s"
-                " AND kind = 'digest' ORDER BY fired_at DESC LIMIT 1",
+                " AND kind = 'digest' ORDER BY fired_at DESC, event_id DESC LIMIT 1",
                 (uid,),
             ).fetchone()
-            if last is not None and last[0] == snap.isoformat():
+            if last is not None and last[0] == subject:
                 continue
             seen = set(last[1] or []) if last is not None else set()
             opps = [
@@ -521,7 +582,7 @@ def run_digests(
                 uid,
                 "digest",
                 payload,
-                subject=snap.isoformat(),
+                subject=subject,
                 discord=webhook and bool(s["discord"]) and bool(new),
                 now=now,
             ):
@@ -564,8 +625,13 @@ def deliver_pending(
     conn: psycopg.Connection, channel: ch.Channel, settings: Settings, limit: int = 50
 ) -> int:
     """Send waiting events, oldest first. Rows stay locked while they are sent, so the
-    worker and the api never send one twice. Returns the number delivered."""
+    worker and the api never send one twice. Returns the number delivered.
+
+    The events of each accepted message are marked as sent; the run stops at the first
+    message that fails (P15, G2-3). Its events count a try and are retried by the next
+    run; the events after it were not tried."""
     houses = house_names(conn)
+    sent = 0
     with conn.transaction():
         rows = conn.execute(
             "SELECT e.event_id, e.kind, e.payload, u.username FROM alert_event e"
@@ -575,21 +641,22 @@ def deliver_pending(
             (MAX_ATTEMPTS, limit),
         ).fetchall()
         events = [ch.Event(int(i), k, p or {}, u) for i, k, p, u in rows]
-        if not events:
-            return 0
-        groups = [events] if len(events) > ch.BATCH_OVER else [[e] for e in events]
-        ok_ids: list[int] = []
-        bad_ids: list[int] = []
-        for g in groups:
-            msgs = ch.messages(g, settings.app_url, houses)
-            ok = all([channel.send(m) for m in msgs])
-            (ok_ids if ok else bad_ids).extend(e.event_id for e in g)
-        conn.execute(
-            "UPDATE alert_event SET delivered = true, sent_at = now(), attempts = attempts + 1"
-            " WHERE event_id = ANY(%s)",
-            (ok_ids,),
-        )
-        conn.execute(
-            "UPDATE alert_event SET attempts = attempts + 1 WHERE event_id = ANY(%s)", (bad_ids,)
-        )
-    return len(ok_ids)
+        msgs = ch.plan(events, settings.app_url, houses)
+        for n, m in enumerate(msgs):
+            if channel.send(m.text):
+                conn.execute(
+                    "UPDATE alert_event SET delivered = true, sent_at = now(),"
+                    " attempts = attempts + 1 WHERE event_id = ANY(%s)",
+                    (list(m.event_ids),),
+                )
+                sent += len(m.event_ids)
+                continue
+            # the events this message carries: those that end in it, or else the long
+            # event it is a part of
+            tried = next(x.event_ids for x in msgs[n:] if x.event_ids)
+            conn.execute(
+                "UPDATE alert_event SET attempts = attempts + 1 WHERE event_id = ANY(%s)",
+                (list(tried),),
+            )
+            break
+    return sent

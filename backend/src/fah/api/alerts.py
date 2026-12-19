@@ -43,14 +43,15 @@ def _body(raw: bytes) -> dict[str, Any]:
     return body
 
 
-_LINK = re.compile(r"\[(.*?)\]\(<[^>]*>\)")
-_ESC = re.compile(r"\\(.)")
+_LINK = re.compile(r"\[(\*\*.*?\*\*)\]\(<[^>]*>\)")
+_MARK = re.compile(r"\\(.)|\*\*|__")
 
 
 def plain(markdown: str) -> str:
-    """Discord markdown as plain text for the in-app list."""
-    text = _LINK.sub(r"\1", markdown).replace("**", "").replace("__", "")
-    return _ESC.sub(r"\1", text)
+    """Discord markdown as plain text for the in-app list: links, bold and underline
+    marks go, and an escaped character (`channels.escape`: part of a name or an error
+    text, not markdown) comes back as it was."""
+    return _MARK.sub(lambda m: m.group(1) or "", _LINK.sub(r"\1", markdown))
 
 
 def _rules(conn: psycopg.Connection, uid: int, rule_id: int | None = None) -> list[dict[str, Any]]:
@@ -140,7 +141,9 @@ def create_rule(request: Request, raw: RawBody, conn: Conn) -> Response:
 
 @private.put("/alerts/{rule_id}")
 def update_rule(request: Request, raw: RawBody, conn: Conn, rule_id: int) -> Response:
-    """Change params and/or enabled. New params re-arm the rule (its state is cleared)."""
+    """Change params and/or enabled. New params re-arm the rule (its state is cleared),
+    and so does turning it off or on: a rule that is off is not evaluated, so what held
+    before says nothing about now (P15, G2-1)."""
     uid = _uid(request)
     old = _one(conn, uid, rule_id)
     body = _body(raw)
@@ -162,6 +165,8 @@ def update_rule(request: Request, raw: RawBody, conn: Conn, rule_id: int) -> Res
                 "UPDATE alert_rule SET enabled = %s, updated_at = now() WHERE rule_id = %s",
                 (body["enabled"], rule_id),
             )
+            if body["enabled"] != old["enabled"]:
+                conn.execute("DELETE FROM alert_state WHERE rule_id = %s", (rule_id,))
     return JSON(_one(conn, uid, rule_id))
 
 
@@ -224,7 +229,7 @@ def send_test(request: Request, conn: Conn) -> Response:
         )
     channel = getattr(st, "alert_channel", None)
     webhook = channel is not None or bool(st.settings.discord_webhook_url)
-    text = f"Test message from Forever AH Trader, sent by {user.username}."
+    text = f"Test message from Forever AH Trader, sent by {ch.escape(user.username)}."
     eid = engine.add_event(conn, user.user_id, "test", {"text": text}, discord=webhook)
     result = "off"
     if webhook:
