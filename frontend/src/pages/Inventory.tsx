@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import {
   api,
+  ApiError,
   HOUSE_NAMES,
   SIDE_LABEL,
   type AdviceScore,
@@ -617,17 +618,19 @@ interface ImportResult {
   errors: { line: number | null; message: string }[]
 }
 
-/** POST the CSV; a 400 with per-line errors is a result to show, not a failure. */
-async function postCsv(text: string, dry: boolean): Promise<ImportResult> {
-  const res = await fetch(`/api/trades/import?dry_run=${dry}`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'text/csv', 'X-Requested-With': 'fah', Accept: 'application/json' },
-    body: text,
-  })
-  const body = (await res.json()) as ImportResult & { error?: string }
-  if (!res.ok && !body.errors) throw new Error(body.error ?? `${res.status} ${res.statusText}`)
-  return body
+/**
+ * POST the CSV; a 400 with per-line errors is a result to show, not a failure. The request
+ * goes through the API client like every other, so a 401 leads to the login page and an
+ * answer that is not JSON (the proxy's 502 page) reads as its status.
+ */
+export async function postCsv(text: string, dry: boolean): Promise<ImportResult> {
+  try {
+    return await api<ImportResult>(`/trades/import?dry_run=${dry}`, { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: text })
+  } catch (e) {
+    const body = e instanceof ApiError ? (e.body as Partial<ImportResult> | undefined) : undefined
+    if (body && Array.isArray(body.errors)) return body as ImportResult
+    throw e
+  }
 }
 
 function CsvImport({ onClose }: { onClose: () => void }) {

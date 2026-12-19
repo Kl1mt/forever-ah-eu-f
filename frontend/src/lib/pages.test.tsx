@@ -9,14 +9,15 @@ import { DailyPlan } from '@/components/DailyPlan'
 import { PageBoundary } from '@/components/ErrorBoundary'
 import { WizardPage } from '@/components/onboarding/Wizard'
 import { ruleParams, type RuleForm } from '@/lib/alerts'
+import { ApiError, setUnauthorizedHandler } from '@/lib/api'
 import { USE_A_POINT } from '@/lib/format'
 import { useAlertWrite, useLedgerWrite } from '@/lib/queries'
-import { client, mockApi, SETTINGS, show } from '@/lib/testing'
+import { client, json, mockApi, SETTINGS, show } from '@/lib/testing'
 import { realmDay } from '@/lib/done'
 import { CraftingPage } from '@/pages/Crafting'
 import { ProfitCard } from '@/pages/Dashboard'
 import { FlipsPage } from '@/pages/Flips'
-import { WalletForm } from '@/pages/Inventory'
+import { postCsv, WalletForm } from '@/pages/Inventory'
 import { SettingsPage } from '@/pages/Settings'
 
 afterEach(() => {
@@ -463,5 +464,44 @@ describe('the Crafting page', () => {
     expect(box.value).toBe(word) // the field follows the keys at once
     await waitFor(() => expect(asked()).toContain(word))
     expect(asked()).toEqual([null, word])
+  })
+})
+
+// "To check" of the review: the CSV import called `fetch` itself, so a 401 did not lead
+// to the login page and a proxy's 502 page showed as a JSON syntax error.
+describe('the CSV import request', () => {
+  const RESULT = { dry_run: true, rows: 2, valid: 1, imported: 0, errors: [{ line: 3, message: 'qty must be a whole number' }] }
+
+  it('sends the text as CSV with the header the API requires', async () => {
+    const seen: RequestInit[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => (seen.push(init), json(200, { ...RESULT, errors: [] }))))
+    await postCsv('ts,house\n', true)
+    expect(seen[0].method).toBe('POST')
+    expect(seen[0].body).toBe('ts,house\n')
+    expect(seen[0].headers).toMatchObject({ 'Content-Type': 'text/csv', 'X-Requested-With': 'fah' })
+  })
+
+  it('a 400 with per-line errors is a result to show', async () => {
+    mockApi(() => json(400, RESULT))
+    expect(await postCsv('x', true)).toEqual(RESULT)
+  })
+
+  it('a 400 without them is an error with the message of the API', async () => {
+    mockApi(() => json(400, { error: 'CSV must be UTF-8' }))
+    await expect(postCsv('x', true)).rejects.toThrow('CSV must be UTF-8')
+  })
+
+  it('a 401 leads to the login page like every other request', async () => {
+    const toLogin = vi.fn()
+    setUnauthorizedHandler(toLogin)
+    mockApi(() => json(401, { error: 'not logged in' }))
+    await expect(postCsv('x', false)).rejects.toBeInstanceOf(ApiError)
+    expect(toLogin).toHaveBeenCalledTimes(1)
+    setUnauthorizedHandler(null)
+  })
+
+  it('a 502 page of the proxy is "502 Bad Gateway", not a JSON syntax error', async () => {
+    mockApi(() => new Response('<html>502 Bad Gateway</html>', { status: 502, statusText: 'Bad Gateway' }))
+    await expect(postCsv('x', false)).rejects.toThrow('502 Bad Gateway')
   })
 })
