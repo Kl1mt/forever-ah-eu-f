@@ -21,7 +21,18 @@ As built in P13 (the user's choice, 2026-12-17): repeated lockouts escalate. The
 lockout of a key in a row lasts 15 minutes, 1 hour, 6 hours, then 24 hours for every
 further one (`auth.LOCKOUT_STEPS`); a lockout that starts 24 hours or more after the
 previous one ended counts as the first again (`STRIKE_MEMORY`). That leaves about 20
-guesses a day per username. When an existing account's username is locked, a built-in
+guesses a day per username. As built in P15 (finding h1-1, the user's choice
+2026-12-19), so that this holds at any pace: failures are also counted over a day, and
+the twentieth failure of a key within 24 hours without a success locks it for 24 hours
+(`auth.DAY_FAILURES`, `DAY_SECONDS`; it counts as a lockout in the row above). Before,
+four failures per 15 minutes never locked: 384 guesses a day. Example: four wrong
+passwords every 15 minutes and 1 second. Failures 1 to 19 lock nothing; failure 20,
+60 minutes and 4 seconds after the first, locks the username for 24 hours. A try is
+counted on both keys before its password is checked, so tries that arrive together
+cannot each get a guess in before the fifth failure counts. The keys are
+`user:<name, lower case>` and `addr:<address>`. A key is forgotten a day after its last
+failure; above 100,000 keys only locked keys and keys with a lockout behind them are
+kept. When an existing account's username is locked, a built-in
 event `login_lockout` (user NULL: admins in the app, and the shared Discord channel)
 says which account and for how long, never the address. A restart of the api clears
 every lockout (the admin's way to unlock a user early). Two-factor login: not now

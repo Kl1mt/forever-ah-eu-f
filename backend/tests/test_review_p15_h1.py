@@ -217,3 +217,91 @@ def test_a_username_created_meanwhile_is_a_409(
     with pytest.raises(users.UsernameTakenError):
         users.create_user(db, "BOB", BOB_HASH)
     assert db.execute("SELECT count(*) FROM app_user").fetchone() == (2,)
+
+
+# ---------------------------------------------------------------- h1-1: twenty a day
+
+
+def test_twenty_failures_in_a_day_lock_for_a_day() -> None:
+    """h1-1, the worked example of `auth.Lockout`: four wrong passwords every 15 minutes
+    and 1 second never made five in the window, so nothing ever locked (384 guesses a
+    day). The twentieth failure within 24 hours now locks the key for 24 hours."""
+    clock = [0.0]
+    lock = auth.Lockout(now=lambda: clock[0])
+    got = []
+    for _ in range(5):
+        got += [lock.fail("user:bob") for _ in range(4)]
+        clock[0] += 901.0
+    assert got == [0] * 19 + [86400]
+    assert got.index(86400) == 19 and clock[0] - 901.0 == 3604.0  # 60 min 4 s after the first
+    assert lock.strikes("user:bob") == 1
+    assert lock.retry_after("user:bob") == 86400 - 901
+    clock[0] = 3604.0 + 86400  # the day is over: a new day's count starts
+    assert [lock.fail("user:bob") for _ in range(4)] == [0] * 4
+    # a success forgets the day's failures too
+    lock = auth.Lockout(now=lambda: clock[0])
+    for _ in range(4):
+        got = [lock.fail("a") for _ in range(4)]
+        clock[0] += 901.0
+    lock.succeed("a")
+    assert [lock.fail("a") for _ in range(4)] == [0] * 4
+
+
+def test_a_flood_of_one_off_keys_does_not_fill_the_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    """h1-1: a key now lives a day after its last failure. Above the cap only locked keys
+    and keys with a lockout behind them are kept."""
+    monkeypatch.setattr(auth, "PRUNE_ABOVE", 100)
+    monkeypatch.setattr(auth, "ENTRY_CAP", 300)
+    clock = [0.0]
+    lock = auth.Lockout(now=lambda: clock[0])
+    lock._prune_above = 100
+    for _ in range(5):
+        lock.fail("user:locked")
+    most = 0
+    for i in range(5000):
+        lock.fail(f"addr:{i}")
+        most = max(most, len(lock._entries))
+    assert most <= 2 * 300 + 2
+    assert lock.retry_after("user:locked") == 900
+
+
+@pytest.mark.db
+def test_about_20_guesses_a_day_per_username(app_db: Any, db: psycopg.Connection) -> None:
+    """h1-1 (`test_lockout.py`): spec 09 section 1 says "about 20 guesses a day per
+    username". Stopping at four wrong passwords per 15 minutes, each from a new address,
+    was 384 guesses in a day without a lockout or an alert."""
+    clock = [1_000_000.0]
+    app_db.state.lockout = auth.Lockout(now=lambda: clock[0])
+    start, guesses, refused, i = clock[0], 0, 0, 0
+    with _client(app_db) as c:
+        while clock[0] - start < 24 * 3600:
+            r = _login(
+                c, "bob", "wrong password!", headers={"X-Real-IP": f"10.0.{i // 256}.{i % 256}"}
+            )
+            i += 1
+            if r.status_code == 401:
+                guesses += 1
+            else:
+                assert r.status_code == 429
+                refused += 1
+            if (guesses + refused) % 4 == 0:
+                clock[0] += 900.5  # wait out the 15-minute window after every 4th try
+        # the 20th is told "locked for a day"; the right password is refused meanwhile
+        assert (guesses, refused) == (19, 365)
+        r = _login(c, "bob", BOB_PW, headers={"X-Real-IP": "10.9.9.9"})
+        assert r.status_code == 429
+    ev = db.execute(
+        "SELECT subject, payload->>'text' FROM alert_event WHERE kind = 'login_lockout'"
+    ).fetchall()
+    assert len(ev) == 1 and ev[0][0] == "bob" and "locked for 24 h" in ev[0][1]
+
+
+@pytest.mark.db
+def test_an_address_named_like_a_username_key_locks_no_account(app_db: Any) -> None:
+    """h1 "To check": address keys shared one name space with the usernames' keys, so
+    five failures "from the address" `user:bob` locked the account bob. Nothing can send
+    that address past Caddy; the prefix `addr:` makes it impossible for good."""
+    with _client(app_db) as c:
+        for i in range(5):
+            _login(c, f"nobody{i}", "wrong password!", headers={"X-Real-IP": "user:bob"})
+        assert _login(c, "bob", BOB_PW, headers={"X-Real-IP": "192.0.2.200"}).status_code == 200

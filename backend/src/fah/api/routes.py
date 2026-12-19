@@ -190,11 +190,13 @@ def _locked(wait: int) -> ApiError:
 
 @public.post("/login")
 def login(request: Request, raw: RawBody) -> Response:
-    """Body `{"username", "password"}`. Five failures lock the address and the username
-    (429 with Retry-After): 15 minutes, longer on repeated lockouts (`auth.LOCKOUT_STEPS`);
-    a locked account is reported to the admins."""
+    """Body `{"username", "password"}`. Five failures in 15 minutes, or twenty in a day,
+    lock the address and the username (429 with Retry-After): 15 minutes, longer on
+    repeated lockouts (`auth.LOCKOUT_STEPS`), a day after twenty; a locked account is
+    reported to the admins."""
     st = _state(request)
-    addr = auth.client_addr(request)
+    # The prefix keeps an address apart from the usernames' keys ("user:...").
+    addr = "addr:" + auth.client_addr(request)
     body = _json_body(raw, '{"username": "...", "password": "..."}')
     body = body if isinstance(body, dict) else {}
     username, password = body.get("username"), body.get("password")
