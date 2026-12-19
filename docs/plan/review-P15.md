@@ -2,7 +2,8 @@
 
 The review of everything built in P01 to P14 against the specs and `FACTS.md`
 (`docs/plan/phases/P15-review.md`). Four sessions; this file grows with each. Session 3's
-finding tables are in `docs/plan/review-P15-session3.md`.
+finding tables are in `docs/plan/review-P15-session3.md`, session 4's fixes, one report per
+fixer, in `docs/plan/review-P15-session4/`.
 
 | Session | Date | Areas | State |
 |---|---|---|---|
@@ -10,7 +11,108 @@ finding tables are in `docs/plan/review-P15-session3.md`.
 | 1, continued | 2026-12-18 | the fixes of A, B, C; B-9 and B-10 measured | B-1 and B-9 coded; 32 more findings fixed, 3 in part; C-8 decided (90 days), to build in session 3 |
 | 2 | 2026-12-18 | D fees, strategies, plan and per-user feed; E statistics, seasonality, forecast; F recipes and crafting; carried over A-12, A-13, B-3, B-10, X-2, X-5 | read; 16 defects fixed and 3 decisions of the user built, each with tests; open findings and decisions below |
 | 3 | 2026-12-18 and 19 | G ledger, sell advisor and alerts; H login and data endpoints; I frontend logic; J deploy; L hard rules; the points carried over from sessions 1 and 2 (C-8 among them) | read: 59 confirmed findings, none fixed yet (`docs/plan/review-P15-session3.md`); 19 carried-over points fixed, each with a test; 19 questions for the user |
-| 4 | | the fixes of the 59 findings; K tests; the closing summary | not started |
+| 4 | 2026-12-19 and 20 | the fixes of the 59 findings; the user's answers Q1 to Q13 and Q18 built; K tests; the closing | all 59 fixed, each with a test; 101 fixes in all with what was found on the way; 14 points recorded for later; reports per fixer in `docs/plan/review-P15-session4/` |
+
+## Summary for the user (session 4)
+
+**What was done.** The 59 defects that session 3 found are fixed, each with a test that
+failed before its fix. Your answers to the questions Q1 to Q13 and Q18 are built. On
+the way the fixers found and fixed about forty smaller defects in the same files, and
+read the six pages the review had not reached. Six fixers worked side by side, each on
+its own group of files in its own working copy, one commit per fix; a seventh closed the
+gaps in the tests (area K). I merged their work, read the login and session code myself,
+and ran the whole suite on the result.
+
+The account's usage limit stopped the helpers twice (four minutes after their start,
+and again in the evening). Nothing was lost: only committed work counts, and every
+helper commits after each fix.
+
+**Your check 10 (where "the newest listing sells first" fails).** 407 of 73,334 cases
+(0.55%). They are not spread evenly: 193 of the 407 are in ten snapshots, eight of them
+on Wednesday 16 December between 05:02 and 08:02 UTC, the hours right after the weekly
+maintenance, and two on 19 December at 00:02 UTC. In the evening hours it is 19 of
+30,308 (0.06%). This fits a realm restart after which older listings are no longer
+taken newest first; it is not proven. You decided to keep the sales rule. Check 11 is
+new and shows whether each burst follows a pause of the snapshots: run it after the
+reset of 23 December.
+
+**What changes for you, most important first.**
+
+1. *Login and sessions.* Anyone, without an account, could freeze the whole app for 30
+   seconds by trying a password while somebody else loaded a page. That is fixed (no
+   request waits on another any more). Twenty wrong passwords for one name in a day now
+   lock it for a day, so slow guessing no longer gets 384 tries a day. `fah users unlock
+   <name>` lifts a lock without a restart. Logging out, and disabling an account, end
+   every session of that user on the server; a copied cookie stops working. The current
+   password in Settings can no longer be guessed without limit.
+2. *Wrong numbers.* `12,5` typed as a gold amount was saved as 125 gold: it is refused
+   now, with a hint to use a point. The Flips list was cut to the 1,000 best stored rows
+   before your own filter and budget were applied; it is built from all your rows now.
+   A purchase logged with too high a quantity removed the deal for every other user: it
+   counts up to the size of the plan. Every edit of a trade dropped the plan it came
+   from and moved its time to the full minute. A craft logged from a craft plan was
+   never scored. The Inventory totals counted unlisted items at cost without saying so.
+3. *Your data on the server.* A live restore that failed could let the worker overwrite
+   the last three days of backup files and delete the dump just used. Now no backup is
+   written until a restore has ended with "restore OK", a restore of an older backup
+   moves the replaced files into a dated folder (Q13), and the new-server procedure
+   restores before anything starts. The warning I gave you after session 3 ("copy
+   `data/backups` elsewhere first") is no longer needed once this is deployed. A
+   downloaded snapshot that is not processed yet is kept up to 14 days instead of 3.
+4. *Discord.* As you decided: no shared channel. System alerts go to an admin channel
+   (`DISCORD_ADMIN_WEBHOOK_URL`), each user's alerts, digest and daily plan to that
+   user's own channel (`DISCORD_USER_WEBHOOKS`, login=webhook pairs in `.env`). A user
+   without a channel gets them in the app only, and the pages say so. **Until you set
+   the two variables, no Discord message is sent at all** (the old variable is no longer
+   read; the worker and the api say so in their log at each start).
+5. *Alerts.* The daily plan message leaves the limits out when the data is stale (Q7).
+   The digest respects quiet hours (Q10), no longer misses the second half of an hour,
+   and arrives whole. A rule turned off and on starts afresh. The Dashboard and `fah
+   status` say "stale" when one stream has stopped, not only when all have. A refused
+   clean-up of old hourly history now raises an alert.
+6. *Pages.* "I bought this" starts with the price each (Q11). A Dashboard tick is for
+   one offer (Q12). The import's "Check" names rows that are already in the ledger
+   (Q8). You stay on your page when the server restarts. The chart's bars are units per
+   hour, so the hour after maintenance is no longer three times too tall. The full list
+   is in the app under "What's new".
+7. *Inputs that answered "internal error".* A dozen odd inputs (a NUL character, a
+   huge offset or item id, deeply nested JSON, an amount beyond any real one in a CSV
+   file) now get a clear refusal instead of an HTTP 500, and a date without a time zone
+   is read as UTC.
+
+**Where I chose, because a fixer asked. Say so if you want it otherwise.**
+
+- A Discord message that could not be sent within two hours is not sent late; it stays
+  in the app.
+- After a live restore that ends with a count mismatch, backups are held until you
+  restore again or delete `data/backups/restore-unfinished.json` (one rule: no backup
+  before "restore OK").
+- "I bought this" opens with the plan's limit as the price each, the price the row
+  shows. The limit is the plan's highest price, so quantity times limit can be a little
+  above the plan's cost; the form names the plan's cost under its title.
+- A cycle trade outside its buy hours is not listed for anyone.
+- `/api/health` says `ok: false` when any one stream is stale. Nothing restarts
+  because of it.
+
+**Recorded, not fixed (14 points, none urgent).** The list with reasons is under
+"Session 4" below. The ones you may notice: a plan whose units went into a craft stays
+"open" in "Advice against outcome"; a job that ran once and failed twice keeps its
+alert; an unexpected server error shows its internal name ("internal error (KeyError)")
+on the page; a failed save can show two messages; the restore test will stop fitting on
+the disk about February 2027 (Q16).
+
+**Questions still open (none blocks).** Q14 a branch rule for `main` on GitHub; Q15 a
+check of the server from outside; Q16 the restore test and the disk; Q17 vendor prices
+read from Wowhead; Q19 three measurements in the game; S1 to S8 with P16 and P17. New:
+should a tick on a craft row or a sell row of the Dashboard also clear at the next
+snapshot; should an admin who changes their own password in the admin panel stay logged
+in; should logins in progress be capped (a flood of logins can keep the server's worker
+threads busy).
+
+**What you do on the server.** The steps are in `docs/plan/STATUS.md` ("Hand-off
+notes", session 4) and in the pull request: create the Discord channels and put the two
+variables into `deploy/.env`, update, run `fah backup` once, send the two test messages.
+No replay is needed: the stored sales history is unchanged (pipeline version 4).
 
 ## Summary for the user (session 3)
 
@@ -1051,3 +1153,164 @@ then logs the user out on all, which the user accepted. Q8 to Q19 are not answer
 
 Run at most three or four subagents at a time: eight or nine at once used up the
 account's 5-hour limit in fifteen minutes, twice in this phase.
+
+## Session 4 (2026-12-19 and 20): the fixes of areas G to L, area K, the closing
+
+**The fixers' reports, fix by fix with the test and the commit, are in
+`docs/plan/review-P15-session4/` (`a.md` to `f.md`, `k.md`; `BRIEF.md` is the set of
+rules every fixer worked by).** This part holds the method, the measurement of check
+10, the state of every finding, what is recorded for later and what the next phases
+must know.
+
+### Method
+
+Six fixers and one for the tests, all subagents on the same model as the reviewers
+(Fable, checked at the start), each in its own git working copy with its own test
+database, split by files so that two never edit the same function: **a** ledger, trade
+form, Inventory page; **b** login, sessions, the API's event loop, input checks; **c**
+the data endpoints and the item chart; **d** alerts, the Discord channels, the
+collector's health; **e** the pages; **f** deploy, restore, the archive prune; **k**
+tests only. Each took a finding's failing test out of `docs/plan/review-P15-repro/` into
+the suite, saw it fail for the finding's reason, fixed, and committed that one fix. A
+fixer that needed a decision recorded it instead of deciding. I merged each branch as
+it grew (no merge had a conflict), read the login lock and the session code line by
+line, wrote the parts of the operations guide that fell between two fixers, and ran the
+whole suite, `ruff`, `mypy` and the frontend's checks and build on the merged branch.
+
+Baseline 757 backend tests (754 passed, 3 skipped without the dev dataset) and 102
+frontend tests. No dependency added. `PIPELINE_VERSION` stays 4: nothing stored changes,
+no replay. Migrations **0019** (two columns of `app_user`: the unlock flag and the
+session counter) and **0020** (the built-in alert `retention_refused`).
+
+### Check 10, pasted by the user on 2026-12-19
+
+| | same-price fills | violations | share |
+|---|---|---|---|
+| all 279 transitions of the three houses | 73,334 | 407 | 0.55% |
+| snapshots at most 75 minutes apart (273) | 71,943 | 407 | 0.57% |
+| across a pause over 75 minutes (6) | 1,391 | 0 | 0 |
+| realm hours 06 to 09 | 10,490 | 215 | 2.05% |
+| realm hours 01 to 03 | 9,188 | 83 | 0.90% |
+| realm hours 10 to 15 | 18,563 | 76 | 0.41% |
+| realm hours 04 and 05 | 4,785 | 14 | 0.29% |
+| realm hours 16 to 00 | 30,308 | 19 | 0.06% |
+
+The ten snapshots with the most hold 193 of the 407: houses 111, 114 and 117 on
+Wednesday 2026-12-16 from 05:02 to 08:02 UTC (164; the first, house 111 at 05:02, has
+45 in 352 fills, 12.8%) and houses 111 and 114 on 2026-12-19 at 00:02 UTC (29). The
+weekly maintenance of 16 December paused the snapshots from 01:03 to 04:02 UTC
+(`FACTS.md`); the snapshot that ended the pause had no violation, the four after it
+have the burst, and the count falls through the day. Reading: after the realm restart
+the listings posted before it are no longer taken newest first, and the effect fades as
+they sell or expire. Not verified. What would verify it: check 11 a shows whether the
+three transitions with a gap of 75 to 135 minutes lie just before the burst of 19
+December, and the reset of 23 December should show the same shape. The second candidate of session
+3 (a buyer's own listing is skipped) is not excluded; it would give a rate that follows
+trade, not restarts. Rule c of spec 04 section 4 is kept (the user, Q18). For P16: in
+the hours after a restart rule c errs in roughly 1 to 13% of the cases it decides (the
+first snapshot against the hours 06 to 09 as a whole), in the evening in under 0.1%; whether those hours need a special case is P16's
+to measure (check 11 b gives the two rates).
+
+### The 59 findings of session 3
+
+| Area | findings | fixed | by | what is left of them |
+|---|---|---|---|---|
+| G1 ledger, inventory, sell advisor | 15 | 15 | a (g1-1: c; g1-14: e) | g1-9 for the CSV import: nothing to fix (it stores an id nobody else can use) |
+| G2 alerts | 6 | 6 | d | G2-3: a process killed between Discord's answer and the commit can repeat one destination's batch (left: the other choice loses a message) |
+| h1 login, users, admin | 4 | 4 | b | none |
+| H2 data endpoints | 12 | 12 | c (h2-3, h2-4, h2-6: b) | none |
+| i frontend logic | 11 | 11 | e (i-2, i-3, i-4, i-8: a) | none |
+| J deploy and operations | 8 | 8 | f | j-4: how the restore test goes on when the copy no longer fits (Q16); j-7: `/api/health` could say that the schema is behind; j-8: a restore container that runs on after a lost SSH session (a check on the server) |
+| L hard rules | 3 | 3 | a (l-3: d) | none |
+| | 59 | 59 | | |
+
+### Carried over and decided
+
+| Point | State |
+|---|---|
+| Q1 decimal comma | **fixed** (e): refused with "use a point" in every form that takes gold |
+| Q2 units logged against a deal | **fixed** (c): counted for other users up to `opportunity.qty` per user and opportunity |
+| Q3 the login lock | **fixed** (b): the 20th wrong password within 24 hours locks for 24 hours; the spec's "about 20 guesses a day" holds |
+| Q4 lifting a lock | **fixed** (b): `fah users unlock <name>` sets a flag the api takes at that name's next login; no restart |
+| Q5 sessions | **fixed** (b): a counter per user in the cookie's fingerprint; logout and disabling count it up; nobody is logged out by the upgrade |
+| Q6 dips on another house | **fixed** (c): dips and cycle trades for the home house only; spec 07 corrected |
+| Q7 the morning message on stale data | **fixed** (d): no limits, and the reason |
+| Q8 a CSV imported twice | **fixed** (a): "Check" counts the rows already in the ledger |
+| Q9 Discord | **built** (d): the admins' webhook, one webhook per user from `.env`, delivery per destination, `fah discord-test [--user NAME]`; `DISCORD_WEBHOOK_URL` is no longer read |
+| Q10 digest and quiet hours | **fixed** (d) |
+| Q11 "I bought this" | **fixed** (a): the price each (the plan's limit) |
+| Q12 the Dashboard tick | **fixed** (e) for buys; craft and sell rows keep their tick for the realm day (a new question) |
+| Q13 the day files after a restore of an older dump | **fixed** (f): moved to `data/backups/replaced-<time>/`, never deleted |
+| Q18 rule c | **kept** (the user); check 11 added |
+| X-3 `close_min_lookup` without a house | **fixed** (a): 529 ms to 19 ms on 3.5 million synthetic rows |
+| X-4 `sku_history` with a time without zone | **fixed** (c): read as UTC; every time leaves the API with a `Z` |
+| B-3 the chart bar across the maintenance gap | **fixed** (c): `gap_minutes` in the hourly rows, the bar is units per hour |
+| C-6 a refused retention alerts nobody | **fixed** (d): the built-in alert `retention_refused`, migration 0020. The guard still tests "has rows", not "complete" |
+| `collector_stale` | **fixed** (d): the poller, `/api/health` and `fah status` use the alert's rule per stream; spec 01 corrected |
+| the raw prune falls into a backlog | **fixed** (f): an unprocessed body is kept, at most 14 days |
+| an old alert is sent whenever the webhook comes back | **fixed** (d): not after two hours |
+| no total deadline for the token and the tooltip request | **fixed** (f): 120 s and 20 s. The icon download has the same gap (recorded) |
+| the "to check" lists of the seven sections | **worked through** by the fixer of each section: 18 confirmed and fixed, the others found right or recorded; the server-only checks of J are a list for the user (STATUS) |
+| the six pages the review had not reached | **read** (e): nine defects fixed, a "read and found right" list per page in `e.md` |
+| A-14, "rebuild a refused hour" | **designs, not built** (session 3 file); proposed P17 |
+
+### Recorded, not fixed
+
+| From | Point | Proposal | Phase |
+|---|---|---|---|
+| a | A plan whose units were used up in a craft stays "open" with sold 0 in "Advice against outcome" | count "used in a craft" per opportunity, about 15 lines; first decide what the row should say | P16 |
+| b | A flood of logins can keep the forty worker threads busy (each login runs argon2) | at most about ten logins in progress, then 503 | P16 |
+| b | The lock per name (Q4) lets whoever knows a name lock it again after an unlock | only if it happens: let a browser that logged in before try during a lock | none now |
+| c | `stats_job.py:489` `.unique("sku_id")` picks an arbitrary row for a sku in both streams | none: `FACTS.md` says no item is in both | none now |
+| d | `job_failed` of a job that ran once and failed twice stays active for good | an age of 14 days | P16 |
+| d | G2-3, the rest (above) | leave | none |
+| e | A tick on a craft row or a sell row stays for the realm day | ask the user (one line each) | P16 |
+| e | Seen on the unread pages, no test written: the text of an HTTP 500 names the exception class; a failed write shows two messages in eight places; a failed read leaves a placeholder; the forecast card has no "computed" time | reword the 500 on the server; `meta: OWN_ERROR` for the eight | P16 |
+| f | j-4: the restore test when the copy no longer fits on the disk (about February 2027) | Q16: a test of the newest days only, the test on the user's computer, or a larger disk | P17 |
+| f | "Never replace a day file by one with fewer rows" was not built (a correct backup can have fewer rows) | refuse only under half the rows | P17 |
+| f | `/api/health` could say `schema: behind` | about 10 lines and one on the System page | P16 |
+| f | A restore container may run on after a lost SSH session | check 7 of the server list first | P17 |
+| f | After a restore of an older dump the off-site copy keeps the day files that were moved aside on the server | the guide has a command that lists them | none now |
+| f | The icon download has no total deadline | `read_in_time`, 20 s | P16 |
+
+### Area K: tests
+
+AREA_K_PLACEHOLDER
+
+### Results
+
+RESULTS_PLACEHOLDER
+
+### For P16 and P17
+
+- **The sales estimates changed twice in this phase, and the stored history was replayed
+  both times** (all six streams are at pipeline version 4 since 2026-12-18). Version 3
+  (session 1): an auction "could have expired" only when its earliest possible end lies
+  at least 10 minutes before the snapshot at which it is gone (B-1; on the 12-hour
+  sample units sold rose from 2.51 to 3.89 million), and a commodity listing cannot
+  have sold while a newer one at its price is untouched (B-9, rule c: 4.0% fewer units
+  sold, 0.7% of the gold). Version 4 (session 2): a lone listing that is re-posted at
+  the same or a lower price in the same snapshot is not sold (B-10, rule d: 1.5% of the
+  gold on the auctions side). Anything calibrated before 2026-12-18 would be measured
+  on other numbers; nothing was.
+- **Rule c has exceptions after a realm restart** (check 10 above). The backtest should
+  look at the hours after Wednesday's maintenance on their own.
+- **Statistics** (session 2 and 3): a stored price of 0 is no price; a house's first
+  days no longer re-run the seasonal job every hour; `CANDIDATE_PAST_DAYS` is 1; the
+  daily run comes at 05:00 realm time on clock-change days. Decisions S1 to S8 of
+  session 2 ("Decisions for the user") wait for P16 and P17.
+- **Advice against outcome** (the pairs the backtest reads): until this session every
+  edit of a trade dropped its opportunity id, and a craft logged from a craft plan had
+  no advice row. Trades edited and crafts logged before the deploy of session 4 are
+  missing from the pairs. "I bought this" used to prefill the plan's cost as a total; a
+  user who changed only the quantity logged too high a price each.
+- **The opportunity list** is built from all of a user's rows; dips and cycle trades are
+  for the home house only; a cycle row outside its buy window is not listed; units
+  logged against a deal count for others up to the deal's quantity.
+- **Discord**: `channels.Channels` (the admins' channel and one per login) replaced the
+  single channel; `engine.run_user_rules`, `run_briefings`, `run_digests` and
+  `deliver_pending` take it.
+- **P17 reviews the backtest the same way**: `BRIEF.md` in the session 4 folder is the
+  set of rules that worked for fixers; "one commit per fix" is what made the
+  interruptions by the usage limit harmless.
+
