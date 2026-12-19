@@ -508,7 +508,10 @@ clock: every `GET /api/health` answer carries `now`, and the app adds the differ
 the browser's clock (`syncClock`, `useNow` in `lib/hooks.ts`); before, a browser clock 30
 minutes behind showed data of 80 minutes ago as "50 min old" in green. The CSV import is
 sent through the API client like every other request (401 to the login page; an answer
-that is not JSON reads as its status).
+that is not JSON reads as its status). Item: the price chart names a daily value by its
+realm day, as a date with no hour (`realmDay` in `pages/ItemChart.tsx`); the row's `ts`
+is the realm's midnight, which read "15/12/2026, 23:00" for the realm day 16 December in
+a browser on UTC or London time. Hourly values keep their time in the browser's zone.
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

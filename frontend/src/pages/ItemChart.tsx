@@ -12,6 +12,7 @@ import { Card } from '@/components/ui/card'
 import { InfoPopover } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Segmented } from '@/components/ui/tabs'
+import { REALM_TZ } from '@/lib/analytics'
 import type { HistoryPoint } from '@/lib/api'
 import { formatGold, formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
@@ -60,6 +61,16 @@ export interface PriceMarks {
 export function soldPerHour(p: Pick<HistoryPoint, 'sold_qty' | 'gap_minutes'>): number | null {
   if (p.sold_qty == null || p.gap_minutes == null || p.gap_minutes <= 0) return null
   return (p.sold_qty * 60) / p.gap_minutes
+}
+
+const realmDate = new Intl.DateTimeFormat('en-GB', { timeZone: REALM_TZ, year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/** The realm day of a daily row, as a date with no hour. The row's time is the realm's
+ * midnight, which in the browser's zone is the evening before for a viewer west of the
+ * realm (23:00 in London): shown as a time, the value sat under the wrong day. */
+export function realmDay(ts: string): string {
+  const d = new Date(ts)
+  return Number.isNaN(d.getTime()) ? '–' : realmDate.format(d)
 }
 
 function pill(text: string, token: Token, position: 'insideStartTop' | 'insideEndTop' | 'insideStartBottom') {
@@ -117,7 +128,8 @@ export function historyOption(points: HistoryPoint[], res: 'hour' | 'day', marks
         const row = (label: string, value: string) =>
           `<div style="display:flex;justify-content:space-between;gap:20px"><span style="color:var(--muted)">${label}</span><b style="font-weight:500">${value}</b></div>`
         const mkt = by.get('Market price')
-        const out = [`<div style="color:var(--muted);margin-bottom:4px">${formatTime(items[0].value[0])}</div>`]
+        const when = res === 'day' ? realmDay(items[0].value[0]) : formatTime(items[0].value[0])
+        const out = [`<div style="color:var(--muted);margin-bottom:4px">${when}</div>`]
         if (by.has('Market price')) out.push(row('Market price', gold(mkt)))
         if (fv != null && typeof mkt === 'number') out.push(row('vs fair value', `${mkt >= fv ? '+' : ''}${formatPct((mkt - fv) / fv)}`))
         if (by.has('Lowest')) out.push(row('Lowest', gold(by.get('Lowest'))))

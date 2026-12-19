@@ -4,7 +4,7 @@ import { ChangePct } from '@/components/Change'
 import { iconUrl, PLACEHOLDER_ICON } from '@/components/ItemLink'
 import { formatDays, formatRate } from '@/lib/format'
 import { depthOption } from '@/pages/Item'
-import { historyOption, soldPerHour } from '@/pages/ItemChart'
+import { historyOption, realmDay, soldPerHour } from '@/pages/ItemChart'
 
 describe('market formatting', () => {
   it('formats rates and days of supply', () => {
@@ -89,6 +89,26 @@ describe('item charts', () => {
     const dayBar = (day.series as { name: string; data: unknown[][] }[]).find((s) => s.name === 'Sold')!.data
     expect(dayBar).toEqual([['2026-12-15T23:00:00Z', 48]])
     expect((day.tooltip as { formatter: (raw: unknown) => string }).formatter([{ seriesName: 'Sold', value: dayBar[0], marker: '' }])).toContain('Sold that day')
+  })
+
+  it('names a daily value by its realm day, with no hour (P15)', () => {
+    const p = (ts: string, day: string) => ({
+      ts, day, min_price: 90, mkt_price: 100, median_price: 100, qty: 5, sold_qty: 48, expired_qty: null, cancelled_qty: null, new_qty: null,
+    })
+    // a daily row's time is the realm's midnight: 23:00 the evening before in London, 22:00 UTC in summer
+    const winter = p('2026-12-15T23:00:00Z', '2026-12-16')
+    const summer = p('2026-06-30T22:00:00Z', '2026-07-01')
+    const tip = (historyOption([winter, summer], 'day').tooltip as { formatter: (raw: unknown) => string }).formatter
+    const head = (row: { ts: string }) => tip([{ seriesName: 'Market price', value: [row.ts, 100], marker: '' }]).split('</div>')[0]
+    expect(head(winter)).toContain('16/12/2026')
+    expect(head(winter)).not.toMatch(/\d\d:\d\d/)
+    expect(head(summer)).toContain('01/07/2026')
+    expect(realmDay('2026-12-15T23:00:00Z')).toBe('16/12/2026')
+    expect(realmDay('2026-12-16T22:59:59Z')).toBe('16/12/2026')
+    expect(realmDay('not a time')).toBe('–')
+    // an hourly value keeps its time of day, in the browser's zone
+    const hourly = (historyOption([winter], 'hour').tooltip as { formatter: (raw: unknown) => string }).formatter
+    expect(hourly([{ seriesName: 'Market price', value: [winter.ts, 100], marker: '' }])).toMatch(/\d\d:\d\d/)
   })
 
   it('marks fair value and, with a position, your average cost (P10)', () => {
