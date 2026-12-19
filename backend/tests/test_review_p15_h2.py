@@ -4,6 +4,7 @@ reason its docstring names."""
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -11,8 +12,10 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
+from fah.api import opportunities
 from fah.api.opportunities import taken_by_others
 from fah.strategy import generate
+from fah.strategy import strategies as st
 from tests.test_api_market import _get, mapi  # noqa: F401  (the fixture)
 from tests.test_generate import BOOK, GOOD, NOW, SNAP
 from tests.test_users import two  # noqa: F401  (the fixture: admin and bob)
@@ -266,3 +269,53 @@ def test_a_dip_on_blackwater_is_for_users_whose_home_it_is(two: Two) -> None:  #
     assert a.put("/api/settings", json={"budget": 10_000_000}).status_code == 200
     plan = _get(a, "/api/plan")
     assert not [r for r in plan["buys"] if r["strategy"] == "dip" and r["buy_house"] == 117]
+
+
+# ---------------------------------------------------------------- h2-9: cycle rows and the clock
+
+
+def _seed_cycle(db: psycopg.Connection, now: datetime) -> None:
+    """Sku 1 on 111 gets a tradable daily cycle whose buy window starts in the hour of
+    `now` (the window is that hour, the two after it and one hour either side)."""
+    hour = st.realm_hour(now, "daily")
+    db.execute(
+        "UPDATE sku_stats SET seas_kind = 'daily', seas_amp = 0.5, seas_consistency = 1.0,"
+        " seas_buy_how = %s, seas_sell_how = %s, forecast = %s WHERE house_id = 111 AND sku_id = 1",
+        (hour, (hour + 12) % 24, Jsonb({"level": 6.9})),  # exp(6.9) is about 992 copper
+    )
+    high = {(hour + 12 + k) % 24 for k in range(3)}
+    for how in range(168):
+        db.execute(
+            "INSERT INTO seasonal_profile (house_id, sku_id, how, effect, n)"
+            " VALUES (111, 1, %s, %s, 5)",
+            (how, 0.1 if how % 24 in high else -0.05),
+        )
+
+
+def test_a_cycle_row_ends_for_every_user_when_its_buy_window_ends(
+    two: Two,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cycle row is stored inside its buy window and stays active until the next
+    generation of the house. A request after the window (as when snapshots stop coming)
+    showed it to a user without a budget and dropped it for a user whose row is sized:
+    only the re-plan looked at the clock. The window is checked for every user."""
+    a, b, db = two
+    _seed_cycle(db, NOW)
+    generate.run_house(db, 111, NOW)
+    real = generate.Replanner
+
+    def at(when: datetime) -> None:
+        monkeypatch.setattr(opportunities.generate, "Replanner", lambda conn: real(conn, now=when))
+
+    def cycle_rows(c: TestClient) -> list[bool]:
+        rows = _get(c, "/api/opportunities")["rows"]
+        return [bool(r.get("sized")) for r in rows if r["strategy"] == "cycle"]
+
+    assert b.put("/api/settings", json={"budget": 100_000}).status_code == 200  # cap 20,000
+    for hours, shown in ((0, True), (3, True), (4, False), (5, False), (22, False), (23, True)):
+        at(NOW + timedelta(hours=hours))
+        assert cycle_rows(a) == ([False] if shown else []), hours  # no budget: as stored
+        assert cycle_rows(b) == ([True] if shown else []), hours  # sized to bob's cap
+        counts = _get(a, "/api/opportunities?strategy=dip")["counts"]
+        assert ("cycle" in counts) is shown, (hours, counts)

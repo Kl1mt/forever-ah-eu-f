@@ -159,6 +159,9 @@ def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
         ):
             continue
         cands.append((r, o))
+    # a cycle trade is advice while its buy window is open, for every user alike (h2-9)
+    is_open = rp.open_cycles([o for _, o in cands if o.strategy == "cycle"])
+    cands = [(r, o) for r, o in cands if o.strategy != "cycle" or id(o) in is_open]
     cap = personal.position_cap(settings)
     held = position_costs(conn, uid)
     taken = taken_by_others(conn, uid, {r["snapshot_ts"] for r, _ in cands})

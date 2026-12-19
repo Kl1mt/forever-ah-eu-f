@@ -13,7 +13,10 @@ On a phone the table is a list of cards, one per row. "Filters" opens the filter
 - **Cross-house**: bought on one house and resold on another; you need a character on both.
 - **Vendor flip**: bought below what a vendor pays, and sold to the vendor at once.
 - **Cycle trade**: bought in the cheap hours of a daily or weekly price pattern and sold in
-  the dear hours.
+  the dear hours. It is listed only while the cheap hours last, and leaves the list for
+  everyone when they are over.
+- Dip buys and cycle trades are for your home house; cross-house trades and vendor flips
+  also use the neutral house.
 - **Crafting**: recipes whose product sells for more than the reagents cost. See
   [Crafting](/help/crafting).
 

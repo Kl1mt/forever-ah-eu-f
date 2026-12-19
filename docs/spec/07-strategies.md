@@ -139,6 +139,17 @@ replaced by `exp(l + w_sell)` and `s_cons` by `exp(l + w_sell - 0.5 * vol)`, eac
 half up. `l` is the forecast level (spec 06 section 5; NULL: no cycle opportunity) and
 `w_sell` the mean `effect` over the three hours of the sell window, the same smoothed
 value that chose the window. `details` carries the sell window as a time.
+As built (P15, h2-9): the buy window is checked again whenever a user's rows are read
+(`Replanner.open_cycles`), with the clock of the request and the cycle the statistics
+carry then. A cycle row is stored inside its window and stays active until the next
+generation of its house, which is minutes away in normal running and hours when
+snapshots stop; outside the window the row is left out for every user. Before, only a
+row that was re-planned (sized to the position cap, cut to the budget, or with units
+others bought) met the clock, so the same row ended for one user and stayed for
+another. Example (`test_a_cycle_row_ends_for_every_user_when_its_buy_window_ends`): a
+daily cycle whose window hours start at hour H, the row stored at H. A request at H + 3
+shows it, at H + 4 and at H + 22 not, at H + 23 again (the hour before the window),
+the same to a user without a budget and to a user whose row is sized.
 
 **Crafting** (`craft`). Spec 08 writes these rows.
 

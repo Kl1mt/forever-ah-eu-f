@@ -588,6 +588,27 @@ class Replanner:
             for s in want:
                 self._items[s] = got.get(s)
 
+    def open_cycles(self, opps: list[st.Opportunity]) -> set[int]:
+        """The `id`s of the stored cycle rows whose buy window is open at `now`, by the
+        cycle the statistics carry now. A cycle row is stored inside its window and stays
+        active until the next generation of its house, which is hours away when snapshots
+        stop; outside the window it is no advice for anybody. Checked here for every row
+        because the re-plan alone checked it, so a sized row ended with the window and an
+        unsized one did not (P15, h2-9)."""
+        by_house: dict[int, set[int]] = {}
+        for o in opps:
+            by_house.setdefault(o.sell_house, set()).add(o.sku_id)
+        for h, skus in by_house.items():
+            self._load_stats(h, skus)
+        out: set[int] = set()
+        for o in opps:
+            c = self._cycles.get((o.sell_house, o.sku_id))
+            if c is None or c.buy_start is None:
+                continue
+            if st.in_buy_window(self.now, c.kind, c.buy_start):
+                out.add(id(o))
+        return out
+
     def _effect(self, h: int, sku: int) -> list[float] | None:
         if (h, sku) not in self._effects:
             self._effects[(h, sku)] = load_effects(self.conn, h, [sku]).get(sku)
