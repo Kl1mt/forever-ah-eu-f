@@ -115,8 +115,8 @@ class Page:
             allowed = ", ".join(sorted(columns))
             raise ApiError(400, f"sort must be one of: {allowed}")
         direction = "ASC" if self.order == "asc" else "DESC"
-        nulls = "NULLS FIRST" if direction == "ASC" else "NULLS LAST"
-        return f"{columns[key]} {direction} {nulls}"
+        # rows without the value come last in both directions (spec 09 section 1; P15, h2-1)
+        return f"{columns[key]} {direction} NULLS LAST"
 
 
 def page_params(

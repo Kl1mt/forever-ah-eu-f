@@ -194,6 +194,8 @@ def test_market_default_house_sort_and_paging(mapi: TestClient) -> None:
     # NULLs last in both directions for sold per day
     desc = _get(mapi, "/api/market?sort=sold_per_day")
     assert desc["items"][0]["sku_id"] == 1
+    asc = _get(mapi, "/api/market?sort=sold_per_day&order=asc")["items"]
+    assert asc[0]["sold_per_day"] is not None and asc[-1]["sold_per_day"] is None
     assert _get(mapi, "/api/market?house=114")["total"] == 2
 
 

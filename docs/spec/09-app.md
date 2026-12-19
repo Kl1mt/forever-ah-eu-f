@@ -78,7 +78,8 @@ As built in P06 (`fah.api.market`):
   (rows without enough history drop out); `watch=true` keeps the house's watchlist.
   Sorts: `value` (default, `mkt_price x qty`), `name`, `min_price`, `mkt_price`, `qty`,
   `chg_24h`, `chg_7d`, `sold_per_day`, `days_supply` (`qty / sold_per_day`, NULL when
-  no sales), `quality`, `item_level`; NULLs last. `chg_*` are shares (0.05 = +5%).
+  no sales), `quality`, `item_level`; NULLs last in both directions (P15: ascending put
+  them first; the same holds for every paged list). `chg_*` are shares (0.05 = +5%).
 - `sku/{id}` `stats`: per window (7, 30 days) `sales_rates` (`sufficient` = rates not
   NULL) and the window's flow sums from `sku_hour` (`n_hours` rows, sold certain,
   ambiguous, cancelled, expired, new), as of the newest snapshot of the sku's stream.

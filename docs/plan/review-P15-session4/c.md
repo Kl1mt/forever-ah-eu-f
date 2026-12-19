@@ -1,0 +1,39 @@
+# P15 session 4, fixer c: the data endpoints of the API
+
+Area H2 of `review-P15-session3.md`, with g1-1 (answer Q2), X-4 and the chart bar across
+the maintenance gap. Tests: `backend/tests/test_review_p15_h2.py` unless another file is
+named.
+
+## Fixed
+
+| Id | What holds now | Test | Commit |
+|---|---|---|---|
+| h2-1 | A sorted list ends with the rows that have no value, ascending and descending. | `test_ascending_sort_keeps_rows_without_the_value_last` | this commit |
+
+## Recorded, not fixed
+
+| Id | Why not | Proposal | Proposed phase |
+|---|---|---|---|
+
+## Spec corrected
+
+- `docs/spec/09-app.md` section 1, market sorts: "NULLs last" now reads "NULLs last in
+  both directions" and says it holds for every paged list.
+
+## To check: results
+
+## For what's new
+
+- Market: sorting a column from low to high no longer starts with the rows that show a
+  dash. Rows without a value are at the end in both directions.
+
+## For the lead
+
+- `backend/src/fah/api/common.py`, `Page.order_by` (fixer b's file, the one line the task
+  gives me): `NULLS LAST` in both directions. It applies to every list that uses
+  `Page.order_by`: market, watchlist, `/api/jobs` and `/api/diagnostics`. For the admin
+  lists this means: `/api/jobs?sort=duration&order=asc` now ends with the running jobs
+  (no duration yet) where it began with them.
+- Existing test changed: `backend/tests/test_api.py::test_page_order_by_whitelist`
+  expected `"n ASC NULLS FIRST"`, now `"n ASC NULLS LAST"`. The old value was the defect
+  h2-1 itself (spec 09 section 1 says "NULLs last").
