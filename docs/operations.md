@@ -165,7 +165,15 @@ $DC exec worker fah status
 ```
 
 Run it inside `tmux` (`apt-get install -y tmux`, then `tmux`): a restore takes minutes,
-and a lost SSH session would cut it off in the middle.
+and a lost SSH session would cut it off in the middle. If the session was lost anyway:
+
+```bash
+docker ps --no-trunc | grep 'fah restore'      # a line: the restore still runs, wait
+ls data/backups/restore-unfinished.json        # the file is there: it did not end well
+```
+
+While that file is there, run the same `restore.sh live` again (inside `tmux`). No
+backup is written in the meantime, as described below.
 
 The script starts worker and api again whatever happens. When the restore or its count
 check fails it prints `restore FAILED` and exits non-zero: read the lines above it. A
@@ -209,6 +217,19 @@ you are sure you will not go back to one of them, then delete it:
 ```bash
 ls data/backups/replaced-*/db data/backups/replaced-*/hourly | head -20
 rm -r data/backups/replaced-20261219T101500Z          # when you no longer need it
+```
+
+Your off-site copy is pulled without deleting, so the files moved aside here stay in
+`hourly/` and `daily/` on your computer. The worker writes most of those days again as
+it recovers them, and the next pull replaces the files. A day that did not come back
+keeps its old file on your computer, and a restore from that copy would end with a count
+`MISMATCH`. Two days after the restore, list those files on the VPS and delete the same
+names on your computer:
+
+```bash
+cd /opt/fah/data/backups
+ls replaced-*/hourly/* replaced-*/daily/* 2>/dev/null | while read -r f; do
+  [ -e "${f#*/}" ] || echo "${f#*/}"; done; cd /opt/fah
 ```
 
 To go back to a newer dump after all, copy the files back first, then restore it:
@@ -256,7 +277,7 @@ backups of another database"). Run `restore.sh live` as above and backups go on.
 | Symptom | Check | Fix |
 |---|---|---|
 | `collector_stale` alert (no new snapshot for 100 minutes) | `$DC ps` first (the worker "running", "restarting" or "unhealthy"); `$DC logs --tail 100 worker`; `$DC exec worker fah status` (works only while the worker runs) | Blizzard's weekly maintenance (Wednesday about 01:00 to 04:00 UTC) skips snapshots: wait. Worker exited: `$DC up -d worker`. Worker "unhealthy" (it hangs; Docker does not restart it for that, and `up -d` does nothing to a running container): `$DC restart worker`. Worker "restarting": the log names the cause (a failed migration: section 2). Blizzard 401: section 6. |
-| `disk` alert (over 80%) | System page, Storage; `df -h /`; `docker system df` | `docker builder prune -f` (build cache); `docker image prune -f`; see STATUS "Data collection" for the retention and the `sku_day` decision. |
+| `disk` alert (over 80%) | System page, Storage; `df -h /`; `docker system df` | `docker builder prune -f` (build cache); `docker image prune -f`; `du -sh data/backups/replaced-*` (folders a live restore left, section 4: delete them when you no longer need them); see STATUS "Data collection" for the retention and the `sku_day` decision. |
 | `job_failed` (a job failed twice in a row) | System page, Jobs, its error; `$DC logs worker` | Fix the cause; the job reruns on its own schedule. |
 | `schema_drift` (Blizzard changed a field) | System page, Diagnostics; the raw body stays in `data/raw/json` | Collection of that stream stops until the format returns or the code is changed. Open a session with the diagnostic. |
 | Worker restarts repeatedly | `$DC ps`; `docker inspect --format '{{.State.OOMKilled}}' $( $DC ps -q worker )` | Out of memory: note the `memory.peak` (`$DC exec worker cat /sys/fs/cgroup/memory.peak`) in a session; `mem_limit` is in `docker-compose.yml`. |
