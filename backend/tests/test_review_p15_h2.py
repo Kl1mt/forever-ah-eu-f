@@ -11,6 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
+from fah.api.opportunities import taken_by_others
+from fah.strategy import generate
 from tests.test_api_market import _get, mapi  # noqa: F401  (the fixture)
 from tests.test_generate import NOW, SNAP
 from tests.test_users import two  # noqa: F401  (the fixture: admin and bob)
@@ -170,3 +172,57 @@ def test_rows_a_user_is_never_shown_do_not_use_up_the_list(two: Two) -> None:  #
     assert after["truncated"] is False
     assert a.put("/api/settings", json={"budget": 1_000_000}).status_code == 200
     assert _get(a, "/api/plan")["buys"] != []
+
+
+# ---------------------------------------------------------------- g1-1: units logged on a deal
+
+
+def _buy(qty: int, unit: int, opp_id: int) -> dict[str, Any]:
+    return {
+        "side": "buy",
+        "qty": qty,
+        "unit_price": unit,
+        "house_id": 111,
+        "sku_id": 1,
+        "ts": "2026-12-10T12:00:00Z",
+        "opp_id": opp_id,
+    }
+
+
+def _bobs_dip(b: TestClient) -> dict[str, Any] | None:
+    rows = _get(b, "/api/opportunities?strategy=dip")["rows"]
+    return {r["sku_id"]: r for r in rows}.get(1)
+
+
+def test_units_logged_on_a_deal_count_up_to_the_deals_quantity(two: Two) -> None:  # noqa: F811
+    """The user's answer Q2. Book 600 x 30, 700 x 30, 750 x 300, 1,000 x 200: the deal is
+    160 units (the share of the sales), 360 units lie under its limit. The admin buys the
+    160 and types 1,050: all of them came off the book for everybody, more than the book
+    holds under the limit, and bob's deal was gone. Counted are the deal's 160."""
+    a, b, db = two
+    db.execute("INSERT INTO book_level VALUES (111, 'auctions', 1, 750, 300, 1)")
+    generate.run_house(db, 111, NOW)
+    opp = db.execute(
+        "SELECT opp_id, qty, snapshot_ts FROM opportunity WHERE active AND sku_id = 1"
+        " AND strategy = 'dip' AND profile = 'balanced'"
+    ).fetchone()
+    assert opp is not None and opp[1] == 160
+    before = _bobs_dip(b)
+    assert before is not None and (before["qty"], before["buy_cost"]) == (160, 114_000)
+
+    r = a.post("/api/trades", json=_buy(1050, 700, opp[0]))
+    assert r.status_code == 201, r.text
+    assert taken_by_others(db, 2, {opp[2]}) == {(111, 1, opp[2]): 160}
+    after = _bobs_dip(b)
+    assert after is not None  # 200 units at 750 are still on the book
+    assert (after["taken"], after["qty"], after["buy_cost"]) == (160, 160, 120_000)
+
+    # the same through an edit, and through a second trade of the same user on the deal
+    tid = r.json()["trade_ids"][0]
+    assert a.put(f"/api/trades/{tid}", json=_buy(10_000_000, 1, opp[0])).status_code == 200
+    assert a.post("/api/trades", json=_buy(500, 700, opp[0])).status_code == 201
+    assert taken_by_others(db, 2, {opp[2]}) == {(111, 1, opp[2]): 160}
+    # each user is counted up to the deal: bob's own 100 units are 100 for a third user
+    assert b.post("/api/trades", json=_buy(100, 750, opp[0])).status_code == 201
+    assert taken_by_others(db, 0, {opp[2]}) == {(111, 1, opp[2]): 260}
+    assert taken_by_others(db, 2, {opp[2]}) == {(111, 1, opp[2]): 160}

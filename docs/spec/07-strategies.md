@@ -303,6 +303,17 @@ shows the real book and ends the adjustment. Example (`test_units_others_bought_
 the_book_for_everyone`): book 600x30, 700x30, 1000x200, balanced dip of 60 units; another
 user logs 10: the row becomes 50 units, buy cost less 10 x 600; when they log all of
 the cheap units, the row is gone.
+Per user and deal at most the deal's stored quantity counts
+(`min(the user's units logged on the opportunity, opportunity.qty)`, then summed per
+book): the quantity of a trade has no upper bound, and one typo took more than the book
+held from every other user (P15, g1-1; the user's decision of 2026-12-19). A user who
+bought more than the deal bought the rest above its limit price, so nothing of the deal
+is under-counted. Example (`test_units_logged_on_a_deal_count_up_to_the_deals_quantity`):
+book 600x30, 700x30, 750x300, 1000x200, a balanced dip of 160 units for 114,000 (`n_cap`
+160; 360 units lie under the limit of 826). Another user logs 1,050 units on it: 160
+come off, and the row is 160 units at 750 for 120,000 with `taken` 160 (before: 1,050
+came off, the book was empty and the row gone). A second user's 100 units on the same
+deal count beside them: 260 for a third user.
 
 **Counter of other plans.** Each row the API returns carries `others`: the number of
 other **active** users whose current plan (section 6, after sizing) contains the same

@@ -190,15 +190,22 @@ def taken_by_others(
     until the next snapshot shows it (P10; P09B decision). Any flip strategy counts, since
     the units leave the same book; craft purchases are not tracked per reagent. Only a
     buy of the deal's own sku on its buy house counts: the trade row can be edited after
-    it was linked, and one user's log must not reach into another deal (P15, X-1)."""
+    it was linked, and one user's log must not reach into another deal (P15, X-1). Per
+    user and deal at most the deal's stored quantity counts: the quantity of a trade has
+    no upper bound, and a typo (1,050 for 60) took more than the book held from everyone
+    (P15, g1-1; the user's answer Q2). Units bought beyond the deal were bought above its
+    limit price, so the cap hides nothing of the deal."""
     if not snapshots:
         return {}
     rows = conn.execute(
-        "SELECT o.buy_house, o.sku_id, o.snapshot_ts, sum(t.qty) FROM trade t"
+        "SELECT buy_house, sku_id, snapshot_ts, sum(n) FROM ("
+        "SELECT o.buy_house, o.sku_id, o.snapshot_ts, LEAST(sum(t.qty), max(o.qty)) AS n"
+        " FROM trade t"
         " JOIN trade_advice ad USING (trade_id) JOIN opportunity o ON o.opp_id = ad.opp_id"
         " AND o.sku_id = t.sku_id AND o.buy_house = t.house_id"
         " WHERE t.user_id <> %s AND t.side = 'buy' AND o.strategy <> 'craft'"
-        " AND o.snapshot_ts = ANY(%s) GROUP BY 1, 2, 3",
+        " AND o.snapshot_ts = ANY(%s) GROUP BY o.opp_id, t.user_id, 1, 2, 3"
+        ") per_deal GROUP BY 1, 2, 3",
         (uid, sorted(snapshots)),
     ).fetchall()
     return {(int(h), int(s), ts): int(n) for h, s, ts, n in rows}
