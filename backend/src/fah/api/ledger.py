@@ -961,7 +961,10 @@ def networth_body(
     first = max(first, last - timedelta(days=NETWORTH_MAX_DAYS - 1))
     if first > last:
         raise ApiError(400, "from must not be after to")
-    lookup = store.close_min_lookup(conn, sorted({t.sku_id for t in trades}), first, last)
+    houses = {t.house_id for t in trades} | {t.to_house for t in trades if t.to_house is not None}
+    lookup = store.close_min_lookup(
+        conn, sorted(houses), sorted({t.sku_id for t in trades}), first, last
+    )
     pts = core.net_worth_series(trades, anchors, lookup, store.cut_map(conn), first, last)
     return {
         "from": first,

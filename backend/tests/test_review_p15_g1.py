@@ -624,3 +624,40 @@ def test_l_2_totals_say_which_part_is_only_the_cost(pair: Two) -> None:
         "liquidation_at_cost": 1200,
         "fair_at_cost": 1200,
     }
+
+
+# -- X-3: the daily prices of the net worth series are read by house and sku ---------------
+
+
+@pytest.mark.db
+def test_x_3_close_min_lookup_reads_the_houses_of_the_ledger(db: psycopg.Connection) -> None:
+    """`close_min_lookup` had no `house_id` predicate and scanned all of `sku_day` (144 ms
+    at 3.5 M rows against 0.8 ms). It now asks for the ledger's houses, which the primary
+    key (house_id, sku_id, day) serves. The result is pinned here: per (day, house, sku)
+    the day's price, else the latest earlier one of up to 7 days before."""
+    from datetime import date
+
+    from fah.db.migrate import migrate
+    from fah.ledger import store
+
+    migrate(db)
+    db.execute(
+        "INSERT INTO sku_day (house_id, sku_id, day, close_min, n_snapshots) VALUES"
+        " (111, 1, '2026-12-01', 100, 1), (111, 1, '2026-12-05', 105, 1),"
+        " (111, 1, '2026-12-06', NULL, 1), (111, 2, '2026-12-05', 300, 1),"
+        " (114, 1, '2026-12-05', 400, 1), (117, 1, '2026-12-05', 900, 1),"
+        " (111, 1, '2026-11-20', 50, 1), (111, 3, '2026-12-05', 777, 1)"
+    )
+    first, last = date(2026, 12, 4), date(2026, 12, 20)
+    look = store.close_min_lookup(db, [111, 114], [1, 2], first, last)
+    assert look(date(2026, 12, 4), 111, 1) == 100  # carried from 1 December (3 days)
+    assert look(date(2026, 12, 5), 111, 1) == 105
+    assert look(date(2026, 12, 6), 111, 1) == 105  # a day without a price takes the last
+    assert look(date(2026, 12, 12), 111, 1) == 105  # 7 days later: still carried
+    assert look(date(2026, 12, 13), 111, 1) is None  # 8 days: too old
+    assert look(date(2026, 12, 5), 111, 2) == 300
+    assert look(date(2026, 12, 5), 114, 1) == 400  # each house has its own price
+    assert look(date(2026, 12, 4), 114, 1) is None
+    assert look(date(2026, 12, 5), 117, 1) is None  # a house the ledger does not use
+    assert look(date(2026, 12, 5), 111, 3) is None  # a sku the ledger does not hold
+    assert store.close_min_lookup(db, [], [], first, last)(first, 111, 1) is None
