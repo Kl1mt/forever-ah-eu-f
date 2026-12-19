@@ -47,9 +47,13 @@ Updated by every session. Newest notes at the top of each section.
   (`PIPELINE_VERSION` 3), 32 more findings fixed. Session 2 (areas D to F and the
   carried-over points) done 2026-12-18: 16 defects fixed, three decisions of the user
   built (A-12 threshold, B-10 re-post rule with `PIPELINE_VERSION` 4, the budget counts
-  stock held). Open: deploy, replay and recipe reload on the VPS (the user, before
-  Monday 2026-12-21), the 90-day log retention to build (C-8). Session 3 (G to L) is
-  left; the Resume note is under "Hand-off notes"; report `docs/plan/review-P15.md`
+  stock held); deployed, replayed (version 4) and the recipes reloaded on the VPS by the
+  user 2026-12-18. Session 3 (2026-12-18 and 19): areas G to L read by seven reviewers,
+  **59 confirmed findings, none fixed yet**; 19 carried-over points fixed (the 90-day
+  log retention C-8 among them, migrations 0017 and 0018). **Session 4 is left**: the
+  fixes of the 59 findings, area K (tests), the closing summary. The Resume note is
+  under "Hand-off notes"; reports `docs/plan/review-P15.md` and
+  `docs/plan/review-P15-session3.md`
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
   backtest or older data, a review of the backtest, the open real-data checks)
@@ -67,6 +71,10 @@ Finished phases kept their numbers, P09B included.
 - **Collector live since 2026-12-15 about 13:26 UTC** on the VPS (first snapshot in the
   database: 13:03 UTC). History begins here.
 - VPS disk: 62 GB (`/dev/vda4`), 6.0 GB used after install (OS, Docker images).
+- **Logs kept 90 days (user, 2026-12-18; built 2026-12-19, P15 session 3).** The daily
+  maintenance deletes `job_run`, `diagnostic` and `alert_event` rows older than 90 days
+  (`db.jobs.LOG_RETENTION_DAYS`), sparing the rows a reader needs (hand-off note). No row
+  is that old before 2027-03-15.
 - **Archive retention back to 30 days (user, 2026-12-18; confirmed as run at the start
   of the P15 continuation): `RAW_RETENTION_DAYS=30`** in the VPS `deploy/.env`.
   `HOURLY_RETENTION_DAYS` stays 70 (first hourly drop 2027-03-12). The first archive day
@@ -251,6 +259,7 @@ Finished phases kept their numbers, P09B included.
 |---|---|---|
 | D1 time-left buckets and durations | **Gate PASS** on the VPS (2026-12-15 14:37 to 2026-12-18 14:37 UTC, 70 snapshots a stream, output pasted by the user in P15 session 1): 0.00% anomalies. Earlier: first live transition, 0 of 201,107 | 0 of 8,615,501 new auctions without a feasible duration; first time_left only LONG, MEDIUM, VERY_LONG (no SHORT); expired lifetimes near a duration 95.8% to 96.4%; `qty_increase` 0; `bounds_reset` 0.06% to 0.29% of new auctions (to look at, P15) |
 | D2 cheapest first | **Gate PASS** on the VPS (same three days): 0.02% violations (limit 5%). C1 passed in game | 13 of 70,699 commodity partial fills behind a cheaper untouched survivor (111: 6 of 29,729; 114: 4 of 28,224; 117: 3 of 12,746). So `COMMODITY_TOL` stays 0 |
+| C4 newest first at equal price | **Holds for 99.57%, not for all** (VPS, 79 transitions a stream, pipeline version 4, pasted by the user in P15 session 3). In game: C4 passed 2026-12-15. The cause of the exceptions is not known; rule c of spec 04 section 4 is kept, the user decides (Q18 of the review report). `scripts/p15-checks.sql` check 10 shows where they fall | 270 of 62,496 partial fills that had another listing of the sku at their price left a later-posted one whole (111: 137 of 26,839; 114: 97 of 25,423; 117: 36 of 10,234). Dev dataset: 0 of 2,196 |
 | D3 commodity or not | none in both streams (P03, 18:04 UTC 2026-12-15, all houses); runs daily in maintenance (`diagnostic` name `D3`) | 0 of 7,805 item ids |
 | D4 snapshot cadence | hourly at :03 for five hours (11:03 to 15:03 UTC 2026-12-15); a 20-s poll of all six streams from 13:51 to 15:51 saw nothing between rebuilds, and new snapshots were downloadable 2 to 25 s after `Last-Modified`. The minute drifts: after the 2026-12-16 maintenance gap it moved from :03-:04 to :02:30. Weekly maintenance skips snapshots (gap 01:03 to 04:02 UTC on Wednesday 2026-12-16, FACTS.md section 2) | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
 
@@ -515,6 +524,107 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-19, P15 session 3 (areas G to L and the carried-over points): the six
+  areas are read, 59 confirmed findings wait for their fixes; 19 carried-over points
+  fixed; session 4 is left.** Branch `claude/gracious-maxwell-y7iocg`. The model was
+  checked (Fable, also the seven reviewing and the two fixing subagents). Reports:
+  `docs/plan/review-P15.md` ("Summary for the user (session 3)" at its top; "Session 3"
+  at its end with the server checks, the state of every carried-over point, the
+  questions Q1 to Q19 and the list for session 4) and
+  `docs/plan/review-P15-session3.md` (the seven reviewers' sections and the two fixers'
+  reports, with two designs: A-14 and "rebuild a refused hour"). No dependency added.
+  Migrations **0017** (four indexes on the log tables) and **0018** (the partition
+  function). `PIPELINE_VERSION` stays 4: no replay. Backend 757 tests (719 at the
+  start), `ruff` and `mypy` clean; frontend: help tests only (no other frontend file
+  changed).
+  - **Why the session stopped here.** All nine subagents were stopped by the account's
+    5-hour usage limit fifteen minutes after their start (2026-12-18 23:38 UTC); the
+    user continued the session the next day and they were resumed at most four at a
+    time. The lead's context was past half by then (the status file and the report of
+    sessions 1 and 2 are long), so the fixes of the new findings were not started.
+  - **The pasted server output** (`fah recipes load`, `scripts/p15-checks.sql` 1 to 9):
+    recipes load from the live API (12 professions, 2,494 recipes; F-3 holds); six
+    streams at version 4 (80 snapshots, 79 with flows); no re-posted lone listing
+    counted as sold; no price of 0. **Check 7 did not come out as expected:** 270 of
+    62,496 same-price fills (0.43%) left a later-posted listing whole. The counter is
+    right; the cause is not known. `FACTS.md` and the diagnostics table above carry the
+    measurement; rule c of spec 04 section 4 is unchanged; **the user has been asked
+    (Q18) and has not answered yet.** Check 10 (new, read-only) shows the exceptions
+    by gap length, realm hour and snapshot.
+  - **Until J's findings are fixed (j-3, j-5): before `deploy/restore.sh live`, copy
+    `data/backups` elsewhere; on a new server, restore before the worker is started.**
+    A failed live restore lets the restarted worker back up the half-restored database
+    over the last three day files and delete the dump just used; the "new VPS"
+    procedure of `docs/operations.md` as written starts the worker first.
+  - **The log retention (C-8) keeps more than the two rules the user approved**,
+    because readers need the rows (the alert reviewer's list, each point shown by a
+    failing test): the two newest finished runs per job; the newest `ok` run per job,
+    house, one-user flag and `from` flag (the "is a run due" tests of generation,
+    crafting and recipes, and the hourly rollup's "since my last run"); the newest
+    diagnostic per name, house and stream (`schema_drift` is read per stream); the
+    newest event per rule ("Last fired" on the Alerts page) and each user's newest
+    digest. `alert_state` is never deleted from. A new job that reads its own older
+    rows must be added to `_PRUNE_SQL` in `db/jobs.py`. From 2027-03-15 check 1 of
+    `scripts/p15-checks.sql` covers 90 days only.
+  - **What changed in operation that the code alone does not tell.**
+    - Recovery takes 3 archived snapshots per stream and poll (`poller.RECOVER_PER_POLL`);
+      a backlog is worked off at 60 an hour per stream, all streams side by side. The
+      raw prune (3 days, by date) does not know about a backlog: an archive-only backlog
+      older than that can lose its oldest bodies at 05:00 (found, not fixed; session 4).
+    - Every recovered snapshot writes a `pipeline` row in `job_run`.
+    - A `Last-Modified` more than 5 minutes ahead of the server's clock is a poll error
+      ("... is in the future"). On every stream at once it means the VPS clock is slow:
+      `timedatectl`.
+    - `fah items backfill` and `fah items tooltips` wait for the worker's metadata run
+      and say so; while they work the worker skips its own (log line, no `job_run` row).
+    - The hourly statistics run loads a week of hours for skus with one covered day in
+      the last six (was two; E-8). **After the deploy compare `seconds.load` in the
+      `stats` job's detail with the days before**; if the run got clearly slower, set
+      `stats_job.CANDIDATE_PAST_DAYS` back to 2 (one sku class loses its volatility for
+      a day, nothing else).
+    - The maintenance writes a diagnostic `hourly_retention` every day (`ok` false when
+      a piece was refused) and fills a house-day that has hours and no daily row before
+      the retention (insert only). A refusal is shown on the System page as "check";
+      no alert is sent for it yet.
+    - Two earlier tests of `test_review_p15_collector.py` made recovery fail with a
+      damaged normalized file, the input A-3's last fix now repairs; they make it fail
+      with a constraint that refuses the snapshot instead. No expected value changed.
+  - **`docs/plan/review-P15-repro/` is scratch material on purpose** (75 files, the
+    reviewers' failing tests and scripts, one folder per area id). It is not linted and
+    not part of the suite. A fix takes its test from there into the suite; session 4
+    deletes the folder at its end.
+  - **For the user on the VPS, after the pull request is merged:**
+    1. `cd /opt/fah && git pull && docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.public.yml up -d --build`
+       (migrations 0017 and 0018 apply at the worker's start, under a second).
+    2. When convenient, and paste the output into the next session:
+       `sed -n '/^-- Added in session 3/,$p' scripts/p15-checks.sql | docker compose -f deploy/docker-compose.yml exec -T db psql -U fah -d fah`
+    3. Optional, for the open point of H2 (is the opportunity list above 1,000 rows):
+       `docker compose -f deploy/docker-compose.yml exec db psql -U fah -d fah -c "SELECT buy_house, strategy, count(*) FROM opportunity WHERE active GROUP BY 1, 2 ORDER BY 1, 3 DESC"`
+       (read-only; finding h2-7 matters once a house holds more than 1,000 active rows).
+  - **Resume (start the next session with "Continue phase P15") = session 4.** Read
+    only the "Session 3" part of `docs/plan/review-P15.md` (from the heading "Session 3"
+    to the end) and, per fixer, one section of `docs/plan/review-P15-session3.md`; do
+    not read either file whole. In this order:
+    1. The user's answers to Q1 to Q7 (they decide how fixes are built), and the pasted
+       output of check 10 if there is one.
+    2. The fixes of the 59 findings, a failing test first (each finding names its test
+       in `docs/plan/review-P15-repro/<area>/`), split by files as the report's "For
+       session 4" proposes: (a) ledger and trade form, with X-3; (b) the api's event
+       loop (h1-2 first: it is the one a stranger can trigger), input checks and login,
+       with X-4; (c) opportunity list, market endpoints, the chart bar across the
+       maintenance gap; (d) alerts, `collector_stale` and its spec sentence, a built-in
+       rule for a refused hourly retention; (e) the pages; (f) deploy and restore, the
+       raw prune rule. Each fixer also takes its section's "spec to correct" list.
+    3. Area K (tests): D1-3's three fee tests, the six analytics constants, the
+       mutation lists of areas A and B, the two weak tests of area F, the worked
+       examples of specs 01 to 03, 09 and 10.
+    4. The "to check" lists of the seven sections and the frontend pages the review did
+       not reach (named in the report).
+    5. The closing: delete `docs/plan/review-P15-repro/`, the what's-new entry and the
+       help articles of the changed pages, the final summary, tick P15, tell P16 what
+       changed in the sales estimates (versions 3 and 4) and in the statistics.
+    **At most three or four subagents at a time** (the usage limit), each told to write
+    its report file as it goes and to commit after each fix.
 - **2026-12-18, P15 session 2 (areas D, E, F and the carried-over points): 16 defects
   fixed, three decisions built; deploy before Monday 2026-12-21; session 3 is left.**
   Branch `claude/quirky-mendel-sio6wv`, PR 49. The model was checked (Fable, also the
@@ -2309,6 +2419,17 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P15 (session 3): the phase takes four sessions, not three (usage limit, context).
+  The log retention keeps more rows than the two rules the user approved (hand-off
+  note; spec 02 section 7 and spec 10 section 5 say which). Spec 01: a `Last-Modified`
+  in the future is refused, recovery handles three archived snapshots per stream and
+  poll, an undecodable body is drift, a damaged normalized file is rebuilt from the raw
+  body, a response has a total deadline of 120 s, one metadata run at a time. Spec 06:
+  a stored price of 0 or less is no price, the daily run is due at 05:00 on the realm's
+  clock on clock-change days, the hourly load for `vol`. Spec 10 section 1: when the
+  heartbeat is written. No expected value of an existing example changed. `FACTS.md`:
+  "newest first at equal price" carries its measured exceptions. The reviewers'
+  reproductions are in the repository until session 4 (`docs/plan/review-P15-repro/`).
 - P15 (session 2): spec 04 section 4 has a rule d (a re-posted lone listing is not a
   sale; agreed by the user, B-10) with a worked example; `PIPELINE_VERSION` 4. Spec 01
   section 4: a snapshot under 50% of the previous one's rows is schema drift (A-12).

@@ -24,6 +24,7 @@ suite, and some need a database of their own (the top of each file says how it r
 | i | frontend logic | 11 |
 | J | deploy and operations | 8 |
 | L | the hard rules of `CLAUDE.md` across the code | 3 |
+| (end) | the carried-over fixes: the reports of the two fixers | 20 commits |
 
 Several findings were found twice, from the server and from the browser side: the trade
 edit that cuts the time to the minute (g1-4, i-3) and drops the opportunity id (g1-2,
@@ -509,4 +510,323 @@ Reviewed at commit 2556702 (the worktree `(scratch) l/wt`; the branch has moved 
 - Houses 114 and 117 are taken as the Horde and Blackwater houses of the Normal ruleset "by the triple pattern" (`FACTS.md` section 3); only 111 was measured in game (C3). Routes between 111 and 117 depend on 117 being the same economy. Would you compare three lowest prices at a Blackwater auctioneer with the tool's house 117 once, as in C3, so the row can read MEASURED?
 - The faction cut (5%, rounded down) is still `COMMUNITY`. One sale mail from your Alliance auction house (sale price and gold received) would measure it.
 - `fah diagnostics` on the server prints the sums `price_changed` and `sku_changed`. If both are 0 over the days collected, the row "an auction keeps its id and its price" can read MEASURED; STATUS.md quotes `qty_increase` 0 from that output but not these two.
+
+
+## The carried-over fixes (the two fixers' reports)
+
+What sessions 1 and 2 left open in the collector, the pipeline, the statistics job
+(fixer `opsa`) and in the database layer, the retention and the restore (fixer `opsb`).
+Each fix has a test that failed before it; the commit ids are those of the fixers'
+working copies (the same commits are on the session's branch under new ids, with the
+same messages).
+
+### Fixer opsa
+
+Branch `p15s3-opsa`, working copy `(the fixer's working copy)`.
+New tests: `backend/tests/test_review_p15_opsa.py`.
+
+| Item | State (fixed / not fixed / proposal) | Commit | Test that failed before | What changed, in one or two plain sentences | Spec lines changed |
+|---|---|---|---|---|---|
+| 1. Heartbeat | fixed | `15a5294` | `test_heartbeat_is_written_during_the_monday_recompute` (three chunks, one heartbeat value) | The worker now writes its heartbeat before each chunk of 100 skus of the residual recompute (`stats_job.full_residuals` takes a `beat`, the worker passes its own). The check stays at `-mmin -10`; the compose file is unchanged. | spec 10 s1: a new bullet (when the heartbeat is written, the 10-minute window, that Docker only reports `unhealthy`) |
+| 2. A-3 (b) undecodable `.zst` | fixed | `64be846` | `test_a3_undecodable_raw_body_is_skipped_as_drift` (`['error', 'processed']`, `ZstdError` on every poll) | An archived body that cannot be decoded is recorded once as `schema_drift` ("archived body cannot be decoded: ...") and skipped; the stream goes on with the next snapshot. | spec 01 s3: "or whose file can no longer be decoded (P15)" |
+| 2. A-3 (a) damaged normalized file | fixed, **needs a decision** (two earlier tests changed, see below) | `594aaf4` | `test_a3_damaged_normalized_file_falls_back_to_the_raw_body` (`['error', 'processed']`) | A normalized file that cannot be read counts as missing while the raw body is there: the body is normalized again and the file rewritten. Without a raw body recovery fails as before. | spec 01 s3 (one sentence), spec 03 s5 ("and can be read") |
+| 3. A-9 future `Last-Modified` | fixed | `08bc28c` | `test_a9_last_modified_in_the_future_is_refused`, `test_a9_poll_all_takes_the_clock` (a time 5 h ahead was processed) | A `Last-Modified` more than 5 minutes (`poller.CLOCK_TOLERANCE`) ahead of the poller's clock is an error of that poll; nothing is archived or stored, the next poll fetches again. `poll_all` takes the clock (`now=`). `collector_stale` itself is unchanged: an age can now be at most 5 minutes negative. | spec 01 s2 step 3 (five lines: the rule, why 5 minutes) |
+| 4. Recovery backlog | fixed | `3c00245` | `test_recovery_backlog_is_worked_off_a_few_snapshots_a_cycle` (the whole backlog and the new body in one cycle) | Recovery handles at most 3 archived snapshots per stream and poll (`poller.RECOVER_PER_POLL`, `run.recover(limit=)`); the rest waits, in time order; a body fetched meanwhile is archived and processed in its turn (stream status `paused` for that poll). | spec 01 s2 step 0 and the paragraph after the steps |
+| 5a. Recovered snapshots in `job_run` | confirmed, fixed | `75109ac` | `test_recovered_snapshot_writes_a_pipeline_row` (one row instead of three) | Each snapshot processed from the archive is logged as a `pipeline` job (`run.recover(logged=)`), a drift found there as a failed one. | spec 01 s3 (one sentence) |
+| 5b. Total deadline of a response | confirmed, fixed | `d44a643` | `test_trickling_response_is_cut_off` (a body of one byte per 100 s was read for 60,000 s of a fake clock, no error) | A `GET` must arrive within 120 s in all (`client.RESPONSE_DEADLINE_SECONDS`), checked when a piece arrives; cut off, it is a timeout and retried (four tries). The token request is not covered (a tiny body). | spec 01 s1 (the client bullet) |
+| 6. A-28 metadata lock | fixed | `cf2bf08` | `test_a28_worker_skips_its_metadata_run_while_a_command_holds_the_lock`, `test_a28_items_command_waits_for_the_running_metadata_run` (both ran at once) | One metadata run at a time (session advisory lock, class 5151, `metadata.lock`). `fah items backfill` and `fah items tooltips` wait for a run at work and print why; the worker does not wait: it skips its metadata step for that cycle (log line, no `job_run` row). | spec 01 s5 (one paragraph) |
+| 7. E-6 price of 0 | fixed | `f88db46` | `test_e6_stored_price_of_zero_is_no_price` (`ValueError: cannot convert float NaN to integer` from `forecast.band`; without the daily half `fv` 0, `z` inf, slope -inf) | The statistics job reads a stored `mkt_price` or `median_mkt` of 0 or less as NULL. The guard sits in the job's two loaders (`stats_job.load_hours`, `load_days`), the one place every statistic's input passes, not in the three pure functions the note named. | spec 06 conventions (one bullet) |
+| 8. E-7 clock change | fixed (both halves), rest described | `637257a` | `test_e7_daily_run_is_due_at_five_realm_time_on_clock_change_days` (2027-03-28: not due at 05:00; 2027-10-31: due at 04:30), `test_e7_sell_window_of_the_cycle_across_a_clock_change` (0.9 and 0.889 instead of 1.0) | The daily statistics run is due at 05:00 on the realm's clock on every day. A cycle's sell window starts at the slot that carries the sell hour when a clock change lies inside the cycle. | spec 06 s6 (consistency cycles, once a day) |
+| 9. E-8 `vol` with two covered days | fixed | `297438e` | `test_e8_volatility_of_a_sku_with_two_covered_days` (`None == 0.02`) | The hourly run loads the week of hours from one covered past day on (`CANDIDATE_PAST_DAYS` 2 -> 1), so `vol` follows the spec's rule (48 points). Spec 06 s1 is unambiguous: `vol` has its own rule and does not need `fv`. | spec 06 s6 (the "Loads" note) |
+| 10. A-14 | proposal (design below) | - | - | Not built: about 35 lines plus a restructured worker loop, and "cannot lose" fails for an outage over 3 days. | - |
+| 10. Rebuild a refused hour | proposal (design below) | - | - | - | - |
+
+11 commits on `p15s3-opsa`, one per fixed row above. No migration, no compose change,
+no frontend change, no file of `opsb` touched. Existing tests changed: two in
+`test_review_p15_collector.py` and one helper in `test_drills.py` (both under "Needs a
+decision"); no expected value in them changed.
+
+**Needs a decision**
+
+- **A-3 (a), commit `594aaf4`.** The two earlier tests
+  `test_a3_failing_recovery_does_not_stop_the_fetch` and
+  `test_a3_cut_body_is_not_archived_while_recovery_fails` (`test_review_p15_collector.py`)
+  made recovery fail with exactly the input this item repairs (a damaged normalized file
+  next to a good raw body), so they contradicted the fix. I changed no expected value; I
+  changed how they make recovery fail: the database refuses the snapshot (helper
+  `_refuse`: a `CHECK` constraint on `snapshot`, dropped again for the "repaired" step).
+  Brief rule 4 says to stop on a contradicting test; your prompt asked for this fix by
+  name, so I built it and flag it. It cannot be left out by skipping the commit (later
+  commits rewrite the same loop; `git revert` conflicts in `run.py`). To take it out by
+  hand: in `run.recover` call `read_norm` without the `try/except`, delete
+  `test_a3_damaged_normalized_file_falls_back_to_the_raw_body`, and take back one
+  sentence each in spec 01 s3 and spec 03 s5. `_refuse` can stay either way.
+- **A-9, commit `08bc28c`.** `test_drills.py::test_month_boundary_without_a_partition`
+  polls snapshots of January 2027. As your note foresaw it now passes a clock
+  (`_cycle(..., clock)`); its expected values are unchanged.
+- **E-8.** The fix reads more `sku_hour` rows every hour (skus with exactly one covered
+  day in the last six). I could not measure how many on the VPS; per such sku it is at
+  most its rows of 8 days. After the deploy compare `seconds.load` and the worker's
+  memory in the `stats` job detail with the days before.
+
+**What a user or the operator will notice** (for the what's-new entry, the help
+articles and the deploy notes)
+
+- Nothing changes on a page in normal operation. No migration; standard update.
+- `docker compose ps` no longer shows the worker `unhealthy` during the Monday
+  recompute.
+- After a long outage or a restore the streams catch up side by side, 3 archived
+  snapshots per stream and poll (60 an hour or more), instead of one stream after the
+  other. Log: `<house>/<kind>: the backlog from <ts> on waits for the next poll`. In
+  the `poll` job's detail such a stream has status `paused` in a poll in which a new
+  body arrived (it was archived and waits its turn).
+- `job_run` holds a `pipeline` row for every snapshot processed from the archive too.
+  While a replay holds a stream that has an archived snapshot, each poll writes one
+  with detail status `paused` (before: only the first try). Read from the code, not
+  tested.
+- A damaged archive file no longer needs the operator: a raw body that cannot be decoded
+  is one `schema_drift` ("archived body cannot be decoded"); a damaged normalized file
+  is rebuilt from the raw body. Only a damaged normalized file without a raw body
+  (older than 3 days) still fails that stream's recovery until the file is removed.
+- New poll error: `Last-Modified <ts> is in the future (fetched at <ts>)`. It also
+  appears for every stream if the VPS clock is more than 5 minutes behind: check
+  `timedatectl`.
+- `fah items backfill` and `fah items tooltips` print "another metadata run is at work:
+  waiting ..." and start when the worker's run ends (before its next poll). While they
+  work the worker logs `metadata run skipped: a fah items command is at work`.
+- Statistics: on 2027-03-28 and 2027-10-31 the daily run comes at 05:00 realm time; a
+  sku with yesterday and today covered shows a volatility one day earlier; a stored
+  price of 0 can no longer fail a house's statistics.
+
+**Not fixed, and why**
+
+- A-14 and "rebuild a refused hour": designs below, as asked.
+- E-7, the rest: when the sell hour is the hour the clock skips (02:00 on the 23-hour
+  day) the window stays where the elapsed hours put it (03:00); a buy hour of 02:00
+  starts two cycles on the 25-hour day; both windows stay 3 elapsed hours, so across
+  the change one covers 2 or 4 clock hours. Each is a choice for the spec, and moves at
+  most one cycle of about 4 (weekly) or 29 (daily). `maintenance.daily_slot` was
+  already right (the clock's 05:00).
+- `collector_stale` keeps its arithmetic: with the guard an age is at most 5 minutes
+  negative (a clock that is off), not hours.
+- The worker does not start the next cycle at once while a backlog waits: one stream
+  behind catches up at 60 snapshots an hour. A change in `worker.run` (no wait while an
+  outcome reports `waiting`) would make it several times faster; not asked, not built.
+
+**Found on the way** (not fixed)
+
+1. **Raw bodies are pruned by date, processed or not** (`collector/maintenance.py`,
+   `opsb`'s file): `archive.prune(root, "json", 3, now)`. A body that was only archived
+   (a failing recovery, a replay) and is older than 3 days is deleted unprocessed. With
+   the new limit a raw-only backlog of 3 days takes about 72 minutes to work off, so
+   the 05:00 prune can fall into it. Proposal: do not prune a day directory that holds
+   a body newer than the stream's newest processed snapshot. A backlog after a restore
+   has normalized files (14 days) and is not affected.
+2. With the 120 s deadline one request can still take 4 tries x up to 240 s (deadline
+   plus a last read) plus 22 s of waits, about 16 minutes a stream, against a server
+   that trickles on every try. Bounded now, but longer than the heartbeat window; fewer
+   tries after a deadline would be the next step.
+3. The token request and the Wowhead client have no total deadline (not checked
+   further).
+4. `fah recipes load` and the vendor list take no metadata lock; they do not work on
+   the item queue. Not checked whether a recipe load beside the worker's weekly refresh
+   can double rows.
+5. Three tests of `test_devdata_pages.py` are skipped in a worktree (no
+   `data/export/dev`); they pass in the main checkout. Not a defect.
+
+**Design: A-14, archive without the database** (not built)
+
+- Today `worker.run` opens a connection first; when that fails the cycle ends and
+  nothing is fetched. In `poll_stream` the body is written only inside `run.ingest`,
+  after three database reads.
+- `poller._fetch` takes `conn: Connection | None`. With None, `known` is the newest raw
+  file of the stream (`archive.list_snapshots(root, "json", house, kind)[-1].ts`, no
+  database) and a 200 goes to `_archive_only` (exists: checks the JSON, writes the raw
+  file, status `paused`). The future-time guard and "not later than known" stay.
+- New `poller.poll_archive(client, root, ruleset_id, houses, now)`: `_fetch(None, ...,
+  archive_only=True)` per stream; log lines, no `job_run` row.
+- `worker.run`: when `connect(s)` raises `psycopg.OperationalError`, call
+  `poll_archive`, beat, and wait for the next cycle; no other step runs.
+- When the database is back nothing new is needed: `_recover` processes the bodies
+  newer than the last processed snapshot, oldest first, 3 a poll, each a `pipeline`
+  job, `fetched_at` from the file's time.
+- No double processing: a snapshot is (house, kind, ts): the raw path is overwritten,
+  `ingest` answers `already_done`, `recover` lists only times after the last processed.
+- Tests: (1) with an unreachable database a worker cycle archives both streams and
+  writes the heartbeat; the next cycle sends the archived time as `If-Modified-Since`
+  and writes no second file; (2) with the database back the bodies are processed in
+  time order, `prev_ts` chained, flows present for gaps up to 180 minutes; (3) a
+  cut-off body is not archived.
+- Risks: an outage over 3 days loses the oldest bodies to the prune (found 1: fix that
+  first); `connect()` must fail fast (check its timeout) or each cycle waits for it; a
+  database lost in mid-cycle leaves the remaining streams unfetched for that cycle
+  unless the handler also covers that case (safe, the pass is idempotent).
+
+**Design: rebuild a refused hour** (not built)
+
+- Today: `ingest` archives the raw body, `normalize` raises, a `schema_drift`
+  diagnostic is written; `recover` skips the body for good (`drift_recorded`);
+  `replay_stream` walks `snapshot` rows, so it never sees the hour; the body is pruned
+  after 3 days.
+- New command `fah drift retry --house H --kind K [--ts T]` calling a new
+  `run.retry_drift(conn, root, house, kind, ts)`:
+  1. take the stream's advisory lock (as the replay does), so live bodies are archived
+     and wait;
+  2. read the raw body and normalize it with today's code, against the row count of the
+     snapshot before it; still drift: print the reason, change nothing;
+  3. `archive.write_norm`, then `process_frame` for that time: it already takes a time
+     older than the newest (no `book_level`, state file or `sku_latest` change; flows
+     NULL because the state is not from its `prev_ts`);
+  4. mark the diagnostic as retried (a key in `result`); `drift_recorded` and the
+     `schema_drift` alert rule (`alerts/`, not my file) must leave such a row out;
+  5. `replay_stream(start=ts)` under the same lock rebuilds the flows of this hour and
+     the following ones in order. To check first: whether the replay rewrites
+     `snapshot.prev_ts` of the next row, which still points before the refused hour.
+- Tests (a drill like `test_schema_drift_drill`): refuse t2, process t3, let the
+  normalizer accept, run the command: rows t1, t2, t3 with `prev_ts` t1 -> t2 -> t3,
+  `sku_hour` rows at t2, flows at t2 and t3 equal to a run that never drifted,
+  `book_level` and state still from t3, the alert cleared; a second run changes
+  nothing; a body that still drifts changes nothing.
+- Risks: only within the 3 days a raw body is kept (or keep drifted bodies longer: a
+  prune exception); the flows of t3, computed across a 2-hour gap, are replaced, so
+  numbers of those hours change after the fact (the replay marks the days for the
+  rollup); the replay holds the stream while it runs.
+
+**Final checks:** backend 736 passed, 3 skipped (`test_devdata_pages`: the dev dataset
+is not in a worktree; 719 at the start, 20 new tests, all in
+`tests/test_review_p15_opsa.py`); `ruff check` clean, `ruff format --check` clean (155
+files), `mypy` clean (155 files). Frontend not touched.
+
+### Fixer opsb
+
+Branch `p15s3-opsb`, worktree `(the fixer's working copy)`.
+New tests are in `backend/tests/test_review_p15_opsb.py` unless another file is named.
+
+| Item | State | Commit | Test that failed before | What changed, in one or two plain sentences | Spec lines changed |
+|---|---|---|---|---|---|
+| 1. C-8 (90 days) | fixed | 40ac6ec | `test_log_rows_older_than_90_days_are_deleted` and five more (`..two_newest_finished_runs..`, `..last_successful_run_a_due_test_reads..`, `..newest_diagnostic_of_each_name_house_and_stream..`, `..alert_history_keeps_the_rows_a_reader_needs`, `..daily_maintenance_prunes_the_logs`, `..daily_log_prune_reads_by_index..`) | `fah.db.jobs.prune_logs` (constant `LOG_RETENTION_DAYS = 90`) deletes rows of `job_run`, `diagnostic`, `alert_event` older than 90 days; the daily maintenance calls it and records `logs_pruned` in its detail. Migration 0017 adds four indexes. | spec 02 s6 (indexes), s7 (table row and a new list of the kept rows); spec 10 s5 |
+| 1b. C-8, the reviewer's four points (g2.md) | checked, all four held by the delete | e9c8bd3 | run against the plain rule ("two newest per job", a join on `house_id`, nothing kept of `alert_event`) four of the C-8 tests fail; with the delete as built they pass | (1) the newest `ok` rollup run without `from` is kept (`..last_successful_run_a_due_test_reads..`); (2) `schema_drift` is kept per house and stream (`..each_name_house_and_stream..`); (3) a NULL house is a group of its own (`IS NOT DISTINCT FROM`; `D3`, `sizes`, `lifecycle_gate` rows in the tests: neither all kept nor all deleted); (4) `alert_state` is not touched (asserted). Beyond the reviewer's summary the delete also keeps the newest event per rule and the newest digest per user. | - |
+| 2. C-6 | fixed (the fill and the diagnostic row; the guard itself unchanged) | 85aea4e | `test_the_maintenance_fills_a_house_day_without_daily_rows_and_reports_a_refusal`, `test_filling_a_missing_house_day_never_touches_a_daily_row_that_exists` | `rollup.fill_missing_days`: before the retention the maintenance rolls up each (house, day) of the pieces due to go that has hours and no `sku_day` row; insert only (`ON CONFLICT DO NOTHING`), so it cannot delete or change a daily row. `apply_hourly_retention` is unchanged (the two existing tests that expect a refusal still pass). The maintenance writes the diagnostic `hourly_retention` with `ok = not refused` and `rollup_filled` in its detail. | spec 03 s6 (new paragraph), spec 10 s5 |
+| 3. C-11, create | fixed | 5a1a57c | `test_two_sessions_that_make_the_same_piece_at_once_both_get_its_name` (was `DuplicateTable`), `test_making_a_piece_does_not_wait_without_limit_for_its_lock` | Migration 0018 replaces `ensure_sku_hour_partition`: `SET lock_timeout = '10s'` (the drop's value), and `duplicate_table`/`unique_violation` of the create are taken as "made". A piece that exists needs no lock. | spec 02 s2 (partition paragraph) |
+| 4. retention cutoff by wall clock | fixed for the hourly retention; the other steps checked and left by the clock on purpose | febfd37 | `test_hourly_retention_counts_from_the_newest_processed_snapshot_not_from_the_clock` (by the clock all eight pieces went) | `rollup.retention_cutoff`: `min(now, newest processed snapshot) - retention`; by the clock when no snapshot was ever processed. Used by the drop and by the fill of C-6. | spec 02 s7 (`sku_hour` row) |
+| 5. rollup `DELETE FROM sku_day` without house | fixed | 3bde1bb | `test_the_hourly_rollup_does_not_read_all_of_sku_day_to_delete_two_days` (450,000 rows read for two days) | The delete has `house_id = ANY(houses of the house table)`, so `(house_id, day)` serves. | none (same behaviour) |
+| 6. `_SIZED_TABLES` | fixed | fbf6804 | `test_the_recorded_table_sizes_cover_every_table` | `maintenance.table_sizes` reads every table of the schema from the catalogue (a partitioned table with its pieces), as the System page does; the hand-kept list of eight is gone. 33 tables now, largest first. | none |
+| 7. `fah restore` output, `docs/operations.md` s4 | fixed | 48babe7 | `test_fah_restore_says_what_it_left_out` (3 cases) | The command prints a line for skipped hourly files and one for an older dump (files left out, rows deleted, rollup). operations.md: s4 already had the new restore behaviour (dump read first, older dump, skipped files, services started again); corrected: "returns" to "prints", the rollup of the last two days, and s1 (`RAW_RETENTION_DAYS` is 30 on the VPS since 2026-12-18, s1 said 14; new lines on the hourly retention, the `hourly_retention` diagnostic and the 90 days). | spec 10 s4 |
+| 8. day files of later days after restoring an older dump | **something does go wrong; not fixed in code: procedure documented, automatic fix proposed** | 48babe7 | reproduction `(scratch) opsb/item8.py` (not a committed test) | See "Item 8" below. | spec 10 s4, operations.md s4 |
+| 9. fixed scratch name in `test_backup.py` | fixed | f947f09 | `test_backup.py::test_the_scratch_database_is_named_after_the_test_database` | `_scratch(db_url)` = `<test database>_restore_test`. | - |
+| 10. "up to 77 days" | checked, nothing to correct | - | - | Only spec 02 s7 has the sentence, and it already carries the exception ("The December 2026 monthly partition ... on 2027-03-12: up to 86 days until then"; 15 December to 11 March is 86 days). Spec 10 has no such sentence (it speaks of the files: retention plus 8 days). After item 4 the 77 days are counted from the newest snapshot; said in the same row. | - |
+
+#### C-8: the readers of the three tables
+
+"Changes?" = could a deleted row older than 90 days change the reader's result.
+
+**`job_run`**
+
+| Reader | Longest look-back | Changes? | What the delete does |
+|---|---|---|---|
+| `alerts/engine.system_state` (`job_failed`) | the 2 newest finished (`ok`/`failed`) runs of each job, any age | yes | spares the two newest finished runs per job |
+| `strategy/generate.unseen_streams` (`generation_due`, `craft_job.craft_due`) | newest `ok` run of (job, `detail.house`) without `user` in the detail, any age | yes (one extra run of a house without a snapshot for 90 days) | spares the newest `ok` run per (job, house, has `user`, has `from`) |
+| `analytics/rollup.rollup_recent` | newest `ok` rollup run without `from` in the detail, any age | yes (the look-back for recovered days would be lost) | same rule |
+| `analytics/rollup.rollup_due`, `metadata/recipes.recipes_due` | newest `ok` run of the job, any age | no for recipes (older than 7 days is "due" either way); kept anyway | same rule |
+| `collector/maintenance.daily_due` | since the last 05:00 slot (24 h) | no | |
+| `db/backup.backup_due` | 2 days | no | |
+| `api/routes.system`: last run per job (any status) | newest row per job | no: the newest finished is spared; `skipped` is never written, an old `running` row is closed by `close_abandoned` first | |
+| `api/routes.system`: failures (24 h), job times (7 days) | 7 days | no | |
+| `api/routes.jobs` (the job list) | all rows | the list now goes back 90 days (intended) | |
+| `status.gather` (`fah status`): pipeline timings of a stream's last processed run, 5 newest failures | any age | display only: a stream without a processed snapshot for 90 days shows "-" | not spared |
+| `analytics/stats_job` (statistics marks) | none: the marks are in `setting`, not in `job_run` | no | |
+
+**`diagnostic`**
+
+| Reader | Longest look-back | Changes? | What the delete does |
+|---|---|---|---|
+| `alerts/engine.system_state` (`schema_drift`) | newest `schema_drift` per (house, `result.kind`), any age | yes (an unresolved drift of one stream behind a newer row of the other stream) | spares the newest row per (name, house, `result.kind`), a superset of the user's "(name, house)" |
+| `api/routes.diagnostics` latest (System page) | newest per (name, house) | yes | same rule |
+| `analytics/stats_job._quality`, `quality_due` | newest `forecast_quality` of a house (7-day test) | yes | same rule |
+| `pipeline/run.drift_recorded` | the row of one snapshot whose raw file is still in the archive (3 days) | no | |
+| `analytics/diagnostics.report` (`normalize_counters`) | 3 days (gate), 1 day (daily); `fah diagnostics --days N` by hand | only a hand run with N over 90: its `qty_gt1_auctions` then covers 90 days | not spared (spec 02 s7 says so) |
+| `api/routes.diagnostics` history, `status.gather` (5 newest drifts) | all rows | history goes back 90 days (intended) | |
+
+**`alert_event`**
+
+| Reader | Longest look-back | Changes? | What the delete does |
+|---|---|---|---|
+| `api/alerts._rules` ("Last fired" on the Alerts page) | newest event of a rule, any age | yes (would show "never") | spares the newest event per rule |
+| `alerts/engine.run_digests` | the user's newest digest, any age (`subject` = the snapshot it was for, `keys` = what it listed) | yes (a digest for the same old snapshot would be sent again; everything would be "new") | spares the newest digest per user |
+| `alerts/engine.run_briefings` | the briefing of a time at most 2 h ago (`BRIEFING_LATE`) | no | |
+| unique index `alert_event_once` (one briefing per time, one digest per snapshot) | as the two above | no | |
+| `alerts/engine.deliver_pending` | every event waiting for Discord with under 5 attempts, any age | yes: an event that waited 90 days is deleted unsent. Such a row exists only when the webhook was removed from `.env` while events waited; sending it 90 days late would be noise | not spared, on purpose (spec 02 s7 says so) |
+| `api/alerts.events` (history on the Alerts page) | all rows of the user | history goes back 90 days (intended) | |
+| `api/alerts.send_test` | the event just written | no | |
+
+- **Rule cooldowns:** there is none in `alert_event`. A rule fires once and again only after its condition was false; that state is `alert_state`, which the delete does not touch.
+- **Unread counters:** none exist (backend and frontend searched).
+
+**The index of the note, and three more.** `0014_alerts.sql` has `(user_id, fired_at DESC)`, `(event_id) WHERE delivered = false` and the unique `(user_id, kind, subject)`; nothing on `rule_id`. `alert_event (rule_id, fired_at DESC) WHERE rule_id IS NOT NULL` is needed twice: by the delete (is there a newer event of this rule?) and by the "Last fired" reader, which read all of `alert_event` once per rule (5 rules of a user on the synthetic year: 63 ms before, 0.1 ms with it). **Not in the note:** 0017 also adds `job_run (started_at)`, `diagnostic (run_at)`, `alert_event (fired_at)`. Every existing index leads with another column (job, name, user_id), so without them the daily delete reads each table whole (as a full scan of the composite index); with them it reads the day that crossed the line. About 1 to 2 MB each at 90 days. If the lead does not want them: drop the three lines from 0017; the delete still works (job_run 187 ms, diagnostic 294 ms, alert_event 4 ms on the pruned synthetic year) and only the last test's `Seq Scan`/rows bound must go.
+
+**Performance on a synthetic year** (227,786 + 61,350 + 219,120 = 508,256 rows; `(scratch) opsb/year.out`):
+- first run (three quarters of the rows go): job_run 171,600 rows in 2.7 s, diagnostic 46,200 in 0.4 s, alert_event 165,000 in 0.8 s.
+- the run of the next day: `Index Scan using job_run_started` (624 rows, probes on `job_run_job_started`) 220 ms of which 208 ms is JIT compilation; `Index Scan using diagnostic_run` 11.5 ms; `Index Scan using alert_event_fired` with an index-only probe of `alert_event_rule` 3.7 ms.
+- Trap found on the way: written with plain `EXISTS`, the first run did not finish in two minutes (the planner read every newer row of the job for each row tested). The probes are now "newest first, limit n", which the planner answers from the (group, time) index.
+
+#### C-6: does a `diagnostic` row with `ok = false` reach the admin?
+
+No. The alert engine reads `diagnostic` for one name only, `schema_drift` (`alerts/engine.system_state`); the four built-in rules are `collector_stale`, `disk`, `schema_drift`, `job_failed`. A row with `ok = false` is shown on the System page with a red "check" badge and nothing else. So the new `hourly_retention` row makes a refusal visible, not loud. **Proposal for the alert area (needs a migration for the rule kind):** a built-in rule that fires for a chosen diagnostic whose newest row has `ok = false` (`hourly_retention`, `sizes`, `lifecycle_gate`).
+
+Why the fill was built: it only inserts rows of a (house, day) that has no row (`ON CONFLICT DO NOTHING`, a temp table trimmed to that house and day), so it has no statement that could delete or change a daily row. Test: a restored-database state (daily rows counting 24 hours with one hour left, a sku with no hour left, a day with no hour left) is byte-identical after the fill except for the one inserted row. It runs in the maintenance before `apply_hourly_retention`, not inside it, so the two existing tests that expect a refusal (`test_retention_drops_only_rolled_up_partitions`, `test_retention_never_drops_a_piece_behind_a_refused_one`) are untouched and pass. **Not done:** the guard still tests "has rows", not "is complete" (the title of C-6). A completeness test would have to aggregate the piece's hours (11 million rows for a week piece); with B-7 fixed no way to a partial day is known.
+
+#### Item 4: the other retention steps
+
+| Step | Counted from | Same answer right? |
+|---|---|---|
+| hourly pieces (`sku_hour`) | now the newest processed snapshot | yes: no growth while nothing is processed, and the statistics read back from that snapshot |
+| hourly backup files | the clock plus 8 days **and** older than the oldest piece in the database | follows the pieces by itself; unchanged |
+| raw JSON archive (3 days) | the clock | must stay: raw bodies are written at fetch time also when processing fails (schema drift), 134 MB a day; counted from the newest processed snapshot the pruning would stop exactly then and the disk would fill |
+| normalized archive (`RAW_RETENTION_DAYS`) | the clock | harmless either way (written only when a snapshot is processed); left, `collector/archive.py` is not mine and the gain is small (a replay of the days before a long outage) |
+| logs, 90 days (new) | the clock | must stay: a broken server writes more job runs and alert events, not fewer |
+| opportunities, 90 days (`generate.prune`) | the clock | not mine; written only with processed snapshots, so either way is safe |
+
+Note: after a plain outage the first poll brings a snapshot of "now", so the new cutoff differs from the clock only until then, and for as long as a stream stays unprocessed.
+
+#### Item 5: the plans (2.4 M rows of `sku_day`, 100 days x 3 houses x 8,000 skus, two days deleted)
+
+`(scratch) opsb/day.out`
+- before: `Bitmap Index Scan on sku_day_house_day`, `Index Cond: (day >= ... AND day <= ...)`, cost 32,452, 11.8 ms: the whole index, because the day is its second column. (On this server with fresh statistics the planner took the whole index; in session 1's measurement and in the unit test at 450,000 rows it took a sequential scan of the table. Both read everything and grow with the table.)
+- after: the same node with `Index Cond: (house_id = ANY ('{111,114,117}') AND day >= ... AND day <= ...)`, cost 749, 0.8 ms.
+- whole statement 66 ms before, 53 ms after: what is left is the anti-join of the 48,000 rows of the two days, which is the work itself.
+- `sku_day.house_id` has no foreign key; a daily row of a house that is not in `house` would no longer be replaced. No code path writes one (snapshots reference `house`).
+
+#### Item 8: what happens to the day files after a live restore of an older dump
+
+Reproduced with two dumps (A of 16 February, B of 18 February), a restore of A as the live database, four new hours on the 19th (the archive brought nothing back for the 17th and 18th), the next backup C and a restore of C:
+- The next backup removes the old unfinished file (18 `.part`) and writes the 16th again, but **the finished files of 17 February (hourly and daily) stay**: a finished day's file is written again only within three days and only when the database has rows for the day, and nothing deletes it.
+- The next restore (of C) loads them: `restore check FAILED`, `sku_hour` 352 rows against 304 counted, `sku_day` 18 against 16, 48 hourly rows of snapshots that do not exist, daily rows for a day the database never had. If the archive does bring the days back, files older than three days still hold the replaced state's rows (old snapshot ids).
+- With the procedure now in `docs/operations.md` s4 (move the files of days after the dump to `data/backups/replaced/`, then `fah backup --rewrite-from <dump day>`): restore of C is OK, no orphan rows. The shell lines of the guide were run on dummy files.
+- **Why no code fix:** the files left out are also the only copy of those days for the newer dumps (B). Deleting or overwriting them automatically closes the way back to B, so what restore should do with them is the user's decision, and it changes what a live restore does to the backup folder. **Proposal (about 45 lines in `db/backup.py`):** when `--into` is the configured database and the dump is not the newest, restore moves the left-out files to `data/backups/replaced-<stamp>/` and writes a marker with the dump's day; the next backup takes the marker as `rewrite_from`, deletes finished files from that day on that have no rows in the database, and removes the marker.
+
+**What a user or the operator will notice** (for the what's-new entry, the help articles and the deploy notes):
+- **Logs kept 90 days (C-8).** From 2027-03-15 on (no row is 90 days old before), the job list and the diagnostics history on the System page and the history on the Alerts page go back 90 days. "Last fired" of a rule, the last two runs of every job and the newest diagnostic of every kind stay whatever their age. The maintenance job's detail has `logs_pruned` (rows deleted per table).
+- **System page, diagnostics:** a new row `hourly_retention` every day (what the retention dropped or refused; "check" when a piece was refused). The `sizes` row lists every table (33) instead of eight.
+- **Maintenance job detail:** new keys `rollup_filled`, `logs_pruned`; `hourly_retention.cutoff` is now 70 days before the newest snapshot.
+- **`fah restore`** prints up to two more lines ("... were not loaded").
+- **Operator:** `docs/operations.md` s4 has a new step after a live restore of an older dump. Nothing to run at deploy: migrations 0017 (four small indexes) and 0018 (the partition function) apply at start, under a second on today's tables.
+- Not visible: the hourly rollup's delete, the partition function's lock limit, the retention cutoff (differs from before only while nothing is collected).
+
+**Not fixed, and why:**
+- Item 8, automatic clean-up of day files after a live restore of an older dump: needs the user's decision (see "Item 8"); procedure documented.
+- C-6, a guard that tests for a complete day: not built (see "C-6").
+- A refused retention still alerts nobody (the diagnostic row is shown, not sent): needs a new built-in rule in the alert area.
+
+**Found on the way** (new defects seen, not fixed):
+- `api/alerts._rules` computed "Last fired" with a scan of all of `alert_event` per rule (63 ms for 5 rules on the synthetic year); fixed as a side effect of 0017's index, no code change in `api/`.
+- `alerts/engine.deliver_pending`: an event that could not be sent while the webhook was removed stays waiting for ever and is sent when the webhook comes back, however old (now at most 90 days). A cut-off by age is a decision for the alert area.
+- `scripts/p15-checks.sql` check 1 counts `normalize_counters` rows over the whole history: from 2027-03-15 it covers 90 days (the reviewer's note, confirmed).
+- `rollup._protected_days` protects by day, not by (house, day): once a piece has been dropped, a day before the oldest piece that has rows for one house cannot be filled for another house by `fah rollup` (the new fill does it per house, but only for pieces due to go). No failing input in normal running; not changed.
+- The daily prune of `job_run` spends 208 of its 220 ms in JIT compilation (the planner's cost estimate of the probes is high). Harmless once a day; `jit = off` for the maintenance connection would remove it.
+- `api/routes.py:574` shows `hourly_days` and `raw_days` on the System page; the 90 days of the logs are not shown there (not my file).
+- `docs/operations.md` s1 said `RAW_RETENTION_DAYS=14` while s4 and STATUS say 30 since 2026-12-18 (corrected).
+
+**Files outside my list:** none. (`fah.alerts.engine`, `fah.strategy.generate`, `fah.metadata.recipes` are imported by tests only, to compare a reader's result before and after the delete.)
+
+**Final checks:** backend 734 passed, 3 skipped (the dev dataset `data/export/dev` is not in the worktree; 719 + 18 new tests = 737); `ruff check`, `ruff format --check`, `mypy` clean. Frontend not touched. 9 commits on `p15s3-opsb` (2556702..f947f09). Scratch databases dropped; `fah_fix_opsb` left.
 
