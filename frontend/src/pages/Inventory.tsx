@@ -1,7 +1,7 @@
 import { Table } from '@/components/ui/table'
 import type { ColumnDef, PaginationState } from '@tanstack/react-table'
 import { AlertTriangle, Bell, Download, Pencil, Trash2, Upload } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AlertRuleDialog, type AlertRuleInit } from '@/components/AlertRuleDialog'
 import { Chart, CHART_COLORS } from '@/components/Chart'
@@ -502,7 +502,11 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
   if (side) params.set('side', side)
   if (sku != null) params.set('sku', String(sku))
   const q = useTrades(params.toString(), user)
-  const del = useLedgerWrite((id: number) => api(`/trades/${id}`, { method: 'DELETE' }))
+  // Only `mutate` goes into the columns: it is the same function on every render, while the
+  // mutation's result object is a new one each time. With the object as a dependency the
+  // columns were rebuilt on every render and React replaced every cell, the buttons a user
+  // was about to click (or had the focus on) included.
+  const { mutate: remove } = useLedgerWrite((id: number) => api(`/trades/${id}`, { method: 'DELETE' }))
   const columns = useMemo<ColumnDef<Trade, unknown>[]>(
     () => [
       { id: 'ts', header: 'Time', accessorKey: 'ts', cell: (c) => formatTime(c.getValue() as string) },
@@ -561,7 +565,7 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
                     onClick={() => {
                       const what = t.batch != null ? 'this whole craft (every reagent and the product)' : 'this trade'
                       if (window.confirm(`Delete ${what}? Profit and positions after it are recomputed.`))
-                        del.mutate(t.trade_id, { onSuccess: () => toast.success('Deleted') })
+                        remove(t.trade_id, { onSuccess: () => toast.success('Deleted') })
                     }}
                   >
                     <Trash2 className="size-4" />
@@ -572,7 +576,7 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
           ]
         : []),
     ],
-    [sku, onEdit, del],
+    [sku, onEdit, remove],
   )
   return (
     <DataTable
@@ -720,6 +724,9 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
   const readOnly = user != null
   const pos = usePositions(user)
   const [form, setForm] = useState<TradeFormInit | null>(null)
+  // One function for the life of the page: the positions table builds its columns from it,
+  // and a new one on every render made React replace every cell (see `LedgerTable`).
+  const onSold = useCallback((p: PositionRow) => setForm(soldInit(p)), [])
   const [wallet, setWallet] = useState(false)
   const [csv, setCsv] = useState(false)
   const d = pos.data
@@ -807,7 +814,7 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
           ) : null}
         </CardHeader>
         <CardContent>
-          <PositionsTable rows={d?.items ?? []} onSold={readOnly ? undefined : (p) => setForm(soldInit(p))} />
+          <PositionsTable rows={d?.items ?? []} onSold={readOnly ? undefined : onSold} />
         </CardContent>
       </Card>
       <Card id="inv-networth" className="scroll-mt-28">

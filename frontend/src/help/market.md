@@ -42,7 +42,7 @@ to your account. The Flips page has its own.
   for the count and the minutes. Choose 24 hours, 7 days, 30 days or all; drag or scroll
   to zoom. "All" is the whole history of the item: once it reaches back further than the
   hourly data that is kept, the chart shows one value per day and the bars are units
-  sold per day.
+  sold per day. A day is a day of the realm (Paris time), whatever your own time zone.
 - **Plan**: the current plans for this item.
 - **Weekly pattern**: how far the price sits above or below its trend for each hour and
   weekday. The blue outline is the cheapest 3-hour window to buy, the orange one the

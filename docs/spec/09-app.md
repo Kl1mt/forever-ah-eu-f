@@ -350,7 +350,9 @@ badge on the table and the recipe page. Flips has the Crafting tab; a craft row 
 "Buy the reagents below ..., craft k x recipe, then list u at s each for D" with the
 shopping list table and an "Open recipe" link. "Copy shopping list" expands a craft row
 into its auction-house reagents (one line per item; the same item from several rows is
-merged, quantities added, the higher limit kept) and lists vendor reagents after a
+merged, quantities added, the higher limit kept; P15: "the same item" is the item, not
+its name: a reagent by item id, a flip by its sku when it has a bonus key, so two rolls
+of one name stay two lines, each under its own limit) and lists vendor reagents after a
 `# Vendor` line. `GET /api/opportunities` and `/api/plan` add `name`, `quality`, `icon`
 and `sku_id` to each craft shopping line. The dashboard plan lists crafts in their own
 table under the buys. The Item page's Crafting card lists "Made by" and the best 15 of
@@ -506,7 +508,29 @@ clock: every `GET /api/health` answer carries `now`, and the app adds the differ
 the browser's clock (`syncClock`, `useNow` in `lib/hooks.ts`); before, a browser clock 30
 minutes behind showed data of 80 minutes ago as "50 min old" in green. The CSV import is
 sent through the API client like every other request (401 to the login page; an answer
-that is not JSON reads as its status).
+that is not JSON reads as its status). Item: the price chart names a daily value by its
+realm day, as a date with no hour (`realmDay` in `pages/ItemChart.tsx`); the row's `ts`
+is the realm's midnight, which read "15/12/2026, 23:00" for the realm day 16 December in
+a browser on UTC or London time. Hourly values keep their time in the browser's zone.
+The "buy limit" mark of the order book and the "Buy ≤" line of the price chart are the
+limit of the first plan that buys the item on the shown house, never a craft plan's
+(`buyLimitOn` in `pages/Item.tsx`): a craft plan is stored under its product and its
+`max_buy_price` is the limit of its dearest reagent, which the order book of the product
+showed as a price to buy the product at.
+Help: opening "What's new" writes `seen_news` once per visit; a write the server refuses
+is not repeated until the page is opened again (before, each refused write was followed
+by a read of the old state and the next write, without end). "Back to the page" on the
+report page follows `from` only when it is a path of the app (`/market`; not `//host`,
+`/\host` or a full address, which lead to the Dashboard). Market: the Name filter
+keeps a key that is typed while the value before it is on its way into the URL (the page
+took the URL's value back into the field, and the key was gone); a preset, Reset or a
+saved view still sets the field. The hover of the ∿ mark gives the swing as
+`exp(seas_amp) - 1`, the figure of the Cycle column and of the Item page ("22.1%"; it
+read "20.0% (log)"). "Min sold / day" is sent as `min_sold` only when it is a number: a
+lone "." on the way to ".5" is not asked with (the API answered 422 and the table gave
+way to the error). The line above the title names the number of items once the first
+answer is there (it read "0 items" while loading). A help address whose `#section`
+cannot be decoded opens the article at its top (decoding threw).
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.
