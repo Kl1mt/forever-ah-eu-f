@@ -465,3 +465,19 @@ def test_g1_11_a_unit_price_and_a_total_that_disagree(pair: Two) -> None:
         assert "give one of the two" in err["message"] and err["line"] in (2, 3)
     assert db.execute("SELECT count(*) FROM trade WHERE user_id = 2").fetchone() == (0,)
     assert _imp(b, text).status_code == 200  # the export itself imports again
+
+
+# -- g1-12: the import refuses a time in the future, as the form does ----------------------
+
+
+@pytest.mark.db
+def test_g1_12_the_import_refuses_a_time_in_the_future(pair: Two) -> None:
+    """A typo in the year (2062 for 2026) on a buy of 5 was imported: Inventory showed 5
+    units held, and their sale today was refused with "only 0 are held then"."""
+    a, _, db = pair
+    for ts in ("2062-12-10T12:00:00Z", "9999-12-31T22:00:00Z"):
+        for dry in (True, False):
+            r = _imp(_soft(a), HEAD + f"{ts},111,1,buy,5,100,,,,,\n", dry)
+            assert r.status_code == 400, (ts, dry, r.text)
+            assert r.json()["errors"] == [{"line": 2, "message": "ts must not be in the future"}]
+    assert db.execute("SELECT count(*) FROM trade").fetchone() == (0,)

@@ -78,6 +78,14 @@ def _int(
     return v
 
 
+def _not_future(ts: datetime) -> datetime:
+    """A trade's time, for the form and the CSV import alike: a trade in the future (a
+    typo in the year) would show as held and could not be sold today."""
+    if ts > utc_now() + timedelta(minutes=5):
+        raise ApiError(400, "ts must not be in the future")
+    return ts
+
+
 def _ts(v: Any) -> datetime:
     if v is None or v == "":
         return utc_now()
@@ -87,9 +95,7 @@ def _ts(v: Any) -> datetime:
         ts = csvio.parse_ts(v)
     except csvio.CsvError as exc:
         raise ApiError(400, str(exc)) from exc
-    if ts > utc_now() + timedelta(minutes=5):
-        raise ApiError(400, "ts must not be in the future")
-    return ts
+    return _not_future(ts)
 
 
 def _money(
@@ -557,7 +563,7 @@ def import_csv(
                 batch = labels[r.batch]
             t = core.Trade(
                 0,
-                r.ts,
+                _not_future(r.ts),
                 r.house_id,
                 sku,
                 r.side,
