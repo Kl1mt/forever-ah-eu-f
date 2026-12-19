@@ -39,10 +39,15 @@ RATE_PER_MINUTE = 600  # API requests per user and minute (a page makes about te
 WRITE_RATE_PER_MINUTE = 60  # of which state-changing
 
 _hasher = PasswordHasher()
+# Argon2 computations at one time. Handlers run in worker threads (P15 h1-2), up to forty
+# of them, and one computation takes 64 MiB: without a bound, forty logins at once would
+# take 2.5 GiB on the 4 GB server. Two is the number of its cores.
+_ARGON2_SLOTS = threading.BoundedSemaphore(2)
 
 
 def hash_password(password: str) -> str:
-    return _hasher.hash(password)
+    with _ARGON2_SLOTS:
+        return _hasher.hash(password)
 
 
 # Verified against for unknown usernames, so they take as long as known ones.
@@ -52,14 +57,15 @@ _DUMMY_HASH = _hasher.hash("not a password of anyone")
 def verify_password(stored_hash: str, password: str) -> bool:
     if len(password.encode()) > MAX_PASSWORD_BYTES:
         return False
-    if not stored_hash:
-        with contextlib.suppress(VerificationError, InvalidHashError):
-            _hasher.verify(_DUMMY_HASH, password)
-        return False
-    try:
-        return _hasher.verify(stored_hash, password)
-    except (VerifyMismatchError, VerificationError, InvalidHashError):
-        return False
+    with _ARGON2_SLOTS:
+        if not stored_hash:
+            with contextlib.suppress(VerificationError, InvalidHashError):
+                _hasher.verify(_DUMMY_HASH, password)
+            return False
+        try:
+            return _hasher.verify(stored_hash, password)
+        except (VerifyMismatchError, VerificationError, InvalidHashError):
+            return False
 
 
 def new_session_secret() -> str:

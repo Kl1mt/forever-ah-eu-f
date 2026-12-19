@@ -8,10 +8,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 
 import orjson
-from fastapi import HTTPException, Query, Request
+from fastapi import Depends, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -47,6 +47,18 @@ def parse_json(raw: bytes | str) -> Any:
     crafted key could rename a field of this or a later request. Rejects NaN and
     Infinity like orjson did. Raises `ValueError`."""
     return json.loads(raw, parse_constant=_no_constant)
+
+
+async def read_body(request: Request) -> bytes:
+    """The request body, as a dependency (`raw: RawBody`). It is the only coroutine among
+    the routes and their dependencies: every handler is a plain `def`, which FastAPI runs
+    in a worker thread, so waiting for a pooled connection, argon2 and SQL never block
+    the event loop (P15 h1-2). Name it before `Conn` in a handler: the body is then read
+    before a connection is taken, and a slow upload holds none."""
+    return await request.body()
+
+
+RawBody = Annotated[bytes, Depends(read_body)]
 
 
 class JSON(Response):

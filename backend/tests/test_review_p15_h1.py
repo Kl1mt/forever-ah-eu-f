@@ -1,0 +1,174 @@
+"""P15 review, area h1: login, sessions, users, admin, settings (spec 09 section 1)."""
+
+from __future__ import annotations
+
+import inspect
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+
+from fah.api import auth, common, routes
+from fah.api.app import create_app, make_pool
+from fah.config import Secret, Settings
+from fah.db import users
+from fah.db.migrate import migrate
+
+PASSWORD = "correct horse battery staple"
+HASH = auth.hash_password(PASSWORD)
+BOB_PW = "bob's long password"
+BOB_HASH = auth.hash_password(BOB_PW)
+SECRET = "s" * 48
+BASE = "https://testserver"  # the cookie is Secure: httpx only sends it over https
+CSRF = {"X-Requested-With": "fah"}
+
+
+def _settings(tmp_path: Path, db_url: str = "postgresql://unused") -> Settings:
+    return Settings(
+        database_url=Secret(db_url),
+        data_dir=tmp_path,
+        app_password_hash=Secret(HASH),
+        session_secret=Secret(SECRET),
+    )
+
+
+def _login(c: TestClient, username: str, password: str, **kw: Any) -> Any:
+    return c.post("/api/login", json={"username": username, "password": password}, **kw)
+
+
+def _client(app: Any) -> TestClient:
+    """Server errors come back as 500 responses instead of being raised in the test."""
+    return TestClient(app, base_url=BASE, headers=CSRF, raise_server_exceptions=False)
+
+
+@pytest.fixture
+def app_db(db: psycopg.Connection, db_url: str, tmp_path: Path) -> Iterator[Any]:
+    """The app on a migrated database with the users admin and bob (no client yet)."""
+    migrate(db)
+    users.create_user(db, "bob", BOB_HASH)
+    settings = _settings(tmp_path, db_url)
+    pool = make_pool(settings, open_now=True)
+    try:
+        yield create_app(settings, pool=pool)
+    finally:
+        pool.close()
+
+
+@pytest.fixture
+def api(app_db: Any) -> Iterator[TestClient]:
+    """A client logged in as admin."""
+    with _client(app_db) as c:
+        assert _login(c, "admin", PASSWORD).status_code == 200
+        yield c
+
+
+# ---------------------------------------------------------------- h1-2: the event loop
+
+
+def _calls(dependant: Any) -> Iterator[Any]:
+    for dep in dependant.dependencies:
+        yield dep.call
+        yield from _calls(dep)
+
+
+def test_no_route_runs_on_the_event_loop(tmp_path: Path) -> None:
+    """h1-2: every handler and every dependency is a plain `def` (FastAPI runs those in
+    worker threads), so the pool, argon2 and SQL never block the event loop. The one
+    coroutine is `common.read_body`, which only awaits the request body."""
+    create_app(_settings(tmp_path), pool=object())  # type: ignore[arg-type]
+    seen = 0
+    for route in [*routes.public.routes, *routes.private.routes, *routes.admin.routes]:
+        assert isinstance(route, APIRoute)
+        seen += 1
+        assert not inspect.iscoroutinefunction(route.endpoint), f"async handler: {route.path}"
+        for call in _calls(route.dependant):
+            if call is not getattr(common, "read_body", None):
+                assert not inspect.iscoroutinefunction(call), f"{route.path}: {call}"
+    assert seen > 50
+
+
+@pytest.mark.db
+def test_a_login_does_not_freeze_the_api_when_the_pool_is_busy(
+    app_db: Any, db_url: str, db: psycopg.Connection
+) -> None:
+    """h1-2 (`loop_freeze.py`): four slow queries hold the four pooled connections and a
+    login arrives. The login used to wait for a connection on the event loop, which the
+    four requests needed to give theirs back: nobody moved until the pool's timeout, the
+    login answered 500 and everything else hung meanwhile."""
+    app_db.state.pool.timeout = 4.0  # the default is 30 s; long enough to tell apart
+    took: dict[str, tuple[int, float]] = {}
+
+    def call(name: str, fn: Any) -> None:
+        t0 = time.perf_counter()
+        r = fn()
+        took[name] = (r.status_code, time.perf_counter() - t0)
+
+    # One client: its requests share one event loop, as the requests of a server do.
+    with _client(app_db) as c:
+        r = _login(c, "bob", BOB_PW)
+        assert r.status_code == 200
+        bob = {"Cookie": f"{auth.COOKIE_NAME}={r.cookies[auth.COOKIE_NAME]}"}
+        c.cookies.clear()
+        with psycopg.connect(db_url) as lock:
+            lock.execute("LOCK TABLE house IN ACCESS EXCLUSIVE MODE")  # held until commit
+            slow = [
+                threading.Thread(
+                    target=call, args=(f"houses{i}", lambda: c.get("/api/houses", headers=bob))
+                )
+                for i in range(4)
+            ]
+            for t in slow:
+                t.start()
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:  # until all four wait in SQL
+                n = db.execute("SELECT count(*) FROM pg_locks WHERE NOT granted").fetchone()
+                if n is not None and n[0] >= 4:
+                    break
+                time.sleep(0.05)
+            login = threading.Thread(
+                target=call, args=("login", lambda: _login(c, "admin", PASSWORD))
+            )
+            login.start()
+            time.sleep(0.5)  # the login now waits for a pooled connection
+            released = time.perf_counter()
+            lock.commit()  # the four slow queries finish now
+            for t in [*slow, login]:
+                t.join(timeout=30)
+            done = time.perf_counter() - released
+        health = c.get("/api/health")
+    assert [took[f"houses{i}"][0] for i in range(4)] == [200] * 4
+    assert took["login"][0] == 200, took
+    assert done < 3.0, f"answered {done:.1f} s after the slow queries ended"
+    assert health.status_code == 200
+
+
+def test_argon2_runs_two_at_a_time_at_most(monkeypatch: pytest.MonkeyPatch) -> None:
+    """h1-2: with handlers in worker threads, logins verify in parallel; each argon2
+    computation takes 64 MiB, so their number at one time is bounded."""
+    running, most = 0, 0
+    guard = threading.Lock()
+
+    class Slow:
+        def verify(self, stored: str, password: str) -> bool:
+            nonlocal running, most
+            with guard:
+                running += 1
+                most = max(most, running)
+            time.sleep(0.05)
+            with guard:
+                running -= 1
+            return True
+
+    monkeypatch.setattr(auth, "_hasher", Slow())
+    threads = [threading.Thread(target=auth.verify_password, args=("h", "p")) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert most == 2

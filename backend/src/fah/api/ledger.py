@@ -18,7 +18,16 @@ from fastapi import Depends, Query, Request
 from fastapi.responses import Response
 from psycopg.rows import dict_row
 
-from fah.api.common import JSON, ApiError, Page, page_params, paged, parse_json, utc_now
+from fah.api.common import (
+    JSON,
+    ApiError,
+    Page,
+    RawBody,
+    page_params,
+    paged,
+    parse_json,
+    utc_now,
+)
 from fah.api.market import _st, _uid
 from fah.api.routes import Conn, private
 from fah.ledger import core, csvio, store
@@ -276,15 +285,11 @@ def list_trades(
     return JSON(paged(out, total, page, user_id=uid))
 
 
-async def _read(request: Request) -> dict[str, Any]:
-    return _body(await request.body())
-
-
 @private.post("/trades")
-async def create_trade(request: Request, conn: Conn) -> Response:
+def create_trade(request: Request, raw: RawBody, conn: Conn) -> Response:
     """Log a trade. With `opp_id` the prediction is kept for advice scoring; with
     `move_to` a buy is followed by a move of the units to that house (a route)."""
-    body = await _read(request)
+    body = _body(raw)
     uid = _uid(request)
     houses = _st(request).settings.houses
     cuts = store.cut_map(conn)
@@ -321,8 +326,8 @@ async def create_trade(request: Request, conn: Conn) -> Response:
 
 
 @private.put("/trades/{trade_id}")
-async def update_trade(request: Request, conn: Conn, trade_id: int) -> Response:
-    body = await _read(request)
+def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> Response:
+    body = _body(raw)
     uid = _uid(request)
     old = next((t for t in store.load_trades(conn, uid) if t.trade_id == trade_id), None)
     if old is None:
@@ -364,11 +369,11 @@ def delete_trade(request: Request, conn: Conn, trade_id: int) -> Response:
 
 
 @private.post("/trades/craft")
-async def craft(request: Request, conn: Conn) -> Response:
+def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
     """ "Crafted k": one `craft_in` row per reagent and one `craft_out` row, tied by a
     batch. A vendor-sold reagent not held is bought at its vendor price first (a `buy`
     row); a missing auction reagent is a 400 (log its purchase first)."""
-    body = await _read(request)
+    body = _body(raw)
     uid = _uid(request)
     houses = _st(request).settings.houses
     recipe = _int(body, "recipe_id", required=True, hi=2**31 - 1)
@@ -572,10 +577,11 @@ def _line_of(exc: core.LedgerError, lines: list[int], base: int) -> dict[str, An
 
 
 @private.post("/trades/import")
-async def import_trades(request: Request, conn: Conn, dry_run: bool = Query(False)) -> Response:
+def import_trades(
+    request: Request, raw: RawBody, conn: Conn, dry_run: bool = Query(False)
+) -> Response:
     """Append trades from CSV text (the body; columns in `fah.ledger.csvio`). `dry_run`
     reports what would be imported and writes nothing."""
-    raw = await request.body()
     if len(raw) > 5_000_000:
         raise ApiError(413, "CSV larger than 5 MB")
     try:
@@ -922,10 +928,10 @@ def get_wallet(request: Request, conn: Conn, user: int | None = Query(None)) -> 
 
 
 @private.put("/wallet")
-async def put_wallet(request: Request, conn: Conn) -> Response:
+def put_wallet(request: Request, raw: RawBody, conn: Conn) -> Response:
     """The gold on the user's characters now (copper); the net worth follows the ledger's
     cash flows from here until the next entry."""
-    body = await _read(request)
+    body = _body(raw)
     copper = _int(body, "copper", required=True)
     assert copper is not None
     uid = _uid(request)

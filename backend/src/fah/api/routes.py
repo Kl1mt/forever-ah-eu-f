@@ -14,7 +14,16 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from fah.api import auth, usersettings
-from fah.api.common import JSON, ApiError, Page, page_params, paged, parse_json, utc_now
+from fah.api.common import (
+    JSON,
+    ApiError,
+    Page,
+    RawBody,
+    page_params,
+    paged,
+    parse_json,
+    utc_now,
+)
 from fah.collector import archive
 from fah.collector.maintenance import disk_use
 from fah.collector.poller import STALE_AFTER, collector_stale, streams
@@ -168,9 +177,9 @@ def _set_session(request: Request, resp: Response, user: users.User) -> None:
     )
 
 
-async def _json_body(request: Request, hint: str) -> Any:
+def _json_body(raw: bytes, hint: str) -> Any:
     try:
-        return parse_json(await request.body())
+        return parse_json(raw)
     except ValueError as exc:
         raise ApiError(400, f"body must be JSON: {hint}") from exc
 
@@ -180,13 +189,13 @@ def _locked(wait: int) -> ApiError:
 
 
 @public.post("/login")
-async def login(request: Request) -> Response:
+def login(request: Request, raw: RawBody) -> Response:
     """Body `{"username", "password"}`. Five failures lock the address and the username
     (429 with Retry-After): 15 minutes, longer on repeated lockouts (`auth.LOCKOUT_STEPS`);
     a locked account is reported to the admins."""
     st = _state(request)
     addr = auth.client_addr(request)
-    body = await _json_body(request, '{"username": "...", "password": "..."}')
+    body = _json_body(raw, '{"username": "...", "password": "..."}')
     body = body if isinstance(body, dict) else {}
     username, password = body.get("username"), body.get("password")
     if not isinstance(username, str) or not username.strip():
@@ -264,11 +273,11 @@ def _session_user(user: users.User) -> dict[str, Any]:
 
 
 @private.post("/password")
-async def change_password(request: Request, user: UserDep) -> Response:
+def change_password(request: Request, user: UserDep, raw: RawBody) -> Response:
     """Body `{"current", "new"}`. Ends every other session of the user; this one gets a
     new cookie."""
     st = _state(request)
-    body = await _json_body(request, '{"current": "...", "new": "..."}')
+    body = _json_body(raw, '{"current": "...", "new": "..."}')
     body = body if isinstance(body, dict) else {}
     current, new = body.get("current"), body.get("new")
     if not isinstance(current, str) or not auth.verify_password(user.password_hash, current):
@@ -369,11 +378,11 @@ def get_settings(request: Request, conn: Conn) -> Response:
 
 
 @private.put("/settings")
-async def put_settings(request: Request, conn: Conn) -> Response:
+def put_settings(request: Request, raw: RawBody, conn: Conn) -> Response:
     houses_ = _state(request).settings.houses
     uid = user_id(request)
     try:
-        body = parse_json(await request.body())
+        body = parse_json(raw)
     except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     try:

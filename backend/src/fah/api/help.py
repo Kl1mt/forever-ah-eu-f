@@ -17,7 +17,7 @@ from fastapi.responses import Response
 from fah.alerts import channels, engine, rules
 from fah.analytics import seasonality, stats
 from fah.api import auth, timing
-from fah.api.common import JSON, ApiError, parse_json
+from fah.api.common import JSON, ApiError, RawBody, parse_json
 from fah.api.routes import Conn, admin, private, user_id
 from fah.api.usersettings import MAX_BRIEFINGS, MAX_VIEWS
 from fah.db import jobs
@@ -198,10 +198,10 @@ def check_feedback(body: dict[str, Any]) -> tuple[str, str]:
 
 
 @private.post("/feedback")
-async def post_feedback(request: Request, conn: Conn) -> Response:
+def post_feedback(request: Request, raw: RawBody, conn: Conn) -> Response:
     """Store a problem report; admins see it in the admin panel, and Discord gets one
     line without the text (the channel is shared by every user)."""
-    text, page = check_feedback(_body(await request.body()))
+    text, page = check_feedback(_body(raw))
     uid = user_id(request)
     row = conn.execute(
         "SELECT count(*) FROM feedback"
@@ -250,9 +250,9 @@ def list_feedback(conn: Conn, resolved: bool | None = Query(None)) -> Response:
 
 
 @admin.patch("/admin/feedback/{fid}")
-async def update_feedback(request: Request, conn: Conn, fid: int) -> Response:
+def update_feedback(raw: RawBody, conn: Conn, fid: int) -> Response:
     """`{"resolved": bool}`."""
-    body = _body(await request.body())
+    body = _body(raw)
     if set(body) != {"resolved"} or not isinstance(body["resolved"], bool):
         raise ApiError(422, "body takes resolved (true or false)")
     row = conn.execute(
