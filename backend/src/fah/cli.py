@@ -569,6 +569,7 @@ def _cmd_set_password(args: argparse.Namespace) -> int:
     import getpass
 
     from fah.api.auth import hash_password, new_session_secret
+    from fah.db import users
 
     if args.stdin:
         password = sys.stdin.readline().rstrip("\n")
@@ -577,8 +578,10 @@ def _cmd_set_password(args: argparse.Namespace) -> int:
         if getpass.getpass("Repeat: ") != password:
             print("passwords differ; nothing changed", file=sys.stderr)
             return 1
-    if len(password) < 12:
-        print("use at least 12 characters", file=sys.stderr)
+    try:  # the rules of every other password: the login refuses one over 1024 bytes
+        users.check_password(password)
+    except users.UserError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
     print("# Put these lines in deploy/.env (single quotes keep the $ signs literal):")
     print(f"APP_PASSWORD_HASH='{hash_password(password)}'")

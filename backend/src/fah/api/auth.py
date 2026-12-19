@@ -3,8 +3,10 @@
 - Accounts live in `app_user` (fah.db.users); passwords are argon2 hashes.
 - The session cookie is a value signed with `SESSION_SECRET` (itsdangerous, with the
   issue time inside), HTTP-only, Secure, SameSite=Lax, valid 30 days. It carries the user
-  id and a fingerprint of the user's password hash: a new password ends every old
-  session of that user. Disabled users are refused on every request.
+  id and a fingerprint of the user's password hash and session counter: a new password
+  ends every old session of that user, and so do a logout and disabling the account,
+  which count the counter up (P15, the user's answer Q5). Disabled users are refused on
+  every request.
 - Five failed logins within 15 minutes from one address, or for one username, lock that
   address or that username out: 15 minutes, then 1 hour, 6 hours and 24 hours for each
   further lockout within 24 hours of the end of the previous one. The twentieth failure
@@ -86,8 +88,12 @@ class _Signer(TimestampSigner):
         return int(self._now())
 
 
-def fingerprint(password_hash: str) -> str:
-    return hashlib.sha256(password_hash.encode()).hexdigest()[:16]
+def fingerprint(password_hash: str, epoch: int = 0) -> str:
+    """What a session cookie carries of the account: it changes with the password and
+    with the session counter (`app_user.session_epoch`). Counter 0 gives the value of the
+    cookies issued before the counter existed, so the upgrade logs nobody out."""
+    text = f"{password_hash}:{epoch}" if epoch else password_hash
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 class SessionCodec:
@@ -96,13 +102,13 @@ class SessionCodec:
     def __init__(self, secret: str, now: Callable[[], float] = time.time):
         self._signer = _Signer(secret, "fah-session-v2", now)
 
-    def issue(self, user_id: int, password_hash: str) -> str:
-        # A random part makes every cookie distinct; nothing is stored server side.
-        payload = f"{user_id}:{fingerprint(password_hash)}:{secrets.token_urlsafe(12)}"
+    def issue(self, user_id: int, password_hash: str, epoch: int = 0) -> str:
+        # A random part makes every cookie distinct; no session is stored server side.
+        payload = f"{user_id}:{fingerprint(password_hash, epoch)}:{secrets.token_urlsafe(12)}"
         return self._signer.sign(payload).decode()
 
     def read(self, value: str | None) -> tuple[int, str] | None:
-        """(user id, password fingerprint) of a valid, unexpired cookie, else None."""
+        """(user id, fingerprint) of a valid, unexpired cookie, else None."""
         if not value:
             return None
         try:
@@ -115,8 +121,8 @@ class SessionCodec:
         return int(parts[0]), parts[1]
 
     @staticmethod
-    def matches(fp: str, password_hash: str) -> bool:
-        return bool(password_hash) and hmac.compare_digest(fp, fingerprint(password_hash))
+    def matches(fp: str, password_hash: str, epoch: int = 0) -> bool:
+        return bool(password_hash) and hmac.compare_digest(fp, fingerprint(password_hash, epoch))
 
 
 @dataclass

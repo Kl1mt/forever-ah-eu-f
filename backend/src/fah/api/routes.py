@@ -57,9 +57,9 @@ PASSWORD_CHANGE_PATHS = frozenset({"/api/session", "/api/password", "/api/logout
 
 def require_session(request: Request) -> users.User:
     """The logged-in user, or 401. The cookie must be valid, the user exist and be
-    enabled, and the password unchanged since the cookie was issued. A user who must
-    change their password gets 403 `password_change_required` outside
-    `PASSWORD_CHANGE_PATHS`."""
+    enabled, and neither the password changed nor the user logged out or been disabled
+    since the cookie was issued. A user who must change their password gets 403
+    `password_change_required` outside `PASSWORD_CHANGE_PATHS`."""
     st = _state(request)
     got = st.sessions.read(request.cookies.get(auth.COOKIE_NAME))
     if got is None:
@@ -67,7 +67,11 @@ def require_session(request: Request) -> users.User:
     uid, fp = got
     with st.pool.connection() as conn:
         user = users.get_user(conn, uid)
-        if user is None or user.disabled or not auth.SessionCodec.matches(fp, user.password_hash):
+        if (
+            user is None
+            or user.disabled
+            or not auth.SessionCodec.matches(fp, user.password_hash, user.session_epoch)
+        ):
             raise ApiError(401, "not logged in")
         users.touch_seen(conn, uid)
     if user.must_change_password and request.url.path not in PASSWORD_CHANGE_PATHS:
@@ -170,7 +174,7 @@ def _set_session(request: Request, resp: Response, user: users.User) -> None:
     st = _state(request)
     resp.set_cookie(
         auth.COOKIE_NAME,
-        st.sessions.issue(user.user_id, user.password_hash),
+        st.sessions.issue(user.user_id, user.password_hash, user.session_epoch),
         max_age=auth.SESSION_SECONDS,
         httponly=True,
         secure=st.settings.cookie_secure,
@@ -186,8 +190,8 @@ def _json_body(raw: bytes, hint: str) -> Any:
         raise ApiError(400, f"body must be JSON: {hint}") from exc
 
 
-def _locked(wait: int) -> ApiError:
-    return ApiError(429, "too many failed logins; try again later", {"Retry-After": str(wait)})
+def _locked(wait: int, what: str = "failed logins") -> ApiError:
+    return ApiError(429, f"too many {what}; try again later", {"Retry-After": str(wait)})
 
 
 @public.post("/login")
@@ -301,13 +305,26 @@ def _session_user(user: users.User) -> dict[str, Any]:
 @private.post("/password")
 def change_password(request: Request, user: UserDep, raw: RawBody) -> Response:
     """Body `{"current", "new"}`. Ends every other session of the user; this one gets a
-    new cookie."""
+    new cookie. A wrong `current` counts on the username's lock like a wrong login
+    (P15 h1-3): whoever holds a session cannot guess the password without limit."""
     st = _state(request)
     body = _json_body(raw, '{"current": "...", "new": "..."}')
     body = body if isinstance(body, dict) else {}
     current, new = body.get("current"), body.get("new")
+    name_key = _name_key(user.username)
+    if user.unlock_requested:
+        with st.pool.connection() as conn:
+            _lift_on_request(st, conn, user)
+    wait, (locked,) = st.lockout.attempt(name_key)
+    if wait:
+        raise _locked(wait, "wrong passwords")
     if not isinstance(current, str) or not auth.verify_password(user.password_hash, current):
+        if locked:
+            with st.pool.connection() as conn:
+                _lockout_alert(request, conn, user.username, locked, name_key)
+            raise _locked(locked, "wrong passwords")
         raise ApiError(403, "the current password is wrong")
+    st.lockout.succeed(name_key)
     try:
         new = users.check_password(new)
     except users.UserError as exc:
@@ -325,7 +342,10 @@ def change_password(request: Request, user: UserDep, raw: RawBody) -> Response:
 
 
 @private.post("/logout")
-def logout(request: Request) -> Response:
+def logout(request: Request, conn: Conn) -> Response:
+    """Ends every session of the user on the server, on the other devices too (P15, the
+    user's answer Q5), and clears this browser's cookie."""
+    users.end_sessions(conn, user_id(request))
     resp = JSON({"ok": True})
     resp.delete_cookie(
         auth.COOKIE_NAME,
@@ -416,7 +436,12 @@ def put_settings(request: Request, raw: RawBody, conn: Conn) -> Response:
         values = usersettings.validate_update(body, houses_)
     except usersettings.SettingError as exc:
         raise ApiError(422, str(exc)) from exc
-    users.write_settings(conn, uid, values)
+    try:
+        users.write_settings(conn, uid, values)
+    except psycopg.errors.UniqueViolation as exc:
+        # The table's index compares names with lower(), the check with casefold():
+        # a capital I with a dot and "i" are two names for the check and one for the index.
+        raise ApiError(422, "two characters have the same name") from exc
     settings = users.read_settings(conn, uid, houses_)
     recalculated = False
     if (

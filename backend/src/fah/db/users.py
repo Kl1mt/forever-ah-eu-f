@@ -18,7 +18,8 @@ from fah.api import usersettings
 
 log = logging.getLogger(__name__)
 
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
+# `\Z`, not `$`: `$` also matches before a newline at the end ("eve\n", P15 h1-4).
+USERNAME_RE = re.compile(r"\A[A-Za-z0-9_.-]{1,32}\Z")
 MIN_PASSWORD = 12
 # Keys of `user_setting`; `characters` lives in its own tables.
 USER_KEYS = tuple(k for k in usersettings.DEFAULTS if k != "characters")
@@ -43,6 +44,7 @@ class User:
     last_login_at: datetime | None = None
     must_change_password: bool = False
     unlock_requested: bool = False  # `fah users unlock`: lift the login lock (P15)
+    session_epoch: int = 0  # in the session cookie's fingerprint (P15)
 
     def public(self) -> dict[str, Any]:
         return {
@@ -58,7 +60,7 @@ class User:
 
 _COLS = (
     "user_id, username, password_hash, is_admin, disabled, created_at, last_login_at,"
-    " must_change_password, unlock_requested"
+    " must_change_password, unlock_requested, session_epoch"
 )
 
 
@@ -161,7 +163,9 @@ def update_flags(
     disabled: bool | None = None,
     is_admin: bool | None = None,
 ) -> User:
-    """Change `disabled` or `is_admin`. Refuses to leave no enabled admin."""
+    """Change `disabled` or `is_admin`. Refuses to leave no enabled admin. Disabling an
+    enabled account ends its sessions for good (`end_sessions`): the old cookies stay
+    refused when it is enabled again."""
     with conn.transaction():
         conn.execute("LOCK TABLE app_user IN SHARE ROW EXCLUSIVE MODE")
         user = get_user(conn, user_id)
@@ -173,12 +177,21 @@ def update_flags(
         if was_active_admin and (not new_admin or new_disabled) and _active_admins(conn) <= 1:
             raise UserError("the last admin cannot be disabled or lose admin rights")
         conn.execute(
-            "UPDATE app_user SET disabled = %s, is_admin = %s WHERE user_id = %s",
-            (new_disabled, new_admin, user_id),
+            "UPDATE app_user SET disabled = %s, is_admin = %s,"
+            " session_epoch = session_epoch + %s WHERE user_id = %s",
+            (new_disabled, new_admin, int(new_disabled and not user.disabled), user_id),
         )
     out = get_user(conn, user_id)
     assert out is not None
     return out
+
+
+def end_sessions(conn: psycopg.Connection, user_id: int) -> None:
+    """Make every session cookie issued to the user so far invalid (logout; P15, the
+    user's answer Q5): the counter is part of the cookie's fingerprint."""
+    conn.execute(
+        "UPDATE app_user SET session_epoch = session_epoch + 1 WHERE user_id = %s", (user_id,)
+    )
 
 
 def request_unlock(conn: psycopg.Connection, user_id: int) -> None:

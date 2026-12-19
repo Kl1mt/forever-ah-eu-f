@@ -75,3 +75,7 @@ number built on too little shows as "not enough history", and some lists stay em
 recipe may use reagents you craft yourself), your password, and the alert settings
 (quiet hours, daily plan times, the digest, Discord). Each user has their own settings;
 nobody else sees them.
+
+Logging out ends your login on every device you use, not only on this one. A new
+password does the same for the other devices. To set a new password you type the
+current one; after five wrong tries the app refuses more for a while, as at the login.

@@ -30,7 +30,7 @@ from fah.api import (
     routes,
     tooltip,
 )
-from fah.api.common import EXCEPTION_HANDLERS, JSON, error_response
+from fah.api.common import EXCEPTION_HANDLERS, JSON, error_response, query_refusal
 from fah.api.timing import RouteTimes
 from fah.config import Settings
 from fah.db import users
@@ -118,6 +118,9 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
             if problem is not None:
                 log.warning("refused %s %s: %s", request.method, request.url.path, problem)
                 return error_response(403, "request refused: " + problem)
+            refusal = query_refusal(request)
+            if refusal is not None:
+                return refusal
         response: Response = await call_next(request)
         return response
 
