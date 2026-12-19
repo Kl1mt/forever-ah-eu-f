@@ -286,7 +286,7 @@ def test_an_account_name_is_escaped_in_every_discord_text(two: Two) -> None:  # 
     _send(b, "POST", "/api/alerts/test", {}, 200)
     for _ in range(5):
         a.post("/api/login", json={"username": name, "password": "wrong"})
-    stored = dict(
+    stored: dict[str, str] = dict(
         db.execute(
             "SELECT kind, payload->>'text' FROM alert_event WHERE kind IN ('test', 'login_lockout')"
         ).fetchall()
@@ -351,3 +351,103 @@ def test_the_daily_plan_sends_a_vendor_flip_to_the_vendor() -> None:
         "- 3 x Wool at or below 1s 20c, sell to a vendor for 3s each",
         "- 3 x Wool at or below 1s 20c, list at 3s",
     ]
+
+
+# ------------------------------------------------------------------ G2-5 (answer Q7)
+
+PLAN: dict[str, Any] = {
+    "buys": [
+        {"qty": 3, "name": "Wool", "max_buy_price": 120, "sell_price": 300, "buy_house": 111}
+        | {"sell_house": 111, "strategy": "dip"},
+        {"qty": 2, "name": "Silk", "max_buy_price": 500, "sell_price": 900, "buy_house": 111}
+        | {"sell_house": 114, "strategy": "route"},
+    ],
+    "crafts": [
+        {"qty": 1, "name": "Bolt", "buy_cost": 700, "sell_price": 990, "buy_house": 114}
+        | {"sell_house": 114, "strategy": "craft"},
+    ],
+    "sells": [
+        {"qty": 2, "name": "Hide", "house_id": 111, "advice": {"option": {"price": 5000}}},
+        {"qty": 4, "name": "Ore", "house_id": 114, "advice": {"option": {"price": 80}}},
+    ],
+}
+NAMES_OF = {111: "Alliance", 114: "Horde", 117: "Blackwater"}
+
+
+def _plan_at(**ages: int | None) -> dict[str, Any]:
+    """`PLAN` with a snapshot of each house that is `ages` minutes old at `NOW`."""
+    snaps = [
+        {"house_id": int(h[1:]), "ts": None if m is None else NOW - timedelta(minutes=m)}
+        for h, m in ages.items()
+    ]
+    return {**PLAN, "snapshots": snaps}
+
+
+def test_the_daily_plan_leaves_out_limits_built_on_stale_data() -> None:
+    """The user's answer Q7: from the age at which the pages say "stale" (75 minutes,
+    spec 07 section 7) the daily plan gives no limits for that house, and says why."""
+    fresh = _plan_at(h111=74, h114=10)
+    assert engine.stale_houses(fresh, NOW) == {}
+    assert engine.briefing_text("bob", fresh, 0, {}, NAMES_OF).splitlines() == [
+        "**Daily plan for bob**",
+        "__Buy__",
+        "- 3 x Wool at or below 1s 20c, list at 3s",
+        "- 2 x Silk at or below 5s, list at 9s",
+        "__Craft__",
+        "- 1 x Bolt: reagents up to 7s, list at 9s 90c",
+        "__Sell__",
+        "- 2 x Hide: list at 50s",
+        "- 4 x Ore: list at 80c",
+        "Realized profit yesterday: 0c",
+    ]
+    # Horde is 75 minutes old: its craft, its sale and the route that sells there go
+    one = _plan_at(h111=74, h114=75)
+    stale = engine.stale_houses(one, NOW)
+    assert stale == {114: 75.0}
+    assert engine.briefing_text("bob", one, 0, stale, NAMES_OF).splitlines() == [
+        "**Daily plan for bob**",
+        "No limits for Horde: its market data is 75 min old.",
+        "__Buy__",
+        "- 3 x Wool at or below 1s 20c, list at 3s",
+        "__Sell__",
+        "- 2 x Hide: list at 50s",
+        "Realized profit yesterday: 0c",
+    ]
+    # nothing new for two days, and a house that never had data: no limit at all
+    old = _plan_at(h111=2 * 1440 + 5, h114=6 * 60, h117=None)
+    stale = engine.stale_houses(old, NOW)
+    assert engine.briefing_text("bob", old, 1500, stale, NAMES_OF).splitlines() == [
+        "**Daily plan for bob**",
+        "No limits for Alliance: its market data is 2 days old.",
+        "No limits for Horde: its market data is 6 h old.",
+        "No limits for Blackwater: it has no market data yet.",
+        "Realized profit yesterday: 15s",
+    ]
+
+
+@pytest.mark.db
+def test_a_briefing_from_old_snapshots_says_so(two: Two) -> None:  # noqa: F811
+    """The briefing is built by the api timer, also while the worker is stopped: with no
+    snapshot for two days it must not send limits as if they were fresh."""
+    a, _, db = two
+    _send(a, "PUT", "/api/settings", {"budget": 10_000_000, "time_zone": "UTC"}, 200)
+    db.execute("UPDATE app_user SET last_seen_at = now() WHERE username = 'admin'")
+    newest = db.execute("SELECT max(ts) FROM snapshot WHERE house_id = 111").fetchone()
+    assert newest is not None and newest[0] is not None
+    at = (newest[0] + timedelta(minutes=30)).replace(second=0, microsecond=0)
+    _send(a, "PUT", "/api/settings", {"briefing_times": [at.strftime("%H:%M")]}, 200)
+
+    def briefing(now: datetime) -> str:
+        assert engine.run_briefings(db, HOUSES, now, webhook=True) == 1
+        row = db.execute(
+            "SELECT payload->>'text' FROM alert_event WHERE kind = 'briefing'"
+            " ORDER BY event_id DESC LIMIT 1"
+        ).fetchone()
+        assert row is not None
+        return str(row[0])
+
+    text = briefing(at + timedelta(minutes=1))  # the data is half an hour old
+    assert "__Buy__" in text and "No limits for Alliance" not in text, text
+    text = briefing(at + timedelta(days=2, minutes=1))  # the same data, two days later
+    assert "No limits for Alliance: its market data is 2 days old." in text, text
+    assert "__Buy__" not in text and "at or below" not in text and "list at" not in text, text

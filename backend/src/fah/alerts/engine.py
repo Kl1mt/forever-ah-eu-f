@@ -396,18 +396,57 @@ def due_briefing(now: datetime, times: Iterable[str], tz: str) -> datetime | Non
     return best
 
 
-def briefing_text(username: str, plan: Mapping[str, Any], profit: int) -> str:
+def stale_houses(plan: Mapping[str, Any], now: datetime) -> dict[int, float | None]:
+    """The houses of the plan whose market data is stale at `now`, with its age in
+    minutes (None: no data yet). Stale is the age at which the pages say so
+    (`STALE_MINUTES`, spec 07 section 7)."""
+    from fah.api.opportunities import STALE_MINUTES  # late: heavy API module
+
+    out: dict[int, float | None] = {}
+    for s in plan.get("snapshots") or []:
+        age = None if s["ts"] is None else (now - s["ts"]).total_seconds() / 60
+        if age is None or age >= STALE_MINUTES:
+            out[int(s["house_id"])] = age
+    return out
+
+
+def _age_words(minutes: float) -> str:
+    if minutes < 120:
+        return f"{minutes:.0f} min"
+    return f"{minutes / 60:.0f} h" if minutes < 2880 else f"{minutes / 1440:.0f} days"
+
+
+def briefing_text(
+    username: str,
+    plan: Mapping[str, Any],
+    profit: int,
+    stale: Mapping[int, float | None] | None = None,
+    houses: Mapping[int, str] | None = None,
+) -> str:
     """The daily plan as one message (spec 09 Briefing): top five buys, crafts and
-    sells with limit prices, and yesterday's realized profit."""
+    sells with limit prices, and yesterday's realized profit. A row that needs a house in
+    `stale` (`stale_houses`) is left out, and a line per such house says why: a limit
+    built on old prices must not arrive as fresh advice (P15, G2-5)."""
+    stale = stale or {}
     out = [f"**Daily plan for {ch.escape(username)}**"]
+    for h, age in stale.items():
+        why = (
+            "it has no market data yet"
+            if age is None
+            else f"its market data is {_age_words(age)} old"
+        )
+        out.append(f"No limits for {ch.escape((houses or {}).get(h, str(h)))}: {why}.")
 
     def name(x: Mapping[str, Any]) -> str:
         return ch.escape(_name(x))
 
+    def fresh(rows: Any, *keys: str) -> list[Any]:
+        return [x for x in rows or [] if not any(x.get(k) in stale for k in keys)]
+
     sections: tuple[tuple[str, list[Any], Callable[[Any], str]], ...] = (
         (
             "Buy",
-            plan.get("buys") or [],
+            fresh(plan.get("buys"), "buy_house", "sell_house"),
             lambda x: (
                 f"{x['qty']} x {name(x)} at or below {ch.gold(x['max_buy_price'])},"
                 + (
@@ -419,7 +458,7 @@ def briefing_text(username: str, plan: Mapping[str, Any], profit: int) -> str:
         ),
         (
             "Craft",
-            plan.get("crafts") or [],
+            fresh(plan.get("crafts"), "buy_house", "sell_house"),
             lambda x: (
                 f"{x['qty']} x {name(x)}: reagents up to {ch.gold(x['buy_cost'])},"
                 f" list at {ch.gold(x['sell_price'])}"
@@ -427,7 +466,7 @@ def briefing_text(username: str, plan: Mapping[str, Any], profit: int) -> str:
         ),
         (
             "Sell",
-            plan.get("sells") or [],
+            fresh(plan.get("sells"), "house_id"),
             lambda x: f"{x['qty']} x {name(x)}: list at {ch.gold(x['advice']['option']['price'])}",
         ),
     )
@@ -439,7 +478,7 @@ def briefing_text(username: str, plan: Mapping[str, Any], profit: int) -> str:
                 out.append(f"- and {len(rows) - 5} more")
     if plan.get("needs_budget"):
         out.append("No budget set: no buys (Settings).")
-    elif len(out) == 1:
+    elif len(out) == 1:  # not said when a house is stale: there may be something
         out.append("Nothing to buy, craft or sell right now.")
     out.append(f"Realized profit yesterday: {ch.gold(profit)}")
     return "\n".join(out)
@@ -453,6 +492,7 @@ def run_briefings(
     from fah.ledger.core import realm_day
 
     sent = 0
+    names = house_names(conn)
     for uid in _active_users(conn):
         try:
             s = users.read_settings(conn, uid, houses)
@@ -469,8 +509,9 @@ def run_briefings(
             user = users.get_user(conn, uid)
             yesterday = realm_day(now) - timedelta(days=1)
             profit = int(pnl_body(conn, uid, "day", yesterday, yesterday)["total"])
+            plan = build_plan(conn, houses, uid)
             text = briefing_text(
-                user.username if user else str(uid), build_plan(conn, houses, uid), profit
+                user.username if user else str(uid), plan, profit, stale_houses(plan, now), names
             )
             if (
                 add_event(

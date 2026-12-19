@@ -24,7 +24,9 @@ In [Settings](/settings):
 
 - **Quiet hours**: no alerts fire; a condition still true when they end fires then.
 - **Daily plan message**: today's top buys, crafts and sells and yesterday's profit, at up
-  to {{max_briefings}} times a day in your time zone.
+  to {{max_briefings}} times a day in your time zone. When the market data of a house is
+  stale (the pages mark it so), the message leaves out the limits for that house and
+  says why: old prices are no advice.
 - **Digest**: after each snapshot of your home house, up to {{digest_items}} new
   opportunities in one message.
 - **Discord**: whether your alerts also go to the Discord channel. The channel is shared

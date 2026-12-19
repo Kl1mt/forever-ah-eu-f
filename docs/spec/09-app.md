@@ -632,7 +632,16 @@ message). The channel sits behind an interface so another can be added.
 
 **Briefing.** At the times in setting `briefing_times` (default 18:00 realm time): the
 daily plan as one Discord message (top five buys, crafts and sells with limit prices,
-and yesterday's realized profit).
+and yesterday's realized profit). The message gives no limit that is built on stale
+data (owner's choice 2026-12-19): a house is stale from the age at which the pages say
+so (75 minutes, spec 07 section 7, measured at the time the message is built; a house
+without data is stale). A buy or craft is left out when its buy house or its sell house
+is stale, a sale when its house is; one line per stale house says why ("No limits for
+Alliance: its market data is 6 h old."), and "Nothing to buy, craft or sell right now"
+is not said then. A vendor flip reads "sell to a vendor for X each", not "list at".
+Examples (`test_the_daily_plan_leaves_out_limits_built_on_stale_data`): data 74 minutes
+old: every row; Horde 75 minutes old: its crafts and sales and the routes that sell
+there are left out; every house stale: only the reasons and yesterday's profit.
 
 **As built (P11).** Code in `fah.alerts`: `rules` (pure predicates, `step`, quiet hours),
 `channels` (message text, batching, `DiscordChannel`, `FakeChannel`), `engine` (database
