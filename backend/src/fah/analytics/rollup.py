@@ -65,6 +65,12 @@ WHERE d.day BETWEEN %(first)s AND %(last)s AND NOT d.day = ANY(%(keep)s::date[])
     f" SELECT house_id, sku_id, day, {_DAY_COLUMNS} FROM tmp_day"
     f" ON CONFLICT (house_id, sku_id, day) DO UPDATE SET {_SET}",
 )
+_FILL_SQL: tuple[str, ...] = (
+    _ROLLUP_SQL[0],
+    "DELETE FROM tmp_day WHERE house_id <> %(house)s OR day <> %(day)s",
+    f"INSERT INTO sku_day (house_id, sku_id, day, {_DAY_COLUMNS})"  # noqa: S608
+    f" SELECT house_id, sku_id, day, {_DAY_COLUMNS} FROM tmp_day ON CONFLICT DO NOTHING",
+)
 
 
 def day_start(day: date) -> datetime:
@@ -186,6 +192,34 @@ def missing_rollup_days(conn: psycopg.Connection, partition: str) -> list[tuple[
 
     rows = conn.execute(sql.SQL(query).format(sql.Identifier(partition))).fetchall()
     return [(int(h), d) for h, d in rows]
+
+
+def fill_missing_days(conn: psycopg.Connection, retention_days: int, now: datetime) -> list[str]:
+    """Before the retention: roll up the (house, realm day) pairs that have hours and no
+    `sku_day` row in the pieces due to go, so that one missed day does not hold back
+    every drop until someone runs `fah rollup` (P15, C-6). It only inserts rows of such
+    a pair; a row that exists is never changed or deleted, whatever is left of its
+    hours (a restored database holds daily rows whose hours were never loaded)."""
+    cutoff = now - timedelta(days=retention_days)
+    filled: list[str] = []
+    for name, _lo, hi in partition_bounds(conn):
+        if hi > cutoff:
+            continue
+        for house, day in missing_rollup_days(conn, name):
+            params = {
+                "lo": day_start(day),
+                "hi": day_start(day + timedelta(days=1)),
+                "house": house,
+                "day": day,
+            }
+            with conn.transaction(), conn.cursor() as cur:
+                for stmt in _FILL_SQL:
+                    cur.execute(stmt, params)
+                if cur.rowcount:
+                    filled.append(f"{house}/{day.isoformat()}")
+    if filled:
+        log.warning("rolled up %d house-days that had no sku_day rows: %s", len(filled), filled)
+    return filled
 
 
 def apply_hourly_retention(

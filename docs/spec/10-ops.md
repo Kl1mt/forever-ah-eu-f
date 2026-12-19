@@ -202,7 +202,9 @@ maintenance; retried an hour after a failure, never every cycle):
   when an hourly or daily job fails twice in a row. The `api` service evaluates them on a
   five-minute timer, independent of the worker, so a dead worker cannot silence them.
 - The daily maintenance job creates the `sku_hour` partitions (week pieces) of the coming
-  eight days, applies retention (spec 02 section 7), prunes the raw archive, deletes the
+  eight days, applies retention (spec 02 section 7; first it rolls up a house-day that
+  lacks its daily rows, and it stores the result as the diagnostic `hourly_retention`,
+  spec 03 section 6), prunes the raw archive, deletes the
   rows of `job_run`, `diagnostic` and `alert_event` older than 90 days (P15; spec 02
   section 7 lists the rows it keeps; the counts are in the job's detail as
   `logs_pruned`), vacuums, records table sizes and disk use in `diagnostic`.

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
-from fah.analytics import diagnostics
+from fah.analytics import diagnostics, rollup
 from fah.analytics.rollup import apply_hourly_retention
 from fah.collector import archive
 from fah.config import Settings
@@ -105,9 +105,13 @@ def run_daily(
         detail["abandoned_jobs"] = close_abandoned(conn)
         detail["prune_json"] = archive.prune(root, "json", archive.RAW_JSON_RETENTION_DAYS, now)
         detail["prune_norm"] = archive.prune(root, "norm", settings.raw_retention_days, now)
-        detail["hourly_retention"] = apply_hourly_retention(
+        detail["rollup_filled"] = rollup.fill_missing_days(
             conn, settings.hourly_retention_days, now
         )
+        kept = apply_hourly_retention(conn, settings.hourly_retention_days, now)
+        detail["hourly_retention"] = kept
+        # A refused piece keeps every newer one too: the System page marks the row.
+        record_diagnostic(conn, "hourly_retention", kept, ok=not kept["refused"])
         detail["d3"] = diagnostic_d3(conn)["n_in_both"]
         detail["lifecycle"] = diagnostics.record_daily(conn, now)
         detail["opportunities_pruned"] = generate.prune(conn, now)

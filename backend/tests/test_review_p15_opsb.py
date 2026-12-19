@@ -384,3 +384,88 @@ def test_the_daily_log_prune_reads_by_index_not_the_whole_tables(db: psycopg.Con
         # the day's rows and a short probe for each: the first version read every
         # newer row of the group (some 7,000 runs of a job) for each row it tested
         assert _rows_read(plan[0][0]["Plan"], table) < 50 * next_day[table], table
+
+
+# ---------------------------------------------------------------- C-6
+
+
+def _hours(conn: psycopg.Connection, house: int, sku: int, ts: datetime, n: int = 1) -> None:
+    conn.execute("SELECT ensure_sku_hour_partition(%s)", (ts,))
+    conn.execute(
+        "INSERT INTO sku_hour (house_id, sku_id, ts, snapshot_id, min_price, mkt_price, qty,"
+        " n_auctions, n_bid_only, qty_5pct, qty_10pct, qty_25pct)"
+        " SELECT %s, %s, %s::timestamptz + make_interval(hours => h), 1, 90, 100, 1, 1, 0, 0, 0, 0"
+        " FROM generate_series(0, %s - 1) h",
+        (house, sku, ts, n),
+    )
+
+
+def test_the_maintenance_fills_a_house_day_without_daily_rows_and_reports_a_refusal(
+    db: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One (house, day) without `sku_day` rows held back that piece and, since the
+    oldest-first rule, every later one until someone ran `fah rollup`; the refusal stood
+    in the job's detail only. Now the maintenance rolls such a day up first, and what the
+    retention did is a `diagnostic` row the System page marks when a piece was refused."""
+    migrate(db)
+    day = datetime(2026, 8, 12, 10, 3, tzinfo=UTC)  # piece sku_hour_20260810
+    _hours(db, 111, 1, day, 3)
+    _hours(db, 114, 1, day, 3)
+    _hours(db, 111, 1, datetime(2026, 8, 19, 10, 3, tzinfo=UTC))  # piece sku_hour_20260817
+    db.execute("INSERT INTO snapshot (house_id, kind, ts) VALUES (111, 'auctions', %s)", (day,))
+    rollup.rollup_range(db, "2026-08-12", "2026-08-19")
+    db.execute("DELETE FROM sku_day WHERE house_id = 114")  # its day was never rolled up
+    settings = replace(Settings(), data_dir=tmp_path, hourly_retention_days=60)
+    now = datetime(2026, 12, 15, 4, 30, tzinfo=UTC)
+
+    detail = maintenance.run_daily(db, settings, now)
+
+    assert detail["rollup_filled"] == ["114/2026-08-12"]
+    assert detail["hourly_retention"]["refused"] == {}
+    assert detail["hourly_retention"]["dropped"][:2] == ["sku_hour_20260810", "sku_hour_20260817"]
+    assert db.execute(
+        "SELECT n_snapshots, close_mkt FROM sku_day WHERE house_id = 114 AND day = '2026-08-12'"
+    ).fetchall() == [(3, 100)]
+    diag = "SELECT ok, result->'refused' FROM diagnostic WHERE name = 'hourly_retention'"
+    assert db.execute(diag + " ORDER BY diagnostic_id DESC LIMIT 1").fetchone() == (True, {})
+
+    # a day that cannot be filled is refused as before, and the row says so
+    _hours(db, 114, 1, datetime(2026, 8, 26, 10, 3, tzinfo=UTC))  # piece sku_hour_20260824
+    monkeypatch.setattr(rollup, "fill_missing_days", lambda *a, **k: [])
+    detail = maintenance.run_daily(db, settings, now)
+    assert detail["hourly_retention"]["refused"] == {"sku_hour_20260824": ["114/2026-08-26"]}
+    assert db.execute(diag + " ORDER BY diagnostic_id DESC LIMIT 1").fetchone() == (
+        False,
+        {"sku_hour_20260824": ["114/2026-08-26"]},
+    )
+
+
+def test_filling_a_missing_house_day_never_touches_a_daily_row_that_exists(
+    db: psycopg.Connection,
+) -> None:
+    """The first fix proposed for C-6 rolled a piece's days up before the drop and, on a
+    restored database, deleted daily rows: there `sku_day` holds every day and `sku_hour`
+    only what the hourly files brought back. The fill inserts and nothing else."""
+    migrate(db)
+    day = datetime(2026, 8, 12, 10, 3, tzinfo=UTC)
+    _hours(db, 111, 1, day)  # one hour left of a day whose daily row counts 24
+    _hours(db, 114, 1, day, 3)  # hours without a daily row: the one to fill
+    db.execute("INSERT INTO snapshot (house_id, kind, ts) VALUES (111, 'auctions', %s)", (day,))
+    db.execute(
+        "INSERT INTO sku_day (house_id, sku_id, day, close_mkt, n_snapshots) VALUES"
+        " (111, 1, '2026-08-12', 555, 24),"  # more hours than are left
+        " (111, 2, '2026-08-12', 777, 24),"  # a sku with no hour left at all
+        " (111, 1, '2026-08-11', 444, 24),"  # a day with no hour left
+        " (114, 1, '2026-08-11', 333, 24)"
+    )
+    before = db.execute("SELECT * FROM sku_day ORDER BY 1, 2, 3").fetchall()
+
+    filled = rollup.fill_missing_days(db, 60, datetime(2026, 12, 15, 4, 30, tzinfo=UTC))
+
+    assert filled == ["114/2026-08-12"]
+    after = db.execute("SELECT * FROM sku_day ORDER BY 1, 2, 3").fetchall()
+    assert [r for r in after if r[:3] != (114, 1, day.date())] == before
+    assert len(after) == len(before) + 1
+    # nothing left to fill: a second run changes nothing
+    assert rollup.fill_missing_days(db, 60, datetime(2026, 12, 15, 4, 30, tzinfo=UTC)) == []
+    assert db.execute("SELECT * FROM sku_day ORDER BY 1, 2, 3").fetchall() == after

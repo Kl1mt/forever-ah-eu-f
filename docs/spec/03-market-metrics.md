@@ -132,3 +132,12 @@ oldest first only: a partition that may not be dropped keeps every newer one too
 otherwise a hole would open behind it that the rule above does not protect). The drop
 waits at most 10 s for its lock on `sku_hour` (P15); without it the partition stays for
 the next daily run, like a refused one.
+
+Before the retention the daily maintenance rolls up, from their hours, every (house,
+realm day) of the partitions due to go that has no `sku_day` row (P15: one missed day
+held back every drop until `fah rollup` was run by hand). This step only inserts the
+rows of such a house-day: a house-day that has rows is never recomputed or deleted by
+it, whatever is left of its hours. The guard itself is unchanged and still tests for
+rows, not for a complete day. What the retention did is stored each day as the
+diagnostic `hourly_retention` (`ok` is false when a partition was refused); no alert
+reads it, the System page marks it "check".
