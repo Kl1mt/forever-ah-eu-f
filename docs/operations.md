@@ -58,8 +58,18 @@ $DC exec worker fah status
 checks every row count against the backup, applies the new code's pending migrations to
 the copy, prints them, and drops the copy. Run it before `up` when an update brings a
 migration (`backend/src/fah/db/migrations/`); `restore OK` and no error from the
-migrations means the live database will take them. Migrations run by themselves when
-the `api` and `worker` start.
+migrations means the live database will take them.
+
+Migrations run by themselves when the `worker` starts, before it polls. The `api` does
+not run them and does not wait for them: for a moment it answers on the old tables. If
+a migration fails, the worker restarts in a loop and the api keeps running on the old
+tables, so always end an update with the last line above. It fails on a worker that is
+not running; then:
+
+```bash
+$DC ps                           # worker "restarting" instead of "running"
+$DC logs --tail 50 worker        # the migration and its error
+```
 
 The PR of each phase lists its own deploy commands; they take precedence.
 
@@ -88,8 +98,8 @@ ls -lh data/backups/db | tail
 
 ### Off-site copy (your computer pulls)
 
-Nothing on the VPS holds credentials for another system: your own computer, on your
-Tailscale network, copies `data/backups/` over SSH. Changed or new files only; a day file
+For the backups, nothing on the VPS holds credentials for another system: your own
+computer, on your Tailscale network, copies `data/backups/` over SSH. Changed or new files only; a day file
 is written once, so a daily pull moves about 50 MB plus one dump.
 
 Once, on the VPS: a pull-only account that can read the backups and nothing else.
@@ -242,7 +252,7 @@ backups of another database"). Run `restore.sh live` as above and backups go on.
 
 | Symptom | Check | Fix |
 |---|---|---|
-| `collector_stale` alert (no new snapshot for 100 minutes) | `$DC exec worker fah status`; `$DC logs --tail 100 worker` | Blizzard's weekly maintenance (Wednesday about 01:00 to 04:00 UTC) skips snapshots: wait. Worker exited: `$DC up -d worker`. Blizzard 401: section 6. |
+| `collector_stale` alert (no new snapshot for 100 minutes) | `$DC ps` first (the worker "running", "restarting" or "unhealthy"); `$DC logs --tail 100 worker`; `$DC exec worker fah status` (works only while the worker runs) | Blizzard's weekly maintenance (Wednesday about 01:00 to 04:00 UTC) skips snapshots: wait. Worker exited: `$DC up -d worker`. Worker "unhealthy" (it hangs; Docker does not restart it for that, and `up -d` does nothing to a running container): `$DC restart worker`. Worker "restarting": the log names the cause (a failed migration: section 2). Blizzard 401: section 6. |
 | `disk` alert (over 80%) | System page, Storage; `df -h /`; `docker system df` | `docker builder prune -f` (build cache); `docker image prune -f`; see STATUS "Data collection" for the retention and the `sku_day` decision. |
 | `job_failed` (a job failed twice in a row) | System page, Jobs, its error; `$DC logs worker` | Fix the cause; the job reruns on its own schedule. |
 | `schema_drift` (Blizzard changed a field) | System page, Diagnostics; the raw body stays in `data/raw/json` | Collection of that stream stops until the format returns or the code is changed. Open a session with the diagnostic. |
@@ -263,9 +273,19 @@ apart (section 3).
   `$DC exec worker fah status` after the next poll (3 minutes).
 - **Session secret** (logs everyone out): `SESSION_SECRET=$(openssl rand -hex 32)` in
   `.env`, then `$DC up -d api`.
-- **Database password**: `$DC exec db psql -U fah -d fah -c "ALTER USER fah PASSWORD 'new one'"`,
-  set `POSTGRES_PASSWORD` to the same, then `$DC up -d worker api`. (The `db` service
-  reads `POSTGRES_PASSWORD` only when it creates an empty volume.)
+- **Database password**: letters and digits only. The password becomes part of an
+  address (`DATABASE_URL`), where a space, `@`, `:`, `/`, `%` or `$` changes its
+  meaning: worker and api would not start, with the old password already gone. Make
+  one as `bootstrap.sh` does, then set it in the database and in `.env`:
+
+  ```bash
+  NEW=$(openssl rand -hex 24)
+  $DC exec db psql -U fah -d fah -c "ALTER USER fah PASSWORD '$NEW'"
+  sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$NEW/" deploy/.env
+  $DC up -d worker api && $DC exec worker fah status
+  ```
+
+  (The `db` service reads `POSTGRES_PASSWORD` only when it creates an empty volume.)
 - **Discord webhook**: delete the webhook in Discord (channel settings, Integrations),
   create a new one, set `DISCORD_WEBHOOK_URL`, `$DC up -d api worker`, then "Send a test
   message" on the Alerts page.

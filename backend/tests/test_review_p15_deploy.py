@@ -872,3 +872,60 @@ def test_a_tooltip_in_time_is_read_as_before() -> None:
         httpx.Client(transport=httpx.MockTransport(handler)), sleep=lambda s: None
     )
     assert client.tooltip(19019, bonus="1:2") == {"name": "Thunderfury"}
+
+
+# ---------------------------------------------------------------- the operations guide
+
+GUIDE = REPO / "docs" / "operations.md"
+
+
+def _section(number: int) -> str:
+    text = GUIDE.read_text()
+    start = text.index(f"\n## {number}. ")
+    end = text.find("\n## ", start + 1)
+    return text[start : end if end != -1 else len(text)]
+
+
+def _password_in_address(password: str) -> dict[str, Any]:
+    """What libpq makes of `DATABASE_URL` as `deploy/docker-compose.yml` builds it."""
+    info = conninfo.conninfo_to_dict(f"postgresql://fah:{password}@db:5432/fah")
+    return {k: info.get(k) for k in ("password", "host", "port")}
+
+
+def test_j2_the_guide_rotates_the_database_password_to_one_that_fits_in_an_address() -> None:
+    """Section 6 gave `'new one'` as the new password. Compose pastes
+    `POSTGRES_PASSWORD` into `DATABASE_URL` as it is, so worker and api refuse to start
+    with it, after `ALTER USER` has already changed the real password."""
+    with pytest.raises(psycopg.ProgrammingError, match="unexpected spaces"):
+        _password_in_address("new one")
+    assert _password_in_address("p@ss:w/rd") == {"password": "p", "host": "ss", "port": "w"}
+    assert _password_in_address("pa%41word")["password"] == "paAword"
+    made = "0123456789abcdef" * 3  # the shape of `openssl rand -hex 24`
+    assert _password_in_address(made) == {"password": made, "host": "db", "port": "5432"}
+
+    secrets = _section(6)
+    assert "'new one'" not in secrets
+    assert "NEW=$(openssl rand -hex 24)" in secrets and "letters and digits only" in secrets
+    # What bootstrap.sh generates is of the same shape.
+    assert 'PG_PASS="$(openssl rand -hex 24)"' in (REPO / "deploy" / "bootstrap.sh").read_text()
+
+
+def test_j7_the_guide_says_that_only_the_worker_runs_the_migrations() -> None:
+    """Section 2 said "when the `api` and `worker` start". The api migrates nothing
+    (`fah.api.app` never calls `migrate`), and compose lets it start as soon as the
+    worker's container has started."""
+    update = " ".join(_section(2).split())
+    assert "when the `api` and `worker` start" not in update
+    assert "when the `worker` starts" in update and "The `api` does not run them" in update
+    api = (REPO / "backend" / "src" / "fah" / "api" / "app.py").read_text()
+    assert "migrate(" not in api
+    worker_py = (REPO / "backend" / "src" / "fah" / "worker.py").read_text()
+    assert "applied = migrate(conn)" in worker_py
+
+
+def test_the_guide_has_a_row_for_a_worker_that_is_not_running() -> None:
+    """`fah status` runs inside the worker's container: for a worker that is stopped or
+    restarting, one of the causes the row names, the check itself failed."""
+    row = next(x for x in _section(5).splitlines() if x.startswith("| `collector_stale`"))
+    assert row.index("$DC ps") < row.index("fah status")
+    assert "$DC restart worker" in row

@@ -11,7 +11,7 @@ PR description ends with those commands.
 | `db` | `postgres:17.12-trixie` (pinned in P13; `docs/operations.md` for upgrades) | database, volume `pgdata` | 1.5 GB |
 | `worker` | backend image | poller, pipeline, hourly and daily jobs | 1.5 GB (1.2 GB until P13) |
 | `api` | backend image | FastAPI on port 8000 (internal) | 400 MB |
-| `caddy` | `caddy:2` + rate-limit module (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve`, or by Caddy itself in public mode (section 3) | 100 MB |
+| `caddy` | `caddy:2.11.9`, built with the rate-limit module `mholt/caddy-ratelimit` at `v0.1.0` (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve`, or by Caddy itself in public mode (section 3) | 100 MB |
 
 - One backend image (multi-stage Dockerfile, `python:3.13.18-slim-trixie`, `uv` 0.11.32, `uv sync --frozen`). The
   frontend is built in a Node stage and copied into the Caddy image.
@@ -243,12 +243,15 @@ maintenance; retried an hour after a failure, never every cycle):
   After a live restore the worker processes the snapshots still in the raw archive.
 - The backend image carries `postgresql-client-17` (Debian 13), the server's major.
 - Off-site (the user's choice, 2026-12-17): the user's own computer pulls
-  `data/backups/` over Tailscale; nothing on the VPS holds credentials for another
-  system (`docs/operations.md`).
+  `data/backups/` over Tailscale; for the backups, nothing on the VPS holds credentials
+  for another system (`docs/operations.md`). The VPS does hold one credential for
+  another system: the deploy key of section 6, with write access to the repository.
 
 ## 5. Monitoring
 
-- `GET /api/health` reports per stream: latest snapshot time, age, last error.
+- `GET /api/health` reports per stream the latest snapshot time, its age and its
+  processing state (next expected time, rows, processed time, pipeline version, flows,
+  snapshots in 24 hours); no error text, because the endpoint needs no login.
 - Built-in alerts (spec 09): `collector_stale`, `disk`, `schema_drift`, plus `job_failed`
   when an hourly or daily job fails twice in a row. The `api` service evaluates them on a
   five-minute timer, independent of the worker, so a dead worker cannot silence them.
@@ -282,11 +285,12 @@ Later phases need real history to develop against. Two mechanisms:
 1. **Fixtures in the repository**: small recorded API samples and synthetic series for
    unit tests (always available, tiny).
 2. **Dev dataset from the VPS**: `fah export-dev --days 21 --top 400` writes Parquet files
-   (items, skus, `sku_hour` and `sku_day` for the 400 most traded skus per house plus
-   every sku on the watchlist, statistics, and 48 hours of normalized raw snapshots cut to
-   those skus) into `data/export/dev/`, under 50 MB, with a `manifest.json`. "Most traded"
-   is the estimated gold sold in the window (then listed quantity). Watchlist and
-   statistics join the export when P06 and P07 create them. `deploy/publish-dev-data.sh`
+   (items, skus, `sku_hour` and `sku_day` for the 400 most traded skus per house, the
+   bonus suffixes without Wowhead's tooltip text, the vendor list, the snapshot rows, and
+   48 hours of normalized snapshots cut to those skus) into `data/export/dev/`, under
+   50 MB, with a `manifest.json`. "Most traded" is the estimated gold sold in the window
+   (then listed quantity). No watchlist, no statistics, no account data: a watchlist is
+   a user's data, and the branch is public. `deploy/publish-dev-data.sh`
    commits that folder as a single fresh commit to the orphan branch `dev-data` and
    force-pushes it (the branch never accumulates history). A session loads it with
    `git fetch origin dev-data`, `git archive FETCH_HEAD | tar -x -C data/export/dev` and

@@ -19,6 +19,9 @@ another file.
 | j-1 | A second run of `bootstrap.sh` on a server in public-domain mode keeps it public: with `PUBLIC_DOMAIN` in `deploy/.env` it uses both compose files for `up` and `ps`, leaves `tailscale serve` off, and prints the two-file commands and the public address. | `test_j1_a_second_bootstrap_run_keeps_a_public_server_public` | (6) |
 | j-6 | `bootstrap.sh` asks about public SSH only while the firewall is off or has a rule for port 22. With SSH already closed no answer opens it again. The rules for ports 80 and 443 are never deleted. | `test_j6_a_second_bootstrap_run_never_opens_ssh_that_was_closed`, `test_j6_the_question_about_public_ssh_is_still_asked_while_port_22_is_open` | (6) |
 | j-4 (parts 1 and 2) | `fah restore --drop-after` (what `restore.sh test` runs) drops its copy also when the restore stops on an error; it never drops a database it did not make or was not told to replace. Before it starts, a restore beside the live database compares the live database's size with the free disk and refuses when the copy would take the disk past 80% (`--no-disk-check` overrides). | `test_j4_a_test_restore_that_fails_drops_its_copy`, `test_j4_drop_after_leaves_a_database_the_command_did_not_make`, `test_j4_a_copy_fits_while_the_disk_stays_at_80_percent_or_less`, `test_j4_a_test_restore_is_refused_when_its_copy_does_not_fit_on_the_disk` | (7) |
+| j-2 | The guide's section 6 rotates the database password to one made with `openssl rand -hex 24` and says why: letters and digits only, because the password becomes part of an address. The example `'new one'` is gone. | `test_j2_the_guide_rotates_the_database_password_to_one_that_fits_in_an_address` | (8) |
+| j-7 | The guide's section 2 says that only the worker runs the migrations, that the api does not wait for them, and how a failed migration shows (`$DC ps`, the worker's log). | `test_j7_the_guide_says_that_only_the_worker_runs_the_migrations` | (8) |
+| To check: "The collector is stale" row | The row of the failures table starts with `$DC ps`, says that `fah status` works only while the worker runs, and has `$DC restart worker` for a worker that hangs. | `test_the_guide_has_a_row_for_a_worker_that_is_not_running` | (8) |
 
 ## Recorded, not fixed
 
@@ -54,6 +57,21 @@ another file.
   run of `bootstrap.sh` does.
 - `docs/spec/10-ops.md` section 4: `restore.sh test` drops the copy also after an
   error; the disk check with two worked examples (both are unit tests).
+- The rest of the section's list, all in `docs/spec/10-ops.md`:
+  - section 1, table: `caddy:2` is now `caddy:2.11.9`, built with
+    `mholt/caddy-ratelimit` at `v0.1.0` (read in `deploy/Dockerfile.caddy`).
+  - section 5: "`GET /api/health` reports per stream: latest snapshot time, age, last
+    error" is now "... the latest snapshot time, its age and its processing state; no
+    error text, because the endpoint needs no login" (read in `api/routes.py`).
+  - section 6: the dev export's contents. "plus every sku on the watchlist, statistics"
+    and "Watchlist and statistics join the export when P06 and P07 create them" are
+    gone; it now lists what `devdata.py` writes and says "No watchlist, no statistics,
+    no account data".
+  - section 4: "nothing on the VPS holds credentials for another system" is now "for
+    the backups, nothing ...", with the deploy key named as the one exception. The same
+    words in `docs/operations.md` section 3.
+- `docs/operations.md:28-29` (`RAW_RETENTION_DAYS=14`): already corrected in session 3
+  (it says 30, 14 before). Nothing to do.
 
 ## To check: results
 
