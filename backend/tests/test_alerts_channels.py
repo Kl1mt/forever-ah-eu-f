@@ -211,7 +211,7 @@ def test_each_alert_goes_to_its_own_channel_and_nowhere_else(two: Two) -> None: 
         ("bob", "price_below", None, 0),  # in the app only
         (None, "disk", False, 0),
     ]
-    assert engine.deliver_pending(db, channels, Settings()) == 2
+    assert engine.deliver_pending(db, channels, Settings(), NOW) == 2
     assert len(own.sent) == 1 and own.sent[0].startswith("[admin] **Item")
     assert len(admins.sent) == 1 and admins.sent[0].startswith("**Disk**: 91.0%")
     assert [e[2] for e in _events(db)] == [True, None, True]
@@ -251,7 +251,7 @@ def test_one_webhook_that_fails_holds_back_nobody_else(two: Two) -> None:  # noq
     channels = ch.Channels(admins, {"admin": broken, "bob": fine})
     engine.add_event(db, None, "disk", {"used_pct": 91.0, "level": 80.0}, discord=True, now=NOW)
     assert engine.run_user_rules(db, HOUSES, NOW, channels=channels)["fired"] == 2
-    assert engine.deliver_pending(db, channels, Settings()) == 2
+    assert engine.deliver_pending(db, channels, Settings(), NOW) == 2
     assert _events(db) == [
         (None, "disk", True, 1),
         ("admin", "price_below", False, 1),  # waits for the next run
@@ -271,13 +271,13 @@ def test_an_alert_whose_channel_was_removed_stays_in_the_app(two: Two) -> None: 
     before = ch.Channels(admins, {"admin": own, "bob": bobs})
     assert engine.run_user_rules(db, HOUSES, NOW, channels=before)["fired"] == 2
     after = ch.Channels(admins, {"admin": own})
-    assert engine.deliver_pending(db, after, Settings()) == 1
+    assert engine.deliver_pending(db, after, Settings(), NOW) == 1
     assert _events(db) == [("admin", "price_below", True, 1), ("bob", "price_below", None, 0)]
     assert len(own.sent) == 1 and admins.sent == [] and bobs.sent == []
     # no admins' channel: a built-in alert is not queued by the timer, and one that
     # waits from before is taken off the queue as well
     engine.add_event(db, None, "disk", {"used_pct": 91.0, "level": 80.0}, discord=True, now=NOW)
-    assert engine.deliver_pending(db, ch.Channels(users={"admin": own}), Settings()) == 0
+    assert engine.deliver_pending(db, ch.Channels(users={"admin": own}), Settings(), NOW) == 0
     assert _events(db)[-1] == (None, "disk", None, 0) and len(own.sent) == 1
 
 
@@ -289,9 +289,14 @@ def test_a_slow_run_leaves_the_other_destinations_for_the_next_one(two: Two) -> 
     one = ch.FakeChannel()
     channels = ch.Channels(users={"admin": one, "bob": one})
     ticks = iter([0.0, 0.0, engine.RUN_BUDGET_S + 1])  # the first destination was slow
-    assert engine.deliver_pending(db, channels, Settings(), clock=lambda: next(ticks)) == 1
+    assert (
+        engine.deliver_pending(
+            db, channels, Settings(), datetime.now(UTC), clock=lambda: next(ticks)
+        )
+        == 1
+    )
     assert one.sent == ["[admin] hi"]
-    assert engine.deliver_pending(db, channels, Settings()) == 1  # the next run
+    assert engine.deliver_pending(db, channels, Settings(), datetime.now(UTC)) == 1  # the next run
     assert one.sent == ["[admin] hi", "[bob] hi"]
 
 
@@ -323,7 +328,7 @@ def test_built_in_alerts_of_the_api_go_to_the_admins_channel_only(two: Two) -> N
             (None, "feedback", False),
             (None, "login_lockout", False),
         ]
-        assert engine.deliver_pending(db, state.alert_channels, Settings()) == 2
+        assert engine.deliver_pending(db, state.alert_channels, Settings(), datetime.now(UTC)) == 2
         assert len(admins.sent) == 2 and bobs.sent == []
         assert admins.sent[0].startswith("**Problem report**")
         assert "the chart is empty" not in "".join(admins.sent)
@@ -364,6 +369,40 @@ def test_the_timer_and_the_worker_use_the_channels_they_are_given(two: Two) -> N
     out = timer.tick(pool, settings, late, ch.Channels(admins))
     assert out["fired"] >= 1 and out["delivered"] == out["fired"] == len(admins.sent)
     # the worker: nothing new to evaluate, but a waiting alert goes out
-    engine.add_event(db, None, "disk", {"used_pct": 91.0, "level": 80.0}, discord=True)
+    disk = {"used_pct": 91.0, "level": 80.0}
+    engine.add_event(db, None, "disk", disk, discord=True, now=late)
     engine._put_setting(db, engine.EVAL_KEY, engine.newest_snapshots(db))
     assert engine.after_snapshot(db, settings, late, ch.Channels(admins)) == {"delivered": 1}
+
+
+# ---------------------------------------------------------------- old alerts
+
+
+@pytest.mark.db
+def test_an_alert_that_waited_over_two_hours_is_not_sent_any_more(two: Two) -> None:  # noqa: F811
+    """Spec 09 section 4: an event that could not be sent within two hours stays in the
+    app and is taken off the Discord queue. Before, it was sent whenever the webhook came
+    back, however old: market advice of yesterday arriving as if it were new."""
+    a, _, db = two
+    own = ch.FakeChannel()
+    channels = ch.Channels(users={"admin": own})
+    old = engine.add_event(db, 1, "test", {"text": "old"}, discord=True, now=NOW)
+    # the spec's examples: fired at 20:05, a run at 22:05 still sends it ...
+    assert engine.MAX_DISCORD_AGE.total_seconds() == 2 * 3600
+    assert engine.deliver_pending(db, channels, Settings(), NOW + timedelta(hours=2)) == 1
+    assert own.sent == ["[admin] old"]
+    # ... and a run at 22:06 does not: the event leaves the queue untried
+    late = engine.add_event(db, 1, "test", {"text": "late"}, discord=True, now=NOW)
+    gone = engine.add_event(db, 1, "test", {"text": "given up"}, discord=True, now=NOW)
+    db.execute("UPDATE alert_event SET attempts = %s WHERE event_id = %s", (5, gone))
+    new = engine.add_event(
+        db, 1, "test", {"text": "new"}, discord=True, now=NOW + timedelta(hours=2)
+    )
+    at = NOW + timedelta(hours=2, minutes=1)
+    assert engine.deliver_pending(db, channels, Settings(), at) == 1
+    assert own.sent == ["[admin] old", "[admin] new"]
+    rows = db.execute("SELECT event_id, delivered, attempts FROM alert_event ORDER BY 1").fetchall()
+    assert rows == [(old, True, 1), (late, None, 0), (gone, None, 5), (new, True, 1)]
+    # it stays in the app
+    texts = [e["text"] for e in _get(a, "/api/alerts/events")["events"]]
+    assert texts == ["new", "given up", "late", "old"]

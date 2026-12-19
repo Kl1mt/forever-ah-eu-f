@@ -751,6 +751,13 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
   in its own transaction (`engine.deliver_to`), so a webhook that fails holds back nobody
   else's events. A run starts no further destination after 60 seconds (`RUN_BUDGET_S`);
   the rest waits for the next run. User events are prefixed `[username]`.
+  **Old events are not sent.** An event that has waited longer than two hours
+  (`MAX_DISCORD_AGE`, the span after which a missed briefing is skipped; decided in P15)
+  is taken off the queue, tried or not (`delivered` NULL): it stays in the app and is
+  never sent, so that advice of hours ago does not arrive as news when a webhook comes
+  back. Examples (`test_an_alert_that_waited_over_two_hours_is_not_sent_any_more`): an
+  event fired at 20:05 is still sent by a run at 22:05 and not by a run at 22:06; an
+  event given up after five tries leaves the queue the same way.
   Links use `APP_URL` (`/item/<sku>?house=<house>`). Sending retries 429 (its
   `retry_after`), 5xx and transport errors three times; any other 4xx is not retried.
   A failed event is retried by the next run, at most five times. More than five waiting

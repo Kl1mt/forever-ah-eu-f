@@ -7,6 +7,7 @@ visible to admins only; every user sees whether the collector is stale (the bann
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
@@ -233,7 +234,9 @@ def send_test(request: Request, conn: Conn) -> Response:
     eid = engine.add_event(conn, user.user_id, "test", {"text": text}, discord=channel is not None)
     result = "off"
     if channel is not None:
-        engine.deliver_to(conn, user.user_id, user.username, channel, st.settings)
+        engine.deliver_to(
+            conn, user.user_id, user.username, channel, st.settings, datetime.now(UTC)
+        )
         row = conn.execute(
             "SELECT delivered FROM alert_event WHERE event_id = %s", (eid,)
         ).fetchone()

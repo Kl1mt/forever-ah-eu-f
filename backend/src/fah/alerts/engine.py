@@ -41,6 +41,9 @@ log = logging.getLogger(__name__)
 KINDS_OF_STREAM = ("auctions", "commodities")
 MAX_ATTEMPTS = 5  # Discord deliveries tried per event (each with its own retries)
 RUN_BUDGET_S = 60.0  # one delivery run starts no further destination after this long
+# An event that waited longer than this for Discord is not sent any more: it stays in
+# the app (the same span after which a missed briefing is skipped).
+MAX_DISCORD_AGE = timedelta(hours=2)
 BRIEFING_LATE = timedelta(hours=2)  # a briefing missed by more than this is skipped
 EVAL_KEY = "alerts_evaluated"  # `setting`: the newest snapshots the user rules last saw
 
@@ -622,7 +625,7 @@ def after_snapshot(
             out["digests"] = run_digests(conn, settings.houses, now, channels=channels)
             jr.detail = out
         _put_setting(conn, EVAL_KEY, newest)
-    out["delivered"] = deliver_pending(conn, channels, settings)
+    out["delivered"] = deliver_pending(conn, channels, settings, now)
     return out
 
 
@@ -658,11 +661,16 @@ def deliver_to(
     username: str | None,
     channel: ch.Channel | None,
     settings: Settings,
+    now: datetime,
     limit: int = 50,
 ) -> int:
     """Send the waiting events of one destination (a user, or with None the built-in
     ones), oldest first, in one transaction. Rows stay locked while they are sent, so
     the worker and the api never send one twice. Returns the number delivered.
+
+    An event that has waited longer than `MAX_DISCORD_AGE` at `now` is taken off the
+    queue first, tried or not: advice of hours ago must not arrive as news when a
+    webhook comes back. It stays in the app.
 
     The events of each accepted message are marked as sent; the run stops at the first
     message that fails (P15, G2-3). Its events count a try and are retried by the next
@@ -671,6 +679,12 @@ def deliver_to(
     app and are never sent to another channel."""
     sent = 0
     with conn.transaction():
+        conn.execute(
+            "UPDATE alert_event SET delivered = NULL WHERE event_id IN ("
+            " SELECT event_id FROM alert_event WHERE delivered = false AND fired_at < %s"
+            " AND user_id IS NOT DISTINCT FROM %s FOR UPDATE SKIP LOCKED)",
+            (now - MAX_DISCORD_AGE, user_id),
+        )
         rows = conn.execute(
             "SELECT event_id, kind, payload FROM alert_event WHERE delivered = false"
             " AND attempts < %s AND user_id IS NOT DISTINCT FROM %s ORDER BY event_id"
@@ -709,6 +723,7 @@ def deliver_pending(
     conn: psycopg.Connection,
     channels: ch.Channels,
     settings: Settings,
+    now: datetime,
     limit: int = 50,
     clock: Callable[[], float] = time.monotonic,
 ) -> int:
@@ -718,11 +733,11 @@ def deliver_pending(
     back nobody else's events. When Discord is slow, a run starts no further
     destination after `RUN_BUDGET_S`; the rest waits for the next run. Returns the
     number delivered."""
+    # also the destinations whose events were given up: they leave the queue by age
     waiting = conn.execute(
         "SELECT DISTINCT e.user_id, u.username FROM alert_event e"
         " LEFT JOIN app_user u ON u.user_id = e.user_id"
-        " WHERE e.delivered = false AND e.attempts < %s ORDER BY e.user_id NULLS FIRST",
-        (MAX_ATTEMPTS,),
+        " WHERE e.delivered = false ORDER BY e.user_id NULLS FIRST"
     ).fetchall()
     sent = 0
     started = clock()
@@ -730,5 +745,5 @@ def deliver_pending(
         if clock() - started > RUN_BUDGET_S:
             log.warning("discord: slow; the other waiting alerts go out with the next run")
             break
-        sent += deliver_to(conn, uid, username, channels.of(username), settings, limit)
+        sent += deliver_to(conn, uid, username, channels.of(username), settings, now, limit)
     return sent

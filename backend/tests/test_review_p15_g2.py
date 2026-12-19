@@ -170,12 +170,16 @@ def test_a_batch_cut_in_two_messages_is_not_sent_twice(two: Two) -> None:  # noq
         engine.add_event(db, 1, "opportunity", r.opp_payload(_opp(f"K{i:02d}")), discord=True)
     s = Settings(app_url="https://fah.example.ts.net")
     flaky = _SecondMessageFails()
-    assert engine.deliver_pending(db, _all(flaky), s) > 0  # message 1 arrives, message 2 does not
+    assert (
+        engine.deliver_pending(db, _all(flaky), s, datetime.now(UTC)) > 0
+    )  # message 1 arrives, message 2 does not
     tries = db.execute("SELECT delivered, attempts, count(*) FROM alert_event GROUP BY 1, 2")
     counts = {(d, a): n for d, a, n in tries}
     # every event was tried once: those of message 1 are sent, the others wait
     assert set(counts) == {(True, 1), (False, 1)} and sum(counts.values()) == 12, counts
-    engine.deliver_pending(db, _all(flaky), s)  # the next run (five minutes later)
+    engine.deliver_pending(
+        db, _all(flaky), s, datetime.now(UTC)
+    )  # the next run (five minutes later)
     text = "\n".join(flaky.sent)
     posted = {f"K{i:02d}": text.count(f"Thing K{i:02d}") for i in range(12)}
     assert all(n == 1 for n in posted.values()), posted
@@ -189,7 +193,7 @@ def test_delivery_stops_at_the_first_message_that_fails(two: Two) -> None:  # no
     _, _, db = two
     ids = [engine.add_event(db, 1, "test", {"text": f"t{i}"}, discord=True) for i in range(3)]
     flaky = _SecondMessageFails()
-    assert engine.deliver_pending(db, _all(flaky), Settings()) == 1
+    assert engine.deliver_pending(db, _all(flaky), Settings(), datetime.now(UTC)) == 1
     assert flaky.calls == 2 and flaky.sent == ["[admin] t0"]
     rows = db.execute("SELECT event_id, delivered, attempts FROM alert_event ORDER BY 1").fetchall()
     assert rows == [(ids[0], True, 1), (ids[1], False, 1), (ids[2], False, 0)]
@@ -242,7 +246,10 @@ def test_a_digest_of_ten_opportunities_is_sent_whole(two: Two) -> None:  # noqa:
     eid = engine.add_event(db, 1, "digest", _digest_of_ten(), subject="s", discord=True)
     fake = ch.FakeChannel()
     assert (
-        engine.deliver_pending(db, _all(fake), Settings(app_url="https://fah.example.ts.net")) == 1
+        engine.deliver_pending(
+            db, _all(fake), Settings(app_url="https://fah.example.ts.net"), datetime.now(UTC)
+        )
+        == 1
     )
     text = "\n".join(fake.sent)
     missing = [n for n in NAMES if ch.escape(n) not in text]

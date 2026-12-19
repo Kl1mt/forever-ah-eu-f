@@ -405,10 +405,10 @@ def test_user_rules_fire_once_hold_in_quiet_hours_and_reach_discord(two: Two) ->
     assert rows == [("admin", "price_below", False), ("bob", "price_above", None)]
     fake = ch.FakeChannel()
     s = Settings(app_url="https://fah.example.ts.net")
-    assert engine.deliver_pending(db, _all(fake), s) == 1
+    assert engine.deliver_pending(db, _all(fake), s, NOW) == 1
     assert fake.sent[0].startswith("[admin] [**")
     assert "/item/1?house=111" in fake.sent[0] and "15s" in fake.sent[0]
-    assert engine.deliver_pending(db, _all(fake), s) == 0  # sent once
+    assert engine.deliver_pending(db, _all(fake), s, NOW) == 0  # sent once
     # the price recovers, then drops again: re-armed
     db.execute("UPDATE sku_latest SET min_price = 2500 WHERE sku_id = 1")
     engine.run_user_rules(db, houses, morning, channels=NOBODY)
@@ -426,9 +426,10 @@ def test_failed_delivery_is_retried_later(two: Two) -> None:  # noqa: F811
     _, _, db = two
     eid = engine.add_event(db, 1, "test", {"text": "hi"}, discord=True)
     bad = ch.FakeChannel(fail=True)
-    assert engine.deliver_pending(db, _all(bad), Settings()) == 0
+    assert engine.deliver_pending(db, _all(bad), Settings(), datetime.now(UTC)) == 0
     good = ch.FakeChannel()
-    assert engine.deliver_pending(db, _all(good), Settings()) == 1 and good.sent == ["[admin] hi"]
+    assert engine.deliver_pending(db, _all(good), Settings(), datetime.now(UTC)) == 1
+    assert good.sent == ["[admin] hi"]
     row = db.execute("SELECT delivered, attempts FROM alert_event WHERE event_id = %s", (eid,))
     assert row.fetchone() == (True, 2)
 
@@ -496,14 +497,17 @@ def test_briefing_and_digest(two: Two) -> None:  # noqa: F811
     )
     text = db.execute("SELECT payload->>'text' FROM alert_event WHERE kind = 'briefing'")
     assert text.fetchone()[0].startswith("**Daily plan for admin**")  # type: ignore[index]
+    fake = ch.FakeChannel()
+    # each message is sent by the run after it was made: one that waited over two hours
+    # would not be sent any more (P15)
+    engine.deliver_pending(db, _all(fake), Settings(), at + timedelta(minutes=5))
     assert engine.run_digests(db, (111, 114, 117), NOW, channels=EVERYONE) == 1
     assert engine.run_digests(db, (111, 114, 117), NOW, channels=EVERYONE) == 0  # same snapshot
     _snap(db, NOW + timedelta(hours=1), kind="commodities")
     engine.run_digests(db, (111, 114, 117), NOW + timedelta(hours=1), channels=EVERYONE)
     n = db.execute("SELECT payload->>'n' FROM alert_event WHERE kind = 'digest' ORDER BY event_id")
     assert [int(x) for (x,) in n.fetchall()][1] == 0  # nothing new since the last digest
-    fake = ch.FakeChannel()
-    engine.deliver_pending(db, _all(fake), Settings())
+    engine.deliver_pending(db, _all(fake), Settings(), NOW + timedelta(hours=1))
     assert len(fake.sent) == 2 and fake.sent[1].startswith("[admin] **New opportunities**")
     kinds = [e["kind"] for e in _get(a, "/api/alerts/events")["events"]]
     assert kinds == ["digest", "briefing"]  # the empty digest is not listed

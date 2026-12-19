@@ -38,7 +38,7 @@ def tick(
     with pool.connection(timeout=10) as conn:
         out = engine.run_builtin(conn, settings, now, webhook=channels.admin is not None)
         out["briefings"] = engine.run_briefings(conn, settings.houses, now, channels=channels)
-        out["delivered"] = engine.deliver_pending(conn, channels, settings)
+        out["delivered"] = engine.deliver_pending(conn, channels, settings, now)
     return out
 
 

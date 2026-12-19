@@ -35,7 +35,9 @@ In [Settings](/settings):
   nobody else's messages arrive there. While no channel is set up for your account, the
   pages say so in place of the switch, and your alerts show in the app only.
 
-"Send test message" on the Alerts page checks that messages arrive in your channel.
+"Send test message" on the Alerts page checks that messages arrive in your channel. A
+message that could not be sent to Discord within two hours is not sent any more; it stays
+in the list on the Alerts page.
 
 The list of fired alerts goes back {{log_retention_days}} days. Older entries are removed
 once a day; the last time each rule fired stays, however old.
