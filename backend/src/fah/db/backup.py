@@ -10,7 +10,9 @@ The daily `backup` job writes into `data/backups/`:
   `born`, the time the database was set up (`check_same_database`).
 - `hourly/sku_hour-<UTC day>.csv.zst`: one file per UTC day of `sku_hour` (CSV with a
   header, zstd). A finished day is written once and re-written while it is among the
-  last `REEXPORT_DAYS` days; the current day is `...<day>.part.csv.zst`, replaced each
+  last `REEXPORT_DAYS` days, or when one of its snapshots was processed since the last
+  successful backup (the poller's recovery works through archived snapshots of earlier
+  days); the current day is `...<day>.part.csv.zst`, replaced each
   run. A file is deleted only when its day is older than the hourly retention plus
   `HOURLY_FILES_EXTRA_DAYS` and older than every `sku_hour` partition still in the
   database, never because the table is empty.
@@ -24,6 +26,10 @@ files and the hourly files from the oldest `sku_hour` partition of the dump on (
 hourly files hold rows that retention had already dropped), compare the row counts with
 the dump's side file. A dump that is not the newest gets nothing after its last snapshot:
 later files are left out, later hours deleted and its last two realm days rolled up again.
+
+After a restore that replaces the configured (live) database with a dump that is not
+the newest state, the day files left out belong to the state that was replaced: they are
+moved to `replaced-<UTC stamp>/` in the backup folder, never deleted (`_set_aside`).
 
 A restore that replaces the configured (live) database writes `RESTORE_MARK` into the
 backup folder before it drops anything and removes it when it ended with every count
@@ -60,6 +66,9 @@ KEEP_DAILY = 7
 KEEP_WEEKLY = 4
 REEXPORT_DAYS = 3
 RETRY_AFTER = timedelta(hours=1)
+# A snapshot whose processing began this long before a backup started may have been
+# committed after that backup read the database.
+REWRITE_SLACK = timedelta(hours=1)
 ZSTD_LEVEL = 6
 # Data left out of the dump: book_level is the latest book only (rebuilt by the next
 # snapshot), sku_hour and sku_day rows go to the per-day files. Definitions stay in.
@@ -350,6 +359,23 @@ def _realm_days(conn: psycopg.Connection) -> list[date]:
     return sorted(r[0] for r in rows)
 
 
+def _changed_from(conn: psycopg.Connection) -> datetime | None:
+    """The oldest snapshot processed since the last successful backup started (less
+    `REWRITE_SLACK`). The day files from the day before it on are written again: after
+    an outage or a restore the poller's recovery fills days that already have a file,
+    and a day older than `REEXPORT_DAYS` would keep the file written before (P15)."""
+    row = conn.execute(
+        "SELECT min(ts) FROM snapshot WHERE processed_at >="
+        " (SELECT max(started_at) FROM job_run WHERE job = 'backup' AND status = 'ok') - %s",
+        (REWRITE_SLACK,),
+    ).fetchone()
+    return None if row is None else row[0]
+
+
+def _earlier(a: date | None, b: date | None) -> date | None:
+    return b if a is None else a if b is None else min(a, b)
+
+
 def _export_day(conn: psycopg.Connection, table: str, day: date, path: Path) -> int:
     if table == "sku_hour":
         lo = datetime.combine(day, time(0), UTC)
@@ -408,6 +434,8 @@ def run_backup(
     rewrite_from: date | None = None,
 ) -> dict[str, Any]:
     """The daily `backup` job (logged to `job_run`)."""
+    from fah.analytics.rollup import realm_day
+
     now = now or datetime.now(UTC)
     root = backup_root(settings)
     db_dir, hourly_dir, daily_dir = root / "db", root / "hourly", root / "daily"
@@ -434,12 +462,20 @@ def run_backup(
                 _run([*args, f"--file={tmp}"], pg_env(url))
                 counts = row_counts(snap)
                 hour_days, oldest = _hourly_days(snap)
+                # The hour before a day's first snapshot can still change with it (its
+                # flows), so the rewrite starts a day earlier.
+                changed = _changed_from(snap)
+                hour_from = day_from = rewrite_from
+                if changed is not None:
+                    one = timedelta(days=1)
+                    hour_from = _earlier(rewrite_from, changed.astimezone(UTC).date() - one)
+                    day_from = _earlier(rewrite_from, realm_day(changed) - one)
                 plan = hourly_plan(
                     hour_days,
                     [p.name for p in hourly_dir.iterdir()],
                     now.astimezone(UTC).date(),
                     settings.hourly_retention_days,
-                    rewrite_from=rewrite_from,
+                    rewrite_from=hour_from,
                     oldest_partition=oldest,
                 )
                 realm_today = snap.execute(
@@ -451,7 +487,7 @@ def run_backup(
                     [p.name for p in daily_dir.iterdir()],
                     realm_today,
                     None,
-                    rewrite_from=rewrite_from,
+                    rewrite_from=day_from,
                 )
                 written = _write_days(snap, "sku_hour", hourly_dir, plan)
                 written_daily = _write_days(snap, "sku_day", daily_dir, day_plan_)
@@ -545,6 +581,46 @@ def _load_day(conn: psycopg.Connection, table: str, path: Path) -> int:
     return n
 
 
+def _set_aside(conn: psycopg.Connection, base: Path, last: datetime | None, stamp: str) -> int:
+    """After a live restore of a dump that is not the newest state: the day files of
+    days after the dump's last snapshot `last` are of the state that was replaced, and
+    the files of its last days hold later hours too. The first are moved to
+    `replaced-<stamp>/`; the others are copied there and written again from the restored
+    database. Nothing is deleted: with the files moved back, a newer dump restores as
+    before. Left in place, a later backup keeps the finished days it does not write
+    again, and every later restore loads rows of snapshots the database never had (P15).
+    Returns the number of files in the folder."""
+    from fah.analytics.rollup import realm_day
+
+    aside = base / f"replaced-{stamp}"
+    # (first day that the restore changed, last day of the dump) per table
+    span: dict[str, tuple[date, date]] = {}
+    if last is not None:
+        utc_day = last.astimezone(UTC).date()
+        span = {
+            "sku_hour": (utc_day, utc_day),
+            "sku_day": (realm_day(last) - timedelta(days=1), realm_day(last)),
+        }
+    n = 0
+    for table, sub in DAY_TABLES:
+        folder = base / sub
+        for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+            m = _FILE_RE.match(path.name)
+            if not m or m.group(1) != table:
+                continue
+            day = date.fromisoformat(m.group(2))
+            if table in span and day < span[table][0]:
+                continue
+            (aside / sub).mkdir(parents=True, exist_ok=True)
+            if table not in span or day > span[table][1]:
+                path.rename(aside / sub / path.name)
+            else:
+                shutil.copy2(path, aside / sub / path.name)
+                _export_day(conn, table, day, path)
+            n += 1
+    return n
+
+
 def restore(
     settings: Settings,
     dump: Path,
@@ -604,7 +680,8 @@ def restore(
     loaded: dict[str, dict[str, int]] = {"sku_hour": {}, "sku_day": {}}
     skipped: list[str] = []
     newer: list[str] = []
-    cut = 0
+    cut = aside = 0
+    stamp = started.strftime("%Y%m%dT%H%M%SZ")
     base = backups_dir if backups_dir is not None else backup_root(settings)
     with psycopg.connect(target_url, autocommit=True) as conn:
         # Hourly files outlive their partition by up to `HOURLY_FILES_EXTRA_DAYS`: the
@@ -638,6 +715,13 @@ def restore(
             if newer or cut:
                 # The last two realm days came from files that hold later hours too.
                 rollup_range(conn, realm_day(last) - timedelta(days=1), realm_day(last))
+        if live and (newer or cut):
+            try:
+                aside = _set_aside(conn, base, last, stamp)
+            except OSError as exc:
+                raise BackupError(
+                    f"the day files of the replaced state could not be moved aside: {exc}"
+                ) from exc
         conn.execute("ANALYZE")
         counts = row_counts(conn)
         # The upgrade test (P13 task 7): this code's migrations on a copy of production.
@@ -662,6 +746,9 @@ def restore(
         "hourly_skipped": len(skipped),
         "after_dump_files": len(newer),
         "after_dump_rows": cut,
+        # day files of the replaced state, moved or copied to this folder (live only)
+        "set_aside_files": aside,
+        "set_aside_dir": f"replaced-{stamp}" if aside else None,
         "daily_files": len(loaded["sku_day"]),
         "daily_rows": sum(loaded["sku_day"].values()),
         "counts": check,

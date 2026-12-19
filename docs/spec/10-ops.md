@@ -165,8 +165,12 @@ maintenance; retried an hour after a failure, never every cycle):
   and decide nothing.
 - `data/backups/hourly/sku_hour-<UTC day>.csv.zst`: `sku_hour` per UTC day (CSV with a
   header, zstd 6), so an off-site pull copies about one new file a day. A finished day
-  is written once and again while it is among the last 3 days (`fah backup
-  --rewrite-from DAY` after a replay of older days); the current day is
+  is written once, again while it is among the last 3 days, and again from the day
+  before the oldest snapshot that was processed since the last successful backup
+  started, less an hour (P15 session 4: the poller's recovery fills earlier days after
+  an outage or a restore, three snapshots a stream and poll, so backups run while days
+  still come back; a day older than 3 days kept the file written before). `fah backup
+  --rewrite-from DAY` writes them again from a day on by hand; the current day is
   `<day>.part.csv.zst`, replaced each run. A file is deleted only when its day is older
   than `HOURLY_RETENTION_DAYS` plus 8 days (a week piece and a day) and older than the
   oldest `sku_hour` partition still in the database, never because the table is empty.
@@ -193,11 +197,15 @@ maintenance; retried an hour after a failure, never every cycle):
   last two realm days of `sku_day` are rolled up again from the restored hours. For the
   newest dump nothing is left out and nothing is rolled up. The command prints a line
   for the skipped hourly files and one for what it left out and deleted after the dump
-  (P15). The files left out stay in the folder: after a **live** restore of an older dump
-  they are of the state that was replaced, and a later backup keeps the finished days it
-  does not write again, so a later restore would load them and fail its count check
-  (reproduced in P15 session 3). Until restore does it itself they are moved away by
-  hand and the days from the dump on are written again with `fah backup --rewrite-from`
+  (P15). After a restore into the configured database (a **live** restore) of a dump
+  that is not the newest state, the files left out are of the state that was replaced:
+  a later backup keeps the finished days it does not write again, so a later restore
+  would load them and fail its count check (reproduced in P15 session 3). The restore
+  moves them to `data/backups/replaced-<UTC stamp>/hourly` and `daily` (the user's
+  answer to Q13, 2026-12-19: moved aside, never deleted). The files of the dump's last
+  UTC day and last two realm days held later hours: they are copied there and written
+  again from the restored database. A test restore moves nothing. To go back to a newer
+  dump the files are copied back first
   (`docs/operations.md` section 4). A dump without snapshots
   gets no day file. A day file that cannot be read ends the restore with an error that
   names it (the database then holds the dump and the files loaded before it).

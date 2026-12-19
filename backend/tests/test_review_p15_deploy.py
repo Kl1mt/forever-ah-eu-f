@@ -425,3 +425,138 @@ def test_j5_bootstrap_for_a_restore_starts_nothing_and_takes_the_saved_env(
     server.run("")
     assert (server.app / "deploy" / ".env").read_text() == before
     assert any(" up -d --build" in c for c in server.calls("docker compose"))
+
+
+# ---------------------------------------------------------------- Q13 (session 3, item 8)
+
+_ORPHANS = (
+    "SELECT count(*) FROM sku_hour h WHERE NOT EXISTS"
+    " (SELECT 1 FROM snapshot s WHERE s.snapshot_id = h.snapshot_id)"
+)
+
+
+def _two_dumps(live: Live) -> tuple[Path, Path]:
+    """Dump A of 16 February 2031 (the history of `_seeded`), then two more days with a
+    third sku and dump B of the 18th."""
+    dump_a = _seeded(live)
+    with live.connect() as conn:
+        seed(conn, datetime(2031, 2, 18, 3, 3, tzinfo=UTC), 48, [*SKUS, SkuSpec(3, 60, 7.0)])
+        rollup.rollup_range(conn, date(2031, 2, 15), date(2031, 2, 18))
+        backup.run_backup(conn, live.settings, datetime(2031, 2, 18, 4, 0, tzinfo=UTC))
+    dump_b = backup.latest_dump(live.settings)
+    assert dump_b != dump_a and dump_a.exists()
+    return dump_a, dump_b
+
+
+def _test_restore(live: Live, dump: Path) -> dict[str, object]:
+    """A restore into a scratch database, as `restore.sh test` does; the result with
+    the number of hourly rows without a snapshot."""
+    scratch = f"{live.name}_copy"
+    try:
+        result = backup.restore(live.settings, dump, scratch, replace=True)
+        with psycopg.connect(conninfo.make_conninfo(live.url, dbname=scratch)) as other:
+            row = other.execute(_ORPHANS).fetchone()
+        return {**result, "orphans": row[0] if row else None}
+    finally:
+        backup.drop_database(live.settings, scratch)
+
+
+@pytest.mark.db
+def test_q13_a_live_restore_of_an_older_dump_moves_the_later_day_files_aside(
+    live: Live,
+) -> None:
+    """After a live restore of dump A the files of the days after it stayed in the
+    folder. The next backup kept the finished ones (17 February), and every later
+    restore loaded them: `restore check FAILED`, hourly rows of snapshots that do not
+    exist, daily rows of a day the database never had."""
+    dump_a, dump_b = _two_dumps(live)
+    before = _folder(live.root)
+
+    result = backup.restore(live.settings, dump_a, live.name, replace=True)
+    assert result["ok"]
+    aside = live.root / str(result["set_aside_dir"])
+    assert aside.name.startswith("replaced-") and aside.is_dir()
+    after = _folder(live.root)
+    # Nothing was deleted: every file is where it was or in the folder, byte for byte.
+    here = {name for name in before if (live.root / name).exists()}
+    moved = {str(p.relative_to(aside)) for p in aside.rglob("*") if p.is_file()}
+    assert here | moved == set(before)
+    assert all(after[f"{aside.name}/{name}"] == before[name] for name in moved)
+    # Moved: the days after the dump's last snapshot (16 February 03:03 UTC).
+    assert {name for name in before if name not in here} == {
+        "hourly/sku_hour-2031-02-17.csv.zst",
+        "hourly/sku_hour-2031-02-18.part.csv.zst",
+        "daily/sku_day-2031-02-17.csv.zst",
+        "daily/sku_day-2031-02-18.part.csv.zst",
+    }
+    # Copied, and written again from the restored database: the dump's last days, whose
+    # files held the later hours of the state that was replaced.
+    assert moved - {name for name in before if name not in here} == {
+        "hourly/sku_hour-2031-02-16.csv.zst",
+        "daily/sku_day-2031-02-15.csv.zst",
+        "daily/sku_day-2031-02-16.csv.zst",
+    }
+    assert (
+        after["hourly/sku_hour-2031-02-16.csv.zst"] != before["hourly/sku_hour-2031-02-16.csv.zst"]
+    )
+
+    # Four new hours on the 19th (the archive brought nothing back), the next backup,
+    # and a test restore of it.
+    with live.connect() as conn:
+        seed(conn, datetime(2031, 2, 19, 3, 3, tzinfo=UTC), 4, SKUS)
+        rollup.rollup_range(conn, date(2031, 2, 18), date(2031, 2, 19))
+        backup.run_backup(conn, live.settings, datetime(2031, 2, 19, 4, 0, tzinfo=UTC))
+    dump_c = backup.latest_dump(live.settings)
+    result = _test_restore(live, dump_c)
+    assert result["ok"], result["counts"]
+    assert result["orphans"] == 0
+
+    # The way back to B: the files moved back, B restores as it did before.
+    for path in (p for p in aside.rglob("*") if p.is_file()):
+        shutil.copy2(path, live.root / path.relative_to(aside))
+    assert dump_b.exists()
+    result = _test_restore(live, dump_b)
+    assert result["ok"], result["counts"]
+
+
+@pytest.mark.db
+def test_q13_a_test_restore_and_the_newest_dump_move_nothing(live: Live) -> None:
+    dump_a, dump_b = _two_dumps(live)
+    before = _folder(live.root)
+    assert _test_restore(live, dump_a)["set_aside_dir"] is None  # not the live database
+    result = backup.restore(live.settings, dump_b, live.name, replace=True)  # the newest
+    assert result["ok"] and result["set_aside_files"] == 0
+    assert _folder(live.root) == before
+    assert not list(live.root.glob("replaced-*"))
+
+
+@pytest.mark.db
+def test_q13_a_day_recovered_after_its_file_was_written_is_written_again(live: Live) -> None:
+    """After a restore the poller works through the archive, three snapshots a stream
+    and poll, so the first backups run while days are still coming back. A finished day
+    was written once and then only while among the last three days: a day recovered
+    later kept the file of the first backup, and the restore of that backup failed."""
+    _seeded(live)
+    with live.connect() as conn:
+        # Eight days later the newest three days are written again anyway, the 16th is not.
+        later = datetime(2031, 2, 24, 4, 0, tzinfo=UTC)
+        seed(conn, datetime(2031, 2, 24, 3, 3, tzinfo=UTC), 4, SKUS)
+        backup.run_backup(conn, live.settings, later)
+        conn.execute("UPDATE job_run SET started_at = %s WHERE job = 'backup'", (later,))
+        day_file = live.root / "hourly" / "sku_hour-2031-02-16.csv.zst"
+        first = day_file.read_bytes()
+
+        # Recovery now brings back the rest of the 16th: processed after that backup.
+        seed(conn, datetime(2031, 2, 16, 23, 3, tzinfo=UTC), 20, SKUS)
+        conn.execute(
+            "UPDATE snapshot SET processed_at = %s WHERE ts > %s AND ts < '2031-02-17'",
+            (later + timedelta(hours=2), LAST),
+        )
+        rollup.rollup_range(conn, date(2031, 2, 16), date(2031, 2, 17))
+        detail = backup.run_backup(conn, live.settings, later + timedelta(days=1))
+    assert "2031-02-16" in detail["hourly_written"]
+    assert day_file.read_bytes() != first
+    # Days nothing was processed for are not written again.
+    assert "2031-02-14" not in detail["hourly_written"]
+    result = _test_restore(live, backup.latest_dump(live.settings))
+    assert result["ok"], result["counts"]

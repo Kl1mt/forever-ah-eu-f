@@ -71,7 +71,10 @@ retried an hour after a failure; two failures in a row raise the `job_failed` al
   kept for the retention plus 8 days.
 - `data/backups/daily/sku_day-<realm day>.csv.zst`: one file per day, kept forever.
 
-A backup by hand, or after replaying older days:
+A finished day's file is written once, and again while the day is among the last three
+or when one of its snapshots was processed since the last backup (the worker catching up
+from the archive after an outage or a restore). A backup by hand, or one that writes the
+day files again from a day on:
 
 ```bash
 $DC exec worker fah backup
@@ -168,32 +171,29 @@ files of days that retention had already dropped are skipped. `fah restore` prin
 line for each of the two when it happened ("... were not loaded"); for the newest dump
 before the first retention drop it prints neither.
 
-**After a live restore of a dump that is not the newest, clean the day files once.**
-The day files of the days after that dump stay in `data/backups/`, and they belong to
-the state the restore replaced. The next backup removes the unfinished file of the old
-"today" and writes the last three days again, but a finished day's file that it does
-not write again stays, and every later restore would load it: the restore check then
-reports FAILED (more `sku_hour` and `sku_day` rows than the backup counted, hourly rows
-of snapshots the database does not have). So, right after `restore.sh live` of an older
-dump (`D` is the date in the dump's name):
+**After a live restore of a dump that is not the newest**, the day files of the days
+after that dump belong to the state the restore replaced. The restore moves them by
+itself into `data/backups/replaced-<UTC time of the restore>/` and prints the folder's
+name; it deletes nothing. The files of the dump's own last days (one hourly file, two
+daily files) are copied there too and written again from the restored database, because
+they held later hours. The next backups write the days that come back from the archive.
+
+`replaced-<time>/` is then the only copy on the server of those days for the newer dumps
+you did not restore (your off-site copy has them too). Keep it until you are sure you
+will not go back to one of them, then delete it:
 
 ```bash
-D=2026-12-16
-mkdir -p data/backups/replaced
-for f in data/backups/hourly/sku_hour-* data/backups/daily/sku_day-*; do
-  d=${f##*/}; d=${d#*-}; d=${d:0:10}
-  if [[ "$d" > "$D" ]]; then mv "$f" data/backups/replaced/; fi
-done
-$DC exec worker fah backup --rewrite-from $D
-bash deploy/restore.sh test
+ls data/backups/replaced-*/hourly | head
+rm -r data/backups/replaced-20261219T101500Z          # when you no longer need it
 ```
 
-Move the files at once; run the `fah backup` line when the worker has worked through
-the archive (`fah status`: every stream's latest snapshot is of this hour), so that
-the files it writes hold the recovered hours too.
-`data/backups/replaced/` is then the only copy of those days for the newer dumps you
-did not restore: keep it until you are sure you will not go back to one of them (to do
-so, move the files back first), then delete it. Your off-site copy still has them too.
+To go back to a newer dump after all, move the files back first, then restore it:
+
+```bash
+cp -a data/backups/replaced-20261219T101500Z/hourly/. data/backups/hourly/
+cp -a data/backups/replaced-20261219T101500Z/daily/.  data/backups/daily/
+bash deploy/restore.sh live fah-20261218T040012Z.dump
+```
 
 The worker then processes the snapshots still in the archive since the dump (up to
 3 days of raw JSON; normalized files for `RAW_RETENTION_DAYS`, 30 on the VPS since
