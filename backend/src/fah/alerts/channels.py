@@ -172,6 +172,12 @@ def line(ev: Event, app_url: str, houses: Mapping[int, str]) -> str:
     if k == "job_failed":
         error = escape(str(p.get("error")))
         return f"**Job failed**: {p.get('job')} failed twice in a row: {error}"
+    if k == "retention_refused":
+        piece, why = escape(str(p.get("piece"))), escape(str(p.get("why")))
+        return (
+            f"**Retention refused**: the daily maintenance did not drop {piece}: {why}."
+            " No newer piece is dropped before it"
+        )
     if k == "digest":
         items = p.get("items") or []
         rows = [line(Event(0, "opportunity", x), app_url, houses) for x in items]

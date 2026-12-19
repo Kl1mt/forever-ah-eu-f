@@ -1078,7 +1078,7 @@ export interface AdviceScoresResponse {
 // ------------------------------------------------------------------ P11 alerts
 
 export type AlertKind = 'price_below' | 'price_above' | 'z_below' | 'opportunity' | 'position'
-export type BuiltinKind = 'collector_stale' | 'disk' | 'schema_drift' | 'job_failed'
+export type BuiltinKind = 'collector_stale' | 'disk' | 'schema_drift' | 'job_failed' | 'retention_refused'
 export type PriceField = 'min' | 'market'
 
 /** Rule parameters as stored (spec 09 section 4 "As built"); which keys apply depends on the kind. */

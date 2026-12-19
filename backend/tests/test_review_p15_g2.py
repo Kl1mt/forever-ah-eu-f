@@ -634,3 +634,89 @@ def test_a_stream_is_stale_at_exactly_100_minutes() -> None:
         "114:commodities",
     ]
     assert timedelta(minutes=r.STALE_MINUTES) == poller.STALE_AFTER
+
+
+# ------------------------------------------------------------------ retention_refused
+
+
+def test_a_refused_retention_is_a_built_in_condition() -> None:
+    """Spec 10 section 5: one subject per refused piece; nothing while the newest
+    `hourly_retention` diagnostic is fine."""
+    now = datetime(2026, 12, 16, 20, 0, tzinfo=UTC)
+    fine = r.SystemState(now, {}, None, {}, {})
+    assert r.builtin_conditions("retention_refused", fine) == {}
+    why = "no daily rows for house/day 111/2026-10-05"
+    held = r.SystemState(now, {}, None, {}, {}, {"sku_hour_20261005": why})
+    assert r.builtin_conditions("retention_refused", held) == {
+        "sku_hour_20261005": {"piece": "sku_hour_20261005", "why": why}
+    }
+    event = ch.Event(1, "retention_refused", {"piece": "sku_hour_20261005", "why": why})
+    text = ch.line(event, "", {})
+    assert text == (
+        "**Retention refused**: the daily maintenance did not drop sku\\_hour\\_20261005:"
+        " no daily rows for house/day 111/2026-10-05. No newer piece is dropped before it"
+    )
+
+
+def _retention(db: psycopg.Connection, refused: dict[str, list[str]], at: datetime) -> None:
+    db.execute(
+        "INSERT INTO diagnostic (name, run_at, ok, result) VALUES ('hourly_retention', %s, %s, %s)",
+        (at, not refused, psycopg.types.json.Jsonb({"dropped": [], "refused": refused})),
+    )
+
+
+@pytest.mark.db
+def test_a_refused_hourly_retention_alerts_the_admins(two: Two) -> None:  # noqa: F811
+    """The daily maintenance stores the diagnostic `hourly_retention` with `ok` false
+    when it could not drop a piece. Until P15 nothing but a mark on the System page said
+    so. Now a built-in rule fires once per refused piece, to the admins only."""
+    a, b, db = two
+    st = a.app.state  # type: ignore[attr-defined]
+    admins, bob = ch.FakeChannel(), ch.FakeChannel()
+    channels = ch.Channels(admins, {"bob": bob})
+    day = timedelta(days=1)
+
+    def events() -> list[tuple[str, int | None, bool | None]]:
+        return db.execute(
+            "SELECT subject, user_id, delivered FROM alert_event WHERE kind = 'retention_refused'"
+            " ORDER BY event_id"
+        ).fetchall()
+
+    assert "retention_refused" in [x["kind"] for x in _get(a, "/api/alerts")["builtin"]]
+    db.execute("DELETE FROM alert_event")
+    _retention(db, {}, NOW - 2 * day)
+    timer.tick(st.pool, st.settings, NOW - 2 * day, channels)
+    assert events() == []
+
+    _retention(db, {"sku_hour_20261005": ["111/2026-10-05", "114/2026-10-06"]}, NOW - day)
+    timer.tick(st.pool, st.settings, NOW - day, channels)
+    assert events() == [("sku_hour_20261005", None, True)]
+    assert bob.sent == [] and [x for x in admins.sent if "Retention" in x] == [
+        "**Retention refused**: the daily maintenance did not drop sku\\_hour\\_20261005:"
+        " no daily rows for house/day 111/2026-10-05, 114/2026-10-06. No newer piece is"
+        " dropped before it"
+    ]
+    active = [x for x in _get(a, "/api/alerts/events")["active"] if x["kind"] != "collector_stale"]
+    assert [(x["kind"], x["subject"]) for x in active] == [
+        ("retention_refused", "sku_hour_20261005")
+    ]
+    assert _get(b, "/api/alerts/events")["active"] == []  # not an admin
+
+    # the same piece refused again the next day: no second alert
+    _retention(db, {"sku_hour_20261005": ["111/2026-10-05"]}, NOW)
+    timer.tick(st.pool, st.settings, NOW, channels)
+    assert len(events()) == 1
+
+    # dropped at last, then another piece is held by a lock: the rule fires again
+    _retention(db, {}, NOW + day)
+    timer.tick(st.pool, st.settings, NOW + day, channels)
+    assert len(events()) == 1 and not [
+        x for x in engine.active_builtin(db) if x["kind"] == "retention_refused"
+    ]
+    _retention(db, {"sku_hour_20261012": ["no lock within 10s"]}, NOW + 2 * day)
+    timer.tick(st.pool, st.settings, NOW + 2 * day, channels)
+    assert [x[0] for x in events()] == ["sku_hour_20261005", "sku_hour_20261012"]
+    assert admins.sent[-1].endswith(
+        "did not drop sku\\_hour\\_20261012: no lock within 10s. No newer piece is dropped"
+        " before it"
+    )

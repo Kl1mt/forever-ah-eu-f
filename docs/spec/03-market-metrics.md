@@ -139,5 +139,6 @@ held back every drop until `fah rollup` was run by hand). This step only inserts
 rows of such a house-day: a house-day that has rows is never recomputed or deleted by
 it, whatever is left of its hours. The guard itself is unchanged and still tests for
 rows, not for a complete day. What the retention did is stored each day as the
-diagnostic `hourly_retention` (`ok` is false when a partition was refused); no alert
-reads it, the System page marks it "check".
+diagnostic `hourly_retention` (`ok` is false when a partition was refused); the System
+page marks it "check", and the built-in alert `retention_refused` (spec 10 section 5)
+tells the admins.

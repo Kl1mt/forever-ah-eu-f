@@ -265,8 +265,21 @@ maintenance; retried an hour after a failure, never every cycle):
   as `house:kind`. The answer stays HTTP 200, so the container's health check, which
   reads only the status code, restarts nothing. `fah status` prints the same streams.
 - Built-in alerts (spec 09): `collector_stale`, `disk`, `schema_drift`, plus `job_failed`
-  when an hourly or daily job fails twice in a row. The `api` service evaluates them on a
+  when an hourly or daily job fails twice in a row, and `retention_refused` (P15) when
+  the daily maintenance could not drop an hourly partition that is due. The `api`
+  service evaluates them on a
   five-minute timer, independent of the worker, so a dead worker cannot silence them.
+- `retention_refused` reads the newest diagnostic `hourly_retention` (next bullet). It
+  holds while that diagnostic has `ok` false, with one subject per refused piece, so it
+  fires once for a piece however many days the piece stays refused, and again for
+  another piece. The text names the piece and the reason: the house-days without daily
+  rows (at most ten), or the lock the drop did not get. A refused piece keeps every
+  newer one too, so the hourly history grows until the cause is fixed
+  (`fah rollup --from DAY --to DAY` for missing daily rows). Example: the diagnostic
+  `{"refused": {"sku_hour_20261005": ["111/2026-10-05", "114/2026-10-06"]}}` gives the
+  line "Retention refused: the daily maintenance did not drop sku_hour_20261005: no
+  daily rows for house/day 111/2026-10-05, 114/2026-10-06. No newer piece is dropped
+  before it". Test: `test_a_refused_hourly_retention_alerts_the_admins`.
 - The daily maintenance job creates the `sku_hour` partitions (week pieces) of the coming
   eight days, applies retention (spec 02 section 7; first it rolls up a house-day that
   lacks its daily rows, and it stores the result as the diagnostic `hourly_retention`,

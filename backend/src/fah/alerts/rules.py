@@ -12,13 +12,13 @@ results.
 from __future__ import annotations
 
 from collections.abc import Mapping, Set
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
 USER_KINDS = ("price_below", "price_above", "z_below", "opportunity", "position")
-BUILTIN_KINDS = ("collector_stale", "disk", "schema_drift", "job_failed")
+BUILTIN_KINDS = ("collector_stale", "disk", "schema_drift", "job_failed", "retention_refused")
 KINDS = USER_KINDS + BUILTIN_KINDS
 
 PRICE_FIELDS = ("min", "market")
@@ -282,6 +282,8 @@ class SystemState:
     disk_used_pct: float | None
     drift: Mapping[str, str]  # "house:kind" -> error of an unresolved schema drift
     failed_jobs: Mapping[str, str]  # job -> error of its last failed run (failed twice)
+    # `sku_hour` piece -> why the newest daily retention did not drop it
+    retention: Mapping[str, str] = field(default_factory=dict)
 
 
 def stale_streams(newest: Mapping[str, datetime | None], now: datetime) -> dict[str, float | None]:
@@ -316,6 +318,8 @@ def builtin_conditions(kind: str, s: SystemState) -> dict[str, Payload]:
         return {k: {"stream": k, "error": e} for k, e in s.drift.items()}
     if kind == "job_failed":
         return {j: {"job": j, "error": e} for j, e in s.failed_jobs.items()}
+    if kind == "retention_refused":
+        return {k: {"piece": k, "why": why} for k, why in s.retention.items()}
     raise ValueError(f"not a built-in kind: {kind}")
 
 

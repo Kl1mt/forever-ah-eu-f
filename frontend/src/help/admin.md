@@ -42,6 +42,7 @@ second time within a day stays locked longer each time (lockouts in a row last
 {{lockout_steps}}). {{lockout_day_failures}} wrong passwords within a day lock it for a
 day, however slowly they come. Admins get an alert each time. To let a locked user in
 at once, run `fah users unlock <name>` on the server; nothing needs a restart.
-Built-in alerts (a stale collector, a full disk, a failed job, a changed data format)
+Built-in alerts (a stale collector, a full disk, a failed job, a changed data format,
+old hourly history that could not be removed)
 reach admins only: in the app, and in a Discord channel of their own that no user's
 alerts go to. Without that channel they show in the app only.

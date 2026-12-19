@@ -654,6 +654,8 @@ Rule kinds:
 | `collector_stale` | a stream's newest processed snapshot is 100 minutes old or older, or it has none (spec 01 section 2; built in, always on) |
 | `disk` | disk use over 80% (built in) |
 | `schema_drift` | the normalizer rejected a snapshot (built in) |
+| `job_failed` | the last two finished runs of a job failed (built in; spec 10 section 5) |
+| `retention_refused` | the daily maintenance could not drop an hourly partition that is due (built in; spec 10 section 5) |
 
 Besides the rules, `POST /api/feedback` (P12) adds an event of kind `feedback` with
 `user_id` NULL (admins only, like the built-ins), delivered to the admins' Discord channel
@@ -695,7 +697,8 @@ side), `timer` (the api timer); endpoints in `fah.api.alerts`.
 - A rule's condition yields *subjects*: one for price and z rules, one per opportunity
   (key: strategy, buy house, sell house, sku, recipe), one per position and threshold
   (`house:sku:gain|loss|falling`), one per stream for `collector_stale` and
-  `schema_drift`, one per job for `job_failed`. `alert_state` holds the subjects that
+  `schema_drift`, one per job for `job_failed`, one per refused partition for
+  `retention_refused`. `alert_state` holds the subjects that
   held at the last evaluation; a subject fires when it holds and is not in the set.
 - Parameters: `price_below`/`price_above` `{house_id, sku_id, price, field: min|market}`
   (at or below / at or above); `z_below` `{house_id, sku_id, z}` (strictly under; no z,

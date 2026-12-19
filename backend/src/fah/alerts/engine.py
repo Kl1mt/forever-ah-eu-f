@@ -17,6 +17,7 @@ destination has no channel is not queued at all: it stays in the app.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -346,7 +347,31 @@ def system_state(conn: psycopg.Connection, settings: Settings, now: datetime) ->
         pct = disk_use(settings.data_dir)["used_pct"]
     except OSError:
         pct = None
-    return r.SystemState(now, newest, pct, drift, failed)
+    return r.SystemState(now, newest, pct, drift, failed, refused_retention(conn))
+
+
+_HOUSE_DAY = re.compile(r"\A\d+/\d{4}-\d{2}-\d{2}\Z")
+
+
+def refused_retention(conn: psycopg.Connection) -> dict[str, str]:
+    """The `sku_hour` pieces the newest daily retention did not drop, each with the
+    reason in words: the diagnostic `hourly_retention` with `ok` false
+    (`rollup.apply_hourly_retention`: the house-days without daily rows, or the lock it
+    did not get). Empty when the newest run dropped all it wanted to."""
+    row = conn.execute(
+        "SELECT ok, result->'refused' FROM diagnostic WHERE name = 'hourly_retention'"
+        " ORDER BY run_at DESC, diagnostic_id DESC LIMIT 1"
+    ).fetchone()
+    if row is None or row[0] is not False or not isinstance(row[1], dict):
+        return {}
+    out = {}
+    for piece, why in row[1].items():
+        items = [str(x) for x in why] if isinstance(why, list) else [str(why)]
+        text = ", ".join(items)
+        if items and all(_HOUSE_DAY.match(x) for x in items):
+            text = "no daily rows for house/day " + text
+        out[str(piece)] = text[:300]
+    return out
 
 
 def run_builtin(

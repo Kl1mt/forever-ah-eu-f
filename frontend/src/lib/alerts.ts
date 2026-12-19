@@ -16,6 +16,7 @@ export const BUILTIN_LABEL: Record<BuiltinKind, string> = {
   disk: 'Disk over 80 %',
   schema_drift: 'Snapshot rejected (schema drift)',
   job_failed: 'Job failed',
+  retention_refused: 'Old hourly history could not be removed',
 }
 
 export const EVENT_LABEL: Record<EventKind, string> = {
@@ -24,6 +25,7 @@ export const EVENT_LABEL: Record<EventKind, string> = {
   disk: 'Disk',
   schema_drift: 'Schema drift',
   job_failed: 'Job failed',
+  retention_refused: 'Retention refused',
   briefing: 'Daily plan',
   digest: 'Digest',
   test: 'Test',

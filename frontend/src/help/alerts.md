@@ -48,5 +48,6 @@ When the items or the commodities of an auction house have had no new snapshot f
 {{stale_minutes}} minutes, the Dashboard shows a banner:
 the prices may be stale, so check them in the game before you act. Admins also get alerts
 for a stale collector, a disk over {{disk_pct}} full, a job that failed {{job_fails}} times
-in a row, and a changed data format. These go to a Discord channel for admins only, never
+in a row, a changed data format, and old hourly history that the daily clean-up could
+not remove. These go to a Discord channel for admins only, never
 to a user's channel.
