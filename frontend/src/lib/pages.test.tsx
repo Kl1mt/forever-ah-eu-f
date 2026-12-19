@@ -13,6 +13,7 @@ import { USE_A_POINT } from '@/lib/format'
 import { useAlertWrite, useLedgerWrite } from '@/lib/queries'
 import { client, mockApi, SETTINGS, show } from '@/lib/testing'
 import { realmDay } from '@/lib/done'
+import { ProfitCard } from '@/pages/Dashboard'
 import { FlipsPage } from '@/pages/Flips'
 import { WalletForm } from '@/pages/Inventory'
 import { SettingsPage } from '@/pages/Settings'
@@ -405,5 +406,40 @@ describe('the Flips page', () => {
     open(false)
     await screen.findByText(/balanced profile · 1,500 opportunities/)
     expect(screen.queryByTestId('flips-truncated')).toBeNull()
+  })
+})
+
+// A follow-up of l-2: positions without a market price count at what was paid. The
+// Inventory tiles say how much of the net worth that is; the Dashboard's tile did not.
+describe("the Dashboard's net worth", () => {
+  const positions = (liquidation_at_cost: number) => ({
+    user_id: 1,
+    items: [{}, {}],
+    totals: { cost_basis: 900_000, liquidation: 1_100_000, fair: 1_200_000, liquidation_at_cost, fair_at_cost: 0 },
+    snapshots: [],
+    wallet: { set: { copper: 5_000_000, ts: '2026-12-18T10:00:00Z' }, estimated: 5_000_000 },
+    net_worth: 6_100_000,
+  })
+  const open = (liquidation_at_cost: number) => {
+    mockApi((url) => {
+      if (url.startsWith('/api/positions')) return positions(liquidation_at_cost)
+      if (url.startsWith('/api/pnl')) return { group: 'day', from: '2026-11-19', to: '2026-12-18', rows: [], total: 0 }
+      if (url.startsWith('/api/networth')) return { from: '2026-11-19', to: '2026-12-18', wallet_set: true, points: [] }
+      return {}
+    })
+    show(<ProfitCard />)
+  }
+
+  it('says how much of it is positions counted at cost', async () => {
+    open(250_000)
+    const note = await screen.findByTestId('networth-at-cost')
+    expect(note.textContent).toBe('of which 25g 00s 00c at cost: not listed now')
+  })
+
+  it('says nothing when every position has a price', async () => {
+    open(0)
+    await screen.findByText('Net worth · 2 positions')
+    await waitFor(() => expect(screen.getByTestId('dashboard-profit').textContent).toContain('610g'))
+    expect(screen.queryByTestId('networth-at-cost')).toBeNull()
   })
 })

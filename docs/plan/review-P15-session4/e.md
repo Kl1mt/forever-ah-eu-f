@@ -17,7 +17,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 | i-10 | Logging out clears the cache and shows the login page only after the server answered that it did it. When the request fails (no network, 502) the page stays and says "Could not sign out. You are still signed in. Try again." A 401 from the logout (the session had ended already) leads to the login page as every 401 does, without a complaint. The same on the password page of a new account. The raw error toast ("Failed to fetch") no longer shows for login and logout. | `app.test.tsx` "logging out" (5 tests) | 2f1db66 |
 | i-11 | A logged trade, a craft, a wallet entry, a deleted trade and a written alert rule mark the answer of the "getting started" card as out of date, so the card on the same page ticks its step at once. | `pages.test.tsx` "after a write" | 2c66969 |
 | Answer Q12 | A tick on a buy row of the Dashboard is for that one offer of the plan. It is stored with the snapshot the row was planned from (house, item, snapshot: what the API matches a logged purchase to its row by). When a later snapshot makes the plan offer the same item again, the new row is open; the buy that was ticked still counts in "N of M done". | `done.test.ts` "buyKey" (3 tests); `pages.test.tsx` "the ticks of the daily plan" | 2f69187 |
-| h2-7, follow-up | When more plans match than the API sends (`truncated`), the Flips page says "The best 1,000 are shown." after the count above the title (the number is the rows of the answer). The count is written with a thousands separator. | `pages.test.tsx` "the Flips page" (2 tests) | this commit |
+| h2-7, follow-up | When more plans match than the API sends (`truncated`), the Flips page says "The best 1,000 are shown." after the count above the title (the number is the rows of the answer). The count is written with a thousands separator. | `pages.test.tsx` "the Flips page" (2 tests) | d514e07 |
+| l-2, follow-up | The Dashboard's net worth tile says "of which X at cost: not listed now" under the number when positions without a market price are part of it, in the words of the Inventory tile. Nothing is added when every position has a price. | `pages.test.tsx` "the Dashboard's net worth" (2 tests) | this commit |
 
 ## Recorded, not fixed
 
@@ -39,6 +40,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 - Same paragraph, and a pointer in the Dashboard row of the page table ("ticks last the realm day"): the tick of a buy is for one offer (Q12), with an example.
 
 - Same paragraph: the "best N are shown" line of Flips.
+
+- Same paragraph: the "at cost" line of the Dashboard's net worth.
 
 ## To check: results
 
@@ -63,6 +66,8 @@ use the helper `frontend/src/lib/testing.tsx` (the review's `harness.tsx`).
 - On the Dashboard, a tick on a buy is for that one offer. If the plan offers the same item again after a later snapshot, the new row is open and can be ticked again; what you ticked before still counts as done. (Help article "Dashboard and the daily plan" updated.)
 
 - Flips says "The best 1,000 are shown." when more than 1,000 plans match. (Help article "Flips" updated.)
+
+- The Dashboard's net worth says how much of it is goods counted at what you paid because they are not listed now ("of which … at cost"), as Inventory already does. (Help article "Dashboard and the daily plan" updated.)
 
 ## For the lead
 

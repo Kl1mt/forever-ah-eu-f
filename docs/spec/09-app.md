@@ -496,7 +496,10 @@ rows keep one tick per house and recipe or item for the realm day, as before (a 
 stored before this change, without a snapshot, counts as done and is on no row).
 Flips: when `GET /api/opportunities` answers `truncated`, the eyebrow adds "The best N
 are shown." after the count (N = the rows of the answer, 1,000); the count is grouped
-(`1,500 opportunities`).
+(`1,500 opportunities`). Dashboard: the net worth tile shows "of which X at cost: not
+listed now" under the number when positions without a price are in it
+(`totals.liquidation_at_cost` of `/api/positions` above 0), as the Inventory tile does
+(section 3).
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

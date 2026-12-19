@@ -225,7 +225,7 @@ function Total({ label, children, hint, note }: { label: string; children: React
 }
 
 /** The line under a total that holds positions without a price: they count at cost. */
-function AtCost({ copper, why }: { copper: number; why: string }) {
+export function AtCost({ copper, why }: { copper: number; why: string }) {
   return (
     <>
       of which <GoldAmount copper={copper} /> at cost: {why}
