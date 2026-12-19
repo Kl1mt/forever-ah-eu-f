@@ -473,6 +473,10 @@ _HOUR_FIELDS = (
     "cancelled_qty",
     "ambiguous_qty",
     "new_qty",
+    # the minutes the row's flows cover (the stream's previous snapshot to this one): 60
+    # as a rule, 179 across the weekly maintenance, NULL with the flows on a first row.
+    # The chart draws sales per hour from it (P15, B-3)
+    "gap_minutes",
 )
 
 
@@ -550,7 +554,11 @@ def sku_history(
                     " round(avg(qty))::int AS qty,"
                     " sum(sold_qty)::int AS sold_qty, sum(expired_qty)::int AS expired_qty,"
                     " sum(cancelled_qty)::int AS cancelled_qty,"
-                    " sum(ambiguous_qty)::int AS ambiguous_qty, sum(new_qty)::int AS new_qty"
+                    " sum(ambiguous_qty)::int AS ambiguous_qty, sum(new_qty)::int AS new_qty,"
+                    # over the rows whose flows are in the sums, never `bucket_hours`: a
+                    # sku has no row in an hour without listings and flows
+                    " (sum(gap_minutes) FILTER (WHERE sold_qty IS NOT NULL))::int"
+                    " AS gap_minutes"
                     " FROM sku_hour WHERE house_id = %s AND sku_id = %s"
                     " AND ts >= %s AND ts <= %s GROUP BY 1 ORDER BY 1",
                     (bucket_hours, lo, h, sku_id, lo, hi),

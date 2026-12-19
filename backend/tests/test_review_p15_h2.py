@@ -427,3 +427,44 @@ def test_a_sku_with_daily_history_only_has_a_chart(
     assert (body["from"], body["to"]) == ("2026-06-03T22:00:00Z", "2026-12-19T23:00:00Z")
     part = _get(mapi, "/api/sku/6/history?from=2026-12-01T00:00:00Z")
     assert (part["res"], part["points"][0]["day"], len(part["points"])) == ("day", "2026-12-01", 20)
+
+
+# ---------------------------------------------------------------- B-3: the bar across a gap
+
+
+def test_hourly_history_carries_the_minutes_its_flows_cover(
+    mapi: TestClient,  # noqa: F811
+    db: psycopg.Connection,
+) -> None:
+    """Flows are counted between two snapshots of the stream, `gap_minutes` apart: 60 as
+    a rule, 179 across the weekly maintenance, NULL (with the flows) on a first row or
+    after a longer gap. The endpoint sent `sold_qty` without the minutes, so the chart
+    drew three hours of sales as one hour's bar."""
+    db.execute(
+        "UPDATE sku_hour SET sold_qty = 6, gap_minutes = 179"
+        " WHERE house_id = 111 AND sku_id = 1 AND ts = %s",
+        (T,),
+    )
+    db.execute(
+        "UPDATE sku_hour SET sold_qty = NULL, gap_minutes = NULL"
+        " WHERE house_id = 111 AND sku_id = 1 AND ts = %s",
+        (T - timedelta(hours=60),),
+    )
+    pts = _get(mapi, "/api/sku/1/history")["points"]
+    assert [(p["sold_qty"], p["gap_minutes"]) for p in pts[:2]] == [(None, None), (2, 60)]
+    assert (pts[-1]["sold_qty"], pts[-1]["gap_minutes"]) == (6, 179)
+
+    # buckets of two hours: the minutes are summed like the flows, over the same rows
+    frm = (T - timedelta(hours=4000)).isoformat().replace("+00:00", "Z")
+    body = _get(mapi, f"/api/sku/1/history?from={frm}&res=hour")
+    got = [(p["sold_qty"], p["gap_minutes"]) for p in body["points"]]
+    assert body["bucket_hours"] == 2
+    assert got == [(2, 60)] + [(4, 120)] * 29 + [(6, 179)]
+
+    # a row with the minutes of its stream and no flows of its own does not add minutes
+    db.execute(
+        "UPDATE sku_hour SET sold_qty = NULL WHERE house_id = 111 AND sku_id = 1 AND ts = %s",
+        (T - timedelta(hours=1),),
+    )
+    last = _get(mapi, f"/api/sku/1/history?from={frm}&res=hour")["points"][-2]
+    assert (last["sold_qty"], last["gap_minutes"]) == (2, 60)

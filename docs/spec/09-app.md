@@ -88,7 +88,16 @@ As built in P06 (`fah.api.market`):
   listed row.
 - `history`: `hour` reads `sku_hour`; above 2,000 hours it is bucketed with `date_bin`
   (`bucket_hours`): min of lowest prices, rounded means of the other prices and of
-  quantity, sums of flows. `day` reads `sku_day` (`ts` = the realm day's start, plus
+  quantity, sums of flows. An hourly row also carries `gap_minutes`, the minutes its
+  flows cover (the stream's previous snapshot to this one: 60 as a rule, 179 across the
+  weekly maintenance, NULL with the flows on a sku's first row and after a gap over 180
+  minutes); a bucket carries the sum over its rows that have flows, which is not
+  `bucket_hours x 60` (a sku has no row in an hour without listings and flows). The
+  chart draws sold per hour, `sold_qty x 60 / gap_minutes`, and no bar where either is
+  NULL (P15, B-3: the bar after maintenance held three hours of sales). Example: 6 sold
+  in 179 minutes is a bar of 2.01 an hour beside the 2.00 of an hour with 2 sold; a
+  4-hour bucket with 24 sold in 240 minutes is 6 an hour
+  (`market.test.tsx`, "draws the sold bar as units per hour"). `day` reads `sku_day` (`ts` = the realm day's start, plus
   `day`, `low_mkt`, `high_mkt`; market = close). `auto` (default) is `hour` unless the
   range is over 2,000 hours or starts more than a day before the hourly rows and
   `sku_day` has days there. No `from`: the sku's whole history (the chart's range
@@ -131,7 +140,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P06 | `GET /api/market/classes?house=` | item classes and subclasses listed on the house (filter options) |
 | P14 | `GET /api/sparks?skus=1,2,3&house=` | the 7-day price line of the rows on screen, one request per house: `{house_id, days: 7, bucket_hours: 4, from, to, series: {"<sku_id>": [[bucket, copper], ...]}, snapshot_ts}`. Reads `sku_hour` over the 7 days ending at the house's newest snapshot; a bucket (0 to 41, the newest hour in 41) is 4 hours and its value the rounded mean of the hours' `mkt_price`; hours without a price are left out, a sku without any has no entry. Up to 200 skus; 400 on a bad, empty or longer list or an unknown house |
 | P06 | `GET /api/sku/{id}?house=` | metadata, latest metrics (or last seen), statistics for 7 and 30 days, variants of the item, watched |
-| P06 | `GET /api/sku/{id}/history?house=&from=&to=&res=auto\|hour\|day` | series: min, market, median, quantity, sold, expired, cancelled (hour: also ambiguous, new) |
+| P06 | `GET /api/sku/{id}/history?house=&from=&to=&res=auto\|hour\|day` | series: min, market, median, quantity, sold, expired, cancelled (hour: also ambiguous, new and `gap_minutes`) |
 | P06 | `GET /api/sku/{id}/book?house=&limit=&offset=&order=` | price levels with cumulative quantity and cost |
 | P06 | `GET /api/sku/{id}/houses` | the same sku on all three houses, lowest and market price net of each house's cut |
 | P06 | `GET/PUT/DELETE /api/watchlist` | watchlist |
@@ -474,8 +483,9 @@ white at 5%, axis labels 11 px `muted`, the price axis on the right in short gol
 conservative value at 10%; the plan's buy limit (`buy`) and list price (`sell`) as dashed
 lines with a labelled pill; the user's average cost as a dotted `muted` line; own buys and
 sales as up and down triangles; the last price as a dot with a pill on the axis; sold
-(bars, `surface-3`-toned) and listed (a thin line on its own scale) in a strip under the
-plot with a shared time axis, never over the price. Crosshair with a tooltip (time, price,
+(bars, `surface-3`-toned; units per hour on hourly rows, the count and its minutes in the
+tooltip; units per day on daily rows) and listed (a thin line on its own scale) in a
+strip under the plot with a shared time axis, never over the price. Crosshair with a tooltip (time, price,
 distance to fair value, sold est., listed); drag or wheel zoom; range tabs 24 h, 7 d,
 30 d, All. Heat map: `buy` to `sell` diverging by opacity, 4 px rounded cells, the windows
 outlined. Small 7-day lines in rows are `neg` when the price ends below its start and the

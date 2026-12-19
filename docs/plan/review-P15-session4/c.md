@@ -17,7 +17,8 @@ named.
 | h2-8 (answer Q6) | A user is shown dips and cycle trades on the home house only. A dip on Blackwater (117) is for the users whose home is Blackwater. Another user's home house no longer changes my list or my plan. Routes and vendor flips are as before. | `test_a_dip_on_blackwater_is_for_users_whose_home_it_is` | 6e213b9 |
 | h2-9 | A cycle trade is listed while its buy window is open, for every user alike. The window is checked against the clock when the list is read, not only for rows that are re-planned. After the window the row is gone for the user without a budget too, and from the plan, the counts and the alerts. | `test_a_cycle_row_ends_for_every_user_when_its_buy_window_ends` | 5ccfdc4 |
 | X-4 | `GET /api/sku/{id}/history` reads a `from` or `to` without a time zone as UTC (`2026-12-15T10:00:00`, and the date `2026-12-15` as its midnight), where it was an HTTP 500. A value with another offset is turned into UTC, so the answer's `from` and `to` end in `Z`. Year 1, year 9999, `from` after `to` and an empty range still answer 200 or 400. | `test_history_reads_a_time_without_a_zone_as_utc`, `test_history_answers_every_time_in_utc`, `test_history_extreme_times_are_no_server_error` | d8b91ab |
-| h2-10 | The chart's "All" range is the whole history. Without `from`, the history endpoint answers the daily rows as soon as there is a day older than the hourly rows, and for an item whose hourly rows are gone. While the hourly rows hold everything, the answer is hourly as before. | `test_all_range_shows_the_days_before_the_hourly_rows`, `test_all_range_stays_hourly_while_the_hourly_rows_hold_every_day`, `test_a_sku_with_daily_history_only_has_a_chart` | (h2-10) |
+| h2-10 | The chart's "All" range is the whole history. Without `from`, the history endpoint answers the daily rows as soon as there is a day older than the hourly rows, and for an item whose hourly rows are gone. While the hourly rows hold everything, the answer is hourly as before. | `test_all_range_shows_the_days_before_the_hourly_rows`, `test_all_range_stays_hourly_while_the_hourly_rows_hold_every_day`, `test_a_sku_with_daily_history_only_has_a_chart` | c759cff |
+| B-3 (the chart bar across the maintenance gap) | The hourly rows of the history endpoint carry `gap_minutes`, the minutes their sales were counted over; a bucket carries the sum over its rows. The Item chart draws the sold bar as units per hour and names the count and the minutes in the tooltip. No bar where the row has no sales figure or no minutes. Daily rows are drawn as units per day. The sums in the statistics and the "Sold units" figure are untouched. | `test_hourly_history_carries_the_minutes_its_flows_cover`; `frontend/src/lib/market.test.tsx`, "draws the sold bar as units per hour over the minutes its flows cover" | (B-3) |
 
 ## Recorded, not fixed
 
@@ -37,6 +38,7 @@ named.
 - `docs/spec/07-strategies.md` section 4, cycle trade: a new "As built (P15)" paragraph says that the buy window is checked again when a user's rows are read, with an example (the test above).
 - `docs/spec/09-app.md` section 1, `history`: how `from` and `to` are read (no zone means UTC, another offset is turned into UTC, out of range is a 400).
 - `docs/spec/09-app.md` section 1, `history`: "No `from`/`to`: the sku's whole hourly range" now reads "No `from`: the sku's whole history", with the rule for `auto` and what `from` and `to` of the answer are. It agrees with section 2 ("range 24 h, 7 d, 30 d, all").
+- `docs/spec/09-app.md` section 1, `history` and the endpoint table: `gap_minutes` on hourly rows and in buckets, with a worked example of the bar; section 2a, the chart: the bar is units per hour.
 
 ## To check: results
 
@@ -56,6 +58,10 @@ named.
 - Item page, price chart: "All" shows the whole history of the item, as daily values once the history is
   longer than the hourly data that is kept (about 70 days). An item that was last listed longer ago than
   that has a chart again. Nothing changes on the server before the end of February 2027.
+- Item page, price chart: the bars under the price now show units sold per hour. The snapshot after the
+  weekly maintenance holds about three hours of sales; its bar was three times too tall and is now as tall
+  as an ordinary hour. Point at a bar to see how many units were sold in how many minutes.
+  (Help: the Market article, section "The Item page", says both chart changes.)
 
 ## For the lead
 
