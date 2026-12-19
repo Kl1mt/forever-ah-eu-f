@@ -131,6 +131,11 @@ sku_latest(house_id SMALLINT, sku_id INT, kind TEXT, ts timestamptz, snapshot_id
   partition `sku_hour_YYYYMM` (made before 0016: December 2026 on the VPS) keeps it. The SQL
   function `ensure_sku_hour_partition(ts)` creates the one holding `ts` and the pipeline
   calls it before insert; `ensure_sku_hour_partitions(lo, hi)` covers a range (imports).
+  A piece that exists is returned without a lock. Making one needs an exclusive lock on
+  `sku_hour`: the function waits at most 10 s for it (migration 0018, P15) and then fails
+  with `lock_not_available`, so the caller's job fails and its next run tries again,
+  instead of every reader waiting behind it. Two sessions that make the same piece at
+  once both get its name (before 0018 the second failed with "relation already exists").
 - If an item ever appears in both streams of a house at the same `ts`, the second
   stream's `sku_hour` and `book_level` rows for it are skipped (`ON CONFLICT DO NOTHING`)
   and counted in the pipeline job's `conflicts`.

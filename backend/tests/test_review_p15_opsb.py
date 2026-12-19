@@ -3,6 +3,8 @@ restore (area C and the list "Checked in the continuation" of docs/plan/review-P
 
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -477,3 +479,74 @@ def test_filling_a_missing_house_day_never_touches_a_daily_row_that_exists(
     # nothing left to fill: a second run changes nothing
     assert rollup.fill_missing_days(db, 60, datetime(2026, 12, 15, 4, 30, tzinfo=UTC)) == []
     assert db.execute("SELECT * FROM sku_day ORDER BY 1, 2, 3").fetchall() == after
+
+
+# ---------------------------------------------------------------- C-11, the create half
+
+
+def _ensure_in_thread(db_url: str, at: datetime, out: list[Any]) -> threading.Thread:
+    def run() -> None:
+        try:
+            with psycopg.connect(db_url, autocommit=True) as conn:
+                row = conn.execute("SELECT ensure_sku_hour_partition(%s)", (at,)).fetchone()
+                out.append(row[0] if row else None)
+        except psycopg.Error as exc:
+            out.append(exc)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    return thread
+
+
+def test_two_sessions_that_make_the_same_piece_at_once_both_get_its_name(
+    db: psycopg.Connection, db_url: str
+) -> None:
+    """The maintenance and the pipeline (or `fah replay`) can ask for a new piece at the
+    same moment: the second saw no table, waited for the first and then failed with
+    "relation already exists", which cost its snapshot a poll cycle."""
+    migrate(db)
+    at = datetime(2031, 2, 5, 12, tzinfo=UTC)
+    out: list[Any] = []
+    with psycopg.connect(db_url) as first:  # its transaction stays open
+        first.execute("SELECT ensure_sku_hour_partition(%s)", (at,))
+        second = _ensure_in_thread(db_url, at, out)
+        time.sleep(0.5)  # the second now waits behind the first's piece
+        assert second.is_alive()
+        first.commit()
+        second.join(30)
+    assert out == ["sku_hour_20310203"]
+
+
+def test_making_a_piece_does_not_wait_without_limit_for_its_lock(
+    db: psycopg.Connection, db_url: str
+) -> None:
+    """A new piece needs an exclusive lock on `sku_hour`. Behind a transaction left open
+    (or the nightly dump) the create waited for ever, and every reader behind it."""
+    migrate(db)
+    row = db.execute(
+        "SELECT proconfig FROM pg_proc WHERE proname = 'ensure_sku_hour_partition'"
+    ).fetchone()
+    assert row is not None and row[0] == [f"lock_timeout={rollup.DROP_LOCK_TIMEOUT}"]
+    # the same setting, shortened for the test
+    db.execute("ALTER FUNCTION ensure_sku_hour_partition(timestamptz) SET lock_timeout = '300ms'")
+    at = datetime(2031, 2, 5, 12, tzinfo=UTC)
+    out: list[Any] = []
+    with psycopg.connect(db_url) as reader:  # a transaction that stays open
+        reader.execute("SELECT count(*) FROM sku_hour")
+        run = _ensure_in_thread(db_url, at, out)
+        run.join(10)
+        waited = run.is_alive()
+        reader.rollback()
+        run.join(30)
+    assert not waited
+    assert isinstance(out[0], psycopg.errors.LockNotAvailable)
+    # nothing is left half made: the next call makes the piece
+    assert db.execute("SELECT ensure_sku_hour_partition(%s)", (at,)).fetchone() == (
+        "sku_hour_20310203",
+    )
+    # a piece that exists needs no lock at all (the pipeline's call for every snapshot)
+    with psycopg.connect(db_url) as reader:
+        reader.execute("SELECT count(*) FROM sku_hour")
+        assert db.execute("SELECT ensure_sku_hour_partition(%s)", (at,)).fetchone() == (
+            "sku_hour_20310203",
+        )
