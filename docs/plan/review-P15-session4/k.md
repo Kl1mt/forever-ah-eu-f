@@ -195,6 +195,59 @@ Sections 1 and 4 to 6 are table and index definitions without an example.
 | 6 | covered when `n_snapshots >= 12` | `test_analytics_stats.py::test_fair_value_example` and `::test_fv_needs_three_covered_days` (fail with 11 and with 13) |
 | 6 | the drop waits at most 10 s for its lock | `test_review_p15_db.py::test_retention_does_not_wait_without_limit_for_the_lock_to_drop_a_piece` (the wait, with 300 ms) and `test_review_p15_opsb.py::test_making_a_piece_does_not_wait_without_limit_for_its_lock` (compares the constant with the `10s` of migration 0018: fails with 20 s) |
 
+#### Spec 09 (the app)
+
+Read for examples and limits, not for prose. Section 2a (the design system) and the
+page descriptions of section 2 have no example with money or a limit beyond the rows
+below; I wrote no test for them. "lead's branch" marks a test a fixer wrote this session
+that is not in my worktree.
+
+| Section | Example or value | Test |
+|---|---|---|
+| 1 | five failures lock for 15 minutes; then 1 hour, 6 hours, 24 hours | `test_api.py::test_lockout_after_five_failures_for_15_minutes`, `::test_lockout_escalates_on_repeated_lockouts` |
+| 1 | example: four wrong passwords every 15 minutes and 1 second; failure 20 locks for 24 hours | `test_review_p15_h1.py::test_twenty_failures_in_a_day_lock_for_a_day`, `::test_about_20_guesses_a_day_per_username` (fail with 21) |
+| 1 | session cookie of 30 days | `test_api.py::test_session_expires_after_30_days` (fails with 31) |
+| 1 | a password has 12 characters or more and at most 1024 bytes | `test_review_p15_h1.py` (1024 taken, 1025 refused; lead's branch) |
+| 1 | 600 API requests a minute, of which 60 state-changing | none at these values (the test sets 1 and 2; passed with 700 and 70); new: `test_users.py::test_the_request_limits_are_600_and_60_a_minute` |
+| 1 | offsets up to 10,000,000, 422 above | `test_review_p15_h1.py::test_the_largest_offset_is_served` and the bad-input cases beside it (lead's branch) |
+| 1 | at most 5 problem reports a user an hour | `test_help.py::test_feedback_reaches_admins` (fails with 6) |
+| 1 | history example: 6 sold in 179 minutes is a bar of 2.01 an hour | `test_review_p15_h2.py` (the API gives 6 and 179) and `frontend/src/lib/market.test.tsx`, "draws the sold bar as units per hour over the minutes its flows cover" |
+| 2 | gold: `1s 00c`, `1,234g 00s 00c`, `0c`, compact from 1,000 gold; input `1500`, `1,500`, `12.5`, `12g 34s 56c` | `frontend/src/lib/format.test.ts` |
+| 3 | a partial lot's cost is its share rounded half up | `test_ledger.py::test_partial_lot_cost_rounds_half_up_and_keeps_the_rest` |
+| 3 | example: 10 units at 100 with a lowest price of 901, 4 unlisted units at 50: total 8,750, `liquidation_at_cost` 200, cost basis 1,200 | `test_review_p15_g1.py::test_l_2_totals_say_which_part_is_only_the_cost` (8,550 + 200, 200, 1,200) |
+| 3 | net worth: the day's price carried forward up to 7 days | `test_review_p15_g1.py::test_x_3_close_min_lookup_reads_the_houses_of_the_ledger` (7 days carried, 8 not; fails with 8), `test_ledger_api.py::test_wallet_and_net_worth` |
+| 3 | the test of the section: sale total 2,250, cut 112, proceeds 2,138, cost 1,600, profit 538, left 5 units at 600, average 120 | `test_ledger.py::test_spec09_example`, `test_ledger_api.py` (cut 112, realized 538) |
+| 4 | `collector_stale` at 100 minutes, `disk` over 80% | the rows of spec 10 above |
+| 4 | the daily plan leaves out limits on data 75 minutes old (74 minutes: every row) | `test_review_p15_g2.py::test_the_daily_plan_leaves_out_limits_built_on_stale_data` |
+| 4 | an `opportunity` rule defaults to 1 g and 0.6 | none (the tests pass their own numbers; passed with 2 g); new: `test_alerts_rules.py::test_an_opportunity_rule_starts_at_1_gold_and_0_6` |
+| 4 | digest defaults: 10,000 copper and 0.6 | `test_api.py::test_settings_validation` (fails with 20,000) |
+| 4 | a briefing is sent within two hours of its time | `test_alerts.py::test_due_briefing_and_text` (fails with 3 hours) |
+| 4 | more than five waiting events go as one message, split at 2,000 characters | `test_alerts.py::test_more_than_five_events_are_batched`, `test_review_p15_g2.py::test_long_text_is_split_between_events_and_rows` (fail with 6 and with 3,000) |
+| 4 | a failed event is tried at most five times | `test_alerts_channels.py` (an event at 5 tries is left; lead's branch). In my worktree the suite passes with 6 |
+
+#### Spec 10 (operations)
+
+Sections 2, 3 and 7 (install steps, HTTPS modes, the session environment) have no example
+with a value; `test_review_p15_deploy.py` runs the scripts with stand-in commands.
+
+| Section | Example or value | Test |
+|---|---|---|
+| 1 | the four services: memory limits, `restart: unless-stopped`, health checks, log rotation 10m and 3, no port published on all addresses outside public mode | none; new: `test_review_p15_tests.py::test_the_services_are_as_spec_10_lists_them` |
+| 1 | one loop, the jobs one after another; a failed step is recorded and the cycle goes on | `test_review_p15_tests.py::test_one_worker_cycle_with_the_real_steps` (item 5), `test_review_p15_collector.py::test_a5_failing_rollup_does_not_end_the_cycle` |
+| 1 | daily jobs at 05:00 realm time, tried once per slot | `test_review_p15_tests.py::test_daily_slot_is_five_on_the_realm_clock` (item 5), `test_review_p15_collector.py::test_a5_failing_maintenance_is_tried_once_per_daily_slot` |
+| 1 | a heartbeat of the last 10 minutes, written each cycle and before each chunk of the recompute | the 10 minutes in the new services test; `test_review_p15_opsa.py::test_heartbeat_is_written_during_the_monday_recompute`, `test_review_p15_collector.py::test_a6_heartbeat_failure_does_not_end_the_loop` |
+| 4 | a finished day's file is written once, and again while it is among the last 3 days | `test_backup.py::test_hourly_plan_writes_missing_and_recent_days_once` (fails with 2 and with 4) |
+| 4 | a file goes when its day is older than `HOURLY_RETENTION_DAYS` plus 8 days and than the oldest partition | `test_backup.py::test_hourly_plan_deletes_past_retention_plus_a_week_and_the_oldest_partition` (fails with 7 and with 9) |
+| 4 | 7 daily and 4 weekly dumps are kept | `test_backup.py` (fails with 6 and with 5) |
+| 4 | a restore skips hourly files older than the dump's oldest piece | `test_review_p15_db.py::test_restore_skips_hourly_files_older_than_the_oldest_piece` |
+| 4 | 62 GB disk, 41.6 GB used: a copy of 8 GB runs (exactly 80%), one of 9 GB is refused (81.6%) | `test_review_p15_deploy.py::test_j4_a_copy_fits_while_the_disk_stays_at_80_percent_or_less` |
+| 5 | `collector_stale` at 100 minutes, `disk` over 80%, `job_failed` after two failed runs | `test_alerts.py::test_stale_alert_from_the_api_timer_without_a_worker` and the built-in rule tests (fail with 110, 85 and 3) |
+| 5 | the api's timer: first 30 s after start, then every 300 s | none (passed with 60 s and 600 s); new: `test_review_p15_tests.py::test_the_alert_timer_runs_30_s_after_start_and_then_every_300_s` |
+| 5 | the daily job records disk use; its mark is the 80% of the `disk` alert | none (passed with 85%); new: `test_collector.py::test_the_daily_job_marks_a_disk_over_80_percent` |
+| 5 | the daily job: partitions of eight days, log rows 90 days, an unprocessed file up to 14 days | the rows of spec 02 above |
+| 6 | dev dataset: 48 hours of normalized snapshots, under 50 MB | the round-trip test reads the constant and has two hours (passed with 72 hours and 80 MB); new: `test_review_p15_tests.py::test_the_dev_dataset_limits_have_the_values_of_spec_10` (the two values only) |
+| 8 | login lock: five wrong passwords in 15 minutes, or twenty in a day | `test_api.py::test_lockout_after_five_failures_for_15_minutes`, `test_review_p15_h1.py::test_twenty_failures_in_a_day_lock_for_a_day` (fail with 6, 20 minutes and 21) |
+
 ## Recorded, not fixed
 
 - `tests/test_pipeline_run.py::test_an_item_in_both_streams_at_two_prices_keeps_one_stream_s_book`
