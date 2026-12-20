@@ -234,6 +234,103 @@ def test_flows_between_two_snapshots(mdb: psycopg.Connection, root: Path) -> Non
     assert stored.frame["censored"].all()
 
 
+def _auc(rows: list[tuple[int, int, int | None, int | None, str]]) -> bytes:
+    """rows: (auction id, item id, buyout, bid, time_left); one unit each"""
+    out = []
+    for a, i, buyout, bid, t in rows:
+        row: dict[str, Any] = {"id": a, "item": {"id": i}, "quantity": 1, "time_left": t}
+        if buyout is not None:
+            row["buyout"] = buyout
+        if bid is not None:
+            row["bid"] = bid
+        out.append(row)
+    return orjson.dumps({"auctions": out})
+
+
+def test_auction_stream_with_a_bid_only_row_and_every_time_left(
+    mdb: psycopg.Connection, root: Path
+) -> None:
+    """P15, area A: the recorded auctions fixture has no bid-only row and SHORT only, so
+    nothing took such rows through the pipeline. Spec 03 section 2: a row without a
+    buyout is counted in `n_bid_only` and takes no part in a price metric or the book.
+    Spec 04: its state row has no price and it is never a sale (section 4 rule a); the
+    buckets of section 1 give the bounds; `ITEM_TOL` applies to the single items."""
+    from fah.pipeline import state as state_files
+
+    p = _auc(
+        [
+            (1, 100, 1080, None, "LONG"),
+            (2, 100, 1040, 900, "LONG"),  # a buyout and a bid
+            (3, 100, None, 500, "VERY_LONG"),  # bid only
+            (4, 200, 300, None, "SHORT"),
+            (6, 300, 50, None, "MEDIUM"),
+        ]
+    )
+    c = _auc(
+        [
+            (2, 100, 1040, 900, "LONG"),
+            (5, 100, 2000, None, "MEDIUM"),  # new
+            (6, 300, 50, None, "MEDIUM"),
+        ]
+    )
+    ts2 = TS + timedelta(hours=1)
+    assert _ingest(mdb, root, "auctions", p).status == "processed"
+
+    def hour(item: int, ts: datetime) -> tuple[Any, ...] | None:
+        return mdb.execute(
+            "SELECT h.qty, h.n_auctions, h.n_bid_only, h.min_price, h.sold_qty, h.sold_value,"
+            " h.ambiguous_qty, h.cancelled_qty, h.expired_qty, h.new_qty"
+            " FROM sku_hour h JOIN sku s USING (sku_id) WHERE s.item_id = %s AND h.ts = %s",
+            (item, ts),
+        ).fetchone()
+
+    assert hour(100, TS) == (2, 2, 1, 1040, None, None, None, None, None, None)
+    book = mdb.execute(
+        "SELECT b.unit_price, b.qty FROM book_level b JOIN sku s USING (sku_id)"
+        " WHERE s.item_id = 100 ORDER BY 1"
+    ).fetchall()
+    assert book == [(1040, 1), (1080, 1)]  # the bid-only row is not a level
+
+    stored = state_files.read_state(state_files.state_path(root.parent, 111, "auctions"))
+    assert stored is not None
+    rows = {r["auction_id"]: r for r in stored.frame.iter_rows(named=True)}
+    m, h = timedelta(minutes=1), timedelta(hours=1)
+    assert {a: (r["unit_price"], r["time_left"]) for a, r in rows.items()} == {
+        1: (1080, 2),
+        2: (1040, 2),
+        3: (None, 3),
+        4: (300, 0),
+        6: (50, 1),
+    }
+    assert {a: (r["exp_lo"] - TS, r["exp_hi"] - TS) for a, r in rows.items()} == {
+        1: (2 * h, 12 * h),
+        2: (2 * h, 12 * h),
+        3: (12 * h, 24 * h),
+        4: (0 * m, 30 * m),
+        6: (30 * m, 2 * h),
+    }
+
+    assert _ingest(mdb, root, "auctions", c, ts2).status == "processed"
+    # 1 is gone, not expirable, and 1,080 <= 1,040 x 1.05 = 1,092 (a commodity would
+    # need 1,080 <= 1,040): sold. 3 is gone and had no buyout: cancelled, never sold.
+    # 5 is new.
+    assert hour(100, ts2) == (2, 2, 0, 1040, 1, 1080, 0, 1, 0, 1)
+    # 4 could have run out since 12:03 (SHORT): ambiguous; its sku is sold out
+    assert hour(200, ts2) == (0, 0, 0, None, 0, 0, 1, 0, 0, 0)
+    stored = state_files.read_state(state_files.state_path(root.parent, 111, "auctions"))
+    assert stored is not None
+    rows = {r["auction_id"]: r for r in stored.frame.iter_rows(named=True)}
+    assert sorted(rows) == [2, 5, 6]
+    # 6, MEDIUM again an hour later: [13:33, 14:03]; 5, new and MEDIUM: a 2-hour auction
+    # posted after 12:03, so it ends in [14:03, 15:03]
+    assert (rows[6]["exp_lo"] - TS, rows[6]["exp_hi"] - TS) == (90 * m, 2 * h)
+    assert (rows[5]["exp_lo"] - TS, rows[5]["exp_hi"] - TS, rows[5]["censored"]) == (
+        2 * h,
+        3 * h,
+        False,
+    )
+
+
 def test_stale_state_is_not_used(root: Path) -> None:
     from fah.pipeline import state as state_files
     from fah.pipeline.lifecycle import empty_state
@@ -258,3 +355,62 @@ def test_replay_lock_pauses_live_processing(
         assert run.recover(mdb, root, 111, "commodities")[-1].status == "paused"
         run.unlock_stream(other, 111, "commodities")
     assert [r.status for r in run.recover(mdb, root, 111, "commodities")] == ["processed"]
+
+
+def _both_streams(conn: psycopg.Connection, root: Path, auction_price: int) -> tuple[Any, Any]:
+    """Item 700 in the commodities stream at 40 and, at the same time, in the auctions
+    stream at `auction_price`; items 701 and 702 in one stream each."""
+    com = _com([(1, 700, 40, 5, "LONG"), (2, 701, 9, 1, "LONG")])
+    auc = _auc([(11, 700, auction_price, None, "LONG"), (12, 702, 80, None, "LONG")])
+    return _ingest(conn, root, "commodities", com), _ingest(conn, root, "auctions", auc)
+
+
+def _levels(conn: psycopg.Connection) -> list[tuple[Any, ...]]:
+    return conn.execute(
+        "SELECT b.kind, s.item_id, b.unit_price FROM book_level b JOIN sku s USING (sku_id)"
+        " ORDER BY 1, 2, 3"
+    ).fetchall()
+
+
+def test_an_item_in_both_streams_is_stored_once_and_counted(
+    mdb: psycopg.Connection, root: Path
+) -> None:
+    """Spec 02 section 2: "If an item ever appears in both streams of a house at the
+    same `ts`, the second stream's `sku_hour` and `book_level` rows for it are skipped
+    (`ON CONFLICT DO NOTHING`) and counted in the pipeline job's `conflicts`." (P15,
+    area K: the only test had no such item.) Here the two streams list it at the same
+    price."""
+    r1, r2 = _both_streams(mdb, root, auction_price=40)
+    assert (r1.status, r1.conflicts, r2.status, r2.conflicts) == ("processed", 0, "processed", 1)
+    hours = mdb.execute(
+        "SELECT s.item_id, h.min_price, h.qty FROM sku_hour h JOIN sku s USING (sku_id)"
+        " WHERE h.ts = %s ORDER BY 1",
+        (TS,),
+    ).fetchall()
+    assert hours == [(700, 40, 5), (701, 9, 1), (702, 80, 1)]
+    assert _levels(mdb) == [
+        ("auctions", 702, 80),
+        ("commodities", 700, 40),
+        ("commodities", 701, 9),
+    ]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="P15 area K, for the lead: spec 02 section 2 says the second stream's book_level"
+    " rows of such an item are skipped; the key of book_level is (house, sku, price), so"
+    " a level at another price is stored (here auctions, item 700 at 55)",
+)
+def test_an_item_in_both_streams_at_two_prices_keeps_one_stream_s_book(
+    mdb: psycopg.Connection, root: Path
+) -> None:
+    """The same sentence of spec 02 section 2, with the item at another price in the
+    second stream: its `book_level` rows are skipped too. The code stores the level:
+    the conflict is found by price level, not by item. Never seen on the live data
+    (an item is in one stream of a house)."""
+    _both_streams(mdb, root, auction_price=55)
+    assert _levels(mdb) == [
+        ("auctions", 702, 80),
+        ("commodities", 700, 40),
+        ("commodities", 701, 9),
+    ]

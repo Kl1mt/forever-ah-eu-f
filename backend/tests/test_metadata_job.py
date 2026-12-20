@@ -343,3 +343,42 @@ def test_hourly_caps_reset_each_hour() -> None:
     assert (b.blizzard, b.wowhead) == (3, 0)
     b = caps.budget(t0 + timedelta(hours=1), t0)
     assert (b.blizzard, b.wowhead) == (10, 4)
+
+
+@pytest.mark.db
+def test_an_unknown_item_is_tried_again_after_7_days(
+    mdb: psycopg.Connection, net: Net, clients: Any, tmp_path: Path
+) -> None:
+    """Spec 01 section 5, step 3: "Both answer 404 ...: store `status='unknown'`, retry
+    after 7 days." (P15, area K: the test asked for more than 6 days; the suite passed
+    with 14.)"""
+    seed(mdb, {7537: 1})
+    before = datetime.now(UTC)
+    run(mdb, clients, tmp_path)
+    row = item(mdb, 7537)
+    assert row["status"] == "unknown"
+    assert before + timedelta(days=7) <= row["retry_at"] <= datetime.now(UTC) + timedelta(days=7)
+
+
+def test_the_hourly_caps_are_2000_and_600() -> None:
+    """Spec 01 section 5: "at most 2,000 Blizzard and 600 Wowhead calls per clock
+    hour". (P15, area K: the test of the caps sets its own; the suite passed with 3,000
+    and 900.)"""
+    t0 = datetime(2026, 12, 15, 10, 5, tzinfo=UTC)
+    b = HourlyCaps().budget(t0, t0)
+    assert (b.blizzard, b.wowhead) == (2000, 600)
+
+
+@pytest.mark.db
+def test_an_item_is_due_again_when_older_than_30_days(
+    mdb: psycopg.Connection, net: Net, clients: Any, tmp_path: Path
+) -> None:
+    """Spec 01 section 5: an item "whose row is older than 30 days, is queued". (P15,
+    area K: tested with 31 days only; the suite passed with 29.)"""
+    seed(mdb, {3041: 10})
+    run(mdb, clients, tmp_path)
+    assert (metadata.queue_size(mdb), metadata.due_items(mdb, 10)) == (0, [])
+    mdb.execute("UPDATE item SET fetched_at = now() - interval '29 days 23 hours'")
+    assert (metadata.queue_size(mdb), metadata.due_items(mdb, 10)) == (0, [])
+    mdb.execute("UPDATE item SET fetched_at = now() - interval '30 days 1 hour'")
+    assert (metadata.queue_size(mdb), metadata.due_items(mdb, 10)) == (1, [3041])

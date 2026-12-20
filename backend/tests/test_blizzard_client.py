@@ -332,3 +332,17 @@ def test_body_that_is_not_json_is_a_blizzard_error(client: BlizzardClient, serve
     assert "busy" not in str(exc.value)  # the message has the size, not the body
     with pytest.raises(BlizzardError, match="not JSON"):
         client.get("/data/wow/item/1", "static-forever").json()
+
+
+@pytest.mark.parametrize(
+    ("header", "wait"), [("299", 299.0), ("300", 300.0), ("301", 300.0), ("86400", 300.0)]
+)
+def test_retry_after_replaces_the_wait_up_to_300_s(
+    client: BlizzardClient, server: Server, ft: FakeTime, header: str, wait: float
+) -> None:
+    """Spec 01 section 1: "a `Retry-After` header replaces the wait, up to 300 s".
+    (P15, area K: the header was tested with 7 s only; the suite passed with a limit of
+    3,000 s.)"""
+    server.api_responses = [httpx.Response(503, headers={"Retry-After": header}), ok()]
+    assert client.get("/x", "dynamic-forever").status == 200
+    assert ft.sleeps == [wait]

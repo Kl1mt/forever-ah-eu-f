@@ -80,16 +80,151 @@ The rest of that paragraph, "no test for":
 
 The old lines are replaced by the stronger ones (see "For the lead").
 
+### Item 5: area A's test gaps (collector, worker)
+
+| Gap | State | Test | Mutation it fails under |
+|---|---|---|---|
+| `Worker.run` untested | Session 3 tests run the real loop, but with every step replaced by a recorder that accepts any arguments | new: `test_review_p15_tests.py::test_one_worker_cycle_with_the_real_steps` (the loop once with its real steps against the drills' fake API; both streams processed, the eleven `job_run` rows `ok` in the order of spec 10 s2, nothing logged as an error) | a wrong argument list in the call of the statistics run or of the alerts (both passed every test before) |
+| a failing recovery | closed in session 3 | `test_review_p15_collector.py::test_a3_failing_recovery_does_not_stop_the_fetch` and `..._cut_body_is_not_archived_while_recovery_fails` | |
+| "paused, then a newer snapshot" | closed in session 3 | `test_review_p15_collector.py::test_a4_snapshot_paused_by_a_replay_is_not_skipped` | |
+| the drift drill covers one required key | new | `test_normalize.py::test_every_required_key_is_required` (four keys of an auction row, five of a commodity row; spec 01 s4) | `quantity`, `time_left` or `id` read with a default |
+| no DST case for `daily_slot` | new | `test_review_p15_tests.py::test_daily_slot_is_five_on_the_realm_clock` (winter, summer, 2026-10-25, 2027-03-28, each at and just before 05:00) | a fixed UTC+1; `<=` at the slot |
+| the auctions fixture has no bid-only row and only `SHORT` | new; the recorded fixture is left as recorded | `test_pipeline_run.py::test_auction_stream_with_a_bid_only_row_and_every_time_left` (two snapshots of the auctions stream through the pipeline: `n_bid_only`, the book, the state's prices, codes and bounds of all four buckets, a sale inside `ITEM_TOL`, the bid-only row cancelled); `test_normalize.py::test_time_left_codes` and `test_buyout_and_bid_are_optional_on_an_auction` | the live pipeline calling the lifecycle with `commodity=True` for the auctions stream (passed every test before) |
+
+### Item 6: area E, the rest (spec 06)
+
+Line 59 of the review (a stored price of 0, the daily run on clock-change days, the
+volatility a day earlier) was fixed in session 3, each with a test (`test_e6_`, `test_e7_`,
+`test_e8_` in `test_review_p15_opsa.py`); the "Rules no test pins" paragraph is item 2.
+Beyond those I changed 50 more constants and comparisons of `analytics/` by hand. 28 were
+already killed; these passed the suite and fail now:
+
+| Mutation (passed before) | Rule (spec 06) | Test that fails now |
+|---|---|---|
+| `LEVEL_HOURS` 24 to 30, 25, 23 | s5: the level reads the last 24 hours | `test_analytics_forecast.py::test_level_reads_the_last_24_hours` |
+| `POOL_MIN` 200 to 199, 201 | s5: under 200 pooled residuals no forecast | `test_analytics_forecast.py::test_pooled_quantiles_need_200_residuals` |
+| `KEEP_DAYS` 28 to 35, 27; `>` to `>=` | s7: issue slots of the last 28 days | `test_analytics_forecast.py::test_resolve_keeps_the_issue_slots_of_the_last_28_days` |
+| `SLOPE_MIN[14]` 10 to 9, 11 | s2: `slope_14d` needs 10 covered days | `test_analytics_stats.py::test_slope_14d_needs_ten_covered_days` |
+| regime `>` to `>=`; band 0.02 to 0.0205 | s2: `rising` if `> 0.02` | `test_analytics_stats.py::test_regime_band_is_strict_on_both_sides` |
+| tier A gold 1,000,000 to 900,000; tier B sold 5 to 4 | s3: the tier table | `test_analytics_stats.py::test_tier_limits` (each limit from both sides) |
+| detrend window 168 to 144, 169; half 84 to 72, 85; 85 trailing hours | s4 step 1: 168 hours centred, trailing for the latest 84 | `test_analytics_seasonality.py::test_detrend_level_is_centred_and_trailing_for_the_latest_84_hours` |
+| `TRADABLE_CONSISTENCY` 0.7 to 0.5, 0.71; margin 0.05 to 0.048, 0.052 | s4: tradable | `test_analytics_seasonality.py::test_tradable_limits` |
+| `SKILL_GAIN` 0.03 to 0.3, 0.028, 0.032 | s7: skill at 3% below the naive loss | `test_analytics_quality.py::test_skill_needs_a_loss_3_percent_below_the_naive_loss` |
+| `EVAL_HOURS` 7 days to 9 days, plus and minus one hour | s7: scored over the last 7 days | `test_analytics_quality.py::test_forecasts_are_scored_over_the_last_7_days` |
+| coverage range 0.70 to 0.60, 0.90 to 0.95, `<=` to `<`; lower clip 0.5 to 0.8; upper clip 3 to 4 | s7: outside 70% to 90% a factor, clipped to 0.5 to 3 | `test_analytics_quality.py::test_a_band_is_corrected_outside_70_to_90_percent` |
+| the daily run asks for 10 stored covered days (today not counted) | s4 step 4: 10 covered days in the last 30 | `test_stats_job.py::test_seasonality_counts_today_among_the_ten_covered_days` |
+
+Left open: `stats_job.FULL_SLOTS` (the 68 days of history the full recompute loads)
+passes the suite at 38 days. It is a load size, no spec value; a test needs a database
+series of 68 days through the whole job. The pure walk-forward is tested against the
+live forecast (`test_walk_forward_matches_live_forecast`).
+
+### Item 7: the worked examples of specs 01, 02, 03, 09 and 10
+
+For each example or concrete value: the test that holds the spec's value, or "none"
+before this session and the test written for it. "new" marks a test of this session.
+Where a test existed I also changed the value in the code by hand; a value the suite
+did not notice is listed with what it passed with.
+
+#### Spec 01 (data sources)
+
+| Section | Example or value | Test |
+|---|---|---|
+| 1 | token refreshed when under 10 minutes remain | `test_blizzard_client.py::test_token_refreshed_when_under_ten_minutes_left` (601 s kept, 599 s refreshed) |
+| 1 | up to 4 tries, waits of 2, 5 and 15 s | `test_blizzard_client.py::test_gives_up_after_four_tries` |
+| 1 | `Retry-After` replaces the wait, up to 300 s | none at the limit (passed with 3,000 s); new: `test_blizzard_client.py::test_retry_after_replaces_the_wait_up_to_300_s` |
+| 2 | at most 3 archived snapshots a poll | the session 3 test reads the constant (passed with 2 and 4); new: `test_review_p15_tests.py::test_poller_limits_have_the_values_of_spec_01` |
+| 2 | a `Last-Modified` more than 5 minutes ahead is refused | as above (passed with 1 and 50 minutes); same new test |
+| 2 | poll timing, the seven rows of the table | `test_poll_timing.py::test_next_poll_at` (all seven, and three more) |
+| 2 | `collector_stale` after 100 minutes | `test_collector.py::test_collector_stale` (99 and 101 minutes) |
+| 3 | the raw body is kept 3 days | one side only (passed with 2); new: `test_collector.py::test_raw_bodies_are_kept_3_days` |
+| 4 | under half the rows within 180 minutes is drift | `test_review_p15.py::test_a_snapshot_with_under_half_the_rows_is_drift` and `..._a_cut_off_snapshot_is_refused_and_a_lasting_low_count_is_accepted` |
+| 4 | required keys of each kind | `test_normalize.py::test_every_required_key_is_required` (item 5) |
+| 5 | an item is refreshed after 30 days | one side only (31 days; passed with 29); new: `test_metadata_job.py::test_an_item_is_due_again_when_older_than_30_days` |
+| 5 | 2,000 Blizzard and 600 Wowhead calls per clock hour | none (the caps test sets its own; passed with 3,000 and 900); new: `test_metadata_job.py::test_the_hourly_caps_are_2000_and_600` |
+| 5 | nothing new from 30 s before the poll | none (passed with 5 s); new: `test_review_p15_tests.py::test_metadata_takes_nothing_new_from_30_s_before_the_poll` |
+| 5 | Wowhead: one request a second, a failure tried twice more | `test_metadata_job.py::test_wowhead_client_paces_and_retries` |
+| 5 | Wowhead: a whole response within 20 s | `test_review_p15_deploy.py::test_a_trickling_tooltip_response_is_cut_off` |
+| 5 | Wowhead pause: 10 minutes when none is named, at most an hour | the session 3 test reads the constants (passed with 5 minutes and two hours); new: `test_review_p15_metadata.py::test_a_wowhead_pause_is_10_minutes_and_at_most_an_hour` |
+| 5 | quality 0 POOR to 5 LEGENDARY | 0, 1, 2 and 5 from recorded items; new: `test_metadata_parse.py::test_blizzard_quality_numbers` (all six) |
+| 5 | sell price = gold x 10000 + silver x 100 + copper | `test_metadata_parse.py::test_wowhead_gold_silver_copper` (25 g 53 s 55 c), `::test_sell_price_variants` |
+| 5 | item 3041 sells for 3769 | `test_metadata_parse.py::test_blizzard_3041_sell_price_is_3769`, `::test_wowhead_weapon_3041_is_3769` |
+| 5 | unknown at both sources: retry after 7 days | one side only (more than 6 days; passed with 14); new: `test_metadata_job.py::test_an_unknown_item_is_tried_again_after_7_days` |
+| 5 | after three failed icon downloads the step ends | the session 3 test reads the constant (passed with 4); new: `test_review_p15_metadata.py::test_the_icon_step_ends_after_three_failed_downloads` |
+| 5 | bonus 12742 gives "of Frost Protection" | `test_metadata_parse.py::test_suffix_from_bonus_tooltip` |
+| 5 | a failed tooltip is retried after a day, a suffix after 7 days | `test_tooltip.py::test_tooltip_failure_retries_and_budget`, `test_review_p15_metadata.py::test_a_failed_bonus_tooltip_refetch_is_tried_again_after_a_week` (fail with 2 and 14 days) |
+| 6 | Empty Vial: 20 for 5, so 4 each, rounded half up | `test_metadata_job.py::test_unit_price_rounds_half_up` |
+| 6 | more than 20 search pages is a load error | the session 3 test sets the limit to 1 (passed with 21); new: `test_review_p15_metadata.py::test_a_name_search_reads_up_to_20_pages` |
+
+#### Spec 02 (data model)
+
+Sections 1 and 4 to 6 are table and index definitions without an example.
+
+| Section | Example or value | Test |
+|---|---|---|
+| 2 | `mkt_24h_ago` and `mkt_7d_ago`: the nearest row with a price within 90 minutes, the earlier one on a tie | a row exactly 24 hours back and one 2 hours off only (passed with 60 and 119 minutes and with the later row on a tie); new: `test_review_p15_tests.py::test_comparison_prices_come_from_the_nearest_row_within_90_minutes` |
+| 2 | the change shown is `(mkt_price - mkt_X_ago) / mkt_X_ago` | `test_api_market.py::test_market_default_house_sort_and_paging` ((10,600 - 10,360) / 10,360) |
+| 2 | week pieces from a UTC Monday to the next, clipped to the month | `test_migrate.py::test_market_schema_and_partitions`, `test_drills.py::test_month_boundary_without_a_partition` |
+| 2 | making a piece waits at most 10 s for its lock | `test_review_p15_opsb.py::test_making_a_piece_does_not_wait_without_limit_for_its_lock` (the function's setting against the constant: fails when either is changed) |
+| 2 | an item in both streams at one time: the second stream's rows are skipped and counted | none (the only test had 0 conflicts); new: `test_pipeline_run.py::test_an_item_in_both_streams_is_stored_once_and_counted`. A second new test is marked `xfail`: see "For the lead" |
+| 2 | the daily maintenance makes the partitions of the coming eight days | not effective (it runs in December 2026, one monthly partition; passed with 1 and 15 days); new: `test_review_p15_tests.py::test_maintenance_makes_the_pieces_of_the_coming_eight_days` |
+| 3 | `gold_per_day` as `REAL` is exact up to 16.7 million copper | none, and none written: a property of the column type, no code |
+| 3 | `seas_buy_how` 0 to 167 weekly, 0 to 23 daily | `test_stats_job.py::test_job_on_synthetic_house`, `test_analytics_seasonality.py::test_synthetic_daily_cycle_28_days` |
+| 3 | `forecast` keys `"6"`, `"24"`, `"72"`, `"168"`, `naive` | `test_stats_job.py::test_job_on_synthetic_house` |
+| 3 | the residual cache holds the issue slots of the last 28 days | new in item 6: `test_analytics_forecast.py::test_resolve_keeps_the_issue_slots_of_the_last_28_days` |
+| 3 | inactive opportunities are kept 90 days | 100 days against none (passed with 9 and 99); new: `test_generate.py::test_inactive_opportunities_are_kept_90_days` |
+| 7 | `HOURLY_RETENTION_DAYS=70`, `RAW_RETENTION_DAYS=14` | `test_config.py::test_defaults` |
+| 7 | raw JSON 3 days, a body not processed yet up to 14 days | new: `test_collector.py::test_raw_bodies_are_kept_3_days`; `test_review_p15_deploy.py::test_the_disk_stays_bounded_while_nothing_is_processed` |
+| 7 | `job_run`, `diagnostic`, `alert_event` 90 days, and the rows kept whatever their age | `test_review_p15_opsb.py::test_log_rows_older_than_90_days_are_deleted` and the tests after it |
+| 7 | the six PostgreSQL settings | none; new: `test_review_p15_tests.py::test_the_database_runs_with_the_settings_of_spec_02` |
+
+#### Spec 03 (market metrics)
+
+| Section | Example or value | Test |
+|---|---|---|
+| 1 | `bonus_key` `12722`, `101.12722`, empty | `test_normalize.py::test_bonus_lists_sorted` had the second and third; new: `::test_bonus_key_examples_of_the_spec` |
+| 1 | `quantity > 1`: `buyout // quantity`, counted | `test_normalize.py::test_qty_gt1_auction` |
+| 1 | neither buyout nor bid: dropped and counted | `test_normalize.py::test_no_buyout_and_bid_only` |
+| 1 | a price of 0 is no price | `test_review_p15.py::test_a_price_of_zero_is_no_price` |
+| 1 | `time_left` 0 SHORT to 3 VERY_LONG | `test_normalize.py::test_time_left_codes` (item 5) |
+| 2 | levels; bid-only rows in `n_bid_only` only | `test_metrics.py::test_levels_and_bid_only` |
+| 3 | the seven books of the table (n15, n30, taken, m, s, mkt, median, qty_5/10/25) | `test_metrics.py::test_spec_examples` (ex1 to ex7, every column but "Dropped", which the market price follows from in six of seven; the seventh gives 98 either way) and `::test_outlier_boundary_is_exact` |
+| 4 | `buy_cost(4)` = 410 at 105; `buy_up_to(105)` = 5 units, 515; `buy_cost(11)` incomplete (10 units, 1,065) | `test_metrics.py::test_buy_cost_and_up_to` |
+| 6 | median of an even count rounded half up; `n_snapshots` counts priced rows | `test_rollup.py::test_rollup_day_in_realm_time` (103, 104 gives 104; 4 of 5) |
+| 6 | a day is a day in `Europe/Paris` | `test_rollup.py::test_rollup_day_in_realm_time`, `::test_rollup_on_a_clock_change_day` (item 3) |
+| 6 | covered when `n_snapshots >= 12` | `test_analytics_stats.py::test_fair_value_example` and `::test_fv_needs_three_covered_days` (fail with 11 and with 13) |
+| 6 | the drop waits at most 10 s for its lock | `test_review_p15_db.py::test_retention_does_not_wait_without_limit_for_the_lock_to_drop_a_piece` (the wait, with 300 ms) and `test_review_p15_opsb.py::test_making_a_piece_does_not_wait_without_limit_for_its_lock` (compares the constant with the `10s` of migration 0018: fails with 20 s) |
+
 ## Recorded, not fixed
 
-Nothing so far.
+- `tests/test_pipeline_run.py::test_an_item_in_both_streams_at_two_prices_keeps_one_stream_s_book`
+  is `xfail(strict=True)`: the code does not do what spec 02 section 2 says (see "For
+  the lead").
+- `stats_job.FULL_SLOTS` (item 6): a load size, no spec value.
 
 ## Tests that cannot fail
 
-Nothing so far.
+Assertions that hold whatever the code does, or that check less than they say:
+
+| Test | What was wrong | Now |
+|---|---|---|
+| `test_craft_job.py::test_profession_filter_on_opportunities` | `assert PRODUCT and R3`: two constants of the test file, always true | replaced by a check of the stored opportunity (item 4) |
+| `test_crafting.py::test_worked_example_conservative` | `confidence > 0 and score > 0` | replaced by the values 0.45 and 0.7458 (item 4) |
+| `test_analytics_forecast.py::test_residual_quantiles_own_pooled_none` | the comment says the second group has 59 + 140 = 199 residuals; the 140 are NULL, so it has 59 and the limit of 200 is not tested | left as it is; `test_pooled_quantiles_need_200_residuals` tests 199 and 200 (item 6) |
+| `test_analytics_quality.py::test_skill_and_good_calibration` | `n == 3 * quality.EVAL_HOURS` reads the constant it checks | left as it is; `test_forecasts_are_scored_over_the_last_7_days` says 168 (item 6) |
 
 ## For the lead
 
+- **Spec 02 section 2 against the code (found by item 7, not fixed, test marked
+  `xfail(strict=True)`).** The spec: "If an item ever appears in both streams of a house
+  at the same `ts`, the second stream's `sku_hour` and `book_level` rows for it are
+  skipped". Input: house 111, one time; commodities stream first with item 700 at 40
+  copper (5 units); then the auctions stream with item 700 at 55. Spec: `book_level`
+  holds the commodities level of item 700 only. Code: `book_level` holds both, the
+  commodities level at 40 and the auctions level at 55 (the key of `book_level` is
+  house, sku and price, so only a level at the same price is skipped). `sku_hour` is as
+  the spec says (one row, counted in `conflicts`). Never seen on the live data. Decide:
+  change the code (skip by sku) or the sentence.
 - **Spec 04 does not say how `gap_minutes` is rounded.** Section 4 says `gap_minutes =
   ts1 - ts0`; the code rounds to the nearest whole minute, half up (59 min 58 s is 60;
   180 min 30 s is 181 and so has no flows). The new test pins the code. A sentence in

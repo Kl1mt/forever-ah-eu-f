@@ -256,3 +256,42 @@ def test_two_cycles_give_no_consistency(days: list[int], expected: float | None)
     assert p.kind == ["daily"]
     assert p.summary()["seas_consistency"][0] == expected
     assert seas.tradable(p.amp[0], p.summary()["seas_consistency"][0], CUT) is (expected == 1.0)
+
+
+@pytest.mark.parametrize(
+    ("over", "consistency", "expected"),
+    [
+        (0.051, 0.7, True),
+        (0.051, 0.69, False),
+        (0.051, 1.0, True),
+        (0.049, 1.0, False),
+        (0.0, 1.0, False),
+    ],
+)
+def test_tradable_limits(over: float, consistency: float, expected: bool) -> None:
+    """Spec 06 section 4: "A cycle is tradable when `seas_amp > -ln(1 - cut) + 0.05`
+    and `seas_consistency >= 0.7`." (P15: the suite passed with 0.5 for the
+    consistency.) `over` is the amplitude above `-ln(1 - cut)`, on a faction house (5%)
+    and on Blackwater (15%)."""
+    for cut in (0.05, 0.15):
+        assert seas.tradable(-math.log(1 - cut) + over, consistency, cut) is expected
+    assert not seas.tradable(None, consistency, 0.05)
+    assert not seas.tradable(0.5, None, 0.05)
+
+
+def test_detrend_level_is_centred_and_trailing_for_the_latest_84_hours() -> None:
+    """Spec 06 section 4, step 1: "`M_t` = median of `y` over the 168 hours centred on
+    `t` (trailing 168 hours where the future half is missing, that is for the latest 84
+    hours)". (P15: the suite passed with a window of 144 hours, with a half of 72 and
+    with 85 trailing hours.) On the ramp `y_t = t` the centred median (t-84 to t+83) is
+    `t - 0.5` and the trailing one (t-167 to t) is `t - 83.5`."""
+    y = np.arange(400, dtype=float)[None, :]
+    last = 399
+    cols = np.array([200, last - 84, last - 83, last])
+    got = seas.detrend_level(y, cols)[0]
+    assert got.tolist() == [199.5, last - 84 - 0.5, last - 83 - 83.5, last - 83.5]
+    # a missed hour is left out of the median, it does not move the window
+    y[0, 190:200] = np.nan
+    assert seas.detrend_level(y, np.array([200]))[0, 0] == pytest.approx(
+        float(np.median([*range(116, 190), *range(200, 284)]))
+    )
