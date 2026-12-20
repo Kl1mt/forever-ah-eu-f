@@ -115,10 +115,15 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     await until(async () => (await api('/alerts')).rules.length === start.rules.length, 'rule deleted')
   })
 
-  await check('alerts: send test message (no webhook: off, stored in the history)', async () => {
+  await check('alerts: send test message (no channel for the account: stored in the history)', async () => {
+    // P15: every user has an own Discord channel or none; without one the page says so
+    if (!start.discord) assert.match(await page.getByTestId('discord-line').innerText(), /No Discord channel is set up for your account/)
     await page.getByRole('button', { name: 'Send test message' }).click()
     await page.getByTestId('test-result').waitFor()
-    assert.match(await page.getByTestId('test-result').innerText(), start.discord ? /Sent/ : /not configured/)
+    assert.match(
+      await page.getByTestId('test-result').innerText(),
+      start.discord ? /Sent/ : /Stored in the history below\. No Discord channel is set up for your account/,
+    )
     await until(async () => (await api('/alerts/events?limit=1')).events[0]?.kind === 'test', 'test event')
   })
 
