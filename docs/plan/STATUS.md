@@ -270,7 +270,8 @@ Finished phases kept their numbers, P09B included.
   open to the internet (2026-12-15). The app's hostname
   will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
   Discord webhook: not created.
-- **Alerts (2026-12-16, P11):** one Discord webhook in `deploy/.env`
+- **Alerts (2026-12-16, P11; the shared channel is superseded by the answer to Q9 of
+  2026-12-19 above):** one Discord webhook in `deploy/.env`
   (`DISCORD_WEBHOOK_URL`), a channel shared by all users (no per-user webhooks); built-in
   system alerts go to the admin only, other users see a "data may be stale" banner.
 - VPS: being reinstalled fresh (2026-12-15) before the P02 install.
@@ -307,7 +308,7 @@ Finished phases kept their numbers, P09B included.
 |---|---|---|
 | D1 time-left buckets and durations | **Gate PASS** on the VPS (2026-12-15 14:37 to 2026-12-18 14:37 UTC, 70 snapshots a stream, output pasted by the user in P15 session 1): 0.00% anomalies. Earlier: first live transition, 0 of 201,107 | 0 of 8,615,501 new auctions without a feasible duration; first time_left only LONG, MEDIUM, VERY_LONG (no SHORT); expired lifetimes near a duration 95.8% to 96.4%; `qty_increase` 0; `bounds_reset` 0.06% to 0.29% of new auctions (to look at, P15) |
 | D2 cheapest first | **Gate PASS** on the VPS (same three days): 0.02% violations (limit 5%). C1 passed in game | 13 of 70,699 commodity partial fills behind a cheaper untouched survivor (111: 6 of 29,729; 114: 4 of 28,224; 117: 3 of 12,746). So `COMMODITY_TOL` stays 0 |
-| C4 newest first at equal price | **Holds for 99.57%, not for all** (VPS, 79 transitions a stream, pipeline version 4, pasted by the user in P15 session 3). In game: C4 passed 2026-12-15. The cause of the exceptions is not known; rule c of spec 04 section 4 is kept, the user decides (Q18 of the review report). `scripts/p15-checks.sql` check 10 shows where they fall | 270 of 62,496 partial fills that had another listing of the sku at their price left a later-posted one whole (111: 137 of 26,839; 114: 97 of 25,423; 117: 36 of 10,234). Dev dataset: 0 of 2,196 |
+| C4 newest first at equal price | **Holds for 99.57%, not for all** (VPS, 79 transitions a stream, pipeline version 4, pasted by the user in P15 session 3). In game: C4 passed 2026-12-15. The cause of the exceptions is not known; rule c of spec 04 section 4 is kept (the user, Q18, 2026-12-19). **Check 10 (2026-12-19): 407 of 73,334 (0.55%), 193 of them in ten snapshots: the four hours after the weekly maintenance of 2026-12-16 and 2026-12-19 00:02 UTC; realm hours 16 to 00: 19 of 30,308 (0.06%).** Candidate: after a realm restart older listings are not taken newest first (`FACTS.md`). Check 11 (after the reset of 2026-12-23) shows whether each burst follows a pause | 270 of 62,496 partial fills that had another listing of the sku at their price left a later-posted one whole (111: 137 of 26,839; 114: 97 of 25,423; 117: 36 of 10,234). Dev dataset: 0 of 2,196 |
 | D3 commodity or not | none in both streams (P03, 18:04 UTC 2026-12-15, all houses); runs daily in maintenance (`diagnostic` name `D3`) | 0 of 7,805 item ids |
 | D4 snapshot cadence | hourly at :03 for five hours (11:03 to 15:03 UTC 2026-12-15); a 20-s poll of all six streams from 13:51 to 15:51 saw nothing between rebuilds, and new snapshots were downloadable 2 to 25 s after `Last-Modified`. The minute drifts: after the 2026-12-16 maintenance gap it moved from :03-:04 to :02:30. Weekly maintenance skips snapshots (gap 01:03 to 04:02 UTC on Wednesday 2026-12-16, FACTS.md section 2) | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
 
@@ -500,8 +501,11 @@ scripts/dev-stack.sh &                     # (npm run build first after frontend
 SHOTS=docs/plan/screens/P11 node frontend/e2e/alerts.cjs
 ```
 
-Users (P09B). Accounts: `uv run fah users list|add|reset|disable|enable <name>` (`--stdin`
-for the password, `add --admin`). Page checks and screenshots (the P09 seed plus `bob`,
+Users (P09B). Accounts: `uv run fah users list|add|reset|disable|enable|unlock <name>`
+(`--stdin` for the password, `add --admin`; `unlock` lifts a login lock at that name's
+next login, `disable` then `enable` logs the user out everywhere; P15). Discord (P15):
+`uv run fah discord-test [--user NAME]` sends a test message to the admins' channel or
+to one user's. Page checks and screenshots (the P09 seed plus `bob`,
 50 g conservative, and `carol`, disabled; the admin logs in as `admin`):
 
 ```bash
@@ -534,6 +538,8 @@ check into a scratch database (spec 10 section 4):
 ```bash
 uv run fah backup [--rewrite-from 2026-12-16]   # dump + hourly/ and daily/ files in $DATA_DIR/backups
 uv run fah restore latest --into fah_restore --replace --migrate --drop-after   # prints counts
+                                     # (refuses when the copy would fill the disk past 80%:
+                                     # --no-disk-check; P15)
 bash deploy/restore.sh test          # on the VPS, from /opt/fah: the same in the worker image
 bash deploy/restore.sh live fah-20261218T040012Z.dump   # disaster only: replaces `fah`
 ```
@@ -631,7 +637,8 @@ what the next session must know, open problems.
     measurement; rule c of spec 04 section 4 is unchanged; **the user has been asked
     (Q18) and has not answered yet.** Check 10 (new, read-only) shows the exceptions
     by gap length, realm hour and snapshot.
-  - **Until J's findings are fixed (j-3, j-5): before `deploy/restore.sh live`, copy
+  - **(Lifted by session 4, once its pull request is deployed: j-3 and j-5 are fixed.)
+    Until J's findings are fixed (j-3, j-5): before `deploy/restore.sh live`, copy
     `data/backups` elsewhere; on a new server, restore before the worker is started.**
     A failed live restore lets the restarted worker back up the half-restored database
     over the last three day files and delete the dump just used; the "new VPS"
@@ -2499,6 +2506,24 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P15 (session 4): **Discord has no shared channel any more** (the user, 2026-12-19):
+  `DISCORD_ADMIN_WEBHOOK_URL` for built-in alerts and `DISCORD_USER_WEBHOOKS`
+  (login=webhook pairs) for each user's messages; `DISCORD_WEBHOOK_URL` is not read
+  (specs 09 section 4 and 10). A new feature inside a review phase, at the user's
+  request. Also against the specs as they stood, each corrected in its spec: logout
+  and disabling end sessions on the server and twenty wrong passwords a day lock a
+  name (spec 09 section 1); dips and cycle trades for the home house only (spec 07
+  section 4); units logged on a deal count for others up to its quantity (spec 07
+  section 6b); NULLs sort last in both directions, `sku_history` without `from`
+  answers the whole history, daily beyond the hourly retention (spec 09 section 1);
+  the collector is stale per stream, also in the poller, `/api/health` and `fah
+  status` (spec 01); an unprocessed raw body is kept up to 14 days, a live restore
+  holds the backups until "restore OK" and moves replaced day files aside (spec 10);
+  a waiting alert is not sent to Discord after two hours, the digest respects quiet
+  hours, the built-in alert `retention_refused` (specs 09 section 4, 10 section 5);
+  `gap_minutes` is rounded half up to whole minutes (spec 04 section 4, a sentence for
+  what the code always did). Migration numbers 0021 to 0023 were set aside for fixers
+  and not used: the next migration is 0021.
 - P15 (session 3): the phase takes four sessions, not three (usage limit, context).
   The log retention keeps more rows than the two rules the user approved (hand-off
   note; spec 02 section 7 and spec 10 section 5 say which). Spec 01: a `Last-Modified`

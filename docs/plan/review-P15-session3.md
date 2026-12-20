@@ -15,6 +15,11 @@ deletes the folder at the end of the phase). A path `repro/...` in a section is 
 to that area's folder. They are scratch files: they are not linted, not part of the
 suite, and some need a database of their own (the top of each file says how it runs).
 
+**Session 4 (2026-12-20):** every finding below is fixed (`docs/plan/review-P15.md`, part
+"Session 4"; one report per fixer in `docs/plan/review-P15-session4/`). The tests moved
+into the suite and the folder `docs/plan/review-P15-repro/` is deleted; it is in the
+repository's history up to the merge of pull request 50.
+
 | Section | Area | Confirmed findings |
 |---|---|---|
 | G1 | ledger, inventory, sell advisor | 15 |
