@@ -357,8 +357,12 @@ def test_the_alert_timer_runs_30_s_after_start_and_then_every_300_s(
             return True
         raise TimeoutError
 
+    def tick(pool: Any, settings: Settings) -> dict[str, Any]:
+        runs.append(1)
+        return {}
+
     monkeypatch.setattr(asyncio, "wait_for", wait_for)
-    monkeypatch.setattr(alert_timer, "tick", lambda pool, settings: runs.append(1) or {})
+    monkeypatch.setattr(alert_timer, "tick", tick)
     asyncio.run(alert_timer.run(None, Settings(), asyncio.Event()))  # type: ignore[arg-type]
     assert waits == [30.0, 300.0, 300.0]
     assert runs == [1, 1]

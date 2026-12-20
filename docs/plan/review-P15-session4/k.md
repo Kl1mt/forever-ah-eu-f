@@ -248,12 +248,54 @@ with a value; `test_review_p15_deploy.py` runs the scripts with stand-in command
 | 6 | dev dataset: 48 hours of normalized snapshots, under 50 MB | the round-trip test reads the constant and has two hours (passed with 72 hours and 80 MB); new: `test_review_p15_tests.py::test_the_dev_dataset_limits_have_the_values_of_spec_10` (the two values only) |
 | 8 | login lock: five wrong passwords in 15 minutes, or twenty in a day | `test_api.py::test_lockout_after_five_failures_for_15_minutes`, `test_review_p15_h1.py::test_twenty_failures_in_a_day_lock_for_a_day` (fail with 6, 20 minutes and 21) |
 
+For specs 09 and 10 I wrote tests only for examples that carry money or a limit and that
+no fixer of this session had tested. Two values are not noticed by the suite of my
+branch but are tested on the lead's branch, so I left them: the password limit of 1024
+bytes (`test_review_p15_h1.py`) and the five Discord attempts
+(`test_alerts_channels.py`).
+
+Commits of item 7: 7572fe1 (specs 01 and 03), 73d986d (spec 02), 113ae0b and 0870b1e
+(spec 10), 7b6ec51 (spec 09 and the two tables).
+
+### Item 8: the two tests that failed now and then
+
+| Test | What was wrong | Now | Commit |
+|---|---|---|---|
+| `test_review_p15_opsa.py::test_a28_worker_skips_its_metadata_run_while_a_command_holds_the_lock` | the test closed the connection that held the metadata lock and started the next step at once; PostgreSQL frees the locks of a closed session a moment later, so on a busy machine the lock was still held | the test gives the lock back with `pg_advisory_unlock` and checks the answer before it closes the connection; three runs in a row passed | 0569189 |
+| `test_alerts.py::test_discord_retries_and_never_logs_the_url` | fails when it runs after a test that calls `cli.main`, which turns the `httpx` logger down for the whole process | left as it is in my branch: fixer d repaired it on the lead's branch (the test sets the level of the `httpx` logger itself) | none |
+
+A mutation does not apply to item 8: both are repairs of tests, not gaps in what the
+tests notice.
+
 ## Recorded, not fixed
 
-- `tests/test_pipeline_run.py::test_an_item_in_both_streams_at_two_prices_keeps_one_stream_s_book`
-  is `xfail(strict=True)`: the code does not do what spec 02 section 2 says (see "For
-  the lead").
-- `stats_job.FULL_SLOTS` (item 6): a load size, no spec value.
+| id | why not | proposal | proposed phase |
+|---|---|---|---|
+| spec 02 section 2, an item in both streams at two prices | the code keeps both streams' `book_level` rows, the spec says one; a source change, not mine to make; `tests/test_pipeline_run.py::test_an_item_in_both_streams_at_two_prices_keeps_one_stream_s_book` is `xfail(strict=True)` | the lead decides: skip by sku in the code, or change the sentence (see "For the lead") | P15 |
+| `stats_job.FULL_SLOTS` (item 6) | a load size, no spec value to test against | none | none |
+| `mypy` error in `tests/test_review_p15_g1.py` line 87 | another fixer's file (commit 47a580c); the lead's branch already has the fix (6c1a86a) | goes away with the merge | P15 |
+
+## Spec corrected
+
+None. I changed no spec file.
+
+## To check: results
+
+Run on my branch:
+
+- Whole backend suite, after commit 7b6ec51: 1072 passed, 3 skipped, 1 xfailed
+  (166.93 s). The three skips need the dev dataset, which is not on this machine. The
+  xfail is the finding on spec 02 section 2. After that run one test changed in form
+  only (the alert timer test: a lambda became a small function, for `mypy`); its file
+  ran again, 22 passed. The whole suite was not run a second time for it.
+- `ruff check`: all checks passed. `ruff format --check`: 162 files already formatted.
+- `mypy`: 1 error, `tests/test_review_p15_g1.py:87` (see "Recorded, not fixed"). No
+  error in a file I wrote or changed.
+- `git diff backend/src frontend/src` was empty before every commit.
+
+## For what's new
+
+Nothing. This area changed tests only; no user sees a difference.
 
 ## Tests that cannot fail
 
@@ -286,3 +328,9 @@ Assertions that hold whatever the code does, or that check less than they say:
   changed): `test_crafting.py`, `assert ok.confidence > 0 and ok.score > 0` is now the
   two values 0.45 and 0.7458; `test_craft_job.py`, `assert PRODUCT and R3` is now a
   check of the stored opportunity.
+- **One file of another fixer was changed:** `backend/tests/test_review_p15_opsa.py`
+  (item 8, the A-28 test: a helper that gives the lock back, and its call). The lead's
+  branch has no such change to that test today, so the merge should be clean.
+- **The suite of my branch still has the order dependence in `test_alerts.py`** and the
+  `mypy` error in `test_review_p15_g1.py`. Both are repaired on the lead's branch, so
+  both go with the merge; run the whole suite and `mypy` once after it.
