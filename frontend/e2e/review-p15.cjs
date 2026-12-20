@@ -3,7 +3,8 @@
 // the login page's messages, every page of the navigation, a gold amount typed with a
 // comma, "I bought this" with a price each, a trade edit that keeps its time, the import
 // check that names repeats, the Alerts page without a Discord channel, the price chart's
-// sold bars, the phone width, and a log out that ends every login of the account.
+// sold bars, the phone width, a server that does not answer for a while, and a log out
+// that ends every login of the account.
 //
 //   node frontend/e2e/review-p15.cjs   # exits 1 on a failed check
 //
@@ -144,6 +145,33 @@ function copper(text) {
       assert.equal(await page.getByText('Something went wrong on this page').count(), 0)
     })
   }
+
+  await check('market: a column sorted either way ends with the rows that have no value', async () => {
+    await go('/market')
+    const heads = (await page.locator('thead th').allInnerTexts()).map((h) => h.trim())
+    const z = heads.indexOf('z')
+    assert.ok(z > 0, `a z column: ${heads.join(', ')}`)
+    const number = (c) => /^[+-]?\d/.test(c)
+    for (const order of ['desc', 'asc']) {
+      await Promise.all([
+        page.waitForResponse((r) => r.url().includes('/api/market?') && r.url().includes('sort=z') && r.url().includes(`order=${order}`)),
+        page.locator('thead th').nth(z).getByRole('button').first().click(),
+      ])
+      // the table keeps the rows of the order before until the new ones are drawn
+      let cells = []
+      const sorted = (v) => v.every((x, i) => i === 0 || (order === 'asc' ? v[i - 1] <= x : v[i - 1] >= x))
+      for (let i = 0; i < 30; i++) {
+        cells = (await page.locator(`tbody tr td:nth-child(${z + 1})`).allInnerTexts()).map((c) => c.trim())
+        const n = cells.filter(number).length
+        if (!cells.slice(n).some(number) && sorted(cells.slice(0, n).map(Number))) break
+        await page.waitForTimeout(100)
+      }
+      const values = cells.filter(number).map(Number)
+      assert.ok(values.length >= 2 && values.length < cells.length, `rows with and without a z: ${cells.join(' | ')}`)
+      assert.deepEqual(cells.slice(values.length).filter(number), [], `${order}: the rows without a value are last: ${cells.join(' | ')}`)
+      assert.ok(sorted(values), `${order}: the values are in order: ${cells.join(' | ')}`)
+    }
+  })
 
   const dip = (await api('/opportunities?strategy=dip')).rows[0]
   assert.ok(dip && dip.qty > 1, 'the seed has an active dip of more than one unit')
@@ -369,6 +397,46 @@ function copper(text) {
     await until(async () => (await total()) === before + 1, 'trade logged')
     assert.equal((await api('/trades?limit=1')).items[0].note, 'p15 phone')
   })
+
+  // The answer of the proxy while the API restarts (an update): no page may take it for a
+  // log out or for a wrong password.
+  const down = (r) => r.fulfill({ status: 502, contentType: 'text/plain', body: 'Bad Gateway' })
+  await check(
+    'server restarts: the app says that the server does not answer, and nobody is logged out',
+    async () => {
+      await go('/inventory')
+      await context.route('**/api/**', down)
+      // inside the app: the next page has no data, but it is not the login page
+      await nav.getByRole('link', { name: 'Flips', exact: true }).click()
+      await page.waitForURL((u) => u.pathname === '/flips')
+      await page.waitForTimeout(500)
+      assert.equal(new URL(page.url()).pathname, '/flips')
+      // log out does not pretend that it worked
+      await page.getByRole('button', { name: 'Log out' }).click()
+      await page.getByRole('alert').getByText('Could not sign out. You are still signed in. Try again.').waitFor()
+      assert.equal(new URL(page.url()).pathname, '/flips')
+      // opening the app: no login form, a "Try again"
+      await page.reload()
+      await page.getByRole('heading', { name: 'The server does not answer' }).waitFor()
+      assert.equal(await page.getByLabel('Password').count(), 0)
+      if (shots) await page.screenshot({ path: path.join(shots, 'server-down-1440.png') })
+      await context.unroute('**/api/**', down)
+      await page.getByRole('button', { name: 'Try again' }).click()
+      await page.locator('tbody tr').first().waitFor()
+      assert.equal(new URL(page.url()).pathname, '/flips', 'still signed in, on the same page')
+      // the login page of somebody who is not signed in
+      const guest = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+      const gp = await guest.newPage()
+      await watch(gp, 'guest')
+      await gp.goto(`${base}/login`)
+      await guest.route('**/api/**', down)
+      await signIn(gp, password)
+      await gp.getByRole('alert').getByText('The server does not answer. Try again in a minute.').waitFor()
+      assert.equal(await gp.getByText('Wrong username or password.').count(), 0)
+      await guest.close()
+    },
+    [[/\/api\//, 502]],
+  )
 
   await check(
     'log out: the login page shows; the old cookie is refused, on the other device too',
