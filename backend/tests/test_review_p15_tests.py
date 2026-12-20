@@ -9,6 +9,7 @@ import logging
 import signal
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
@@ -296,3 +297,42 @@ def test_the_database_runs_with_the_settings_of_spec_02() -> None:
         "max_connections=30",
         "wal_compression=on",
     ]
+
+
+# -- spec 10 -----------------------------------------------------------------------------
+
+
+def _compose(name: str = "docker-compose.yml") -> dict[str, Any]:
+    repo = Path(__file__).resolve().parents[2]
+    doc: dict[str, Any] = yaml.safe_load((repo / "deploy" / name).read_text())
+    return doc
+
+
+def test_the_services_are_as_spec_10_lists_them() -> None:
+    """Spec 10 section 1: four services with memory limits of 1.5 GB (`db`, `worker`),
+    400 MB (`api`) and 100 MB (`caddy`); "All services `restart: unless-stopped`, with
+    health checks, and log rotation (`max-size: 10m`, `max-file: 3`)"; the worker's
+    health check wants a heartbeat of the last 10 minutes; "any published port binds to
+    `127.0.0.1` or the Tailscale address, never `0.0.0.0`. PostgreSQL is not
+    published"; the public mode "publishes Caddy's 80 and 443 on all addresses, nothing
+    else". (No test read the compose files for these.)"""
+    services = _compose()["services"]
+    assert set(services) == {"db", "worker", "api", "caddy"}
+    limits = {name: s["mem_limit"] for name, s in services.items()}
+    assert limits == {"db": "1536m", "worker": "1500m", "api": "400m", "caddy": "100m"}
+    for s in services.values():
+        assert s["restart"] == "unless-stopped"
+        assert s["healthcheck"]["test"]
+        assert s["logging"]["options"] == {"max-size": "10m", "max-file": "3"}
+    assert services["db"]["image"] == "postgres:17.12-trixie"
+    assert "worker.heartbeat -mmin -10 " in services["worker"]["healthcheck"]["test"][1]
+    ports = {name: s.get("ports", []) for name, s in services.items()}
+    assert ports == {
+        "db": [],
+        "worker": [],
+        "api": [],
+        "caddy": ["127.0.0.1:${CADDY_PORT:-8080}:80"],
+    }
+    public = _compose("docker-compose.public.yml")["services"]
+    assert set(public) == {"caddy"}
+    assert public["caddy"]["ports"] == ["80:80", "443:443", "443:443/udp"]
