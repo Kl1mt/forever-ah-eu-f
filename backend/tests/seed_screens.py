@@ -34,7 +34,10 @@ SKUS = [
         "Synthetic Herb (daily cycle only)",
         SkuSpec(2, 14, 12_000, amp=0.08, drift=-0.01, sold_per_hour=6),
     ),
-    (3, "Synthetic Gem (not enough history)", SkuSpec(3, 2, 80_000, sold_per_hour=1)),
+    # 45 hourly points: two covered days (12 priced snapshots each) at every hour of the
+    # day. With 48 the points fell 12 + 24 + 12 on three realm days when the seed ran
+    # between 11:00 and 12:00 realm time, and the item had a fair value after all.
+    (3, "Synthetic Gem (not enough history)", SkuSpec(3, 1.9, 80_000, sold_per_hour=1)),
     (4, "Synthetic Ore (flat, liquid)", SkuSpec(4, 40, 9_000, noise=0.03, sold_per_hour=30)),
     (5, "Synthetic Cloth (falling)", SkuSpec(5, 30, 4_000, drift=-0.03, sold_per_hour=10)),
     (6, "Synthetic Leather (cheap now)", SkuSpec(6, 30, 25_000, noise=0.02, sold_per_hour=8)),

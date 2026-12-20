@@ -1,7 +1,8 @@
 // Redesign page checks at phone width (390 px) against the seeded alerts house
 // (backend/tests/seed_alerts.py, then scripts/dev-stack.sh): no page scrolls sideways,
-// no table or card is wider than the screen, tables are card lists with the price on
-// screen, the filters open in a sheet, and the sort is a select.
+// no table or card is wider than the screen, no text is cut off by its box, tables are
+// card lists with the price on screen, the filters open in a sheet, and the sort is a
+// select.
 //
 //   node frontend/e2e/phone.cjs        # exits 1 on a failed check or a console error
 //
@@ -9,7 +10,7 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { chromium } = require('playwright')
-const { selectOption } = require('./helpers.cjs')
+const { selectOption, fits: pageFits, clipped } = require('./helpers.cjs')
 
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:4173'
 const password = process.env.DEV_PASSWORD ?? 'dev-password-123'
@@ -37,26 +38,7 @@ const recipe = process.env.RECIPE ?? '990001'
     await page.goto(`${base}${url}`)
     await page.waitForLoadState('networkidle')
   }
-  // The page does not scroll sideways, and nothing in the page body reaches past the
-  // screen unless it sits in a box that scrolls on its own (a section bar, a chart).
-  const fits = async () =>
-    page.evaluate(() => {
-      const w = document.documentElement.clientWidth
-      const out = []
-      if (document.documentElement.scrollWidth > w) out.push(`page is ${document.documentElement.scrollWidth} px wide`)
-      const scrolls = (el) => {
-        for (let p = el.parentElement; p; p = p.parentElement) {
-          const o = getComputedStyle(p).overflowX
-          if (o === 'auto' || o === 'scroll' || o === 'hidden') return true
-        }
-        return false
-      }
-      for (const el of document.querySelectorAll('main table, main td, main [class*="bg-surface"]')) {
-        const r = el.getBoundingClientRect()
-        if (r.width > 0 && r.right > w + 1 && !scrolls(el)) out.push(`${el.tagName.toLowerCase()} "${(el.textContent ?? '').slice(0, 30)}" ends at ${Math.round(r.right)}`)
-      }
-      return out.slice(0, 5)
-    })
+  const fits = () => pageFits(page) // helpers.cjs: what is wider than the screen
 
   const item = await page.evaluate(async () => {
     const r = await fetch('/api/market?limit=1')
@@ -83,9 +65,10 @@ const recipe = process.env.RECIPE ?? '990001'
     components: '/dev/components',
   }
   for (const [name, url] of Object.entries(pages)) {
-    await check(`${name}: nothing is wider than the screen`, async () => {
+    await check(`${name}: nothing is wider than the screen or cut off`, async () => {
       await go(url)
       assert.deepEqual(await fits(), [])
+      assert.deepEqual(await clipped(page), [])
     })
   }
 

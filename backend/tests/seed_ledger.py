@@ -77,7 +77,9 @@ def main() -> None:
             _t(now - timedelta(days=2), 4, "buy", 60, int(_median(db, 4) * 0.9), strategy="dip")
         )
         adds.append(_t(now - timedelta(days=1), 5, "buy", 25, int(_median(db, 5) * 0.92)))
-        lost = core.Trade(0, now - timedelta(days=3), H, 1, "deposit_lost", 1, 0, 1_800, 0)
+        # as the form stores it: the unit price is the total per unit, never 0 beside a
+        # total (the import refuses such a row since P15, and so the page's own export)
+        lost = core.Trade(0, now - timedelta(days=3), H, 1, "deposit_lost", 1, 1_800, 1_800, 0)
         adds.append(store.NewTrade(lost))
         # holdings entered at their real cost, and a vendor sale of some of them
         adds.append(
@@ -89,7 +91,7 @@ def main() -> None:
                     9,
                     "adjust",
                     40,
-                    0,
+                    900,
                     40 * 900,
                     0,
                     note="held before the ledger",

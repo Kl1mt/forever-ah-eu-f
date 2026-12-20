@@ -279,7 +279,9 @@ function NetWorthChart({ user }: { user?: number }) {
         option={{
           color: [CHART_COLORS[0], CHART_COLORS[1], CHART_COLORS[2], tok('muted')],
           tooltip: { trigger: 'axis', valueFormatter: (v) => (typeof v === 'number' ? formatGold(Math.round(v * 10_000)) : '–') },
-          legend: { top: 0 },
+          // one row at every width, with arrows when the names do not fit: with the "at cost"
+          // line a phone's legend broke into a second row that lay over the top of the plot
+          legend: { top: 0, type: 'scroll' },
           grid: { left: 60, right: 16, top: 32, bottom: 28 },
           xAxis: { type: 'category', data: pts.map((p) => p.day) },
           yAxis: { type: 'value', name: 'gold', axisLabel: { formatter: (v: number) => v.toLocaleString('en-US') } },
