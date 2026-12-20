@@ -11,7 +11,7 @@ fixer, in `docs/plan/review-P15-session4/`.
 | 1, continued | 2026-12-18 | the fixes of A, B, C; B-9 and B-10 measured | B-1 and B-9 coded; 32 more findings fixed, 3 in part; C-8 decided (90 days), to build in session 3 |
 | 2 | 2026-12-18 | D fees, strategies, plan and per-user feed; E statistics, seasonality, forecast; F recipes and crafting; carried over A-12, A-13, B-3, B-10, X-2, X-5 | read; 16 defects fixed and 3 decisions of the user built, each with tests; open findings and decisions below |
 | 3 | 2026-12-18 and 19 | G ledger, sell advisor and alerts; H login and data endpoints; I frontend logic; J deploy; L hard rules; the points carried over from sessions 1 and 2 (C-8 among them) | read: 59 confirmed findings, none fixed yet (`docs/plan/review-P15-session3.md`); 19 carried-over points fixed, each with a test; 19 questions for the user |
-| 4 | 2026-12-19 and 20 | the fixes of the 59 findings; the user's answers Q1 to Q13 and Q18 built; K tests; the closing | all 59 fixed, each with a test; 101 fixes in all with what was found on the way; 14 points recorded for later; reports per fixer in `docs/plan/review-P15-session4/` |
+| 4 | 2026-12-19 and 20 | the fixes of the 59 findings; the user's answers Q1 to Q13 and Q18 built; K tests; the closing | all 59 fixed, each with a test; 101 fixes in all with what was found on the way; 72 tests added for the gaps of area K; 15 points recorded for later; reports per fixer in `docs/plan/review-P15-session4/` |
 
 ## Summary for the user (session 4)
 
@@ -94,7 +94,7 @@ reset of 23 December.
 - `/api/health` says `ok: false` when any one stream is stale. Nothing restarts
   because of it.
 
-**Recorded, not fixed (14 points, none urgent).** The list with reasons is under
+**Recorded, not fixed (15 points, none urgent).** The list with reasons is under
 "Session 4" below. The ones you may notice: a plan whose units went into a craft stays
 "open" in "Advice against outcome"; a job that ran once and failed twice keeps its
 alert; an unexpected server error shows its internal name ("internal error (KeyError)")
@@ -1256,6 +1256,8 @@ to measure (check 11 b gives the two rates).
 
 ### Recorded, not fixed
 
+Fifteen rows; none is urgent.
+
 | From | Point | Proposal | Phase |
 |---|---|---|---|
 | a | A plan whose units were used up in a craft stays "open" with sold 0 in "Advice against outcome" | count "used in a craft" per opportunity, about 15 lines; first decide what the row should say | P16 |
@@ -1272,14 +1274,53 @@ to measure (check 11 b gives the two rates).
 | f | A restore container may run on after a lost SSH session | check 7 of the server list first | P17 |
 | f | After a restore of an older dump the off-site copy keeps the day files that were moved aside on the server | the guide has a command that lists them | none now |
 | f | The icon download has no total deadline | `read_in_time`, 20 s | P16 |
+| k | Spec 02 section 2: an item in both streams at two prices keeps both `book_level` rows (see area K below) | skip by sku | P17 |
 
 ### Area K: tests
 
-AREA_K_PLACEHOLDER
+Fixer k added 72 test functions in 26 files and changed no source file
+(`docs/plan/review-P15-session4/k.md`). Method per gap: change the source by hand, see
+the suite still pass (the gap), write the test, see it fail under the change and pass
+on the real code, undo the change.
+
+| Gap left by sessions 1 to 3 | Now |
+|---|---|
+| D1-3: four changes to the fee code passed the suite (the deposit multiplier, the competition setting, the cut per house in the ledger API, 500/1 in generation) | each fails a test with the values of spec 05 |
+| six analytics constants of spec 06 unpinned (`SHRINK_K` and the others) | each pinned at its boundary; so are the other limits of spec 06 (level window, 199 and 200 pooled residuals, 28 days of slots, slope) |
+| area B: changes to `lifecycle.py` that passed (`EPS`, `expirable`, the price guard, rule c, D2, gap minutes, the 75-minute limit of D1, crossed bounds, the feasibility bound) | each fails a test built on an example of spec 04 section 4 |
+| area F: two tests that could not fail | they assert the spec's values (confidence 0.45, score 0.7458) and the stored opportunity |
+| area A: `Worker.run` untested, no clock-change case for the daily slot, one required key in the drift drill | one worker cycle with its real steps; the daily slot on both clock-change days; every required key |
+| the worked examples of specs 01, 02, 03, 09 and 10 never checked against the tests | a table per spec in `k.md` (example, test); the examples without a test have one |
+| two tests that failed now and then | the lock test of A-28 gives its lock back before closing (k); the Discord log test no longer depends on test order (d) |
+
+Four tests that could not fail were found; two are replaced, two have a stronger
+neighbour and are listed in `k.md`.
+
+**One finding of area K, recorded and not fixed.** Spec 02 section 2: "if an item ever
+appears in both streams of a house at the same `ts`, the second stream's `sku_hour` and
+`book_level` rows for it are skipped". The code skips the `sku_hour` row but keeps the
+second stream's price levels when their prices differ from the first stream's (the key
+of `book_level` is house, sku and price). Input: commodities with item 700 at 40
+copper, then auctions with item 700 at 55: both levels are stored. It has never
+happened on the live data (`FACTS.md`: no item is in both streams), and a fix is in the
+pipeline, so it is not made in this session. The test is in the suite as an expected
+failure (`test_pipeline_run.py::test_an_item_in_both_streams_at_two_prices_keeps_one_stream_s_book`).
+Proposed: P17, skip by sku (a few lines; no stored row changes as long as the case
+never occurred, which `conflicts` in the pipeline's job detail shows).
 
 ### Results
 
-RESULTS_PLACEHOLDER
+On the merged branch: backend 1,106 tests (1,102 passed, 3 skipped without the dev
+dataset, 1 expected failure: the spec 02 finding above), against 757 at the start;
+`ruff check`, `ruff format --check` (163 files) and `mypy` clean. Frontend: 195 tests
+in 21 files (102 at the start), `typecheck` and `lint` clean, the build succeeds. No
+expected value of a spec example was changed. Existing tests whose input or shape
+changed are named in the fixers' reports under "For the lead" (`test_collector_stale`
+reads the streams with the same 101.0 minutes; `test_csv_round_trip_and_dry_run` no
+longer feeds a unit price of 0 with a total; the alert tests follow the new
+signatures).
+
+BROWSER_PLACEHOLDER
 
 ### For P16 and P17
 
