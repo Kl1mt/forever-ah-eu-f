@@ -53,8 +53,9 @@ Updated by every session. Newest notes at the top of each section.
   retention C-8 among them, migrations 0017 and 0018). Session 4 (2026-12-19 and 20,
   PR 51): the 59 findings fixed, the user's answers Q1 to Q13 built (a Discord
   channel per user among them; migrations 0019 and 0020), area K (72 tests), the pages
-  checked in a browser. **The deploy of session 4 on the VPS is the user's step** and
-  "the user has read the summary" is the one open criterion; see "Hand-off notes".
+  checked in a browser. Merged and **deployed on the VPS by the user 2026-12-20**
+  ("everything worked"). "The user has read the summary" is the one open criterion;
+  check 11 waits for the reset of 2026-12-23; see "Hand-off notes".
   Reports `docs/plan/review-P15.md`, `docs/plan/review-P15-session3.md` and
   `docs/plan/review-P15-session4/`
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
@@ -590,8 +591,8 @@ Each session adds a dated entry: what was built, what deviates from the specs an
 what the next session must know, open problems.
 
 - **2026-12-20, P15 session 4 (the fixes of the 59 findings, area K, the closing):
-  done. P15 is finished; the deploy on the VPS is the user's step (below).** Branch
-  `claude/epic-ride-sk7zbv`, PR 51. The model check the phase file
+  done, merged and deployed. P15 is finished.** Branch
+  `claude/epic-ride-sk7zbv`, PR 51 (merged 2026-12-20). The model check the phase file
   asks for passed (`get_session`). One lead and eight helpers, each in its own working
   copy with its own database; the account's 5-hour usage limit stopped them three times
   (2026-12-19 13:34 and about 18:30 UTC, and overnight), and no work was lost, because
@@ -627,7 +628,11 @@ what the next session must know, open problems.
     tried with stubs.
   - **Acceptance criteria.** All met but the last, "the user has read the summary",
     which is the user's. No fix of this session touched stored history: no replay.
-  - **Deploy (not done yet).** Migrations **0019** (`app_user.unlock_requested`,
+  - **Deploy: done by the user on 2026-12-20** (steps 1 to 4 below; the user reported
+    "everything worked" in the session, no output was pasted). **Left: step 5**, check
+    11 after the weekly reset of 2026-12-23, and the optional checks. Since this deploy
+    Discord messages go to the admins' channel and to each user's own channel. What
+    was deployed: migrations **0019** (`app_user.unlock_requested`,
     `session_epoch`) and **0020** (the built-in alert `retention_refused`);
     `PIPELINE_VERSION` stays 4. The next migration is 0021. The api reads the columns
     of 0019 on every request, so pages answer 500 for the few seconds between the new
