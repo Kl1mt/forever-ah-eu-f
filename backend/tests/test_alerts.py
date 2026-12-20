@@ -31,6 +31,14 @@ URL = "https://discord.com/api/webhooks/123/very-secret-token"
 NOW = datetime(2026, 12, 16, 20, 5, tzinfo=UTC)
 
 
+def _all(channel: ch.Channel) -> ch.Channels:
+    """Every destination of the tests (the admins, admin, bob) on one test channel."""
+    return ch.Channels(channel, {"admin": channel, "bob": channel})
+
+
+EVERYONE = _all(ch.FakeChannel())  # every account has a Discord channel
+NOBODY = ch.Channels()  # no Discord channel is set up
+
 # ---------------------------------------------------------------- channels (no database)
 
 
@@ -113,6 +121,7 @@ def _discord(responses: list[Any]) -> tuple[ch.DiscordChannel, list[Any], list[f
 
 def test_discord_retries_and_never_logs_the_url(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="httpx")  # `cli.main` in another test quiets it
     d, calls, sleeps = _discord(
         [httpx.Response(500), httpx.ConnectError("boom"), httpx.Response(204)]
     )
@@ -133,7 +142,10 @@ def test_discord_retries_and_never_logs_the_url(caplog: pytest.LogCaptureFixture
     assert d.send("x") is False and len(calls) == 3
     assert "very-secret-token" not in caplog.text
     assert "/api/webhooks/[redacted]" in caplog.text  # httpx's own request log line
-    assert "very-secret-token" not in repr(Settings(discord_webhook_url=Secret(URL)))
+    hooks = Settings(
+        discord_admin_webhook_url=Secret(URL), discord_user_webhooks={"bob": Secret(URL)}
+    )
+    assert "very-secret-token" not in repr(hooks)
 
 
 def test_due_briefing_and_text() -> None:
@@ -208,7 +220,7 @@ def test_stale_alert_from_the_api_timer_without_a_worker(api: Any) -> None:
     fake = ch.FakeChannel()
     sent: list[str] = []
     for minute in range(0, 200, 5):  # the timer: every five minutes
-        out = timer.tick(pool, settings, NOW + timedelta(minutes=minute), fake)
+        out = timer.tick(pool, settings, NOW + timedelta(minutes=minute), _all(fake))
         if out["fired"]:
             sent.append(f"{minute}")
     # newest snapshot NOW-5: stale from NOW+95; both streams fire once, in one tick
@@ -225,7 +237,7 @@ def test_stale_alert_from_the_api_timer_without_a_worker(api: Any) -> None:
     # the worker is back: the alert clears and re-arms
     _snap(db, NOW + timedelta(minutes=200))
     _snap(db, NOW + timedelta(minutes=200), kind="commodities")
-    out = timer.tick(pool, settings, NOW + timedelta(minutes=201), fake)
+    out = timer.tick(pool, settings, NOW + timedelta(minutes=201), _all(fake))
     assert out["fired"] == 0 and engine.active_builtin(db) == []
 
 
@@ -278,14 +290,14 @@ def test_other_builtins(api: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     db.execute("INSERT INTO job_run (job, status) VALUES ('stats', 'failed'), ('stats', 'ok')")
     monkeypatch.setattr(engine, "disk_use", lambda _: {"used_pct": 85.2})
     fake = ch.FakeChannel()
-    timer.tick(pool, settings, NOW + timedelta(minutes=10), fake)
+    timer.tick(pool, settings, NOW + timedelta(minutes=10), _all(fake))
     kinds = sorted(k for (k,) in db.execute("SELECT kind FROM alert_event"))
     assert kinds == ["disk", "job_failed", "schema_drift"]
     assert any("Disk" in m and "85.2%" in m for m in fake.sent)
     # a later processed snapshot resolves the drift
     _snap(db, NOW + timedelta(hours=2))
     _snap(db, NOW + timedelta(hours=2), kind="commodities")
-    timer.tick(pool, settings, NOW + timedelta(hours=2, minutes=5), fake)
+    timer.tick(pool, settings, NOW + timedelta(hours=2, minutes=5), _all(fake))
     assert sorted(a["kind"] for a in engine.active_builtin(db)) == ["disk", "job_failed"]
 
 
@@ -379,11 +391,13 @@ def test_user_rules_fire_once_hold_in_quiet_hours_and_reach_discord(two: Two) ->
         200,
     )
     houses = (111, 114, 117)
-    out = engine.run_user_rules(db, houses, NOW, webhook=True)
+    out = engine.run_user_rules(db, houses, NOW, channels=EVERYONE)
     assert out["fired"] == 1 and out["held"] == 1
-    assert engine.run_user_rules(db, houses, NOW + timedelta(hours=1), webhook=True)["fired"] == 0
+    assert (
+        engine.run_user_rules(db, houses, NOW + timedelta(hours=1), channels=EVERYONE)["fired"] == 0
+    )
     morning = NOW + timedelta(hours=12)  # 09:05 Berlin: bob's rule fires now
-    assert engine.run_user_rules(db, houses, morning, webhook=True)["fired"] == 1
+    assert engine.run_user_rules(db, houses, morning, channels=EVERYONE)["fired"] == 1
     rows = db.execute(
         "SELECT u.username, e.kind, e.delivered FROM alert_event e JOIN app_user u"
         " USING (user_id) ORDER BY e.event_id"
@@ -391,15 +405,15 @@ def test_user_rules_fire_once_hold_in_quiet_hours_and_reach_discord(two: Two) ->
     assert rows == [("admin", "price_below", False), ("bob", "price_above", None)]
     fake = ch.FakeChannel()
     s = Settings(app_url="https://fah.example.ts.net")
-    assert engine.deliver_pending(db, fake, s) == 1
+    assert engine.deliver_pending(db, _all(fake), s, NOW) == 1
     assert fake.sent[0].startswith("[admin] [**")
     assert "/item/1?house=111" in fake.sent[0] and "15s" in fake.sent[0]
-    assert engine.deliver_pending(db, fake, s) == 0  # sent once
+    assert engine.deliver_pending(db, _all(fake), s, NOW) == 0  # sent once
     # the price recovers, then drops again: re-armed
     db.execute("UPDATE sku_latest SET min_price = 2500 WHERE sku_id = 1")
-    engine.run_user_rules(db, houses, morning, webhook=False)
+    engine.run_user_rules(db, houses, morning, channels=NOBODY)
     db.execute("UPDATE sku_latest SET min_price = 1900 WHERE sku_id = 1")
-    assert engine.run_user_rules(db, houses, morning, webhook=False)["fired"] == 1
+    assert engine.run_user_rules(db, houses, morning, channels=NOBODY)["fired"] == 1
     # the in-app list: own events only, plain text
     ev = _get(a, "/api/alerts/events")["events"]
     assert [e["kind"] for e in ev] == ["price_below", "price_below"]
@@ -412,9 +426,10 @@ def test_failed_delivery_is_retried_later(two: Two) -> None:  # noqa: F811
     _, _, db = two
     eid = engine.add_event(db, 1, "test", {"text": "hi"}, discord=True)
     bad = ch.FakeChannel(fail=True)
-    assert engine.deliver_pending(db, bad, Settings()) == 0
+    assert engine.deliver_pending(db, _all(bad), Settings(), datetime.now(UTC)) == 0
     good = ch.FakeChannel()
-    assert engine.deliver_pending(db, good, Settings()) == 1 and good.sent == ["[admin] hi"]
+    assert engine.deliver_pending(db, _all(good), Settings(), datetime.now(UTC)) == 1
+    assert good.sent == ["[admin] hi"]
     row = db.execute("SELECT delivered, attempts FROM alert_event WHERE event_id = %s", (eid,))
     assert row.fetchone() == (True, 2)
 
@@ -432,9 +447,9 @@ def test_opportunity_and_position_rules(two: Two) -> None:  # noqa: F811
     )
     plan = _get(a, "/api/opportunities")["rows"]
     assert plan, "the seeded house has opportunities"
-    out = engine.run_user_rules(db, (111, 114, 117), NOW, webhook=False)
+    out = engine.run_user_rules(db, (111, 114, 117), NOW, channels=NOBODY)
     assert out["fired"] == len(plan) and out["failed"] == 0
-    assert engine.run_user_rules(db, (111, 114, 117), NOW, webhook=False)["fired"] == 0
+    assert engine.run_user_rules(db, (111, 114, 117), NOW, channels=NOBODY)["fired"] == 0
     p = db.execute("SELECT payload FROM alert_event WHERE kind = 'opportunity' LIMIT 1")
     payload = p.fetchone()[0]  # type: ignore[index]
     assert payload["limit"] > 0 and payload["qty"] > 0 and payload["name"]
@@ -455,7 +470,7 @@ def test_opportunity_and_position_rules(two: Two) -> None:  # noqa: F811
         {"kind": "position", "params": {"house_id": 111, "sku_id": 1, "loss_pct": 10}},
         201,
     )
-    out = engine.run_user_rules(db, (111, 114, 117), NOW, webhook=False)
+    out = engine.run_user_rules(db, (111, 114, 117), NOW, channels=NOBODY)
     assert out["failed"] == 0
     pos = engine.load_positions(db, 1)
     assert len(pos) == 1 and pos[0].cost_basis == 50_000
@@ -476,18 +491,23 @@ def test_briefing_and_digest(two: Two) -> None:  # noqa: F811
     )
     _send(b, "PUT", "/api/settings", {"briefing_times": []}, 200)
     at = datetime(2026, 12, 16, 17, 2, tzinfo=UTC)  # 18:02 Berlin
-    assert engine.run_briefings(db, (111, 114, 117), at, webhook=True) == 1
-    assert engine.run_briefings(db, (111, 114, 117), at + timedelta(minutes=5), webhook=True) == 0
+    assert engine.run_briefings(db, (111, 114, 117), at, channels=EVERYONE) == 1
+    assert (
+        engine.run_briefings(db, (111, 114, 117), at + timedelta(minutes=5), channels=EVERYONE) == 0
+    )
     text = db.execute("SELECT payload->>'text' FROM alert_event WHERE kind = 'briefing'")
     assert text.fetchone()[0].startswith("**Daily plan for admin**")  # type: ignore[index]
-    assert engine.run_digests(db, (111, 114, 117), NOW, webhook=True) == 1
-    assert engine.run_digests(db, (111, 114, 117), NOW, webhook=True) == 0  # same snapshot
+    fake = ch.FakeChannel()
+    # each message is sent by the run after it was made: one that waited over two hours
+    # would not be sent any more (P15)
+    engine.deliver_pending(db, _all(fake), Settings(), at + timedelta(minutes=5))
+    assert engine.run_digests(db, (111, 114, 117), NOW, channels=EVERYONE) == 1
+    assert engine.run_digests(db, (111, 114, 117), NOW, channels=EVERYONE) == 0  # same snapshot
     _snap(db, NOW + timedelta(hours=1), kind="commodities")
-    engine.run_digests(db, (111, 114, 117), NOW + timedelta(hours=1), webhook=True)
+    engine.run_digests(db, (111, 114, 117), NOW + timedelta(hours=1), channels=EVERYONE)
     n = db.execute("SELECT payload->>'n' FROM alert_event WHERE kind = 'digest' ORDER BY event_id")
     assert [int(x) for (x,) in n.fetchall()][1] == 0  # nothing new since the last digest
-    fake = ch.FakeChannel()
-    engine.deliver_pending(db, fake, Settings())
+    engine.deliver_pending(db, _all(fake), Settings(), NOW + timedelta(hours=1))
     assert len(fake.sent) == 2 and fake.sent[1].startswith("[admin] **New opportunities**")
     kinds = [e["kind"] for e in _get(a, "/api/alerts/events")["events"]]
     assert kinds == ["digest", "briefing"]  # the empty digest is not listed
@@ -498,7 +518,7 @@ def test_test_message(two: Two) -> None:  # noqa: F811
     a, b, _ = two
     assert _send(b, "POST", "/api/alerts/test", {}, 200)["discord"] == "off"
     fake = ch.FakeChannel()
-    a.app.state.alert_channel = fake  # type: ignore[attr-defined]
+    a.app.state.alert_channels = ch.Channels(users={"admin": fake})  # type: ignore[attr-defined]
     try:
         assert _send(a, "POST", "/api/alerts/test", {}, 200)["discord"] == "sent"
         assert fake.sent == ["[admin] Test message from Forever AH Trader, sent by admin."]
@@ -508,7 +528,7 @@ def test_test_message(two: Two) -> None:  # noqa: F811
         fake.fail = True
         assert _send(a, "POST", "/api/alerts/test", {}, 200)["discord"] == "failed"
     finally:
-        a.app.state.alert_channel = None  # type: ignore[attr-defined]
+        a.app.state.alert_channels = None  # type: ignore[attr-defined]
     ev = _get(b, "/api/alerts/events")
     assert [e["kind"] for e in ev["events"]] == ["test"] and ev["active"] == []
     assert ev["stale"] is False

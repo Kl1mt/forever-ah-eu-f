@@ -129,6 +129,47 @@ def test_drift(payload: dict[str, Any], kind: Any, match: str) -> None:
         normalize(payload, kind)
 
 
+@pytest.mark.parametrize(
+    ("kind", "key"),
+    [
+        *[("auctions", k) for k in ("id", "item", "quantity", "time_left")],
+        *[("commodities", k) for k in ("id", "item", "quantity", "time_left", "unit_price")],
+    ],
+)
+def test_every_required_key_is_required(kind: Any, key: str) -> None:
+    """Spec 01 section 4: "Each row has the required keys for its kind." (P15, area A:
+    the tests and the drift drill removed `unit_price` only.) A row without one of them
+    is drift, and the error names the key."""
+    row = _auc() if kind == "auctions" else _com()
+    normalize({"auctions": [row]}, kind)  # complete: accepted
+    del row[key]
+    with pytest.raises(SchemaDriftError, match=f"required key '{key}'"):
+        normalize({"auctions": [row]}, kind)
+
+
+def test_buyout_and_bid_are_optional_on_an_auction() -> None:
+    """Spec 03 section 1: `unit_price` is NULL without a buyout, `bid` is the bid; a row
+    with neither is dropped and counted (not drift)."""
+    rows = [_auc(id=1), _auc(id=2, buyout=None, bid=7), _auc(id=3, buyout=None)]
+    for r in rows[1:]:
+        del r["buyout"]
+    frame, stats = normalize({"auctions": rows}, "auctions")
+    got = frame.sort("auction_id").select("auction_id", "unit_price", "bid").rows()
+    assert got == [(1, 500, None), (2, None, 7)]
+    assert stats.dropped_no_price == 1
+
+
+@pytest.mark.parametrize("kind", ["auctions", "commodities"])
+def test_time_left_codes(kind: Any) -> None:
+    """Spec 03 section 1: `time_left` is 0 SHORT, 1 MEDIUM, 2 LONG, 3 VERY_LONG. (The
+    recorded fixtures hold SHORT only.)"""
+    names = ["SHORT", "MEDIUM", "LONG", "VERY_LONG"]
+    make = _auc if kind == "auctions" else _com
+    rows = [make(id=i + 1, time_left=name) for i, name in enumerate(names)]
+    frame, _ = normalize({"auctions": rows}, kind)
+    assert frame.sort("auction_id")["time_left"].to_list() == [0, 1, 2, 3]
+
+
 def test_empty_list() -> None:
     frame, _ = normalize({"auctions": []}, "auctions")
     assert frame.height == 0 and frame.schema == NORM_SCHEMA
@@ -136,3 +177,15 @@ def test_empty_list() -> None:
     assert frame.height == 0
     with pytest.raises(SchemaDriftError, match="empty"):
         normalize({"auctions": []}, "auctions", prev_n_rows=1200)
+
+
+def test_bonus_key_examples_of_the_spec() -> None:
+    """Spec 03 section 1: the `bonus_lists` integers "sorted ascending and joined with
+    `.` (for example `12722`, or `101.12722`); empty string when absent". (P15, area K:
+    the one-number example had no test.)"""
+    assert bonus_key([12722]) == "12722"
+    assert bonus_key([12722, 101]) == "101.12722"
+    frame, _ = normalize({"auctions": [_auc(item={"id": 5, "bonus_lists": [12722]})]}, "auctions")
+    assert frame["bonus_key"].to_list() == ["12722"]
+    frame, _ = normalize({"auctions": [_auc(item={"id": 5})]}, "auctions")
+    assert frame["bonus_key"].to_list() == [""]

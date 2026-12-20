@@ -16,7 +16,7 @@ from typing import Any
 from psycopg_pool import ConnectionPool
 
 from fah.alerts import engine
-from fah.alerts.channels import Channel
+from fah.alerts.channels import Channels
 from fah.config import Settings
 
 log = logging.getLogger(__name__)
@@ -29,18 +29,16 @@ def tick(
     pool: ConnectionPool,
     settings: Settings,
     now: datetime | None = None,
-    channel: Channel | None = None,
+    channels: Channels | None = None,
 ) -> dict[str, Any]:
-    """One run of the timer. `channel` replaces Discord (tests)."""
+    """One run of the timer. `channels` replaces the Discord channels of the settings
+    (tests)."""
     now = now or datetime.now(UTC)
-    webhook = channel is not None or bool(settings.discord_webhook_url)
+    channels = channels or engine.channels_for(settings)
     with pool.connection(timeout=10) as conn:
-        out = engine.run_builtin(conn, settings, now, webhook=webhook)
-        out["briefings"] = engine.run_briefings(conn, settings.houses, now, webhook=webhook)
-        if webhook:
-            out["delivered"] = engine.deliver_pending(
-                conn, channel or engine.channel_for(settings), settings
-            )
+        out = engine.run_builtin(conn, settings, now, webhook=channels.admin is not None)
+        out["briefings"] = engine.run_briefings(conn, settings.houses, now, channels=channels)
+        out["delivered"] = engine.deliver_pending(conn, channels, settings, now)
     return out
 
 

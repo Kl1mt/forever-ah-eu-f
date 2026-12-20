@@ -174,12 +174,15 @@ def complete_money(
 ) -> tuple[int, int, int]:
     """`(unit_price, total, cut)` from what was entered: the total is `unit_price * |qty|`
     when not given, the unit price the total per unit rounded half up, and a sale's cut
-    `cut(total)` of the house when not given (spec 05 section 1; 0 for other sides)."""
+    `cut(total)` of the house when not given (spec 05 section 1; 0 for other sides). A
+    move and a reagent row are at cost: they need no price (0 when none is given)."""
     n = abs(qty)
     if n == 0:
         raise LedgerError(None, "quantity must not be 0")
     if total is None and unit_price is None:
-        raise LedgerError(None, "give a unit price or a total")
+        if side not in ("move", "craft_in"):
+            raise LedgerError(None, "give a unit price or a total")
+        total = 0
     if total is None:
         assert unit_price is not None
         total = unit_price * n
@@ -188,6 +191,15 @@ def complete_money(
     if cut is None:
         cut = fees.cut(total, cut_bps) if side == "sell" else 0
     return unit_price, total, cut
+
+
+def money_agrees(qty: int, unit_price: int, total: int) -> bool:
+    """A unit price and a total entered together must say the same: the total is
+    `unit_price * |qty|`, or the unit price is the total per unit rounded half up (what
+    `complete_money` stores for a typed total, and so what an export holds). The ledger
+    computes with the total and the pages show the unit price."""
+    n = abs(qty)
+    return n > 0 and (unit_price * n == total or unit_price == (2 * total + n) // (2 * n))
 
 
 def order(trades: Iterable[Trade]) -> list[Trade]:
@@ -457,14 +469,21 @@ def net_worth_series(
     last: date,
 ) -> list[WorthPoint]:
     """One point per realm day: wallet + liquidation value of the positions at the end of
-    the day, priced at `close_min(day, house, sku)` (spec 09 section 3)."""
+    the day, priced at `close_min(day, house, sku)` (spec 09 section 3). The ledger is
+    walked once: each day applies its own trades to the state of the day before."""
     out: list[WorthPoint] = []
     srt = order(trades)
     flows = [(t.ts, c) for t in srt if (c := cash_flow(t))]
+    led = Ledger()
+    batches: dict[int, int] = {}
+    batch_out: set[int] = set()
+    i = 0
     d = first
     while d <= last:
         end = day_end(d)
-        led = replay(srt, until=end)
+        while i < len(srt) and srt[i].ts < end:
+            apply(led, srt[i], batches, batch_out)
+            i += 1
         opens = led.open_positions()
         pv, at_cost = positions_value(opens, partial(close_min, d), cut_bps)
         out.append(

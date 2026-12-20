@@ -40,6 +40,13 @@ the house as a whole. The Dashboard's "Price history" card shows how far the hou
 The game does not report sales; the tool infers them from listings that disappear. See
 [estimated sales](/help/glossary#estimated).
 
+## How do I type a gold amount? {#typing-gold}
+
+As a number of gold, `12.5` for 12 gold 50 silver, or with the units, `12g 50s`. Decimals
+take a point. A comma only groups thousands: `1,500` is 1,500 gold. An amount with a
+decimal comma, such as `12,5`, is not accepted: the field asks you to use a point, and
+nothing is saved until you do.
+
 ## Does the tool trade for me? {#automation}
 
 No. It only reads the auction data and advises. You do every trade yourself, and log it so
@@ -49,7 +56,8 @@ your inventory and profit are right.
 
 Your settings, characters, trades and plans are yours. The admin can view them read-only
 to help. Other users see none of it, except that a plan can say "in N other plans" without
-naming anyone. Messages in the shared Discord channel carry your name.
+naming anyone. Your Discord messages go to a channel of your own, not to one that other
+users read.
 
 ## Something is wrong {#problem}
 

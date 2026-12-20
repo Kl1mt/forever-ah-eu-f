@@ -128,19 +128,45 @@ class RateLimiter:
 class _Deadline(httpx.SyncByteStream):
     """A response stream that stops with a read timeout once `expired()` is true."""
 
-    def __init__(self, inner: httpx.SyncByteStream, expired: Callable[[], bool]) -> None:
-        self._inner, self._expired = inner, expired
+    def __init__(
+        self, inner: httpx.SyncByteStream, expired: Callable[[], bool], seconds: float
+    ) -> None:
+        self._inner, self._expired, self._seconds = inner, expired, seconds
 
     def __iter__(self) -> Iterator[bytes]:
         for chunk in self._inner:
             if self._expired():
-                raise httpx.ReadTimeout(
-                    f"no complete response within {RESPONSE_DEADLINE_SECONDS:.0f} s"
-                )
+                raise httpx.ReadTimeout(f"no complete response within {self._seconds:.0f} s")
             yield chunk
 
     def close(self) -> None:
         self._inner.close()
+
+
+def read_in_time(
+    http: httpx.Client,
+    request: httpx.Request,
+    clock: Callable[[], float],
+    seconds: float,
+    *,
+    auth: tuple[str, str] | None = None,
+) -> httpx.Response:
+    """Send `request` and read the whole body within `seconds` of `clock`; a body that
+    takes longer ends in `httpx.ReadTimeout`. Checked when a piece arrives, so a try
+    ends at most a read timeout later."""
+    deadline = clock() + seconds
+    response = (
+        http.send(request, stream=True)
+        if auth is None
+        else http.send(request, stream=True, auth=auth)
+    )
+    try:
+        assert isinstance(response.stream, httpx.SyncByteStream)
+        response.stream = _Deadline(response.stream, lambda: clock() > deadline, seconds)
+        response.read()
+    finally:
+        response.close()
+    return response
 
 
 class BlizzardClient:
@@ -218,14 +244,14 @@ class BlizzardClient:
             self._token_expires_at = 0.0
 
     def _fetch_token(self) -> None:
-        response = self._send_with_retries(
-            "token",
-            lambda: self._http.post(
-                TOKEN_URL,
-                data={"grant_type": "client_credentials"},
-                auth=(self._client_id, self._secret.get()),
-            ),
-        )
+        def send() -> httpx.Response:
+            # The same deadline for the whole response as an API request (P15).
+            request = self._http.build_request(
+                "POST", TOKEN_URL, data={"grant_type": "client_credentials"}
+            )
+            return self._read_in_time(request, auth=(self._client_id, self._secret.get()))
+
+        response = self._send_with_retries("token", send)
         if response.status_code in (400, 401, 403):
             raise BlizzardAuthError(
                 f"token request refused with HTTP {response.status_code}", response.status_code
@@ -299,17 +325,11 @@ class BlizzardClient:
             },
         )
 
-    def _read_in_time(self, request: httpx.Request) -> httpx.Response:
+    def _read_in_time(
+        self, request: httpx.Request, *, auth: tuple[str, str] | None = None
+    ) -> httpx.Response:
         """Send, and read the whole body within `RESPONSE_DEADLINE_SECONDS`."""
-        deadline = self._clock() + RESPONSE_DEADLINE_SECONDS
-        response = self._http.send(request, stream=True)
-        try:
-            assert isinstance(response.stream, httpx.SyncByteStream)
-            response.stream = _Deadline(response.stream, lambda: self._clock() > deadline)
-            response.read()
-        finally:
-            response.close()
-        return response
+        return read_in_time(self._http, request, self._clock, RESPONSE_DEADLINE_SECONDS, auth=auth)
 
     def conditional_get(
         self, path: str, namespace: str, if_modified_since: datetime | None = None

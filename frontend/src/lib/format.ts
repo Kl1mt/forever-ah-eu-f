@@ -104,26 +104,59 @@ export function formatTime(
   }).format(d)
 }
 
+/** The largest amount the API stores: 10^15 copper, 100,000,000,000 gold (spec 09). */
+export const MAX_COPPER = 10 ** 15
+
+/** What a form says when typed gold has a comma that does not group thousands (`12,5`). */
+export const USE_A_POINT = 'Use a point for decimals (12.5); a comma only groups thousands (1,500)'
+
+/** What a form says when typed gold is more than `MAX_COPPER`. */
+export const TOO_MUCH_GOLD = 'Too much: 100,000,000,000 gold at most'
+
+// Whole gold: digits, or digits grouped in thousands by commas (`1,500`, as formatGold
+// prints it). `1,5`, `12,50` and `0,500` are not groups of thousands.
+const GOLD = String.raw`\d+|[1-9]\d{0,2}(?:,\d{3})+`
+const PLAIN = new RegExp(String.raw`^(${GOLD})(?:\.(\d{1,4}))?$`)
+const UNITS = new RegExp(String.raw`^(?:(${GOLD})\s*g)?\s*(?:(\d+)\s*s)?\s*(?:(\d+)\s*c)?$`)
+
+/** The copper a typed amount stands for, without the upper limit; null when it is no amount. */
+function typedCopper(input: string): number | null {
+  const s = input.trim().toLowerCase()
+  if (s === '') return null
+  const whole = (digits: string | undefined) => Number((digits ?? '0').replace(/,/g, ''))
+  const plain = PLAIN.exec(s)
+  if (plain) return whole(plain[1]) * COPPER_PER_GOLD + Number((plain[2] ?? '').padEnd(4, '0'))
+  const units = UNITS.exec(s)
+  if (units && (units[1] || units[2] || units[3])) {
+    const [sv, c] = [units[2], units[3]].map((x) => Number(x ?? 0))
+    if (sv > 99 || c > 99) return null
+    return whole(units[1]) * COPPER_PER_GOLD + sv * COPPER_PER_SILVER + c
+  }
+  return null
+}
+
 /**
  * Parse a gold amount typed by the user into integer copper, without floats:
  * `1500`, `1,500`, `12.5` (gold with up to four decimals), or `12g 34s 56c` in any
- * subset. Returns null for anything else.
+ * subset. Returns null for anything else. A comma is read only where it groups thousands:
+ * `12,5` is refused, not read as 12.5 and not as 125 (the forms then say `USE_A_POINT`,
+ * see `goldError`). An amount above `MAX_COPPER` is refused too, so the result is always
+ * an exact integer (up to 10^15 every copper amount is; above 2^53 it would not be).
  */
 export function parseGold(input: string): number | null {
-  const s = input.trim().toLowerCase().replace(/,/g, '')
-  if (s === '') return null
-  const plain = /^(\d+)(?:\.(\d{1,4}))?$/.exec(s)
-  if (plain) {
-    const frac = (plain[2] ?? '').padEnd(4, '0')
-    return Number(plain[1]) * COPPER_PER_GOLD + Number(frac)
-  }
-  const units = /^(?:(\d+)\s*g)?\s*(?:(\d+)\s*s)?\s*(?:(\d+)\s*c)?$/.exec(s)
-  if (units && (units[1] || units[2] || units[3])) {
-    const [g, sv, c] = [units[1], units[2], units[3]].map((x) => Number(x ?? 0))
-    if (sv > 99 || c > 99) return null
-    return g * COPPER_PER_GOLD + sv * COPPER_PER_SILVER + c
-  }
-  return null
+  const copper = typedCopper(input)
+  return copper != null && copper <= MAX_COPPER ? copper : null
+}
+
+/**
+ * What a form says about typed gold that `parseGold` refused: to use a point when the
+ * text is an amount but for its comma, that it is too much when it is above `MAX_COPPER`,
+ * else the form's own message `otherwise`.
+ */
+export function goldError(input: string, otherwise: string): string {
+  const copper = typedCopper(input)
+  if (copper != null) return copper > MAX_COPPER ? TOO_MUCH_GOLD : otherwise
+  return input.includes(',') && typedCopper(input.replace(/,/g, '')) != null ? USE_A_POINT : otherwise
 }
 
 /** Units per day with one decimal under 10. */

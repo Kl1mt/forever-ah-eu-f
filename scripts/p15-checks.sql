@@ -153,3 +153,40 @@ SELECT house_id, ts, round((lifecycle->>'gap_minutes')::numeric) AS gap_min,
        (lifecycle->>'newest_first_violations')::bigint AS violations
 FROM snapshot WHERE kind = 'commodities' AND lifecycle ? 'same_price_fills'
 ORDER BY 6 DESC, ts LIMIT 10;
+
+-- Added in session 4 (2026-12-19). Query 11 alone:
+--   sed -n '/^-- Added in session 4/,$p' scripts/p15-checks.sql | docker compose -f deploy/docker-compose.yml exec -T db psql -U fah -d fah
+
+\echo '11. C4: do the newest-first violations follow a pause of the snapshots (maintenance, a realm restart)?'
+\echo '    a) each pause over 75 minutes, the three houses together: the snapshot that ends it (0) and the eight after it'
+WITH s AS (
+  SELECT house_id, ts, (lifecycle->>'gap_minutes')::numeric AS gap,
+         (lifecycle->>'same_price_fills')::bigint AS fills,
+         (lifecycle->>'newest_first_violations')::bigint AS viol
+  FROM snapshot WHERE kind = 'commodities' AND lifecycle ? 'same_price_fills'
+), p AS (
+  SELECT house_id, ts AS pause_end, gap FROM s WHERE gap > 75
+)
+SELECT date_trunc('hour', p.pause_end) AS pause_end, round(max(p.gap)) AS pause_min, x.n AS snapshots_after,
+       min(x.ts) AS ts, sum(x.fills) AS same_price_fills, sum(x.viol) AS violations
+FROM p CROSS JOIN LATERAL (
+  SELECT row_number() OVER (ORDER BY s.ts) - 1 AS n, s.ts, s.fills, s.viol
+  FROM s WHERE s.house_id = p.house_id AND s.ts >= p.pause_end ORDER BY s.ts LIMIT 9
+) x
+GROUP BY 1, 3 ORDER BY 1, 3;
+
+\echo '    b) all snapshots: within 12 hours after a pause, and the rest'
+WITH s AS (
+  SELECT house_id, ts, (lifecycle->>'gap_minutes')::numeric AS gap,
+         (lifecycle->>'same_price_fills')::bigint AS fills,
+         (lifecycle->>'newest_first_violations')::bigint AS viol
+  FROM snapshot WHERE kind = 'commodities' AND lifecycle ? 'same_price_fills'
+), p AS (
+  SELECT house_id, ts AS pause_end FROM s WHERE gap > 75
+)
+SELECT CASE WHEN EXISTS (SELECT 1 FROM p WHERE p.house_id = s.house_id AND s.ts > p.pause_end
+                         AND s.ts <= p.pause_end + interval '12 hours')
+            THEN '1: up to 12 hours after a pause' ELSE '2: all other snapshots' END AS snapshot_is,
+       count(*) AS snapshots, sum(fills) AS same_price_fills, sum(viol) AS violations,
+       round(100.0 * sum(viol) / nullif(sum(fills), 0), 2) AS percent
+FROM s GROUP BY 1 ORDER BY 1;

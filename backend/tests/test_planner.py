@@ -211,6 +211,43 @@ def test_cross_house_keeps_cheap_units_ahead() -> None:
     assert p.max_buy_price == 1_700 * 10000 // 11500
 
 
+def test_a_sale_on_blackwater_pays_its_deposit_and_cut() -> None:
+    """P15 D1-3: the suite passed with deposit multiplier 1 in both sale plans. The worked
+    example sold on Blackwater (spec 05 section 8: the cut and the deposit multiplier of
+    the house where the sale happens): limit 850 x 10000 // 11500 = 739, still 25 units
+    for 16,500; deposits five times the example's 3,375 and 2,025."""
+    p = plan_flip(
+        BOOK,
+        BOOK,
+        STATS,
+        sell_house=House(117, 1500, 5),
+        same_house=True,
+        vendor_sell=225,
+        settings=BALANCED,
+    )
+    assert isinstance(p, FlipPlan)
+    assert (p.max_buy_price, p.qty, p.buy_cost) == (739, 25, 16_500)
+    assert (p.sale.duration, p.sale.deposit) == (1440, 16_875)
+    assert round(p.sale.deposit_loss, 2) == 6_591.06  # 5 x 1,318.21 (the same q, 0.7191)
+    assert p.sale.net_revenue == 14_659  # proceeds(25,000) = 21,250, less 6,591.06
+    assert p.exp_profit == 14_659 - 16_500
+    c = p.cons_sale
+    assert (c.n, c.price, c.deposit) == (15, 961, 10_125)
+    assert c.net_revenue == 8_954  # proceeds(14,415) = 12,253, less 3,298.63
+    assert p.cons_profit == 8_954 - 10_500
+
+
+def test_both_sale_plans_use_the_competition_setting() -> None:
+    """P15 D1-3: the suite passed with `competition` not handed to the sale plans. The
+    worked example with COMPETITION 3.0: the same `tau_days` (0.525 and 0.475), twice the
+    days to sell (0.7875 and 0.7125 at the default 1.5)."""
+    p = plan(settings=replace(BALANCED, competition=3.0))
+    assert p.days_to_sell == pytest.approx(1.575)
+    assert p.sale.q == pytest.approx(0.4700, abs=5e-5)  # 1 - exp(-1 / 1.575)
+    assert p.sale.net_revenue == 19_944  # 23,750 - 3,375 x 0.5300 / 0.4700
+    assert p.cons_sale.days_to_sell == pytest.approx(1.425)
+
+
 def test_deposit_unknown_flag_and_confidence() -> None:
     p = plan(vendor_sell=None)
     assert "deposit_unknown" in p.flags

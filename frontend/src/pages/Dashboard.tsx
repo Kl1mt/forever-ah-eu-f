@@ -14,10 +14,11 @@ import { BUILTIN_LABEL } from '@/lib/alerts'
 import { streamName } from '@/lib/api'
 import { ageMinutes, formatDuration, formatInt, formatPct, formatTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
-import { daysBefore } from '@/lib/ledger'
+import { daysBefore, valuedPart } from '@/lib/ledger'
 import { useAlertEvents, useHealth, useNetworth, useOnboarding, usePnl, usePositions, useReadiness, useSession, useSystem } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { EventList } from '@/pages/Alerts'
+import { AtCost } from '@/pages/Inventory'
 
 function NextExpected({ ts }: { ts?: string }) {
   const now = useNow()
@@ -78,7 +79,7 @@ function Profit({ label, copper }: { label: string; copper: number | null | unde
 }
 
 /** Realized profit today, 7 and 30 days (realm days) and net worth with its line (P10). */
-function ProfitCard() {
+export function ProfitCard() {
   const pnl = usePnl('day', null)
   const pos = usePositions()
   const worth = useNetworth()
@@ -105,6 +106,13 @@ function ProfitCard() {
               Net worth · {pos.data && !pos.data.wallet.set ? 'enter your wallet gold on the Inventory page' : `${formatInt(pos.data?.items.length ?? 0)} positions`}
             </span>
             <GoldAmount copper={pos.data?.net_worth} compact className="text-[19px] font-semibold tracking-[-0.02em] md:text-big" />
+            {/* Positions without a market price count at what was paid: say how much of the
+                number that is, as the Inventory tile does. */}
+            {pos.data && pos.data.net_worth != null && valuedPart(pos.data.totals.liquidation_at_cost, pos.data.totals.cost_basis) !== 'all' && (
+              <span className="text-xs text-muted" data-testid="networth-at-cost">
+                <AtCost copper={pos.data.totals.liquidation_at_cost} why="not listed now" />
+              </span>
+            )}
           </div>
           {line.length >= 2 && <AreaLine points={line} height={96} label={`Net worth over ${line.length} days`} className="mt-3" />}
         </div>
@@ -113,8 +121,10 @@ function ProfitCard() {
   )
 }
 
-function Item({ children }: { children: React.ReactNode }) {
-  return <span className="whitespace-nowrap text-muted [&_b]:font-medium [&_b]:text-text">{children}</span>
+/** One figure of the system line. `wrap`: a sentence that is longer than a phone is wide
+ * breaks into lines there; without it the line ran past the card and its end was cut off. */
+function Item({ children, wrap = false }: { children: React.ReactNode; wrap?: boolean }) {
+  return <span className={cn(wrap ? 'min-w-0' : 'whitespace-nowrap', 'text-muted [&_b]:font-medium [&_b]:text-text')}>{children}</span>
 }
 
 /** System health in one line at the bottom: the collector for everyone, and for admins
@@ -132,9 +142,9 @@ function SystemStrip() {
     <Card data-testid="dashboard-system" className="text-table">
       <div className="flex flex-wrap items-center gap-x-7 gap-y-2 px-4 py-3.5 md:px-6">
         <span className="font-semibold">{isAdmin ? 'System' : 'Market data'}</span>
-        <Item>
+        <Item wrap>
           <span className={cn('mr-2 inline-block size-1.5 rounded-full align-middle', h.collector_stale ? 'bg-neg' : 'bg-pos')} />
-          Collector <b>{h.collector_stale ? `stale: no new snapshot for ${h.stale_after_minutes} min` : 'healthy'}</b>
+          Collector <b>{h.collector_stale ? `stale: ${h.stale_streams.length} of ${h.streams.length} streams without a new snapshot for ${h.stale_after_minutes} min` : 'healthy'}</b>
         </Item>
         <Item>
           <b>

@@ -15,8 +15,9 @@ What the Dashboard shows, and how to read a plan.
   [getting started](/help/getting-started#history).
 - **Buy, Craft, Sell**: the plan as rows of actions (see below).
 - **Profit and net worth**: realized profit today and over 7 and 30 days, and your net
-  worth (gold plus what your goods would sell for now) with its line. See
-  [Inventory](/help/inventory).
+  worth (gold plus what your goods would sell for now) with its line. Goods that are not
+  listed now have no price and count at what you paid; "of which … at cost" under the
+  number says how much of it that is. See [Inventory](/help/inventory).
 - **Recent alerts**: the newest of your alerts. See [Alerts](/help/alerts).
 - **System**, at the bottom: whether the collector runs and how many data streams are
   fresh. "Streams" lists the newest snapshot of each house.
@@ -49,7 +50,9 @@ than it began), the cost, the expected and the conservative profit, and the
 Click a row for the whole plan and the reasons behind it. Tick a row when you have done
 it: the trade form opens, filled with the plan's quantity, price and house, and the row is
 ticked once you save it, so your inventory follows. "To do" counts the rows not ticked yet.
-Ticks are kept in this browser and start again each day. "Copy shopping list" copies
+Ticks are kept in this browser and start again each day. A tick on a buy is for that
+one offer: when a later snapshot makes the plan offer the same item again, the new row
+is open, and the buy you ticked still counts as done. "Copy shopping list" copies
 `item; quantity; max price` lines for everything to buy. Plans are refreshed after every
 hourly snapshot.
 

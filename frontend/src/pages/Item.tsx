@@ -25,7 +25,7 @@ import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { helpFor } from '@/help'
-import { api, HOUSE_NAMES, type BookLevel, type OpportunitiesResponse, type PositionRow, type SkuDetail, type SkuStats } from '@/lib/api'
+import { api, HOUSE_NAMES, type BookLevel, type Opportunity, type OpportunitiesResponse, type PositionRow, type SkuDetail, type SkuStats } from '@/lib/api'
 import { formatDays, formatGold, formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
 import { adviceLabel } from '@/lib/ledger'
 import { durationLabel } from '@/lib/opportunities'
@@ -53,6 +53,13 @@ const SECTIONS = [
   { id: 'crafting', label: 'Crafting' },
 ]
 
+/** The buy limit the price chart and the order book mark: that of the first plan that
+ * buys this item on this house. Not a craft plan's: it is stored under its product and
+ * its limit is the dearest reagent's, a price nobody should buy the product at. */
+export function buyLimitOn(rows: Opportunity[] | undefined, house: number | null): number | null {
+  return rows?.find((o) => o.strategy !== 'craft' && o.buy_house === house)?.max_buy_price ?? null
+}
+
 export function ItemPage() {
   const { skuId } = useParams()
   const sku = Number(skuId)
@@ -65,7 +72,8 @@ export function ItemPage() {
   const positions = usePositions()
   const shown = detail.data?.house.house_id ?? null
   const trades = useTrades(`sku=${valid ? sku : 0}&house=${shown ?? 0}&limit=200`)
-  const plan = opps.data?.rows.find((o) => o.buy_house === shown || o.sell_house === shown)
+  const rows = opps.data?.rows
+  const plan = rows?.find((o) => o.buy_house === shown || o.sell_house === shown)
   const avgCost = positions.data?.items.find((p) => p.sku_id === sku && p.house_id === shown)?.avg_cost ?? null
   const a = detail.data?.analytics
   const own = trades.data?.items
@@ -74,13 +82,13 @@ export function ItemPage() {
       fv: a?.fv ?? null,
       fvCons: a?.fv_cons ?? null,
       avgCost,
-      buyLimit: plan && plan.strategy !== 'craft' && plan.buy_house === shown ? plan.max_buy_price : null,
+      buyLimit: buyLimitOn(rows, shown),
       listPrice: plan && plan.strategy !== 'vendor' && plan.sell_house === shown ? plan.sell_price : null,
       trades: (own ?? [])
         .filter((x) => (x.side === 'buy' || x.side === 'sell') && x.house_id === shown)
         .map((x): OwnTrade => ({ ts: x.ts, side: x.side as 'buy' | 'sell', price: x.unit_price, qty: x.qty })),
     }),
-    [a, avgCost, plan, shown, own],
+    [a, avgCost, plan, rows, shown, own],
   )
 
   if (!valid) return <p className="text-sm text-neg">Not an item id: {skuId}</p>
@@ -111,7 +119,7 @@ export function ItemPage() {
         <ForecastCard sku={sku} house={d.house.house_id} lastPrice={d.latest?.mkt_price ?? null} />
       </div>
       <div className="grid items-start gap-5 xl:grid-cols-2 [&>*]:min-w-0">
-        <OrderBook sku={sku} house={d.house.house_id} limit={opps.data?.rows.find((o) => o.buy_house === d.house.house_id)?.max_buy_price ?? null} />
+        <OrderBook sku={sku} house={d.house.house_id} limit={buyLimitOn(rows, d.house.house_id)} />
         <div className="flex flex-col gap-5 [&>*]:min-w-0">
           <Houses sku={sku} current={d.house.house_id} />
           <RawStats d={d} />

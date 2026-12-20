@@ -20,7 +20,8 @@ Facts and their certainty are in `docs/plan/FACTS.md`. This spec says how the co
   The read timeout is the longest silence between two pieces of a body; a whole response
   of a `GET` must also arrive within 120 s (P15: a server that trickled could hold a poll
   cycle without end; a download takes under 1 s). A response cut off there counts as a
-  timeout and is retried like one.
+  timeout and is retried like one. The token request has the same deadline (P15
+  session 4).
 - Retries: on connection errors, timeouts, 429, 500, 502, 503 and 504, up to 4 tries
   with waits of 2, 5 and 15 s between them; a `Retry-After` header replaces the wait, up
   to 300 s. A 404 with a valid token is a real "not found". The worker's waits end at
@@ -105,8 +106,14 @@ UTC, `tests/test_poll_timing.py`):
 | 14:03:50 | 14:03:29, 13:03:43 | 14:04:10 | one stream still due |
 | 14:03:50 | none, 09:03:29 | 14:06:50 | no snapshot / stuck stream |
 
-If no stream has produced a new snapshot for 100 minutes, raise the `collector_stale`
-condition (spec 10 alerts on it). Blizzard serves only the latest snapshot, so an hour the
+A stream is `collector_stale` when its newest processed snapshot is 100 minutes old or
+older, or when it has none (spec 10 alerts on each stream). Only the streams of the
+configured houses count, and only processed snapshots: one that was fetched and waits
+for the pipeline makes no stream fresh. Example: at 20:00:00 a stream whose newest
+processed snapshot is of 18:20:00 is stale, one of 18:20:01 is not. The collector is
+stale while any stream is. The alert rule, the poller (its job detail and the setting
+`collector`), `GET /api/health` and `fah status` use this one rule
+(`alerts.rules.stale_streams`) and name the stale streams. Blizzard serves only the latest snapshot, so an hour the
 collector misses is lost for good; the pipeline records the gap and carries on.
 
 ## 3. Raw archive
@@ -120,6 +127,14 @@ Every accepted snapshot is written before any processing:
   Kept `RAW_RETENTION_DAYS` (default 14 since P13; measured in P02: 2.9 MB per hour, 70 MB per day
   for six streams). The raw JSON is zstd level 6, 5.6 MB per hour. Paths use the UTC date
   and time of `Last-Modified`.
+- A file the pipeline has not processed yet stays past these periods (P15): a snapshot
+  newer than its stream's newest processed one waits for the recovery below, which
+  takes a few snapshots a poll and none while it fails, and a body that was only
+  archived has no other copy. Such a file goes when its day is older than 14 days
+  (`archive.UNPROCESSED_KEEP_DAYS`; with a longer `RAW_RETENTION_DAYS`, that), so a
+  server that stays broken holds at most 14 days of raw bodies (159 MB a day on the
+  VPS: 2.2 GB instead of 0.5 GB). The maintenance job's detail counts them under
+  `prune_waiting`.
 
 Files are written to a temporary name and renamed, so a crash never leaves a partial file.
 A snapshot found in the archive but not in the database (a crash between archive and
@@ -206,7 +221,9 @@ and the pipeline go on.
    or list price. When Blizzard has no usable document for it at the refresh, the row is
    kept as it is and asked again after 7 days.)
    `GET https://nether.wowhead.com/forever/tooltip/item/{id}` with a plain generic
-   `User-Agent`, at most one request per second. A server error (500, 502, 503, 504) or a
+   `User-Agent`, at most one request per second. A whole response must arrive within
+   20 s (P15 session 4; the client's timeout of 20 s limits each read only), else it
+   counts as a transport failure. A server error (500, 502, 503, 504) or a
    transport failure is tried twice more. A 403, a 429 or a server error that names a
    `Retry-After` is not retried (P15): the client pauses for the time named (10 minutes
    when none is named, at most an hour) and sends nothing meanwhile, and the job leaves

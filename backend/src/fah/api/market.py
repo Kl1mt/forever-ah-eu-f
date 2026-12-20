@@ -7,7 +7,7 @@ for history and `book_level` for the order book. Money is integer copper.
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 import psycopg
@@ -19,7 +19,7 @@ from fah.analytics import seasonality as seas
 from fah.analytics import stats as astats
 from fah.analytics.latest import RATE_WINDOW_DAYS
 from fah.api import usersettings
-from fah.api.common import JSON, MAX_LIMIT, ApiError, paged, parse_json
+from fah.api.common import JSON, MAX_LIMIT, ApiError, RawBody, paged, parse_json
 from fah.api.routes import Conn, PageQ, private
 from fah.strategy import fees
 from fah.strategy.fees import proceeds
@@ -91,6 +91,12 @@ def _like(q: str) -> str:
     return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+def _is_id(q: str) -> bool:
+    """A search text that is an item id: ASCII digits only. `str.isdigit` alone is true
+    for "²" and "①", which `int()` refuses (an HTTP 500; P15, h2-2)."""
+    return q.isascii() and q.isdigit() and len(q) < 10
+
+
 def _snapshot_ts(conn: psycopg.Connection, house: int) -> datetime | None:
     row = conn.execute("SELECT max(ts) FROM snapshot WHERE house_id = %s", (house,)).fetchone()
     return row[0] if row else None
@@ -108,12 +114,13 @@ def item_search(
     limit: int = Query(20, ge=1, le=50),
 ) -> Response:
     """Items by id (exact) or name (substring and trigram similarity). Each result
-    carries the sku to open: the most listed one on the house, else the base sku."""
+    carries the sku to open: the most listed one on the house, else the base sku. Items
+    of one name are ordered by id, so a shorter list is the start of the longer one."""
     h = _house(request, conn, house)
     q = q.strip()
     if not q:
         raise ApiError(400, "q must not be blank")
-    item_id = int(q) if q.isdigit() and len(q) < 10 else None
+    item_id = int(q) if _is_id(q) else None
     rows = conn.execute(
         """
         WITH m AS (
@@ -125,7 +132,7 @@ def item_search(
             FROM item i
             WHERE (i.item_id = %(id)s OR i.name ILIKE %(like)s OR i.name %% %(q)s)
               AND EXISTS (SELECT 1 FROM sku s WHERE s.item_id = i.item_id)
-            ORDER BY rank DESC, sim DESC, i.name
+            ORDER BY rank DESC, sim DESC, i.name, i.item_id
             LIMIT %(limit)s
         )
         SELECT m.*,
@@ -134,7 +141,7 @@ def item_search(
                 WHERE s.item_id = m.item_id
                 ORDER BY l.qty DESC NULLS LAST, (s.bonus_key = '') DESC, s.sku_id LIMIT 1),
                (SELECT count(*) FROM sku s WHERE s.item_id = m.item_id)
-        FROM m ORDER BY m.rank DESC, m.sim DESC, m.name
+        FROM m ORDER BY m.rank DESC, m.sim DESC, m.name, m.item_id
         """,
         {
             "id": item_id,
@@ -226,7 +233,7 @@ def market(
         args.append(quality)
     if q and q.strip():
         qs = q.strip()
-        if qs.isdigit() and len(qs) < 10:
+        if _is_id(qs):
             where.append("(i.item_id = %s OR i.name ILIKE %s)")
             args += [int(qs), _like(qs)]
         else:
@@ -466,7 +473,26 @@ _HOUR_FIELDS = (
     "cancelled_qty",
     "ambiguous_qty",
     "new_qty",
+    # the minutes the row's flows cover (the stream's previous snapshot to this one): 60
+    # as a rule, 179 across the weekly maintenance, NULL with the flows on a first row.
+    # The chart draws sales per hour from it (P15, B-3)
+    "gap_minutes",
 )
+
+
+def _utc(name: str, t: datetime | None) -> datetime | None:
+    """A time of the query, in UTC. A value without a zone (`2026-12-15T10:00:00`, or the
+    date `2026-12-15`, which the parser reads as its midnight) is read as UTC: it was
+    compared with the database's times as it came, an HTTP 500 (P15, X-4). A value with
+    another offset becomes UTC too, so every time in the answer ends in `Z`."""
+    if t is None:
+        return None
+    if t.tzinfo is None:
+        return t.replace(tzinfo=UTC)
+    try:
+        return t.astimezone(UTC)
+    except OverflowError:  # year 1 or 9999 with an offset that leaves the calendar
+        raise ApiError(400, f"{name} is out of range") from None
 
 
 @private.get("/sku/{sku_id}/history")
@@ -482,21 +508,28 @@ def sku_history(
     """Series of the sku on one house. `hour` reads `sku_hour` and downsamples to at
     most 2,000 buckets (min of lowest prices, rounded means of the other prices and of
     quantity, sums of flows); `day` reads `sku_day` (realm days); `auto` picks `hour`
-    unless the range spans more than 2,000 hours or starts before the hourly data."""
+    unless the range spans more than 2,000 hours or starts before the hourly data. No
+    `from` is the whole history: the hourly rows are kept about 70 days and the days for
+    ever, so `auto` answers the days once `sku_day` has one from before the hourly rows
+    (P15, h2-10: the chart's "All" showed the hourly rows only, and nothing at all for a
+    sku whose hourly rows were gone)."""
     h = _house(request, conn, house)
     _sku_meta(conn, sku_id)
+    from_, to = _utc("from", from_), _utc("to", to)
     if from_ and to and from_ >= to:
         raise ApiError(400, "from must be before to")
     first = conn.execute(
         "SELECT min(ts), max(ts) FROM sku_hour WHERE house_id = %s AND sku_id = %s",
         (h, sku_id),
     ).fetchone()
-    lo = from_ or (first[0] if first else None)
+    start: datetime | None = first[0] if first else None
+    lo = from_ or start
     hi = to or (first[1] if first else None)
     if res == "auto":
         res = "hour"
-        if first and first[0] and from_ and from_ < first[0] - timedelta(days=1):
-            res = "day" if _has_days(conn, h, sku_id, from_, first[0]) else "hour"
+        before = from_ is None or start is None or from_ < start - timedelta(days=1)
+        if before and _has_days(conn, h, sku_id, from_, start):
+            res = "day"
         if lo and hi and (hi - lo).total_seconds() / 3600 > MAX_POINTS:
             res = "day"
     points: list[dict[str, Any]] = []
@@ -521,7 +554,11 @@ def sku_history(
                     " round(avg(qty))::int AS qty,"
                     " sum(sold_qty)::int AS sold_qty, sum(expired_qty)::int AS expired_qty,"
                     " sum(cancelled_qty)::int AS cancelled_qty,"
-                    " sum(ambiguous_qty)::int AS ambiguous_qty, sum(new_qty)::int AS new_qty"
+                    " sum(ambiguous_qty)::int AS ambiguous_qty, sum(new_qty)::int AS new_qty,"
+                    # over the rows whose flows are in the sums, never `bucket_hours`: a
+                    # sku has no row in an hour without listings and flows
+                    " (sum(gap_minutes) FILTER (WHERE sold_qty IS NOT NULL))::int"
+                    " AS gap_minutes"
                     " FROM sku_hour WHERE house_id = %s AND sku_id = %s"
                     " AND ts >= %s AND ts <= %s GROUP BY 1 ORDER BY 1",
                     (bucket_hours, lo, h, sku_id, lo, hi),
@@ -539,6 +576,9 @@ def sku_history(
                 " ORDER BY day",
                 (h, sku_id, from_, from_, to, to),
             ).fetchall()
+        if points:  # a bound that was not given is that of the days answered
+            lo = points[0]["ts"] if from_ is None else lo
+            hi = points[-1]["ts"] if hi is None else hi
     return JSON(
         {
             "sku_id": sku_id,
@@ -554,13 +594,17 @@ def sku_history(
 
 
 def _has_days(
-    conn: psycopg.Connection, house: int, sku_id: int, lo: datetime, hi: datetime
+    conn: psycopg.Connection, house: int, sku_id: int, lo: datetime | None, hi: datetime | None
 ) -> bool:
+    """`sku_day` has a realm day from the day of `lo` on (None: from its start) and before
+    the day of `hi` (None: no end; `hi` is the first hourly row, None when there is none)."""
     row = conn.execute(
         "SELECT 1 FROM sku_day WHERE house_id = %s AND sku_id = %s"
-        " AND day >= (%s AT TIME ZONE 'Europe/Paris')::date"
-        " AND day < (%s AT TIME ZONE 'Europe/Paris')::date LIMIT 1",
-        (house, sku_id, lo, hi),
+        " AND (%s::timestamptz IS NULL"
+        " OR day >= (%s::timestamptz AT TIME ZONE 'Europe/Paris')::date)"
+        " AND (%s::timestamptz IS NULL"
+        " OR day < (%s::timestamptz AT TIME ZONE 'Europe/Paris')::date) LIMIT 1",
+        (house, sku_id, lo, lo, hi, hi),
     ).fetchone()
     return row is not None
 
@@ -723,17 +767,20 @@ def watchlist(
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             f"SELECT w.sku_id, w.house_id, w.note, w.added_at, {_ITEM_COLS},"
-            f" {_LATEST_COLS}, {_CHG} {base} ORDER BY {order}, w.sku_id LIMIT %s OFFSET %s",
+            # (sku, house) is the row's key: the sku alone ties when it is watched on two
+            # houses, and the pages of a tie are not stable
+            f" {_LATEST_COLS}, {_CHG} {base} ORDER BY {order}, w.sku_id, w.house_id"
+            " LIMIT %s OFFSET %s",
             [*args, page.limit, page.offset],
         ).fetchall()
     return JSON(paged(rows, total, page))
 
 
 @private.put("/watchlist")
-async def watch_add(request: Request, conn: Conn) -> Response:
+def watch_add(request: Request, raw: RawBody, conn: Conn) -> Response:
     """Body `{"sku_id": n, "house_id": h (default home house), "note": "..."}`."""
     try:
-        body = parse_json(await request.body())
+        body = parse_json(raw)
     except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     if not isinstance(body, dict):

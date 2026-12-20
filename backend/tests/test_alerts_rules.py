@@ -196,3 +196,10 @@ def test_validate() -> None:
     ]:
         with pytest.raises(r.RuleError):
             r.validate(kind, params, HOUSES)
+
+
+def test_an_opportunity_rule_starts_at_1_gold_and_0_6() -> None:
+    """Spec 09 section 4: an `opportunity` rule's parameters, "defaults 1 g and 0.6":
+    the values the Alerts form starts with and the help text names. (P15, area K: the
+    tests pass their own numbers; the suite passed with 2 g.)"""
+    assert (r.DEFAULT_OPP_PROFIT, r.DEFAULT_OPP_CONFIDENCE) == (10_000, 0.6)

@@ -1,10 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { PageBoundary } from '@/components/ErrorBoundary'
 import { Layout } from '@/components/Layout'
 import { PasswordRequiredPage } from '@/components/onboarding/PasswordRequired'
 import { WizardPage } from '@/components/onboarding/Wizard'
-import { setPasswordRequiredHandler, setUnauthorizedHandler } from '@/lib/api'
+import { Button } from '@/components/ui/button'
+import { ApiError, setPasswordRequiredHandler, setUnauthorizedHandler } from '@/lib/api'
 import { useOnboarding, useSession } from '@/lib/queries'
 import { AlertsPage } from '@/pages/Alerts'
 import { AdminFeedbackPage, AdminPage, AdminUserInventoryPage, AdminUserPage } from '@/pages/Admin'
@@ -46,7 +48,25 @@ function UnauthorizedRedirect() {
 function RequireSession() {
   const session = useSession()
   if (session.isPending) return <div className="p-8 text-sm text-muted">Loading…</div>
-  if (session.isError) return <Navigate to="/login" replace />
+  // A session that was read once stays on screen when a later check of it fails (the API
+  // restarting during an update, a phone waking up before its network is back): the user
+  // is still signed in. A session that has ended is a 401, and any 401 clears the cache
+  // and goes to the login page (`UnauthorizedRedirect`).
+  if (!session.data) {
+    const refused = session.error instanceof ApiError && session.error.status < 500
+    if (refused) return <Navigate to="/login" replace />
+    // The first check got no answer: nobody was signed out, so no login form (it could
+    // not reach the server either).
+    return (
+      <div role="alert" className="mx-auto flex max-w-md flex-col items-start gap-3 p-8 text-sm">
+        <h1 className="text-lg font-semibold">The server does not answer</h1>
+        <p className="text-muted">This usually passes within a minute, for example while an update is installed.</p>
+        <Button type="button" disabled={session.isFetching} onClick={() => void session.refetch()}>
+          Try again
+        </Button>
+      </div>
+    )
+  }
   if (session.data.user.must_change_password) return <PasswordRequiredPage username={session.data.user.username} />
   return <WizardGate />
 }
@@ -72,35 +92,39 @@ export function App() {
   return (
     <BrowserRouter>
       <UnauthorizedRedirect />
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route element={<RequireSession />}>
-          <Route path="welcome" element={<WizardPage />} />
-          <Route element={<Layout />}>
-            <Route index element={<DashboardPage />} />
-            <Route path="market" element={<MarketPage />} />
-            <Route path="flips" element={<FlipsPage />} />
-            <Route path="crafting" element={<CraftingPage />} />
-            <Route path="crafting/:recipeId" element={<RecipePage />} />
-            <Route path="help" element={<HelpIndexPage />} />
-            <Route path="help/report" element={<HelpReportPage />} />
-            <Route path="help/:slug" element={<HelpArticlePage />} />
-            <Route path="item/:skuId" element={<ItemPage />} />
-            <Route path="inventory" element={<InventoryPage />} />
-            <Route path="alerts" element={<AlertsPage />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route element={<RequireAdmin />}>
-              <Route path="system" element={<SystemPage />} />
-              <Route path="admin" element={<AdminPage />} />
-              <Route path="admin/feedback" element={<AdminFeedbackPage />} />
-              <Route path="admin/users/:userId" element={<AdminUserPage />} />
-              <Route path="admin/users/:userId/inventory" element={<AdminUserInventoryPage />} />
+      {/* A page that throws while rendering shows a message, not a blank screen. The
+          Layout has a second boundary around the page, so its navigation stays. */}
+      <PageBoundary>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route element={<RequireSession />}>
+            <Route path="welcome" element={<WizardPage />} />
+            <Route element={<Layout />}>
+              <Route index element={<DashboardPage />} />
+              <Route path="market" element={<MarketPage />} />
+              <Route path="flips" element={<FlipsPage />} />
+              <Route path="crafting" element={<CraftingPage />} />
+              <Route path="crafting/:recipeId" element={<RecipePage />} />
+              <Route path="help" element={<HelpIndexPage />} />
+              <Route path="help/report" element={<HelpReportPage />} />
+              <Route path="help/:slug" element={<HelpArticlePage />} />
+              <Route path="item/:skuId" element={<ItemPage />} />
+              <Route path="inventory" element={<InventoryPage />} />
+              <Route path="alerts" element={<AlertsPage />} />
+              <Route path="settings" element={<SettingsPage />} />
+              <Route element={<RequireAdmin />}>
+                <Route path="system" element={<SystemPage />} />
+                <Route path="admin" element={<AdminPage />} />
+                <Route path="admin/feedback" element={<AdminFeedbackPage />} />
+                <Route path="admin/users/:userId" element={<AdminUserPage />} />
+                <Route path="admin/users/:userId/inventory" element={<AdminUserInventoryPage />} />
+              </Route>
+              <Route path="dev/components" element={<DevComponentsPage />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Route>
-            <Route path="dev/components" element={<DevComponentsPage />} />
-            <Route path="*" element={<NotFoundPage />} />
           </Route>
-        </Route>
-      </Routes>
+        </Routes>
+      </PageBoundary>
     </BrowserRouter>
   )
 }

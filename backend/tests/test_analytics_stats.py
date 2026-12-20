@@ -106,6 +106,33 @@ def test_window_drops_days_older_than_seven() -> None:
     assert out["days_seen"][0] == 9
 
 
+def test_days_seen_counts_the_last_30_days() -> None:
+    """Section 1: `days_seen` = covered days in the last 30 days, the 30 calendar days
+    ending with the current day. (P15: the suite passed with 60.)"""
+    dd = [(1, CUR - timedelta(days=k), 100, 24) for k in (1, 29, 30, 45)]
+    h = hours_frame([])
+    daily = stats.daily_medians(h, days_frame(dd), AS_OF)
+    assert daily["day"].to_list() == [CUR - timedelta(days=29), CUR - timedelta(days=1)]
+    assert stats.fair_value(h, daily, AS_OF)["days_seen"][0] == 2
+    # a caller that has loaded more days still counts 30
+    wide = stats.daily_medians(h, days_frame(dd), AS_OF, window_days=60)
+    assert wide.height == 4
+    assert stats.fair_value(h, wide, AS_OF)["days_seen"][0] == 2
+
+
+def test_mkt_now_is_no_older_than_two_hours() -> None:
+    """Section 7: `mkt_now` (for `z`) is the newest priced row no older than 2 hours;
+    else `z` is NULL. (P15: the suite passed with 9 hours.) The example's newest row is
+    from 11:03, price 85."""
+    hours, days = _example()
+    for minutes, now in ((12 * 60 + 59, 85), (13 * 60 + 10, None)):
+        as_of = day_start(CUR) + timedelta(minutes=minutes)
+        fv = stats.fair_value(hours, stats.daily_medians(hours, days, as_of), as_of)
+        r = fv.row(0, named=True)
+        assert (r["fv"], r["mkt_now"]) == (101, now)
+        assert (r["z"] is None) == (now is None)
+
+
 def _trend_days(ds: list[int], sku: int = 1) -> pl.DataFrame:
     n = len(ds)
     return days_frame((sku, CUR - timedelta(days=n - i), d, 24) for i, d in enumerate(ds))
@@ -198,3 +225,66 @@ def test_leak_fair_value_and_trend() -> None:
     assert_frame_equal(stats.fair_value(h, a, AS_OF), stats.fair_value(h_more, b, AS_OF))
     assert_frame_equal(stats.trend(a, AS_OF), stats.trend(b, AS_OF))
     assert stats.fair_value(h, a, AS_OF)["fv"].null_count() == 0
+
+
+@pytest.mark.parametrize(
+    ("back", "has_slope"),
+    [((1, 2, 3, 4, 5, 6, 7, 8, 13), False), ((1, 2, 3, 4, 5, 6, 7, 8, 9, 13), True)],
+)
+def test_slope_14d_needs_ten_covered_days(back: tuple[int, ...], has_slope: bool) -> None:
+    """Spec 06 section 2: "Needs at least 5 covered days for `slope_7d`, 10 for
+    `slope_14d`." (P15: the tests had 7 and 10 days; the suite passed with 9.) Nine
+    covered days of the last 14, then ten; the oldest is 13 days back, the first day of
+    the window."""
+    days = days_frame([(1, CUR - timedelta(days=k), 1000 - 7 * k, 24) for k in back])
+    out = stats.trend(stats.daily_medians(hours_frame([]), days, AS_OF), AS_OF).row(0, named=True)
+    if has_slope:
+        assert out["slope_14d"] == pytest.approx(
+            stats.theil_sen([(-k, 1000.0 - 7 * k) for k in sorted(back, reverse=True)])
+        )
+    else:
+        assert out["slope_14d"] is None
+    assert out["slope_7d"] is not None  # six covered days in the last 7
+
+
+@pytest.mark.parametrize(
+    ("sold", "gold", "tier"),
+    [
+        (20.0, 1_000_000, "A"),
+        (20.0, 999_999, "B"),
+        (19.99, 1_000_000, "B"),
+        (5.0, 100_000, "B"),
+        (5.0, 99_999, "C"),
+        (4.99, 100_000, "C"),
+        (4.99, 5_000_000, "C"),
+        (1.0, 1, "C"),
+        (0.99, 5_000_000, "D"),
+    ],
+)
+def test_tier_limits(sold: float, gold: int, tier: str) -> None:
+    """Spec 06 section 3, each limit of the table from both sides: A from 1,000,000
+    copper a day and 20 sold a day, B from 100,000 and 5, C from 1 sold a day. (P15:
+    the suite passed with 900,000 for A and with 4 sold for B.)"""
+    rates = pl.DataFrame(
+        {
+            "sku_id": [1],
+            "covered_hours": [48.0],
+            "sold_per_day": [sold],
+            "gold_per_day": [float(gold)],
+            "avg_sale_price": [1],
+            "sell_through": [0.5],
+        }
+    )
+    out = stats.liquidity(rates, pl.DataFrame({"sku_id": [1], "qty": [40]}))
+    assert out["tier"].to_list() == [tier]
+
+
+@pytest.mark.parametrize(
+    ("s", "label"),
+    [(-0.0201, "falling"), (-0.02, "flat"), (0.02, "flat"), (0.0201, "rising")],
+)
+def test_regime_band_is_strict_on_both_sides(s: float, label: str) -> None:
+    """Spec 06 section 2: "`falling` if `slope_7d < -0.02`, `rising` if `> 0.02`, else
+    `flat`". (P15: the rising side was tested at 0.021 only; the suite passed with
+    `>=` and with 0.0205.)"""
+    assert stats.regime(s) == label

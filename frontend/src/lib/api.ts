@@ -4,11 +4,23 @@
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** The JSON body of the answer, when it had one (the CSV import reads its line errors). */
+  body: unknown
+  constructor(status: number, message: string, body?: unknown) {
     super(message)
     this.status = status
+    this.body = body
   }
 }
+
+/**
+ * `meta` of a mutation whose own page says what went wrong, in its own words: the global
+ * error toast (`main.tsx`), which shows the error's text as it is, stays away.
+ */
+export const OWN_ERROR = { ownError: true } as const
+
+/** Said where a logout was asked for and the server did not do it. */
+export const NOT_SIGNED_OUT = 'Could not sign out. You are still signed in. Try again.'
 
 let onUnauthorized: (() => void) | null = null
 export function setUnauthorizedHandler(fn: (() => void) | null): void {
@@ -38,15 +50,16 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   })
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`
+    let body: { error?: string } | undefined
     try {
-      const body = (await res.json()) as { error?: string }
-      if (body.error) message = body.error
+      body = (await res.json()) as { error?: string }
+      if (body?.error) message = body.error
     } catch {
       // not JSON (a proxy error page); keep the status text
     }
     if (res.status === 401 && path !== '/login') onUnauthorized?.()
     if (res.status === 403 && message === PASSWORD_CHANGE_REQUIRED) onPasswordRequired?.()
-    throw new ApiError(res.status, message)
+    throw new ApiError(res.status, message, body)
   }
   return (await res.json()) as T
 }
@@ -71,7 +84,10 @@ export interface StreamHealth {
 export interface Health {
   ok: boolean
   database: boolean
+  /** True while any stream of a configured house is stale (the built-in alert's rule). */
   collector_stale: boolean
+  /** The stale streams as `house:kind`: no processed snapshot newer than the limit. */
+  stale_streams: string[]
   stale_after_minutes: number
   snapshot_ts: string | null
   streams: StreamHealth[]
@@ -119,7 +135,7 @@ export interface UserSettings {
   allow_subcraft: boolean
   /** Sub-craft through cooldown recipes too, up to the crafts the cooldown allows. */
   cooldowns_ready: boolean
-  /** P11, all in the user's time zone: user rules wait during quiet hours. */
+  /** P11, all in the user's time zone: user rules and the digest wait during quiet hours. */
   quiet_hours: { start: string; end: string } | null
   /** HH:MM, at most four: the daily plan message. */
   briefing_times: string[]
@@ -128,7 +144,7 @@ export interface UserSettings {
   /** Copper (conservative profit). */
   digest_min_profit: number
   digest_min_confidence: number
-  /** My alerts also go to the shared Discord channel. */
+  /** My alerts also go to my own Discord channel (if the admin has set one up). */
   discord: boolean
   /** P12: the setup wizard and the "getting started" card. */
   onboarding: OnboardingState
@@ -531,6 +547,9 @@ export interface HistoryPoint {
   cancelled_qty: number | null
   ambiguous_qty?: number | null
   new_qty: number | null
+  /** Hourly rows: the minutes the row's flows cover (the snapshot before to this one; the
+   * sum over a bucket's rows). Null with the flows on a first row; absent on daily rows. */
+  gap_minutes?: number | null
 }
 
 export interface HistoryResponse {
@@ -662,8 +681,11 @@ export interface HouseSnapshot {
 export interface OpportunitiesResponse {
   settings: StrategySettingsView
   snapshots: HouseSnapshot[]
+  /** Of all the user's rows, whatever the filters. */
   counts: Partial<Record<Strategy, number>>
+  /** The 1,000 best scores at most; `truncated` says when more matched. */
   rows: Opportunity[]
+  truncated: boolean
 }
 
 export interface PlanResponse {
@@ -753,6 +775,7 @@ export interface CraftPart {
   qty: number
   source: 'ah' | 'vendor' | 'craft' | null
   cost: number | null
+  /** `cost / qty` in whole copper, rounded half up. */
   unit_cost: number | null
   limit: number | null
   /** Cost of all `qty` units per available source: the make-or-buy comparison. */
@@ -999,7 +1022,11 @@ export interface WalletState {
 export interface PositionsResponse {
   user_id: number
   items: PositionRow[]
-  totals: { cost_basis: number; liquidation: number; fair: number }
+  /** `*_at_cost`: the part of the total that is the cost of positions without a price
+   * (not listed) or without a fair value, which count at their cost. */
+  totals: { cost_basis: number; liquidation: number; fair: number; liquidation_at_cost: number; fair_at_cost: number }
+  /** Per house that holds a position: the time its prices are complete to. */
+  snapshots: HouseSnapshot[]
   wallet: WalletState
   net_worth: number | null
 }
@@ -1064,7 +1091,7 @@ export interface AdviceScoresResponse {
 // ------------------------------------------------------------------ P11 alerts
 
 export type AlertKind = 'price_below' | 'price_above' | 'z_below' | 'opportunity' | 'position'
-export type BuiltinKind = 'collector_stale' | 'disk' | 'schema_drift' | 'job_failed'
+export type BuiltinKind = 'collector_stale' | 'disk' | 'schema_drift' | 'job_failed' | 'retention_refused'
 export type PriceField = 'min' | 'market'
 
 /** Rule parameters as stored (spec 09 section 4 "As built"); which keys apply depends on the kind. */
@@ -1104,7 +1131,7 @@ export interface AlertRule {
 
 export interface AlertsResponse {
   rules: AlertRule[]
-  /** The shared Discord webhook is configured. */
+  /** A Discord channel is set up for my account (the admin lists them on the server). */
   discord: boolean
   options: { kinds: AlertKind[]; fields: PriceField[]; strategies: Strategy[]; houses: number[] }
   defaults: { min_profit: number; min_confidence: number }

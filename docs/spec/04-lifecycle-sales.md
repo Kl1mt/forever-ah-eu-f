@@ -144,7 +144,8 @@ Flows per sku for this transition:
 
 - `sold_certain_qty`; `sold_qty = sold_certain + sold_likely`;
   `sold_value = sum(unit_price * qty)` over both; `ambiguous_qty`; `cancelled_qty`;
-  `expired_qty`; `new_qty`; `gap_minutes = ts1 - ts0`.
+  `expired_qty`; `new_qty`; `gap_minutes = ts1 - ts0` in whole minutes, rounded half up
+  (59 min 58 s is 60; 180 min 30 s is 181).
 - The first snapshot of a stream has no flows (NULL), and so does a transition with
   `gap_minutes > 180` (too much is unobserved). After such a gap the state is rebuilt
   from `C`: auctions that were already in `P` keep their row and bounds (tightened by the

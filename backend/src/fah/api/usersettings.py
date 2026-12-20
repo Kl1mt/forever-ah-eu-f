@@ -30,7 +30,7 @@ DEFAULTS: dict[str, Any] = {
     "digest": False,  # one message of new opportunities after each home-house snapshot
     "digest_min_profit": 10_000,  # copper (conservative profit)
     "digest_min_confidence": 0.6,
-    "discord": True,  # my alerts also go to the shared Discord channel
+    "discord": True,  # my alerts also go to my Discord channel (if the admin set one up)
     # P12: the setup wizard and the "getting started" card (fah.api.onboarding)
     "onboarding": {"wizard_done": False, "dismissed": False, "confirmed": [], "seen_news": None},
     # P14 saved views of the Market and Flips pages: per page a list of
@@ -259,8 +259,8 @@ def _professions(value: Any) -> list[dict[str, Any]]:
         if not isinstance(p, dict) or set(p) - {"id", "skill"}:
             raise SettingError(msg)
         pid, skill = p.get("id"), p.get("skill")
-        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
-            raise SettingError(msg)
+        if not isinstance(pid, int) or isinstance(pid, bool) or not 0 < pid < 2**31:
+            raise SettingError(msg)  # the column is an INT (P15 h1-4)
         if skill is not None and (
             not isinstance(skill, int) or isinstance(skill, bool) or not 1 <= skill <= MAX_SKILL
         ):

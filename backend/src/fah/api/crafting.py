@@ -7,10 +7,10 @@ joined here. Recipes the job does not calculate (no product, services) are not l
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Annotated, Any
 
 import psycopg
-from fastapi import Query, Request
+from fastapi import Path, Query, Request
 from fastapi.responses import Response
 from psycopg.rows import dict_row
 
@@ -262,10 +262,14 @@ def recipe_detail(
 
 @private.get("/items/{item_id}/recipes")
 def item_recipes(
-    request: Request, conn: Conn, item_id: int, house: int | None = Query(None)
+    request: Request,
+    conn: Conn,
+    item_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    house: int | None = Query(None),
 ) -> Response:
     """Recipes that make the item and recipes that use it, with their numbers on the
-    house (Item page, spec 08 section 5)."""
+    house (Item page, spec 08 section 5). The id is echoed without a lookup, so it is
+    bounded here: an id over 64 bits could not be written as JSON (P15, h2-5)."""
     h = _house(request, conn, house)
     owner = craft_job.craft_owner(craft_job.load_craft_settings(conn, _uid(request)), _uid(request))
     sql = (

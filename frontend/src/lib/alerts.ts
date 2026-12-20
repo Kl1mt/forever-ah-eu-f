@@ -1,6 +1,6 @@
 // Pure helpers for the Alerts page, the rule dialog and the Dashboard (P11, spec 09 section 4).
 import { HOUSE_NAMES, type AlertEvent, type AlertKind, type AlertParams, type AlertRule, type BuiltinKind, type EventKind, type PriceField, type Strategy } from '@/lib/api'
-import { formatGold, parseGold } from '@/lib/format'
+import { formatGold, goldError, parseGold } from '@/lib/format'
 import { STRATEGY_LABEL } from '@/lib/opportunities'
 
 export const KIND_LABEL: Record<AlertKind, string> = {
@@ -12,10 +12,11 @@ export const KIND_LABEL: Record<AlertKind, string> = {
 }
 
 export const BUILTIN_LABEL: Record<BuiltinKind, string> = {
-  collector_stale: 'Collector stale (no snapshot for 100 minutes)',
+  collector_stale: 'Collector stale (a stream without a new snapshot for 100 minutes)',
   disk: 'Disk over 80 %',
   schema_drift: 'Snapshot rejected (schema drift)',
   job_failed: 'Job failed',
+  retention_refused: 'Old hourly history could not be removed',
 }
 
 export const EVENT_LABEL: Record<EventKind, string> = {
@@ -24,12 +25,32 @@ export const EVENT_LABEL: Record<EventKind, string> = {
   disk: 'Disk',
   schema_drift: 'Schema drift',
   job_failed: 'Job failed',
+  retention_refused: 'Retention refused',
   briefing: 'Daily plan',
   digest: 'Digest',
   test: 'Test',
 }
 
 export const FIELD_LABEL: Record<PriceField, string> = { min: 'Lowest price', market: 'Market price' }
+
+/** Said in place of a Discord switch when the admin has set up no channel for the account:
+ * a switch would do nothing. */
+export const NO_DISCORD_CHANNEL = 'No Discord channel is set up for your account. Ask the admin.'
+
+/** The line under "Channels" on the Alerts page. `hasChannel`: the admin has set up a
+ * Discord channel for this account; `switchOn`: the user's own Discord setting. */
+export function discordLine(hasChannel: boolean, switchOn: boolean): string {
+  if (!hasChannel) return NO_DISCORD_CHANNEL
+  if (!switchOn) return 'You have a Discord channel of your own, but your alerts stay in the app: Discord is turned off in your settings.'
+  return 'Your alerts, the daily plan and the digest also go to your own Discord channel. Nobody else’s messages arrive there.'
+}
+
+/** What "Send test message" answers, by the outcome the server reports. */
+export const TEST_RESULT: Record<'sent' | 'failed' | 'off', string> = {
+  sent: 'Sent: check your Discord channel.',
+  failed: 'Discord did not accept it; the server tries again with the next run. If it stays so, ask the admin to check the channel of your account.',
+  off: `Stored in the history below. ${NO_DISCORD_CHANNEL}`,
+}
 
 /** Kinds that need one item on one house. */
 export const ITEM_KINDS: AlertKind[] = ['price_below', 'price_above', 'z_below']
@@ -95,7 +116,7 @@ export function ruleParams(f: RuleForm): { params: AlertParams } | { error: stri
   }
   if (f.kind === 'price_below' || f.kind === 'price_above') {
     const price = parseGold(f.price)
-    if (price == null || price < 1) return { error: 'Enter a price, e.g. 12.5 or 12g 50s.' }
+    if (price == null || price < 1) return { error: goldError(f.price, 'Enter a price, e.g. 12.5 or 12g 50s.') }
     out.price = price
     out.field = f.field
   } else if (f.kind === 'z_below') {
@@ -104,7 +125,7 @@ export function ruleParams(f: RuleForm): { params: AlertParams } | { error: stri
     out.z = z
   } else if (f.kind === 'opportunity') {
     const profit = parseGold(f.min_profit)
-    if (profit == null) return { error: 'Enter the minimum conservative profit in gold.' }
+    if (profit == null) return { error: goldError(f.min_profit, 'Enter the minimum conservative profit in gold.') }
     const conf = parseNum(f.min_confidence)
     if (conf == null || conf < 0 || conf > 1) return { error: 'Confidence is a number from 0 to 1, e.g. 0.6.' }
     out.min_profit = profit

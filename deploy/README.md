@@ -4,7 +4,8 @@ Target: Debian 13 VPS, 2 cores, 4 GB RAM (spec 10).
 
 | File | Purpose |
 |---|---|
-| `bootstrap.sh` | First install, run once as root (safe to repeat): Docker, Tailscale, firewall (Tailscale only), swap, unattended upgrades, `fah` user, clone to `/opt/fah`, `deploy/.env`, start |
+| `bootstrap.sh` | First install, run once as root (safe to repeat): Docker, Tailscale, firewall (Tailscale only), swap, unattended upgrades, `fah` user, clone to `/opt/fah`, `deploy/.env`, start. `START=no` and `ENV_FROM=FILE`: a new server that gets a restore first (`docs/operations.md` section 4) |
+| `restore.sh` | Test restore into a scratch database, or a live restore (`docs/operations.md` section 4) |
 | `docker-compose.yml` | `db` (PostgreSQL 17), `worker`, `api` (FastAPI), `caddy` (frontend, `/api` proxy, `/icons`) |
 | `Dockerfile.backend` | One image for the worker and the API |
 | `Dockerfile.caddy` | Builds the frontend and Caddy with the login rate-limit module |
@@ -88,7 +89,8 @@ Tailscale admin console).
 `publish-dev-data.sh` needs the deploy key `bootstrap.sh` creates
 (`/root/.ssh/fah_dev_data`): add `/root/.ssh/fah_dev_data.pub` in the repository under
 Settings > Deploy keys with write access. On a server installed before P04, create it
-once with `ssh-keygen -t ed25519 -N "" -f /root/.ssh/fah_dev_data` (or rerun
-`bootstrap.sh`, which is safe to run twice).
+once with `ssh-keygen -t ed25519 -N "" -f /root/.ssh/fah_dev_data`. (A rerun of
+`bootstrap.sh` makes the key too and is safe, but it is also an update: it pulls the
+newest code and builds and starts the stack again, in the mode `deploy/.env` names.)
 
 Data lives in the `pgdata` volume (database) and `/opt/fah/data` (raw archive, state).

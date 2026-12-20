@@ -120,6 +120,56 @@ def test_worked_example_outputs() -> None:
     assert s3 is not None and s3.q == 0.98
 
 
+def test_a_product_sold_on_blackwater_pays_its_deposit_and_cut() -> None:
+    """P15 D1-3: the suite passed with deposit multiplier 1 in the crafting sale plans.
+    The worked example sold on Blackwater (spec 05 sections 1, 3 and 8): 15% cut, five
+    times the deposit of row k = 5 (40), the same `q` (0.9305)."""
+    bw = House(117, 1500, 5)
+    calc = run_example(house=bw)
+    assert calc.best_qty == 5 and calc.revenue_one == 510  # proceeds(599) at 15%
+    sale = calc.sale
+    assert sale is not None
+    assert (sale.duration, sale.deposit) == (480, 200)
+    assert round(sale.deposit_loss, 2) == 14.93  # 200 x 0.0695 / 0.9305
+    assert sale.net_revenue == 2531  # proceeds(2,995) = 2,546, less 14.93
+    assert calc.profit_total == 2531 - 1950
+    cons, rev_c, cost_c = cr.conservative(
+        calc,
+        s_cons=615,
+        house=bw,
+        product_book=PRODUCT_BOOK,
+        stats=stats(),
+        vendor_sell=40,
+        settings=SETTINGS,
+    )
+    assert (rev_c, cost_c, cons) == (2531, 2035, 496)
+
+
+def test_both_crafting_sale_plans_use_the_competition_setting() -> None:
+    """P15 D1-3: the suite passed with `competition` not handed to the sale plans. The
+    worked example with COMPETITION 3.0: 5 units behind nobody at 30 a day take 0.25 days
+    (0.125 at the default 1.5); 8 h then sells with q 0.7364 only, so 24 h wins (q
+    clipped at 0.98, deposit 120, loss 2.45)."""
+    slow = StrategySettings(competition=3.0)
+    calc = run_example(settings=slow)
+    assert calc.best_qty == 5
+    sale = calc.sale
+    assert sale is not None
+    assert sale.days_to_sell == pytest.approx(0.25)
+    assert (sale.duration, sale.deposit, sale.q) == (1440, 120, 0.98)
+    assert sale.net_revenue == 2844  # proceeds(2,995) = 2,846, less 2.45
+    cons, rev_c, cost_c = cr.conservative(
+        calc,
+        s_cons=615,
+        house=FACTION,
+        product_book=PRODUCT_BOOK,
+        stats=stats(),
+        vendor_sell=40,
+        settings=slow,
+    )
+    assert (rev_c, cost_c, cons) == (2844, 2035, 809)
+
+
 def test_worked_example_conservative() -> None:
     calc = run_example()
     cons, rev_c, cost_c = cr.conservative(
@@ -155,7 +205,38 @@ def test_worked_example_conservative() -> None:
         s_cons=615,
     )
     assert ok is not None and ok.emit and ok.qty == 5 and ok.buy_cost == 1950
-    assert ok.confidence > 0 and ok.score > 0
+    # Section 4, with spec 07 section 3 (P15, area F: this line asserted only "> 0").
+    # Confidence: 14 days seen 1.0, tier A 1.0, no sales split 0.5, vol 0.05 1.0, vendor
+    # price known 1, and x 0.9 for R1 (15 needed, the book holds 15, under twice that).
+    assert ok.confidence == pytest.approx(0.45)
+    # Score: 808 / (1,950 x max(0.125 days, 0.25)) x 0.45
+    assert ok.days_to_sell == pytest.approx(0.125)
+    assert ok.score == pytest.approx(0.7458, abs=5e-5)
+    # a deep book of R1 (at least twice the 36 that 12 crafts need) takes the 0.9 away;
+    # a sales split of 70 certain in 100 gives 0.85 in place of 0.5
+    deep = cr.Market(books={R1: [(100, 5), (120, 200)]}, vendor={R2: 50})
+    sold = stats(sold_qty_7d=100, sold_certain_qty_7d=70)
+    calc2 = cr.evaluate(
+        recipe(),
+        deep,
+        house=FACTION,
+        product_book=PRODUCT_BOOK,
+        stats=sold,
+        vendor_sell=40,
+        settings=lower,
+        s_fair=640,
+    )
+    ok2 = cr.craft_opportunity(
+        calc2,
+        house=FACTION,
+        product_book=PRODUCT_BOOK,
+        stats=sold,
+        vendor_sell=40,
+        settings=lower,
+        s_cons=615,
+    )
+    assert ok2 is not None and (calc2.best_qty, calc2.thin_best) == (12, 0)
+    assert ok2.confidence == pytest.approx(0.85)  # 0.5 + 0.5 x 70 / 100
 
 
 # --- more profit cases (P09 task 5) -------------------------------------------------------

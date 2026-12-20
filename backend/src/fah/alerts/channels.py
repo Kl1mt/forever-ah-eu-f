@@ -1,15 +1,18 @@
-"""Alert channels (spec 09 section 4): message text, batching, the Discord webhook.
+"""Alert channels (spec 09 section 4): message text, batching, the Discord webhooks.
 
 The in-app list is the `alert_event` table itself. Discord is the one outside channel;
-`Channel` is the interface another one would implement. The webhook URL is a `Secret`
-and never appears in a log line or an error message.
+`Channel` is the interface another one would implement, and `Channels` says which
+channel an event goes to: the admins' one for built-in events, a user's own for that
+user's events. A webhook URL is a `Secret` and never appears in a log line or an error
+message.
 """
 
 from __future__ import annotations
 
-import contextlib
 import logging
+import math
 import re
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -55,6 +58,23 @@ class Channel(Protocol):
     def send(self, text: str) -> bool:
         """Deliver one message; False when it could not be delivered after retries."""
         ...
+
+
+@dataclass(frozen=True)
+class Channels:
+    """Where Discord messages go (owner's choice 2026-12-19: no shared channel).
+
+    Built-in events (no user) go to `admin`; a user's events go to that user's entry of
+    `users` (login name in lower case, as the login matches names). A destination
+    without a channel gets nothing: its events stay in the app and are never sent to
+    another channel."""
+
+    admin: Channel | None = None
+    users: Mapping[str, Channel] = field(default_factory=dict)
+
+    def of(self, username: str | None) -> Channel | None:
+        """The channel for a user's events; with None, for the built-in ones."""
+        return self.admin if username is None else self.users.get(username.lower())
 
 
 # ---------------------------------------------------------------- text (pure)
@@ -115,11 +135,18 @@ def line(ev: Event, app_url: str, houses: Mapping[int, str]) -> str:
         route = (
             "" if p.get("sell_house") == p.get("house_id") else f", sell on {house('sell_house')}"
         )
+        buy = f"buy up to {p.get('qty')} at or below {gold(p.get('limit'))}"
+        sell = f"list at {gold(p.get('sell_price'))}{route}"
+        if p.get("strategy") == "vendor":  # sold to a vendor, never listed (P15, l-3)
+            sell = f"sell to a vendor for {gold(p.get('sell_price'))} each"
+        elif p.get("strategy") == "craft":  # qty products; limit is one reagent's
+            cost = p.get("buy_cost")
+            buy = f"craft {p.get('qty')}"
+            buy += "" if cost is None else f", reagents up to {gold(cost)} in all"
         return who + (
-            f"New {p.get('strategy')}: {item_link(p, app_url)} on {house()}: buy up to"
-            f" {p.get('qty')} at or below {gold(p.get('limit'))}, list at"
-            f" {gold(p.get('sell_price'))}{route}; profit {gold(p.get('cons_profit'))}"
-            f" (conservative), confidence {p.get('confidence')}"
+            f"New {p.get('strategy')}: {item_link(p, app_url)} on {house()}: {buy}, {sell};"
+            f" profit {gold(p.get('cons_profit'))} (conservative),"
+            f" confidence {p.get('confidence')}"
         )
     if k == "position":
         trigger = p.get("what")
@@ -140,9 +167,17 @@ def line(ev: Event, app_url: str, houses: Mapping[int, str]) -> str:
     if k == "disk":
         return f"**Disk**: {p.get('used_pct')}% of the data volume used (over {p.get('level')}%)"
     if k == "schema_drift":
-        return f"**Schema drift**: {p.get('stream')}: snapshot rejected: {p.get('error')}"
+        error = escape(str(p.get("error")))
+        return f"**Schema drift**: {p.get('stream')}: snapshot rejected: {error}"
     if k == "job_failed":
-        return f"**Job failed**: {p.get('job')} failed twice in a row: {p.get('error')}"
+        error = escape(str(p.get("error")))
+        return f"**Job failed**: {p.get('job')} failed twice in a row: {error}"
+    if k == "retention_refused":
+        piece, why = escape(str(p.get("piece"))), escape(str(p.get("why")))
+        return (
+            f"**Retention refused**: the daily maintenance did not drop {piece}: {why}."
+            " No newer piece is dropped before it"
+        )
     if k == "digest":
         items = p.get("items") or []
         rows = [line(Event(0, "opportunity", x), app_url, houses) for x in items]
@@ -158,31 +193,84 @@ def line(ev: Event, app_url: str, houses: Mapping[int, str]) -> str:
     return who + str(p.get("text", k))  # briefing, digest, test
 
 
-def _chunks(lines: Sequence[str], head: str) -> list[str]:
-    out: list[str] = []
-    cur = head
-    for ln in lines:
-        ln = ln if len(ln) <= MAX_CHARS - 50 else ln[: MAX_CHARS - 51] + "…"
-        if len(cur) + 1 + len(ln) > MAX_CHARS:
-            out.append(cur)
-            cur = ln
-        else:
-            cur = f"{cur}\n{ln}" if cur else ln
-    if cur:
-        out.append(cur)
+@dataclass(frozen=True, slots=True)
+class Message:
+    """One Discord message and the events whose text ends in it."""
+
+    text: str
+    event_ids: tuple[int, ...]
+
+
+def _fits(rows: Sequence[str]) -> bool:
+    return sum(len(x) for x in rows) + len(rows) - 1 <= MAX_CHARS
+
+
+def plan(events: Sequence[Event], app_url: str, houses: Mapping[int, str]) -> list[Message]:
+    """Up to five events: one message each. More: one message listing them all.
+
+    Text over Discord's 2,000 characters is split, never cut: between two events, and
+    inside an event (a digest, a briefing) only when it is too long by itself, and then
+    between two of its rows. Only a single row over the limit is shortened."""
+    batch = len(events) > BATCH_OVER
+    out: list[Message] = []
+    cur: list[str] = []
+    done: list[int] = []
+
+    def flush() -> None:
+        nonlocal cur, done
+        if cur:
+            out.append(Message("\n".join(cur), tuple(done)))
+        cur, done = [], []
+
+    for n, e in enumerate(events):
+        rows = line(e, app_url, houses).split("\n")
+        rows = [x if len(x) <= MAX_CHARS - 50 else x[: MAX_CHARS - 51] + "…" for x in rows]
+        if batch:
+            rows[0] = "- " + rows[0]
+            if n == 0:
+                rows.insert(0, f"**{len(events)} alerts**")
+        if not _fits(cur + rows) and _fits(rows):
+            flush()  # the event goes whole into the next message
+        for row in rows:
+            if not _fits([*cur, row]):
+                flush()
+            cur.append(row)
+        done.append(e.event_id)
+        if not batch:
+            flush()
+    flush()
     return out
 
 
 def messages(events: Sequence[Event], app_url: str, houses: Mapping[int, str]) -> list[str]:
-    """Up to five events: one message each. More: one message listing them all (split
-    only where Discord's 2,000-character limit forces it)."""
-    lines = [line(e, app_url, houses) for e in events]
-    if len(events) <= BATCH_OVER:
-        return [m for ln in lines for m in _chunks([ln], "")]
-    return _chunks([f"- {ln}" for ln in lines], f"**{len(events)} alerts**")
+    """The texts of `plan`."""
+    return [m.text for m in plan(events, app_url, houses)]
 
 
 # ---------------------------------------------------------------- senders
+
+
+_shared: httpx.Client | None = None
+_shared_lock = threading.Lock()
+
+
+def _shared_client() -> httpx.Client:
+    """One HTTP client for every webhook of the process, made at the first send."""
+    global _shared
+    with _shared_lock:
+        if _shared is None:
+            _shared = httpx.Client(timeout=10.0)
+        return _shared
+
+
+def _retry_after(r: httpx.Response, default: float) -> float:
+    """How long to wait after a 429: Discord's `retry_after` in seconds, held between 0
+    and 30. `default` when the body is no JSON object or has no finite number there."""
+    try:
+        seconds = float(r.json().get("retry_after"))
+    except (ValueError, TypeError, AttributeError):
+        return default
+    return min(max(seconds, 0.0), 30.0) if math.isfinite(seconds) else default
 
 
 class DiscordChannel:
@@ -196,23 +284,23 @@ class DiscordChannel:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._url = url
-        self._client = client or httpx.Client(timeout=10.0)
+        self._client = client
         self._sleep = sleep
 
     def send(self, text: str) -> bool:
         body = {"content": text, "username": "Forever AH", "allowed_mentions": {"parse": []}}
+        client = self._client or _shared_client()
         for attempt in range(TRIES):
             wait = float(2**attempt)
             try:
-                r = self._client.post(self._url.get(), json=body)
+                r = client.post(self._url.get(), json=body)
             except httpx.HTTPError as exc:
                 log.warning("discord: %s (try %d of %d)", type(exc).__name__, attempt + 1, TRIES)
             else:
                 if r.status_code < 300:
                     return True
                 if r.status_code == 429:
-                    with contextlib.suppress(ValueError):
-                        wait = min(float(r.json().get("retry_after", wait)), 30.0)
+                    wait = _retry_after(r, wait)
                 elif r.status_code < 500:
                     log.warning("discord: refused with %d; not retried", r.status_code)
                     return False

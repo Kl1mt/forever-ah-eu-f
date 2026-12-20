@@ -18,7 +18,8 @@ from fah.api import usersettings
 
 log = logging.getLogger(__name__)
 
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
+# `\Z`, not `$`: `$` also matches before a newline at the end ("eve\n", P15 h1-4).
+USERNAME_RE = re.compile(r"\A[A-Za-z0-9_.-]{1,32}\Z")
 MIN_PASSWORD = 12
 # Keys of `user_setting`; `characters` lives in its own tables.
 USER_KEYS = tuple(k for k in usersettings.DEFAULTS if k != "characters")
@@ -26,6 +27,10 @@ USER_KEYS = tuple(k for k in usersettings.DEFAULTS if k != "characters")
 
 class UserError(ValueError):
     pass
+
+
+class UsernameTakenError(UserError):
+    """Another account has the name (ignoring case)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +43,8 @@ class User:
     created_at: datetime | None = None
     last_login_at: datetime | None = None
     must_change_password: bool = False
+    unlock_requested: bool = False  # `fah users unlock`: lift the login lock (P15)
+    session_epoch: int = 0  # in the session cookie's fingerprint (P15)
 
     def public(self) -> dict[str, Any]:
         return {
@@ -53,7 +60,7 @@ class User:
 
 _COLS = (
     "user_id, username, password_hash, is_admin, disabled, created_at, last_login_at,"
-    " must_change_password"
+    " must_change_password, unlock_requested, session_epoch"
 )
 
 
@@ -110,12 +117,18 @@ def create_user(
     (P12): a password someone else chose must be replaced at the first login."""
     check_username(username)
     if find_user(conn, username) is not None:
-        raise UserError(f"username {username!r} is taken")
-    row = conn.execute(
-        "INSERT INTO app_user (username, password_hash, is_admin, must_change_password)"  # noqa: S608
-        f" VALUES (%s, %s, %s, %s) RETURNING {_COLS}",
-        (username, password_hash, is_admin, must_change_password),
-    ).fetchone()
+        raise UsernameTakenError(f"username {username!r} is taken")
+    try:
+        with conn.transaction():
+            row = conn.execute(
+                "INSERT INTO app_user (username, password_hash, is_admin, must_change_password)"  # noqa: S608
+                f" VALUES (%s, %s, %s, %s) RETURNING {_COLS}",
+                (username, password_hash, is_admin, must_change_password),
+            ).fetchone()
+    except psycopg.errors.UniqueViolation as exc:
+        # Created between the check above and the insert, by another request or by
+        # `fah users add` (P15 h1-2: requests run in threads).
+        raise UsernameTakenError(f"username {username!r} is taken") from exc
     user = _user(row)
     assert user is not None
     return user
@@ -150,7 +163,9 @@ def update_flags(
     disabled: bool | None = None,
     is_admin: bool | None = None,
 ) -> User:
-    """Change `disabled` or `is_admin`. Refuses to leave no enabled admin."""
+    """Change `disabled` or `is_admin`. Refuses to leave no enabled admin. Disabling an
+    enabled account ends its sessions for good (`end_sessions`): the old cookies stay
+    refused when it is enabled again."""
     with conn.transaction():
         conn.execute("LOCK TABLE app_user IN SHARE ROW EXCLUSIVE MODE")
         user = get_user(conn, user_id)
@@ -162,12 +177,37 @@ def update_flags(
         if was_active_admin and (not new_admin or new_disabled) and _active_admins(conn) <= 1:
             raise UserError("the last admin cannot be disabled or lose admin rights")
         conn.execute(
-            "UPDATE app_user SET disabled = %s, is_admin = %s WHERE user_id = %s",
-            (new_disabled, new_admin, user_id),
+            "UPDATE app_user SET disabled = %s, is_admin = %s,"
+            " session_epoch = session_epoch + %s WHERE user_id = %s",
+            (new_disabled, new_admin, int(new_disabled and not user.disabled), user_id),
         )
     out = get_user(conn, user_id)
     assert out is not None
     return out
+
+
+def end_sessions(conn: psycopg.Connection, user_id: int) -> None:
+    """Make every session cookie issued to the user so far invalid (logout; P15, the
+    user's answer Q5): the counter is part of the cookie's fingerprint."""
+    conn.execute(
+        "UPDATE app_user SET session_epoch = session_epoch + 1 WHERE user_id = %s", (user_id,)
+    )
+
+
+def request_unlock(conn: psycopg.Connection, user_id: int) -> None:
+    """Ask the api to lift the login lock of this account (`fah users unlock`). The lock
+    is in the api's memory; the api takes the request at the next login for the name."""
+    conn.execute("UPDATE app_user SET unlock_requested = true WHERE user_id = %s", (user_id,))
+
+
+def take_unlock(conn: psycopg.Connection, user_id: int) -> bool:
+    """Clear the request; True for the one caller that cleared it."""
+    row = conn.execute(
+        "UPDATE app_user SET unlock_requested = false WHERE user_id = %s AND unlock_requested"
+        " RETURNING user_id",
+        (user_id,),
+    ).fetchone()
+    return row is not None
 
 
 def touch_login(conn: psycopg.Connection, user_id: int) -> None:

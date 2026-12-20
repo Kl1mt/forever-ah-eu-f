@@ -19,7 +19,7 @@ import { Card } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { HOUSE_NAMES, type Opportunity, type Strategy } from '@/lib/api'
-import { formatGold, formatPct } from '@/lib/format'
+import { formatGold, formatInt, formatPct } from '@/lib/format'
 import { STRATEGY_HELP, STRATEGY_LABEL, STRATEGY_TABS, formatDaysToSell, itemLabel } from '@/lib/opportunities'
 import { useOpportunities, useSparks } from '@/lib/queries'
 import { cn } from '@/lib/utils'
@@ -181,8 +181,10 @@ export function FlipsPage() {
         title="Flips"
         eyebrow={
           s ? (
-            <span className="inline-flex items-center gap-2">
-              {s.profile} profile · {total} {total === 1 ? 'opportunity' : 'opportunities'}
+            <span className="inline-flex flex-wrap items-center gap-x-2">
+              {s.profile} profile · {formatInt(total)} {total === 1 ? 'opportunity' : 'opportunities'}
+              {/* The API sends the best scores only when more than its limit matched. */}
+              {data.data?.truncated && <span data-testid="flips-truncated">The best {formatInt(data.data.rows.length)} are shown.</span>}
               <InfoPopover label="The rules of your profile" to="/help/how-recommendations-work" linkText="How recommendations work">
                 <p data-testid="profile-rules">
                   Profile <b className="text-text">{s.profile}</b>, tiers {s.tiers.join(', ')}, return at least {formatPct(s.min_roi, 0)}, profit at

@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 import { CharactersEditor, characterErrors } from '@/components/CharactersEditor'
+import { DiscordSwitch } from '@/components/DiscordSwitch'
 import { GoldAmount } from '@/components/GoldAmount'
 import { PageHeader } from '@/components/Layout'
 import { PasswordForm } from '@/components/PasswordForm'
@@ -14,8 +15,8 @@ import { Checkbox, Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, HOUSE_NAMES, type RiskProfile, type SettingsResponse, type UserSettings } from '@/lib/api'
-import { formatGold, parseGold } from '@/lib/format'
-import { useSettings } from '@/lib/queries'
+import { formatGold, goldError, parseGold } from '@/lib/format'
+import { settingsSaved, useSettings } from '@/lib/queries'
 
 const RISK_TEXT: Record<RiskProfile, string> = {
   conservative: 'Fewer, safer recommendations: high confidence and fast sellers only.',
@@ -30,11 +31,11 @@ function zones(current: string): string[] {
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
 
-function alertSettingErrors(f: UserSettings, digestProfit: number | null): string[] {
+function alertSettingErrors(f: UserSettings, digestProfit: number | null, digestText: string): string[] {
   const out: string[] = []
   if (f.quiet_hours && (!HHMM.test(f.quiet_hours.start) || !HHMM.test(f.quiet_hours.end))) out.push('Quiet hours need a start and an end time.')
   if (f.briefing_times.some((t) => !HHMM.test(t))) out.push('Each daily plan time needs hours and minutes.')
-  if (digestProfit == null) out.push('Digest: enter the minimum profit in gold, e.g. 1 or 1g 50s.')
+  if (digestProfit == null) out.push(`Digest: ${goldError(digestText, 'enter the minimum profit in gold, e.g. 1 or 1g 50s')}.`)
   if (!(f.digest_min_confidence >= 0 && f.digest_min_confidence <= 1)) out.push('Digest: confidence is a number from 0 to 1.')
   return out
 }
@@ -76,10 +77,7 @@ function AlertSettings({
         <p className="text-label text-muted">Times are in your time zone ({form.time_zone}).</p>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={form.discord} onChange={(e) => setForm({ ...form, discord: e.target.checked })} />
-          Send my alerts, daily plan and digest to the shared Discord channel
-        </label>
+        <DiscordSwitch checked={form.discord} onChange={(discord) => setForm({ ...form, discord })} label="Send my alerts, daily plan and digest to my Discord channel" />
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <label className="flex items-center gap-2 text-sm font-medium">
@@ -89,7 +87,7 @@ function AlertSettings({
               Quiet hours
             </label>
             <InfoPopover label="About quiet hours" to="/help/alerts">
-              Your alerts wait during quiet hours; one whose condition still holds when they end fires then. System alerts are never held.
+              Your alerts and the digest wait during quiet hours; an alert whose condition still holds when they end fires then. System alerts are never held.
             </InfoPopover>
           </div>
           {quiet && (
@@ -178,35 +176,63 @@ function AlertSettings({
   )
 }
 
+/**
+ * The settings this page edits as they are (the two gold amounts are typed text and are
+ * handled apart). Save sends only the ones the user changed. Every other key (`views`,
+ * `onboarding`, the two switches of the Crafting page) belongs to another page and may
+ * have changed since this page was opened; sending the copy of that moment back would
+ * undo the change (a saved view deleted, the dismissed card back).
+ */
+const EDITED = ['home_house', 'risk_profile', 'time_zone', 'characters', 'quiet_hours', 'briefing_times', 'digest', 'digest_min_confidence', 'discord'] as const
+
+/** The keys of `EDITED` whose value in `form` differs from the stored one. */
+export function changedSettings(saved: UserSettings, form: UserSettings): Partial<UserSettings> {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  return Object.fromEntries(EDITED.filter((k) => !same(form[k], saved[k])).map((k) => [k, form[k]]))
+}
+
 function SettingsForm({ data }: { data: SettingsResponse }) {
   const qc = useQueryClient()
-  const [form, setForm] = useState<UserSettings>(data.settings)
-  const [budgetText, setBudgetText] = useState(formatGold(data.settings.budget))
+  const saved = data.settings
+  // What the user changed and has not saved yet, laid over the stored settings. A field
+  // the user did not touch follows the stored value when the settings are read again
+  // (another tab or the phone changed it), and does not count as a change.
+  const [edits, setEdits] = useState<Partial<UserSettings>>({})
+  const form: UserSettings = { ...saved, ...edits }
+  const setForm = (next: UserSettings) => setEdits(changedSettings(saved, next))
+  // The typed gold amounts: null while untouched, then the text as typed.
+  const [budgetTyped, setBudgetText] = useState<string | null>(null)
+  const budgetText = budgetTyped ?? formatGold(saved.budget)
   const budget = parseGold(budgetText)
-  const [digestText, setDigestText] = useState(formatGold(data.settings.digest_min_profit))
+  const [digestTyped, setDigestText] = useState<string | null>(null)
+  const digestText = digestTyped ?? formatGold(saved.digest_min_profit)
   const digestProfit = parseGold(digestText)
+  const reset = () => {
+    setEdits({})
+    setBudgetText(null)
+    setDigestText(null)
+  }
   const save = useMutation({
     mutationFn: (body: Partial<UserSettings>) =>
       api<Pick<SettingsResponse, 'settings' | 'professions'> & { recalculated: boolean }>('/settings', { method: 'PUT', json: body }),
     onSuccess: (res) => {
       qc.setQueryData<SettingsResponse>(['settings'], (old) => (old ? { ...old, settings: res.settings, professions: res.professions } : old))
-      void qc.invalidateQueries({ queryKey: ['crafting'] })
-      void qc.invalidateQueries({ queryKey: ['recipe'] })
-      setForm(res.settings)
-      setBudgetText(formatGold(res.settings.budget))
-      setDigestText(formatGold(res.settings.digest_min_profit))
+      settingsSaved(qc)
+      reset()
       toast.success(res.recalculated ? 'Settings saved; recipes recalculated' : 'Settings saved')
     },
     onError: (e) => toast.error(`Not saved: ${e.message}`),
   })
   const errors = characterErrors(form.characters)
-  const alertErrors = alertSettingErrors(form, digestProfit)
-  const invalid = budget == null || errors.length > 0 || alertErrors.length > 0
-  const typed = new Set<keyof UserSettings>(['budget', 'digest_min_profit'])
-  const dirty =
-    budget !== data.settings.budget ||
-    digestProfit !== data.settings.digest_min_profit ||
-    (Object.keys(form) as (keyof UserSettings)[]).some((k) => !typed.has(k) && JSON.stringify(form[k]) !== JSON.stringify(data.settings[k]))
+  const alertErrors = alertSettingErrors(form, digestProfit, digestText)
+  const invalid = budget == null || digestProfit == null || errors.length > 0 || alertErrors.length > 0
+  // The request body: the changed keys only (an edit that the stored value has caught up
+  // with is no change).
+  const body = changedSettings(saved, form)
+  if (body.characters) body.characters = body.characters.map((c) => ({ ...c, name: c.name.trim() }))
+  if (budget != null && budget !== saved.budget) body.budget = budget
+  if (digestProfit != null && digestProfit !== saved.digest_min_profit) body.digest_min_profit = digestProfit
+  const dirty = Object.keys(body).length > 0 || budget == null || digestProfit == null
   const profName = new Map(data.options.professions.map((p) => [p.id, p.name]))
 
   return (
@@ -214,8 +240,8 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
       className="flex max-w-2xl flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault()
-        if (invalid || digestProfit == null) return
-        save.mutate({ ...form, budget, digest_min_profit: digestProfit, characters: form.characters.map((c) => ({ ...c, name: c.name.trim() })) })
+        if (invalid || !dirty) return
+        save.mutate(body)
       }}
     >
       <Card>
@@ -239,7 +265,7 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
             <Label htmlFor="budget">Budget</Label>
             <Input id="budget" inputMode="decimal" value={budgetText} onChange={(e) => setBudgetText(e.target.value)} aria-invalid={budget == null} />
             <span className={budget == null ? 'text-xs text-neg' : 'text-xs text-muted'}>
-              {budget == null ? 'Enter gold, e.g. 1500 or 12g 34s 56c' : <>= <GoldAmount copper={budget} /></>}
+              {budget == null ? goldError(budgetText, 'Enter gold, e.g. 1500 or 12g 34s 56c') : <>= <GoldAmount copper={budget} /></>}
             </span>
           </div>
           <div className="flex flex-col gap-2 sm:col-span-2">
@@ -330,11 +356,7 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
           type="button"
           variant="outline"
           disabled={!dirty}
-          onClick={() => {
-            setForm(data.settings)
-            setBudgetText(formatGold(data.settings.budget))
-            setDigestText(formatGold(data.settings.digest_min_profit))
-          }}
+          onClick={reset}
         >
           Reset
         </Button>

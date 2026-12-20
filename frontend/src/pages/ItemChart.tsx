@@ -1,7 +1,9 @@
 // The Item page's hero: the price chart (spec 09 section 2a). The price line with a soft
 // area; fair value as a line with a band down to the conservative value; the plan's buy
 // limit and list price as dashed lines; the user's average cost and own trades as marks;
-// sold and listed quantity in their own strip below, never over the price.
+// sold and listed quantity in their own strip below, never over the price. The sold bar
+// is units per hour over the minutes the row's flows cover, so the snapshot after the
+// weekly maintenance (179 minutes) is not drawn three times as high as its neighbours.
 import type { EChartsOption } from 'echarts'
 import { useMemo, useState } from 'react'
 import { Chart } from '@/components/Chart'
@@ -10,8 +12,9 @@ import { Card } from '@/components/ui/card'
 import { InfoPopover } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Segmented } from '@/components/ui/tabs'
+import { REALM_TZ } from '@/lib/analytics'
 import type { HistoryPoint } from '@/lib/api'
-import { formatGold, formatInt, formatPct, formatTime } from '@/lib/format'
+import { formatGold, formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
 import { useSkuHistory } from '@/lib/queries'
 import { areaFade, tok, type Token } from '@/lib/theme'
@@ -50,6 +53,24 @@ export interface PriceMarks {
   buyLimit?: number | null
   listPrice?: number | null
   trades?: OwnTrade[]
+}
+
+/** Units sold per hour over the minutes the row's flows cover (`gap_minutes`: the
+ * snapshot before to this one, 60 as a rule, the sum of the rows in a bucket). Null
+ * without flows or minutes (a first row, a long gap): no bar, never a division. */
+export function soldPerHour(p: Pick<HistoryPoint, 'sold_qty' | 'gap_minutes'>): number | null {
+  if (p.sold_qty == null || p.gap_minutes == null || p.gap_minutes <= 0) return null
+  return (p.sold_qty * 60) / p.gap_minutes
+}
+
+const realmDate = new Intl.DateTimeFormat('en-GB', { timeZone: REALM_TZ, year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/** The realm day of a daily row, as a date with no hour. The row's time is the realm's
+ * midnight, which in the browser's zone is the evening before for a viewer west of the
+ * realm (23:00 in London): shown as a time, the value sat under the wrong day. */
+export function realmDay(ts: string): string {
+  const d = new Date(ts)
+  return Number.isNaN(d.getTime()) ? '–' : realmDate.format(d)
 }
 
 function pill(text: string, token: Token, position: 'insideStartTop' | 'insideEndTop' | 'insideStartBottom') {
@@ -100,17 +121,24 @@ export function historyOption(points: HistoryPoint[], res: 'hour' | 'day', marks
     tooltip: {
       trigger: 'axis',
       formatter: (raw: unknown) => {
-        const items = raw as { seriesName: string; value: [string, number | null]; marker: string }[]
+        const items = raw as { seriesName: string; value: [string, number | null, ...(number | null)[]]; marker: string }[]
         if (!items.length) return ''
         const by = new Map(items.map((i) => [i.seriesName, i.value[1]]))
+        const sold = items.find((i) => i.seriesName === 'Sold')?.value
         const row = (label: string, value: string) =>
           `<div style="display:flex;justify-content:space-between;gap:20px"><span style="color:var(--muted)">${label}</span><b style="font-weight:500">${value}</b></div>`
         const mkt = by.get('Market price')
-        const out = [`<div style="color:var(--muted);margin-bottom:4px">${formatTime(items[0].value[0])}</div>`]
+        const when = res === 'day' ? realmDay(items[0].value[0]) : formatTime(items[0].value[0])
+        const out = [`<div style="color:var(--muted);margin-bottom:4px">${when}</div>`]
         if (by.has('Market price')) out.push(row('Market price', gold(mkt)))
         if (fv != null && typeof mkt === 'number') out.push(row('vs fair value', `${mkt >= fv ? '+' : ''}${formatPct((mkt - fv) / fv)}`))
         if (by.has('Lowest')) out.push(row('Lowest', gold(by.get('Lowest'))))
-        if (by.has('Sold')) out.push(row('Sold (est.)', formatInt(by.get('Sold'))))
+        if (sold && res === 'day') out.push(row('Sold that day (est.)', formatInt(sold[1])))
+        else if (sold && sold[1] != null) {
+          // the count and the minutes it was counted over, then the rate the bar shows
+          out.push(row('Sold (est.)', `${formatInt(sold[2])} in ${formatInt(sold[3])} min`))
+          out.push(row('Sold per hour', formatRate(sold[1])))
+        } else if (sold) out.push(row('Sold (est.)', '–'))
         if (by.has('Listed')) out.push(row('Listed', formatInt(by.get('Listed'))))
         return out.join('')
       },
@@ -205,7 +233,8 @@ export function historyOption(points: HistoryPoint[], res: 'hour' | 'day', marks
         yAxisIndex: 1,
         barMaxWidth: res === 'day' ? 18 : 8,
         itemStyle: { color: tok('chart-sold'), borderRadius: [2, 2, 0, 0] },
-        data: t.map((x, i) => [x, points[i].sold_qty]),
+        // hourly rows: units per hour, with the count and the minutes for the tooltip
+        data: t.map((x, i) => (res === 'day' ? [x, points[i].sold_qty] : [x, soldPerHour(points[i]), points[i].sold_qty, points[i].gap_minutes ?? null])),
       },
       {
         name: 'Listed',
@@ -240,7 +269,8 @@ export function PriceChart({ sku, house, marks }: { sku: number; house: number; 
     const inRange = (marks.trades ?? []).filter((x) => first != null && x.ts >= first)
     return historyOption(data?.points ?? NO_POINTS, data?.res ?? 'hour', { ...marks, trades: inRange })
   }, [data, marks])
-  const bucket = data && data.res === 'day' ? 'Daily values.' : data && data.bucket_hours > 1 ? `${data.bucket_hours}-hour buckets.` : null
+  const daily = data?.res === 'day'
+  const bucket = daily ? 'Daily values.' : data && data.bucket_hours > 1 ? `${data.bucket_hours}-hour buckets.` : null
   return (
     <Card id="chart" data-testid="price-chart" className="scroll-mt-28 max-md:-mx-4 max-md:rounded-none">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 md:px-6 md:pt-5">
@@ -252,8 +282,10 @@ export function PriceChart({ sku, house, marks }: { sku: number; house: number; 
               <b>buy limit</b> and <b>list price</b> are dashed; triangles are your own buys (up) and sales (down).
             </p>
             <p>
-              Below: units sold per hour
-              <Estimated /> as bars and the listed quantity as a line. Drag or use the wheel to zoom. {bucket}
+              Below: units sold {daily ? 'per day' : 'per hour'}
+              <Estimated /> as bars and the listed quantity as a line.{' '}
+              {daily ? null : 'A bar spreads its sales over the time since the snapshot before it, so the hours of the weekly maintenance do not stand out. '}
+              Drag or use the wheel to zoom. {bucket}
             </p>
           </InfoPopover>
         </h2>

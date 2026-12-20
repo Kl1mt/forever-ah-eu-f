@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -28,6 +28,10 @@ _SUFFIX: dict[Form, str] = {"json": ".json.zst", "norm": ".parquet"}
 JSON_ZSTD_LEVEL = 6
 NORM_ZSTD_LEVEL = 9
 RAW_JSON_RETENTION_DAYS = 3
+# A file the pipeline has not processed yet is kept past its retention, at most this
+# many days: the upper limit that keeps the disk of a broken server bounded (raw JSON
+# is 159 MB a day on the VPS, so 2.2 GB instead of 0.5 GB at the worst).
+UNPROCESSED_KEEP_DAYS = 14
 
 
 @dataclass(frozen=True)
@@ -168,14 +172,48 @@ def iter_norm(
         yield snap.ts, read_norm(snap.path)
 
 
-def prune(root: Path, form: Form, keep_days: int, now: datetime) -> dict[str, int]:
+def _waiting(
+    day_dir: Path, form: Form, newest_processed: Mapping[tuple[int, str], datetime]
+) -> list[Path]:
+    """The files of a stream's day directory that the pipeline has not processed yet:
+    snapshots newer than the stream's newest processed one (every snapshot of a stream
+    that has none)."""
+    try:
+        stream = (int(day_dir.parent.parent.name), day_dir.parent.name)
+    except ValueError:
+        return []
+    last = newest_processed.get(stream)
+    out = []
+    for file in day_dir.iterdir():
+        ts = _parse_ts(day_dir, file, form)
+        if ts is not None and (last is None or ts > last):
+            out.append(file)
+    return out
+
+
+def prune(
+    root: Path,
+    form: Form,
+    keep_days: int,
+    now: datetime,
+    newest_processed: Mapping[tuple[int, str], datetime] | None = None,
+) -> dict[str, int]:
     """Delete day directories older than `keep_days` (by UTC date) and stale temp
-    files. A day `d` is kept while `d >= today - keep_days`."""
-    cutoff: date = now.astimezone(UTC).date() - timedelta(days=keep_days)
-    removed_files = removed_dirs = 0
+    files. A day `d` is kept while `d >= today - keep_days`.
+
+    With `newest_processed` (the newest processed snapshot per `(house, kind)`), a file
+    of a snapshot newer than its stream's stays past that: it waits for the poller's
+    recovery, which works off a backlog a few snapshots a poll and not at all while it
+    fails, and for a raw body no other copy exists (P15). It goes when its day is older
+    than `max(keep_days, UNPROCESSED_KEEP_DAYS)` days. The result then counts the files
+    kept this way as `waiting`. Without it the date alone decides."""
+    today: date = now.astimezone(UTC).date()
+    cutoff = today - timedelta(days=keep_days)
+    limit = today - timedelta(days=max(keep_days, UNPROCESSED_KEEP_DAYS))
+    removed_files = removed_dirs = waiting = 0
     base = root / form
     if not base.is_dir():
-        return {"files": 0, "dirs": 0}
+        return {"files": 0, "dirs": 0} | ({} if newest_processed is None else {"waiting": 0})
     for day_dir in base.glob("*/*/*"):
         if not day_dir.is_dir():
             continue
@@ -184,6 +222,15 @@ def prune(root: Path, form: Form, keep_days: int, now: datetime) -> dict[str, in
         except ValueError:
             continue
         if day < cutoff:
+            keep: list[Path] = []
+            if newest_processed is not None and day >= limit:
+                keep = _waiting(day_dir, form, newest_processed)
+            if keep:
+                for file in set(day_dir.iterdir()) - set(keep):
+                    file.unlink(missing_ok=True)
+                    removed_files += 1
+                waiting += len(keep)
+                continue
             removed_files += sum(1 for _ in day_dir.iterdir())
             shutil.rmtree(day_dir)
             removed_dirs += 1
@@ -192,11 +239,13 @@ def prune(root: Path, form: Form, keep_days: int, now: datetime) -> dict[str, in
                 if now.timestamp() - tmp.stat().st_mtime > 3600:
                     tmp.unlink(missing_ok=True)
                     removed_files += 1
-    if removed_dirs:
+    if removed_dirs or waiting:
         log.info(
-            "pruned %d day directories (%d files) from raw/%s", removed_dirs, removed_files, form
-        )
-    return {"files": removed_files, "dirs": removed_dirs}
+            "pruned %d day directories (%d files) from raw/%s; %d unprocessed files kept",
+            removed_dirs, removed_files, form, waiting,
+        )  # fmt: skip
+    out = {"files": removed_files, "dirs": removed_dirs}
+    return out if newest_processed is None else out | {"waiting": waiting}
 
 
 def dir_size(path: Path) -> int:

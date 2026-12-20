@@ -2,6 +2,71 @@
 
 Changes you can see, newest first.
 
+## 2026-12-20 · Review, last part: Discord channels, login, ledger, pages
+
+- **Discord: everyone gets an own channel.** There is no shared Discord channel any
+  more. Your alerts, the daily plan and the digest go to a channel of your own, which
+  the admin sets up. System alerts (a stale collector, a failed job, a login lockout, a
+  problem report) go to a separate channel for admins. If no channel is set up for your
+  account, the Alerts page, Settings and the setup say so, and your alerts show in the
+  app only. "Send test message" goes to your own channel.
+- **Log out means logged out everywhere.** Logging out ends your login on every device,
+  not only in this browser, and the app tells you when a logout did not work. A disabled
+  account stays logged out after it is enabled again. Twenty wrong passwords for one
+  login name within a day lock the name for a day, however slowly they come; five within
+  15 minutes lock it as before. The admin can lift a lock at once.
+- **Gold amounts.** An amount typed with a comma as the decimal sign (`12,5`) is no
+  longer saved as 125 gold. The field asks you to use a point (`12.5`) and saves nothing
+  until you do. `1,500` is still 1,500 gold. This holds in the trade form, the wallet,
+  alert rules, Settings and the setup.
+- **Logging trades.** "I bought this" starts with the plan's quantity and the plan's
+  limit as the price each, where it started with the plan's cost as a total: if you
+  bought fewer units, change the quantity; if you paid less, change the price. Editing
+  a trade keeps its time and the plan it was logged from. The type "Move" can be saved.
+  A craft logged from a craft plan now appears in "Advice against outcome". A purchase
+  logged with too high a quantity no longer removes the deal for everyone else.
+- **Inventory.** Import's "Check" says how many rows of the file are already in your
+  ledger, and names a wrong quantity, amount or time with its line. Export writes a
+  text that starts with =, +, - or @ so that a spreadsheet does not run it as a formula.
+  Chips above the positions say how old each house's prices are. An item that is not
+  listed now counts at what it cost, and the tiles say so ("of which 12g at cost"); the
+  Dashboard's net worth says the same. "30 days" of realized profit is 30 realm days at
+  every hour. Sell advice for an item with too little sales history names the price and
+  shows a dash for the days instead of "in about 0.0 d".
+- **Flips and the daily plan.** Dip and cycle trades are shown for your home house
+  only. A cycle trade leaves the list when its cheap hours are over. Flips says "The
+  best 1,000 are shown." when more plans match. On the Dashboard a tick on a buy is for
+  that one offer: when the plan offers the same item again later, the new row is open.
+  The daily plan message in Discord gives no limits when the market data is stale; it
+  says which house has old data and how old it is.
+- **Alerts.** A rule that you turn off and on again starts afresh. The digest waits
+  during your quiet hours and then lists what came meanwhile; it no longer misses the
+  opportunities of the second half of an hour's data, and a long digest arrives whole.
+  A Discord message about a vendor flip says "sell to a vendor" and one about a craft
+  says "craft N, reagents up to ...". A message that could not be sent within two hours
+  is not sent late; it stays in the list on the Alerts page.
+- **Market and the Item page.** Sorting a column from low to high ends with the rows
+  that show a dash. The chart's "All" range shows the whole history, as daily values
+  once it is longer than the hourly data that is kept. The bars under the price are
+  units sold per hour, so the hour after the weekly maintenance is no longer three times
+  too tall. The order book of an item you can craft no longer draws a reagent's limit as
+  "buy limit".
+- **The app.** When the server restarts for a moment you stay on your page instead of
+  being sent to the login. If the server is down the app says "The server does not
+  answer". After you save Settings, the plan and the advice follow the new budget and
+  risk profile at once. The age of the market data no longer depends on the clock of
+  your computer. The "getting started" card ticks a step as soon as you have done it.
+- **On a phone.** The Dashboard's line about the collector is no longer cut off at the
+  edge of the screen, and the names above the net worth chart on Inventory no longer
+  lie over the chart.
+- **For the admin.** The Dashboard's "Collector" line turns to "stale" when a single
+  data stream has stopped, and says how many are affected. A new system alert tells you
+  when the daily clean-up could not remove old hourly history. After a live restore
+  that did not end with "restore OK" no backup is written until you restore again; a
+  restore of an older backup moves the files of the replaced state into a dated folder
+  and deletes nothing. A snapshot that was downloaded but not processed is kept up to
+  14 days.
+
 ## 2026-12-19 · Review, third part: logs, catching up after an outage
 
 - **Logs are kept 90 days.** The list of fired alerts, and the job runs and diagnostics

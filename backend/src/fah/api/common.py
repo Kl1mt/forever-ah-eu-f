@@ -8,16 +8,19 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 
 import orjson
-from fastapi import HTTPException, Query, Request
+from fastapi import Depends, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 MAX_LIMIT = 200
 DEFAULT_LIMIT = 50
+MAX_OFFSET = 10_000_000  # no list is that long; PostgreSQL takes a bigint at most (P15 h2-4)
+NUL_REFUSED = "a text must not contain a NUL character"
+UNICODE_REFUSED = "a text is not valid Unicode"
 
 
 def to_json(content: Any) -> bytes:
@@ -41,12 +44,71 @@ def _no_constant(name: str) -> Any:
     raise ValueError(f"{name} is not JSON")
 
 
+def _refuse_bad_text(body: Any) -> None:
+    """Answer 400 when a string of a parsed body, a key included, holds a NUL character
+    or a surrogate without its pair: PostgreSQL cannot store the first and the database
+    driver cannot send the second, so each was a 500 wherever a text is stored or
+    searched. Walked with a list, not by recursion: the body may be nested deeply."""
+    todo = [body]
+    while todo:
+        value = todo.pop()
+        if isinstance(value, str):
+            if "\x00" in value:
+                raise ApiError(400, NUL_REFUSED)
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ApiError(400, UNICODE_REFUSED) from None
+        elif isinstance(value, dict):
+            todo.extend(value)
+            todo.extend(value.values())
+        elif isinstance(value, list):
+            todo.extend(value)
+
+
 def parse_json(raw: bytes | str) -> Any:
     """A request body, parsed by the standard library rather than orjson: orjson 3.13.0
     caches object keys by a 64-bit hash without comparing them (PYSEC-2026-4403), so a
     crafted key could rename a field of this or a later request. Rejects NaN and
-    Infinity like orjson did. Raises `ValueError`."""
-    return json.loads(raw, parse_constant=_no_constant)
+    Infinity like orjson did. Raises `ValueError` for what is not JSON, thousands of
+    nested brackets included (P15 h2-6); the callers answer 400. A text that no table
+    can hold is refused here for every endpoint (`_refuse_bad_text`, P15 h2-3, h2-6)."""
+    try:
+        body = json.loads(raw, parse_constant=_no_constant)
+    except RecursionError as exc:
+        raise ValueError("nested too deep") from exc
+    _refuse_bad_text(body)
+    return body
+
+
+def query_refusal(request: Request) -> Response | None:
+    """The answer to a query string that no endpoint may see, or None (called for every
+    API request by the app's first middleware; P15 h2-3, h2-4). A NUL character in a
+    parameter is a 400: PostgreSQL text cannot hold one, and each search text was a 500.
+    An `offset` over `MAX_OFFSET` is a 422, also on the endpoints that declare `offset`
+    themselves (`page_params` says the same through FastAPI)."""
+    raw: bytes = request.scope.get("query_string", b"")
+    if b"%00" in raw or b"\x00" in raw:
+        return error_response(400, NUL_REFUSED)
+    if b"offset=" in raw:
+        for value in request.query_params.getlist("offset"):
+            if value.isascii() and value.isdigit():
+                digits = value.lstrip("0") or "0"
+                if len(digits) > len(str(MAX_OFFSET)) or int(digits) > MAX_OFFSET:
+                    return error_response(422, f"offset: at most {MAX_OFFSET}")
+    return None
+
+
+async def read_body(request: Request) -> bytes:
+    """The request body, as a dependency (`raw: RawBody`). It is the only coroutine among
+    the routes and their dependencies: every handler is a plain `def`, which FastAPI runs
+    in a worker thread, so waiting for a pooled connection, argon2 and SQL never block
+    the event loop (P15 h1-2). Name it before `Conn` in a handler: the body is then read
+    before a connection is taken, and a slow upload holds none."""
+    return await request.body()
+
+
+RawBody = Annotated[bytes, Depends(read_body)]
 
 
 class JSON(Response):
@@ -115,13 +177,13 @@ class Page:
             allowed = ", ".join(sorted(columns))
             raise ApiError(400, f"sort must be one of: {allowed}")
         direction = "ASC" if self.order == "asc" else "DESC"
-        nulls = "NULLS FIRST" if direction == "ASC" else "NULLS LAST"
-        return f"{columns[key]} {direction} {nulls}"
+        # rows without the value come last in both directions (spec 09 section 1; P15, h2-1)
+        return f"{columns[key]} {direction} NULLS LAST"
 
 
 def page_params(
     limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=MAX_OFFSET),
     sort: str | None = Query(None, max_length=40),
     order: str = Query("desc", pattern="^(asc|desc)$"),
 ) -> Page:

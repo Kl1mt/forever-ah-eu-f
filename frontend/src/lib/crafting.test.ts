@@ -8,7 +8,7 @@ const part = (options: CraftPart['options']): CraftPart => ({
   qty: 15,
   source: 'ah',
   cost: 1700,
-  unit_cost: 113.3,
+  unit_cost: 113,
   limit: 120,
   options,
 })

@@ -135,6 +135,46 @@ def test_sale_plan_example() -> None:
     assert not plan.deposit_unknown
 
 
+def test_sale_plan_on_blackwater_pays_five_deposits_and_the_15_percent_cut() -> None:
+    """P15 D1-3: the suite passed with the deposit multiplier ignored in `sale_plan`. The
+    example of section 5 on Blackwater: the same `q`, every deposit five times the faction
+    one (section 3), the cut 15% (section 1)."""
+    plan = sale_plan(20, 1_000, cut_bps=BW, deposit_mult=5, vendor_sell=225, ahead=40, rate=100)
+    assert plan is not None
+    assert {o.duration: o.deposit for o in plan.options} == {
+        1440: 13_500,  # 5 x 2,700
+        480: 4_500,  # 5 x 900
+        120: 1_125,  # 5 x 225
+    }
+    assert plan.duration == 1440 and plan.deposit == 13_500
+    assert round(plan.deposit_loss, 2) == 4_832.36  # 13,500 x (1 - q) / q, q = 0.7364
+    assert plan.net_revenue == 12_168  # proceeds(20,000) = 17,000, less 4,832.36
+
+
+def test_sale_plan_uses_the_competition_it_is_given() -> None:
+    """P15 D1-3: the suite passed with `competition` dropped inside `sale_plan` (only the
+    advisor's test noticed). The example of section 4 with COMPETITION 3.0: `tau_days`
+    stays 0.5, `days_to_sell` = 1.5, `q(1440)` = 1 - exp(-0.6667) = 0.4866."""
+    plan = sale_plan(
+        20,
+        1_000,
+        cut_bps=FACTION,
+        deposit_mult=1,
+        vendor_sell=225,
+        ahead=40,
+        rate=100,
+        competition=3.0,
+    )
+    assert plan is not None
+    assert plan.days_to_sell == pytest.approx(1.5)
+    assert plan.duration == 1440 and plan.q == pytest.approx(0.4866, abs=5e-5)
+    assert round(plan.deposit_loss, 2) == 2_848.90  # 2,700 x 0.5134 / 0.4866
+    assert plan.net_revenue == 16_151  # 19,000 - 2,848.90
+    odds = sale_odds(40, 20, 100, 3.0)
+    assert odds is not None and odds.tau_days == pytest.approx(0.5)
+    assert sell_probability(odds, 480) == pytest.approx(0.1993, abs=5e-5)
+
+
 def test_sale_plan_unknown_deposit_uses_1440_and_no_loss() -> None:
     plan = sale_plan(
         20, 1_000, cut_bps=FACTION, deposit_mult=1, vendor_sell=None, ahead=40, rate=100

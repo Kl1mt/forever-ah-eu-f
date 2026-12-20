@@ -240,9 +240,13 @@ app_user(user_id SERIAL PK, username TEXT CHECK (~ '^[A-Za-z0-9_.-]{1,32}$'),
          password_changed_at timestamptz,
          last_seen_at timestamptz,  -- P09B; unique index on lower(username); last_seen_at:
                                     -- last authenticated request, written at most hourly
-         must_change_password BOOL) -- P12: the password was set by an admin (create,
+         must_change_password BOOL, -- P12: the password was set by an admin (create,
                                     -- reset, `fah users add|reset`); cleared by the
                                     -- user's own change
+         unlock_requested BOOL,     -- P15 (0019): `fah users unlock`; the api lifts the
+                                    -- login lock at the next login and clears it
+         session_epoch INT)         -- P15 (0019): part of the session cookie's
+                                    -- fingerprint; +1 at logout and at disabling
 user_setting(user_id INT FK app_user ON DELETE CASCADE, key TEXT, value JSONB,
              updated_at timestamptz, PRIMARY KEY (user_id, key))
                                      -- spec 09 Settings keys except `characters`
@@ -352,11 +356,11 @@ planning estimate:
 
 | Data | Rate (measured) | Retention (config) |
 |---|---|---|
-| `sku_hour` | 65,600 rows per hour (house 111: 29,461 + 1,427; 114: 26,656 + 1,412; 117: 5,425 + 1,198); 9.8 MB per hour with indexes (7.0 heap + 2.8 index), about 235 MB per day, 7 GB per month, before P04's flow columns are filled | `HOURLY_RETENTION_DAYS=70` (P13; the weekly forecast recompute reads 68 days); partitions wholly older are dropped, oldest first, once every (house, realm day) they hold has `sku_day` rows (spec 03 section 6), so a week piece makes it up to 77 days held. The days are counted back from the newest processed snapshot, not from the clock (P15): while nothing is collected (the worker down, a stream the API changed) nothing is dropped, because the statistics look back from that snapshot; `sku_hour` does not grow then either. The raw and the normalized archive and the 90 days of the logs below are counted from the clock: the raw archive and the logs grow while the collector is broken, and a server that stays broken must not fill its disk. The December 2026 monthly partition (made before week pieces) goes only when the whole month is older, on 2027-03-12: up to 86 days until then |
+| `sku_hour` | 65,600 rows per hour (house 111: 29,461 + 1,427; 114: 26,656 + 1,412; 117: 5,425 + 1,198); 9.8 MB per hour with indexes (7.0 heap + 2.8 index), about 235 MB per day, 7 GB per month, before P04's flow columns are filled | `HOURLY_RETENTION_DAYS=70` (P13; the weekly forecast recompute reads 68 days); partitions wholly older are dropped, oldest first, once every (house, realm day) they hold has `sku_day` rows (spec 03 section 6), so a week piece makes it up to 77 days held. The days are counted back from the newest processed snapshot, not from the clock (P15): while nothing is collected (the worker down, a stream the API changed) nothing is dropped, because the statistics look back from that snapshot; `sku_hour` does not grow then either. The raw and the normalized archive and the 90 days of the logs below are counted from the clock: the raw archive and the logs grow while the collector is broken, and a server that stays broken must not fill its disk. For the same reason a raw or normalized file that was not processed yet is kept longer than its period, but never past 14 days (P15, spec 01 section 3). The December 2026 monthly partition (made before week pieces) goes only when the whole month is older, on 2027-03-12: up to 86 days until then |
 | `sku_day` | about 65,000 rows per day planned; the VPS measured about 100,000 (325,406 rows, 106 MB, after about three realm days, 2026-12-17), about 1 GB per month | forever (P17 decides on thinning old rows: about 13 GB a year) |
 | `book_level` | 180,000 rows, replaced hourly | latest only |
 | normalized raw archive | 2.9 MB per hour, 70 MB per day (VPS: 78) | `RAW_RETENTION_DAYS=14` (P13) |
-| raw JSON (zstd level 6) | 5.6 MB per hour, 134 MB per day | 3 days |
+| raw JSON (zstd level 6) | 5.6 MB per hour, 134 MB per day | 3 days; a body not processed yet up to 14 days (spec 01 section 3) |
 | `job_run`, `diagnostic`, `alert_event` | not measured on the VPS; the P15 review estimates about 490,000 rows and 350 MB a year together | 90 days (`LOG_RETENTION_DAYS` in `fah.db.jobs`; the user's decision of 2026-12-18, review P15 C-8): the daily maintenance deletes older rows, except the rows below |
 
 Rows the 90-day delete keeps whatever their age, because a reader asks for them (P15;

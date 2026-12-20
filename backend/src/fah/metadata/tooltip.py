@@ -24,6 +24,9 @@ DROP = frozenset(
     {"script", "style", "iframe", "object", "embed", "noscript", "template", "svg", "math",
      "textarea", "select", "head", "title"}
 )  # fmt: skip
+# Dropped, and without content: `<embed>` has no end tag, so it must not open a dropped
+# region (it swallowed the rest of the tooltip), and a stray `</embed>` closes none.
+DROP_VOID = frozenset({"embed"})
 _CLASS_TOKEN = re.compile(r"^(?:q\d?|whtt-[a-z0-9-]{1,30}|money[a-z]{1,20}|toycolor|indent)$")
 MAX_LEN = 50_000
 
@@ -37,7 +40,8 @@ class _Sanitiser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in DROP:
-            self.dropping += 1
+            if tag not in DROP_VOID:
+                self.dropping += 1
             return
         if self.dropping or tag not in ALLOWED:
             return
@@ -59,7 +63,8 @@ class _Sanitiser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         if tag in DROP:
-            self.dropping = max(0, self.dropping - 1)
+            if tag not in DROP_VOID:
+                self.dropping = max(0, self.dropping - 1)
             return
         if self.dropping or tag not in ALLOWED or tag in VOID or tag not in self.open:
             return

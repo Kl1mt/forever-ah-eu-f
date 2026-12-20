@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/input'
-import { api, ApiError } from '@/lib/api'
+import { api, ApiError, OWN_ERROR } from '@/lib/api'
 
 export function LoginPage() {
   const [username, setUsername] = useState('')
@@ -14,13 +14,18 @@ export function LoginPage() {
   const qc = useQueryClient()
   const login = useMutation({
     mutationFn: (body: { username: string; password: string }) => api('/login', { method: 'POST', json: body }),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['session'] })
+    meta: OWN_ERROR,
+    onSuccess: () => {
+      // Whoever used this page before may have left answers in the cache (a tab that was
+      // left open); the next user starts from none, the session included.
+      qc.clear()
       const next = params.get('next')
       navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : '/', { replace: true })
     },
   })
-  const error = login.error instanceof ApiError ? login.error : null
+  // What the API said, or 0 when the request got no answer from it (no network, or the
+  // proxy's 502 while the API restarts): only the API knows that a password is wrong.
+  const status = !login.isError ? null : login.error instanceof ApiError && login.error.status < 500 ? login.error.status : 0
   return (
     <div className="grid min-h-screen place-items-center p-4">
       <Card className="w-full max-w-sm">
@@ -55,13 +60,15 @@ export function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-            {error && (
+            {status != null && (
               <p role="alert" className="text-sm text-neg">
-                {error.status === 429
-                  ? 'Too many failed attempts. Try again in 15 minutes.'
-                  : error.status === 403
-                    ? 'This account is disabled. Ask the admin.'
-                    : 'Wrong username or password.'}
+                {status === 0
+                  ? 'The server does not answer. Try again in a minute.'
+                  : status === 429
+                    ? 'Too many failed attempts. Try again in 15 minutes.'
+                    : status === 403
+                      ? 'This account is disabled. Ask the admin.'
+                      : 'Wrong username or password.'}
               </p>
             )}
             <Button type="submit" disabled={!username.trim() || !password || login.isPending}>

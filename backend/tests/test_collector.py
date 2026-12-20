@@ -113,11 +113,20 @@ def test_unchanged_and_new_snapshot(mdb: psycopg.Connection, tmp_path: Path) -> 
 
 
 def test_collector_stale(mdb: psycopg.Connection, tmp_path: Path) -> None:
-    assert poller.collector_stale(mdb).stale
+    none = poller.collector_stale(mdb, (111,))
+    assert none.stale and none.streams == {"111:auctions": None, "111:commodities": None}
     _poll(mdb, FakeClient(TS), tmp_path)
-    assert not poller.collector_stale(mdb, TS + timedelta(minutes=99)).stale
-    late = poller.collector_stale(mdb, TS + timedelta(minutes=101))
-    assert late.stale and late.age_minutes == 101.0
+    assert not poller.collector_stale(mdb, (111,), TS + timedelta(minutes=99)).stale
+    late = poller.collector_stale(mdb, (111,), TS + timedelta(minutes=101))
+    assert late.stale and late.newest_ts == TS
+    assert late.streams == {"111:auctions": 101.0, "111:commodities": 101.0}
+    # a house that is configured and has no snapshot is stale, whatever the others hold
+    two = poller.collector_stale(mdb, (111, 114), TS + timedelta(minutes=99))
+    assert two.stale and sorted(two.streams) == ["114:auctions", "114:commodities"]
+    stored = mdb.execute(
+        "SELECT value->'stale', value->'stale_streams' FROM setting WHERE key = 'collector'"
+    ).fetchone()
+    assert stored is not None and stored[1] in ([], ["111:auctions", "111:commodities"])
 
 
 def test_maintenance_and_status(mdb: psycopg.Connection, tmp_path: Path) -> None:
@@ -146,3 +155,34 @@ def test_maintenance_and_status(mdb: psycopg.Connection, tmp_path: Path) -> None
 
     text = render(gather(mdb, settings))
     assert "111/auctions" in text and "collector_stale:" in text
+
+
+def test_raw_bodies_are_kept_3_days(mdb: psycopg.Connection, tmp_path: Path) -> None:
+    """Spec 01 section 3: the untouched body is "Kept 3 days". (P15, area K: the suite
+    passed with 2.) The bodies of 2026-12-15 are still there on the 18th and go on the
+    19th."""
+    settings = replace(Settings(), data_dir=tmp_path)
+    _poll(mdb, FakeClient(TS), tmp_path / "raw")
+    day3 = datetime(2026, 12, 18, 4, 30, tzinfo=UTC)
+    assert maintenance.run_daily(mdb, settings, day3)["prune_json"] == {"files": 0, "dirs": 0}
+    day4 = maintenance.run_daily(mdb, settings, day3 + timedelta(days=1))
+    assert day4["prune_json"] == {"files": 2, "dirs": 2}
+
+
+def test_the_daily_job_marks_a_disk_over_80_percent(
+    mdb: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 10 section 5: the daily job "records table sizes and disk use in
+    `diagnostic`"; the limit is the `disk` alert's, 80% of the data volume. (P15, area
+    K: no test of the mark; the suite passed with 85%.)"""
+    settings = replace(Settings(), data_dir=tmp_path)
+    now = datetime(2026, 12, 16, 4, 30, tzinfo=UTC)
+    for pct, ok in ((79.9, True), (80.1, False)):
+        disk = {"path": str(tmp_path), "total": 1000, "used": 0, "free": 0, "used_pct": pct}
+        monkeypatch.setattr(maintenance, "disk_use", lambda path, disk=disk: disk)
+        maintenance.run_daily(mdb, settings, now)
+        row = mdb.execute(
+            "SELECT ok, result->'disk'->>'used_pct' FROM diagnostic WHERE name = 'sizes'"
+            " ORDER BY diagnostic_id DESC LIMIT 1"
+        ).fetchone()
+        assert row == (ok, str(pct))

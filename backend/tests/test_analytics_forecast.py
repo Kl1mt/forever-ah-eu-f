@@ -213,3 +213,69 @@ def test_band_and_calibration_factor() -> None:
     }
     wide = fc.band(math.log(10_000), q, factor=1.5)
     assert wide["p50"] == 10_000 and wide["p90"] == round(10_000 * math.exp(0.3))
+
+
+# --- P15, area K: limits of spec 06 section 5 that no test pinned.
+
+
+def _level_forecast(ys: np.ndarray) -> np.ndarray:
+    """The forecast of one sku whose last `len(ys)` hourly prices are `exp(ys)`, with no
+    profile and no trend: the level at every horizon, or NaN."""
+    rows = series_hours(1, slot_time(slot_of(AS_OF) - len(ys) + 1), ys)
+    grid = build_grid(hours_frame(rows), np.array([1]), AS_OF, 48)
+    out: np.ndarray = fc.point_forecast(grid, np.full((1, 168), np.nan), np.zeros(1))[0]
+    return out
+
+
+def test_level_reads_the_last_24_hours() -> None:
+    """Spec 06 section 5: "`l` = median over the last 24 h ... Needs at least 12 points
+    in those 24 hours"; section 7: the 24 slots ending with the slot of `as_of`. (P15:
+    the suite passed with 30 hours.) Six prices 24 to 29 hours back count for nothing;
+    the price exactly 23 hours back is the twelfth."""
+    ys = np.full(30, np.nan)
+    ys[:6] = math.log(5000.0)  # 29 to 24 hours back
+    ys[-11:] = math.log(1000.0)  # 11 priced slots in the last 24
+    assert np.isnan(_level_forecast(ys)).all()
+    ys[6] = math.log(1000.0)  # 23 hours back
+    np.testing.assert_allclose(_level_forecast(ys), math.log(1000.0))
+
+
+@pytest.mark.parametrize(("n4", "source"), [(22, None), (23, "pooled")])
+def test_pooled_quantiles_need_200_residuals(n4: int, source: str | None) -> None:
+    """Spec 06 section 5: "With fewer than 60 residuals for this sku and horizon, use
+    residuals pooled over all skus of the same house, tier and item class; with fewer
+    than 200 pooled, the forecast for that horizon is NULL." (P15: the older test's
+    second group has 59 residuals, not the 199 its comment says; the suite passed with
+    199.) Four skus of one group: 59 + 59 + 59 + 22 = 199, then 200."""
+    cache = pl.concat([_res(s, 6, 59, 0.1, s) for s in (1, 2, 3)] + [_res(4, 6, n4, 0.1, 4)])
+    groups = pl.DataFrame({"sku_id": [1, 2, 3, 4], "grp": ["a"] * 4})
+    q = fc.residual_quantiles(cache, groups).filter(pl.col("h") == 6)
+    assert q["source"].to_list() == [source] * 4
+    assert q["n"].to_list() == [200 if source else None] * 4
+    if source:
+        pooled = cache["r"].to_numpy()
+        assert q["q90"].to_list() == pytest.approx([np.percentile(pooled, 90)] * 4)
+
+
+def test_resolve_keeps_the_issue_slots_of_the_last_28_days() -> None:
+    """Spec 06 section 7: "issue slots of the last 28 days": the 672 hourly slots
+    ending with the last one. (P15: the test pruned a 40-day-old row only; the suite
+    passed with 35 days.)"""
+    rows = _series(3, 7, 1, gaps=False)
+    grid = build_grid(hours_frame(rows), np.array([1]), AS_OF, 72)
+    last = grid.last_slot
+    cache = pl.DataFrame(
+        {
+            "sku_id": [1, 1, 1],
+            "h": [6, 6, 6],
+            "u": [last - 672, last - 671, last - 7],
+            "yhat": [1.0, 2.0, 3.0],
+            "ynaive": [0.5, 0.5, 0.5],
+            "r": [0.1, 0.2, 0.3],
+            "rn": [0.1, 0.2, 0.3],
+        },
+        schema=fc.RESIDUAL_SCHEMA,
+    )
+    out = fc.resolve(cache, grid).sort("u")
+    assert out["u"].to_list() == [last - 671, last - 7]
+    assert out["r"].to_list() == pytest.approx([0.2, 0.3])

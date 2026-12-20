@@ -7,6 +7,7 @@ visible to admins only; every user sees whether the collector is stale (the bann
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
@@ -19,11 +20,11 @@ from fah.alerts import channels as ch
 from fah.alerts import engine
 from fah.alerts import rules as r
 from fah.api import auth
-from fah.api.common import JSON, ApiError, parse_json
+from fah.api.common import JSON, ApiError, RawBody, parse_json
 from fah.api.market import _st, _uid
 from fah.api.routes import Conn, private
 
-TESTS_PER_MINUTE = 1  # test messages per user (P13: the Discord channel is shared)
+TESTS_PER_MINUTE = 1  # test messages per user (P13)
 
 MAX_RULES = 200  # per user
 MAX_EVENTS = 200  # per page
@@ -33,9 +34,9 @@ def _admin(request: Request) -> bool:
     return bool(request.state.user.is_admin)
 
 
-async def _body(request: Request) -> dict[str, Any]:
+def _body(raw: bytes) -> dict[str, Any]:
     try:
-        body = parse_json(await request.body())
+        body = parse_json(raw)
     except ValueError as exc:
         raise ApiError(400, "body must be a JSON object") from exc
     if not isinstance(body, dict):
@@ -43,14 +44,15 @@ async def _body(request: Request) -> dict[str, Any]:
     return body
 
 
-_LINK = re.compile(r"\[(.*?)\]\(<[^>]*>\)")
-_ESC = re.compile(r"\\(.)")
+_LINK = re.compile(r"\[(\*\*.*?\*\*)\]\(<[^>]*>\)")
+_MARK = re.compile(r"\\(.)|\*\*|__")
 
 
 def plain(markdown: str) -> str:
-    """Discord markdown as plain text for the in-app list."""
-    text = _LINK.sub(r"\1", markdown).replace("**", "").replace("__", "")
-    return _ESC.sub(r"\1", text)
+    """Discord markdown as plain text for the in-app list: links, bold and underline
+    marks go, and an escaped character (`channels.escape`: part of a name or an error
+    text, not markdown) comes back as it was."""
+    return _MARK.sub(lambda m: m.group(1) or "", _LINK.sub(r"\1", markdown))
 
 
 def _rules(conn: psycopg.Connection, uid: int, rule_id: int | None = None) -> list[dict[str, Any]]:
@@ -80,7 +82,8 @@ def list_rules(request: Request, conn: Conn) -> Response:
     uid = _uid(request)
     body: dict[str, Any] = {
         "rules": _rules(conn, uid),
-        "discord": bool(_st(request).settings.discord_webhook_url),
+        # a Discord channel is set up for my account (the admin lists them in `.env`)
+        "discord": engine.channels_of(_st(request)).of(request.state.user.username) is not None,
         "options": {
             "kinds": list(r.USER_KINDS),
             "fields": list(r.PRICE_FIELDS),
@@ -118,9 +121,9 @@ def _sku_known(conn: psycopg.Connection, params: dict[str, Any]) -> None:
 
 
 @private.post("/alerts")
-async def create_rule(request: Request, conn: Conn) -> Response:
+def create_rule(request: Request, raw: RawBody, conn: Conn) -> Response:
     uid = _uid(request)
-    body = await _body(request)
+    body = _body(raw)
     params = _check(body.get("kind"), body.get("params"), request)
     enabled = body.get("enabled", True)
     if not isinstance(enabled, bool):
@@ -139,11 +142,13 @@ async def create_rule(request: Request, conn: Conn) -> Response:
 
 
 @private.put("/alerts/{rule_id}")
-async def update_rule(request: Request, conn: Conn, rule_id: int) -> Response:
-    """Change params and/or enabled. New params re-arm the rule (its state is cleared)."""
+def update_rule(request: Request, raw: RawBody, conn: Conn, rule_id: int) -> Response:
+    """Change params and/or enabled. New params re-arm the rule (its state is cleared),
+    and so does turning it off or on: a rule that is off is not evaluated, so what held
+    before says nothing about now (P15, G2-1)."""
     uid = _uid(request)
     old = _one(conn, uid, rule_id)
-    body = await _body(request)
+    body = _body(raw)
     if "kind" in body and body["kind"] != old["kind"]:
         raise ApiError(422, "the kind of a rule cannot change; create a new rule")
     with conn.transaction():
@@ -162,6 +167,8 @@ async def update_rule(request: Request, conn: Conn, rule_id: int) -> Response:
                 "UPDATE alert_rule SET enabled = %s, updated_at = now() WHERE rule_id = %s",
                 (body["enabled"], rule_id),
             )
+            if body["enabled"] != old["enabled"]:
+                conn.execute("DELETE FROM alert_state WHERE rule_id = %s", (rule_id,))
     return JSON(_one(conn, uid, rule_id))
 
 
@@ -211,10 +218,10 @@ def events(
 
 @private.post("/alerts/test")
 def send_test(request: Request, conn: Conn) -> Response:
-    """An in-app test event, and a Discord message when the webhook is configured."""
+    """An in-app test event, and a Discord message to the caller's own channel when the
+    account has one."""
     st = _st(request)
     user = request.state.user
-    # P13: the Discord channel is shared, so tests are limited per user
     if not hasattr(st, "test_rate"):
         st.test_rate = auth.RateLimit(TESTS_PER_MINUTE)
     wait = st.test_rate.hit(user.user_id)
@@ -222,13 +229,14 @@ def send_test(request: Request, conn: Conn) -> Response:
         raise ApiError(
             429, "one test message a minute; try again shortly", headers={"Retry-After": str(wait)}
         )
-    channel = getattr(st, "alert_channel", None)
-    webhook = channel is not None or bool(st.settings.discord_webhook_url)
-    text = f"Test message from Forever AH Trader, sent by {user.username}."
-    eid = engine.add_event(conn, user.user_id, "test", {"text": text}, discord=webhook)
+    channel = engine.channels_of(st).of(user.username)
+    text = f"Test message from Forever AH Trader, sent by {ch.escape(user.username)}."
+    eid = engine.add_event(conn, user.user_id, "test", {"text": text}, discord=channel is not None)
     result = "off"
-    if webhook:
-        engine.deliver_pending(conn, channel or engine.channel_for(st.settings), st.settings)
+    if channel is not None:
+        engine.deliver_to(
+            conn, user.user_id, user.username, channel, st.settings, datetime.now(UTC)
+        )
         row = conn.execute(
             "SELECT delivered FROM alert_event WHERE event_id = %s", (eid,)
         ).fetchone()

@@ -9,7 +9,7 @@ import time
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from fah.config import ConfigError, load_settings
+from fah.config import ConfigError, Settings, load_settings
 
 
 def _cmd_migrate(args: argparse.Namespace) -> int:
@@ -42,10 +42,20 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def _discord_notice(settings: Settings) -> None:
+    """Once at the start of the worker and the api: DISCORD_WEBHOOK_URL is no longer
+    used, so an install that still has only that one hears why Discord stays silent."""
+    notice = settings.discord_notice()
+    if notice:
+        logging.getLogger("fah").warning(notice)
+
+
 def _cmd_worker(args: argparse.Namespace) -> int:
     from fah.worker import Worker
 
-    return Worker(load_settings()).run()
+    settings = load_settings()
+    _discord_notice(settings)
+    return Worker(settings).run()
 
 
 def _cmd_poll_once(args: argparse.Namespace) -> int:
@@ -96,6 +106,29 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_discord_test(args: argparse.Namespace) -> int:
+    """Send one test message to the admins' Discord channel, or with `--user NAME` to
+    that user's channel. No database is needed; a webhook is never printed."""
+    from fah.alerts import engine
+
+    settings = load_settings()
+    channel = engine.channels_for(settings).of(args.user)
+    where = f"the Discord channel of {args.user}" if args.user else "the admins' Discord channel"
+    if channel is None:
+        missing = (
+            f"DISCORD_USER_WEBHOOKS has no entry for {args.user}"
+            if args.user
+            else "DISCORD_ADMIN_WEBHOOK_URL is not set"
+        )
+        print(f"nothing sent: {missing}", file=sys.stderr)
+        return 1
+    if not channel.send(f"Test message from Forever AH Trader for {where} (fah discord-test)."):
+        print(f"Discord did not accept the message for {where}; see the log", file=sys.stderr)
+        return 1
+    print(f"sent to {where}")
+    return 0
+
+
 def _cmd_backup(args: argparse.Namespace) -> int:
     import orjson
 
@@ -115,25 +148,38 @@ def _cmd_backup(args: argparse.Namespace) -> int:
 
 
 def _cmd_restore(args: argparse.Namespace) -> int:
-    from fah.db.backup import BackupError, drop_database, latest_dump, restore
+    from fah.db import backup
+    from fah.db.backup import BackupError
 
     settings = load_settings()
+    # `--drop-after` drops the target whatever the restore does (P15: a test restore that
+    # stopped on an error left its copy, as large as the live database, on the same
+    # disk). Only a target this command makes or was told to replace is dropped.
+    ours = False
     try:
-        dump = latest_dump(settings) if args.dump == "latest" else Path(args.dump)
-        backups = Path(args.backups_dir) if args.backups_dir else None
-        print(f"restoring {dump} into database {args.into} ...", flush=True)
-        result = restore(
-            settings,
-            dump,
-            args.into,
-            backups_dir=backups,
-            replace=args.replace,
-            apply_migrations=args.migrate,
-        )
-        if args.drop_after:
-            drop_database(settings, args.into)
+        try:
+            dump = backup.latest_dump(settings) if args.dump == "latest" else Path(args.dump)
+            backups = Path(args.backups_dir) if args.backups_dir else None
+            if not args.no_disk_check:
+                backup.check_room_for_copy(settings, args.into, replace=args.replace)
+            if args.drop_after:
+                ours = args.replace or not backup.database_exists(settings, args.into)
+            print(f"restoring {dump} into database {args.into} ...", flush=True)
+            result = backup.restore(
+                settings,
+                dump,
+                args.into,
+                backups_dir=backups,
+                replace=args.replace,
+                apply_migrations=args.migrate,
+            )
+        finally:
+            if ours:
+                backup.drop_database(settings, args.into)
     except BackupError as exc:
         print(f"restore failed: {exc}", file=sys.stderr)
+        if ours:
+            print(f"database {args.into} dropped again", file=sys.stderr)
         return 1
     print(f"{'table':<20} {'in backup':>12} {'restored':>12}")
     for table, c in result["counts"].items():
@@ -157,7 +203,18 @@ def _cmd_restore(args: argparse.Namespace) -> int:
             f" snapshot were not loaded, {result['after_dump_rows']:,} later sku_hour rows"
             " deleted, the last two days rolled up again"
         )
+    if result.get("set_aside_files"):
+        print(
+            f"{result['set_aside_files']} files of the state that was replaced (day files"
+            f" and newer dumps) are now in data/backups/{result['set_aside_dir']}/; nothing"
+            " was deleted (to go back to a newer dump, copy them back first)"
+        )
     print("restore OK: every count matches" if result["ok"] else "restore check FAILED")
+    if result.get("backup_held"):
+        print(
+            "the worker writes no backup of this database until a live restore ends with"
+            " 'restore OK', or until you delete restore-unfinished.json in data/backups/"
+        )
     if args.migrate:
         applied = result["migrated"]
         print(f"migrations applied to the copy: {applied or 'none pending'}")
@@ -546,6 +603,7 @@ def _cmd_api(args: argparse.Namespace) -> int:
     from fah.api.app import create_app
 
     settings = load_settings()
+    _discord_notice(settings)
     app = create_app(settings)
     # One process: the login lockout lives in memory (spec 09 section 1).
     uvicorn.run(
@@ -564,6 +622,7 @@ def _cmd_set_password(args: argparse.Namespace) -> int:
     import getpass
 
     from fah.api.auth import hash_password, new_session_secret
+    from fah.db import users
 
     if args.stdin:
         password = sys.stdin.readline().rstrip("\n")
@@ -572,8 +631,10 @@ def _cmd_set_password(args: argparse.Namespace) -> int:
         if getpass.getpass("Repeat: ") != password:
             print("passwords differ; nothing changed", file=sys.stderr)
             return 1
-    if len(password) < 12:
-        print("use at least 12 characters", file=sys.stderr)
+    try:  # the rules of every other password: the login refuses one over 1024 bytes
+        users.check_password(password)
+    except users.UserError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
     print("# Put these lines in deploy/.env (single quotes keep the $ signs literal):")
     print(f"APP_PASSWORD_HASH='{hash_password(password)}'")
@@ -596,7 +657,7 @@ def _read_new_password(from_stdin: bool) -> str | None:
 
 
 def _cmd_users(args: argparse.Namespace) -> int:
-    """`fah users list|add|reset|disable|enable` (P09B task 6)."""
+    """`fah users list|add|reset|disable|enable|unlock` (P09B task 6; unlock: P15)."""
     from fah.api.auth import hash_password
     from fah.db import connect, users
 
@@ -645,6 +706,15 @@ def _cmd_users(args: argparse.Namespace) -> int:
             found = users.find_user(conn, args.username)
             if found is None:
                 raise users.UserError(f"no user {args.username!r}")
+            if args.users_command == "unlock":
+                # The lock is in the api's memory: the api takes this request at the
+                # next login for the name. Nothing is restarted.
+                users.request_unlock(conn, found.user_id)
+                print(
+                    f"{found.username} may try again: the lock on the name, and on the"
+                    " addresses its wrong passwords came from, is lifted at the next login"
+                )
+                return 0
             users.update_flags(conn, found.user_id, disabled=args.users_command == "disable")
             print(f"{found.username} {args.users_command}d")
             return 0
@@ -691,6 +761,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_cmd_status)
 
+    p = sub.add_parser("discord-test", help="send a test message to a Discord channel")
+    p.add_argument("--user", help="a login name: that user's channel, not the admins' one")
+    p.set_defaults(func=_cmd_discord_test)
+
     p = sub.add_parser("maintenance", help="run the daily maintenance job now")
     p.set_defaults(func=_cmd_maintenance)
 
@@ -705,6 +779,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--backups-dir", help="folder with hourly/ and daily/ (default data/backups)")
     p.add_argument("--migrate", action="store_true", help="then apply pending migrations")
     p.add_argument("--drop-after", action="store_true", help="drop the target after the check")
+    p.add_argument(
+        "--no-disk-check",
+        action="store_true",
+        help="restore a copy beside the live database even when it takes the disk past 80%%",
+    )
     p.set_defaults(func=_cmd_restore)
 
     p = sub.add_parser("replay", help="recompute lifecycle flows from the normalized archive")
@@ -804,6 +883,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("reset", "set a new password (ends the user's sessions)"),
         ("disable", "refuse logins and end the user's sessions"),
         ("enable", "allow logins again"),
+        ("unlock", "lift the login lock after too many wrong passwords (no restart)"),
     ):
         p = accounts.add_parser(name, help=text)
         p.add_argument("username")

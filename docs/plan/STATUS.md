@@ -42,18 +42,21 @@ Updated by every session. Newest notes at the top of each section.
   the other pages, the phone layout, the after screenshots and the final measurement,
   tasks 10 to 12 (PR 45, branch `claude/ecstatic-ramanujan-kbuhvd`). The user's sign-off of the
   session 4 screenshots (`docs/plan/screens/P14/after/`) is the one open criterion
-- [ ] P15 Complete code and logic review, on Claude Fable (new 2026-12-17). Session 1
+- [x] P15 Complete code and logic review, on Claude Fable (new 2026-12-17). Session 1
   (areas A to C) done 2026-12-18 and continued the same day: B-1 and B-9 coded
   (`PIPELINE_VERSION` 3), 32 more findings fixed. Session 2 (areas D to F and the
   carried-over points) done 2026-12-18: 16 defects fixed, three decisions of the user
   built (A-12 threshold, B-10 re-post rule with `PIPELINE_VERSION` 4, the budget counts
   stock held); deployed, replayed (version 4) and the recipes reloaded on the VPS by the
-  user 2026-12-18. Session 3 (2026-12-18 and 19): areas G to L read by seven reviewers,
-  **59 confirmed findings, none fixed yet**; 19 carried-over points fixed (the 90-day
-  log retention C-8 among them, migrations 0017 and 0018). **Session 4 is left**: the
-  fixes of the 59 findings, area K (tests), the closing summary. The Resume note is
-  under "Hand-off notes"; reports `docs/plan/review-P15.md` and
-  `docs/plan/review-P15-session3.md`
+  user 2026-12-18. Session 3 (2026-12-18 and 19, PR 50): areas G to L read by seven
+  reviewers, 59 confirmed findings; 19 carried-over points fixed (the 90-day log
+  retention C-8 among them, migrations 0017 and 0018). Session 4 (2026-12-19 and 20,
+  PR 51): the 59 findings fixed, the user's answers Q1 to Q13 built (a Discord
+  channel per user among them; migrations 0019 and 0020), area K (72 tests), the pages
+  checked in a browser. **The deploy of session 4 on the VPS is the user's step** and
+  "the user has read the summary" is the one open criterion; see "Hand-off notes".
+  Reports `docs/plan/review-P15.md`, `docs/plan/review-P15-session3.md` and
+  `docs/plan/review-P15-session4/`
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
   backtest or older data, a review of the backtest, the open real-data checks)
@@ -141,6 +144,30 @@ Finished phases kept their numbers, P09B included.
   yet (session 2 asks before adding any). **Direction: modern fintech** (chosen
   2026-12-18 from the three mockups, no mix asked for).
 
+- **P15 session 4 (2026-12-19), the answers to Q8 to Q13 and Q18** (asked at the start
+  of the session; Q14 to Q17 and Q19 are not answered and block nothing):
+  - **Q8 yes:** the CSV "Check" says how many rows of the file are already in the
+    ledger. Import still appends.
+  - **Q10 yes:** the digest respects the user's quiet hours.
+  - **Q11 yes:** "I bought this" opens the trade form with the price each, not the total.
+  - **Q12 yes:** a tick on the Dashboard clears when the plan offers a new buy of the
+    same item on the same day.
+  - **Q13 yes:** a live restore of an older dump moves the day files of the replaced
+    state into a dated folder by itself; it never deletes them.
+  - **Q9, the user's own answer** (none of the three options offered): "I want a
+    separate channel for the admin alerts ... I don't want all alerts for all users to
+    be in the same channel." Asked how each user gets a channel, the user chose
+    **"you list them in `.env`"**: the admin creates one private Discord channel per
+    user, each with its webhook, and lists them in `.env` (login name = webhook). A
+    user's rule alerts, digest and morning message go to that user's channel only; a
+    user without an entry gets them in the app only. Built-in alerts go only to a
+    second webhook, `DISCORD_ADMIN_WEBHOOK_URL`; without it they stay in the app. The
+    shared `DISCORD_WEBHOOK_URL` is no longer used. Secrets stay in `.env` (hard rule).
+  - **Q18: keep rule c** of spec 04 section 4. The user ran check 10 (the exceptions
+    to "newest first" sit in the hours after the weekly maintenance of 2026-12-16 and
+    in a second burst on 2026-12-19 00:02 UTC; `FACTS.md`); check 11 was added, to be
+    run after the reset of 2026-12-23. P16 decides whether the hours after a restart
+    need a special case.
 - **P15 session 3 (2026-12-19), seven answers: "everything as proposed except 5", then
   5 as well** (the
   seven questions put to the user at the end of the session; `docs/plan/review-P15.md`,
@@ -246,7 +273,8 @@ Finished phases kept their numbers, P09B included.
   open to the internet (2026-12-15). The app's hostname
   will be the tailnet name `fah` (HTTPS via `tailscale serve`, decided in P05).
   Discord webhook: not created.
-- **Alerts (2026-12-16, P11):** one Discord webhook in `deploy/.env`
+- **Alerts (2026-12-16, P11; the shared channel is superseded by the answer to Q9 of
+  2026-12-19 above):** one Discord webhook in `deploy/.env`
   (`DISCORD_WEBHOOK_URL`), a channel shared by all users (no per-user webhooks); built-in
   system alerts go to the admin only, other users see a "data may be stale" banner.
 - VPS: being reinstalled fresh (2026-12-15) before the P02 install.
@@ -283,7 +311,7 @@ Finished phases kept their numbers, P09B included.
 |---|---|---|
 | D1 time-left buckets and durations | **Gate PASS** on the VPS (2026-12-15 14:37 to 2026-12-18 14:37 UTC, 70 snapshots a stream, output pasted by the user in P15 session 1): 0.00% anomalies. Earlier: first live transition, 0 of 201,107 | 0 of 8,615,501 new auctions without a feasible duration; first time_left only LONG, MEDIUM, VERY_LONG (no SHORT); expired lifetimes near a duration 95.8% to 96.4%; `qty_increase` 0; `bounds_reset` 0.06% to 0.29% of new auctions (to look at, P15) |
 | D2 cheapest first | **Gate PASS** on the VPS (same three days): 0.02% violations (limit 5%). C1 passed in game | 13 of 70,699 commodity partial fills behind a cheaper untouched survivor (111: 6 of 29,729; 114: 4 of 28,224; 117: 3 of 12,746). So `COMMODITY_TOL` stays 0 |
-| C4 newest first at equal price | **Holds for 99.57%, not for all** (VPS, 79 transitions a stream, pipeline version 4, pasted by the user in P15 session 3). In game: C4 passed 2026-12-15. The cause of the exceptions is not known; rule c of spec 04 section 4 is kept, the user decides (Q18 of the review report). `scripts/p15-checks.sql` check 10 shows where they fall | 270 of 62,496 partial fills that had another listing of the sku at their price left a later-posted one whole (111: 137 of 26,839; 114: 97 of 25,423; 117: 36 of 10,234). Dev dataset: 0 of 2,196 |
+| C4 newest first at equal price | **Holds for 99.57%, not for all** (VPS, 79 transitions a stream, pipeline version 4, pasted by the user in P15 session 3). In game: C4 passed 2026-12-15. The cause of the exceptions is not known; rule c of spec 04 section 4 is kept (the user, Q18, 2026-12-19). **Check 10 (2026-12-19): 407 of 73,334 (0.55%), 193 of them in ten snapshots: the four hours after the weekly maintenance of 2026-12-16 and 2026-12-19 00:02 UTC; realm hours 16 to 00: 19 of 30,308 (0.06%).** Candidate: after a realm restart older listings are not taken newest first (`FACTS.md`). Check 11 (after the reset of 2026-12-23) shows whether each burst follows a pause | 270 of 62,496 partial fills that had another listing of the sku at their price left a later-posted one whole (111: 137 of 26,839; 114: 97 of 25,423; 117: 36 of 10,234). Dev dataset: 0 of 2,196 |
 | D3 commodity or not | none in both streams (P03, 18:04 UTC 2026-12-15, all houses); runs daily in maintenance (`diagnostic` name `D3`) | 0 of 7,805 item ids |
 | D4 snapshot cadence | hourly at :03 for five hours (11:03 to 15:03 UTC 2026-12-15); a 20-s poll of all six streams from 13:51 to 15:51 saw nothing between rebuilds, and new snapshots were downloadable 2 to 25 s after `Last-Modified`. The minute drifts: after the 2026-12-16 maintenance gap it moved from :03-:04 to :02:30. Weekly maintenance skips snapshots (gap 01:03 to 04:02 UTC on Wednesday 2026-12-16, FACTS.md section 2) | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
 
@@ -476,8 +504,19 @@ scripts/dev-stack.sh &                     # (npm run build first after frontend
 SHOTS=docs/plan/screens/P11 node frontend/e2e/alerts.cjs
 ```
 
-Users (P09B). Accounts: `uv run fah users list|add|reset|disable|enable <name>` (`--stdin`
-for the password, `add --admin`). Page checks and screenshots (the P09 seed plus `bob`,
+The review's fixes in a browser (P15): on the same seed and stack,
+`node frontend/e2e/review-p15.cjs` (24 checks: login, every page by its link, the
+chart's units per hour, the decimal comma, "I bought this", a trade edited twice, the
+import check on the page's own export, the pages without a Discord channel, a phone, a
+server that answers 502, logout on every device). It logs trades and logs out, so
+re-seed before running it again. `phone.cjs` and this script fail on text that a box
+cuts off (`clipped` in `helpers.cjs`).
+
+Users (P09B). Accounts: `uv run fah users list|add|reset|disable|enable|unlock <name>`
+(`--stdin` for the password, `add --admin`; `unlock` lifts a login lock at that name's
+next login, `disable` then `enable` logs the user out everywhere; P15). Discord (P15):
+`uv run fah discord-test [--user NAME]` sends a test message to the admins' channel or
+to one user's. Page checks and screenshots (the P09 seed plus `bob`,
 50 g conservative, and `carol`, disabled; the admin logs in as `admin`):
 
 ```bash
@@ -510,6 +549,8 @@ check into a scratch database (spec 10 section 4):
 ```bash
 uv run fah backup [--rewrite-from 2026-12-16]   # dump + hourly/ and daily/ files in $DATA_DIR/backups
 uv run fah restore latest --into fah_restore --replace --migrate --drop-after   # prints counts
+                                     # (refuses when the copy would fill the disk past 80%:
+                                     # --no-disk-check; P15)
 bash deploy/restore.sh test          # on the VPS, from /opt/fah: the same in the worker image
 bash deploy/restore.sh live fah-20261218T040012Z.dump   # disaster only: replaces `fah`
 ```
@@ -548,6 +589,115 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-20, P15 session 4 (the fixes of the 59 findings, area K, the closing):
+  done. P15 is finished; the deploy on the VPS is the user's step (below).** Branch
+  `claude/epic-ride-sk7zbv`, PR 51. The model check the phase file
+  asks for passed (`get_session`). One lead and eight helpers, each in its own working
+  copy with its own database; the account's 5-hour usage limit stopped them three times
+  (2026-12-19 13:34 and about 18:30 UTC, and overnight), and no work was lost, because
+  every fix is its own commit. Reports: `docs/plan/review-P15.md` ("Summary for the user
+  (session 4)" at its top, the part "Session 4" at its end) and one file per helper in
+  `docs/plan/review-P15-session4/`: **a** ledger, **b** login and sessions, **c** data
+  endpoints, **d** alerts and Discord, **e** pages, **f** deploy and restore, **k**
+  tests, **p** the page checks in a browser; `BRIEF.md` is the rules they followed.
+  Each report has the tables Fixed / Recorded, not fixed / Spec corrected / To check.
+  - **Done.** All 59 confirmed findings of areas G to L are fixed, each with a test that
+    failed before the fix (101 fixes with what was found on the way). The user's
+    answers Q1 to Q13 and Q18 are built ("User answers" above). Area K: 72 tests for
+    the gaps the earlier sessions had named. The "to check" lists of session 3 are
+    worked through, the six pages the review had not read are read (nine defects
+    fixed). `docs/plan/review-P15-repro/` is deleted. Help articles and what's new
+    (entry of 2026-12-20) follow the changes.
+  - **Results on the final branch.** Backend: 1,106 tests, 1,105 passed and 1 expected
+    failure (the spec 02 point below; 757 tests at the start of the session; run with
+    the branch `dev-data` unpacked as CI does, so none is skipped); `ruff check`, `ruff
+    format --check` and `mypy` clean. Frontend: 195 tests in 21 files (102 at the
+    start), `typecheck` and `lint` clean, the build succeeds. In a browser (`p.md`):
+    `flips.cjs`, `crafting.cjs`, `ledger.cjs`, `users.cjs`, `alerts.cjs`,
+    `onboarding.cjs`, `phone.cjs`, `analytics.cjs` and the new `review-p15.cjs` (24
+    checks of this session's fixes) pass; two layout defects on a phone found and
+    fixed (p-1 the Dashboard's collector line was cut off, p-2 the net worth legend
+    lay over the plot). `phone.cjs` now also fails on text that a box cuts off.
+    **`analytics.cjs` no longer fails on its seed** (the P14 note below is settled:
+    the "not enough history" item of `seed_screens` has 45 hourly points; with 48 it
+    had three covered days when the seed ran between 11:00 and 12:00 realm time).
+    `market.cjs`, `shell.cjs` and `measure.cjs` were not run (they need the dev
+    dataset in the local stack). No expected value of a spec example was changed.
+    Nothing was run on the VPS; there is no Docker here, so the shell scripts were
+    tried with stubs.
+  - **Acceptance criteria.** All met but the last, "the user has read the summary",
+    which is the user's. No fix of this session touched stored history: no replay.
+  - **Deploy (not done yet).** Migrations **0019** (`app_user.unlock_requested`,
+    `session_epoch`) and **0020** (the built-in alert `retention_refused`);
+    `PIPELINE_VERSION` stays 4. The next migration is 0021. The api reads the columns
+    of 0019 on every request, so pages answer 500 for the few seconds between the new
+    api's start and the worker's migration. Nobody is logged out by the upgrade. The
+    steps, from `/opt/fah` with `$DC` as in `docs/operations.md`:
+    1. In Discord: one private channel for the admins and one per user, a webhook for
+       each. In `deploy/.env` add `DISCORD_ADMIN_WEBHOOK_URL=...` and
+       `DISCORD_USER_WEBHOOKS=login=webhook,login2=webhook2` (one line, no spaces) and
+       remove `DISCORD_WEBHOOK_URL` (no longer read; **until the new lines are there, no
+       message goes to Discord**, alerts stay in the app). `docs/operations.md`
+       section 1, "Discord channels".
+    2. `git pull`, `$DC build`, `bash deploy/restore.sh test` (must end "restore OK"),
+       `$DC up -d`, `$DC ps`, `$DC exec worker fah status`.
+    3. `$DC exec worker fah backup` once (the side file of the dump gets `born`, which
+       lets a new server refuse to rotate copied dumps away).
+    4. `$DC exec api fah discord-test` and `$DC exec api fah discord-test --user NAME`.
+    5. After the weekly reset of 2026-12-23: check 11 of `scripts/p15-checks.sql` (the
+       command is in the file's last part), pasted to the next session.
+    Optional checks on the server, none urgent: the table of ten in `f.md` ("For the
+    lead"), and in `b.md` the check that a forged `X-Real-IP` header moves no login
+    lock behind Caddy.
+  - **What changed in operation** (all in `docs/operations.md`): Discord has no shared
+    channel; a locked login is lifted with `fah users unlock NAME` (no restart);
+    logout and disabling end a user's sessions on every device; a restore that fails
+    or ends with a count mismatch holds every backup until a restore ends "restore OK"
+    (`restore-unfinished.json`); a restore of an older dump moves the newer day files
+    to `data/backups/replaced-<time>/`; the raw archive keeps an unprocessed body up
+    to 14 days; `/api/health` is `ok: false` when any one stream is stale and names
+    it in `stale_streams`; an alert that waited over two hours is not sent to Discord
+    any more (it stays in the app); a refused hourly retention raises the alert
+    "Retention refused".
+  - **Decisions the lead made, for the user to overrule** (each one constant or a few
+    lines): two hours for old alerts; `ok: false` for one stale stream; a count
+    mismatch after a live restore holds the backups; "I bought this" fills in the
+    plan's limit as the price each; a cycle row outside its buy window is listed for
+    nobody; 14 days for unprocessed bodies.
+  - **Recorded, not fixed** (17 points, the table "Recorded, not fixed" in the report's
+    "Session 4" part, with a proposal and a phase each). For P16: a plan used up in a
+    craft stays "open" in "Advice against outcome"; a cap on logins in progress; an
+    age limit for `job_failed`; the tick on craft and sell rows (a question); four
+    wording points on the pages; `schema: behind` in `/api/health`; a deadline for the
+    icon download. For P17: the restore test when the copy no longer fits the disk
+    (Q16, about February 2027); "never replace a day file by a much smaller one"; a
+    restore that runs on after a lost SSH session; **spec 02 section 2 against the
+    code** (an item in both streams of a house at two prices keeps both `book_level`
+    rows; never seen live; the test is in the suite as an expected failure,
+    `test_pipeline_run.py::test_an_item_in_both_streams_at_two_prices_keeps_one_stream_s_book`;
+    when it is fixed the mark comes off). No phase: the lock per name can be set
+    again by whoever knows the name; `stats_job` picks an arbitrary row for a sku in
+    both streams; the rest of G2-3; the off-site copy keeps day files moved aside; a
+    ledger row from before this session whose unit price and total disagree makes the
+    ledger's own export fail "Check" (only a hand-made CSV file or a direct API call
+    could have written one; the query that finds such rows on the server is in `p.md`,
+    "For the lead"). For P16 as well: four layout and wording points seen in the
+    browser that are older than this session (`p.md`).
+  - **Open questions for the user** (none blocks): Q14 (protect `main` on GitHub), Q15
+    (a check of `/api/health` from outside the server), Q16 (the restore test from
+    February 2027), Q17 (Wowhead vendor prices and confidence), Q19 (three in-game
+    measurements) and S1 to S8 of session 2, all in the report. New in session 4:
+    should a tick on a craft or sell row of the Dashboard clear like a buy's; should
+    an admin who changes the own password in the admin panel stay logged in; is the
+    cap on logins in progress wanted.
+  - **For P16** (the report's "For P16 and P17" has the detail): the sales estimates
+    are at pipeline version 4 since 2026-12-18 and did not change in this session;
+    rule c has exceptions in the hours after a realm restart (check 10, `FACTS.md`),
+    so the backtest should look at those hours on their own; the pairs of "Advice
+    against outcome" miss trades edited and crafts logged before this deploy (every
+    edit dropped the opportunity id, a craft from a craft plan had no advice row);
+    `channels.Channels` replaced the single Discord channel in the alert engine's
+    signatures.
 - **2026-12-19, P15 session 3 (areas G to L and the carried-over points): the six
   areas are read, 59 confirmed findings wait for their fixes; 19 carried-over points
   fixed; session 4 is left.** Branch `claude/gracious-maxwell-y7iocg`, PR 50. The model was
@@ -575,7 +725,8 @@ what the next session must know, open problems.
     measurement; rule c of spec 04 section 4 is unchanged; **the user has been asked
     (Q18) and has not answered yet.** Check 10 (new, read-only) shows the exceptions
     by gap length, realm hour and snapshot.
-  - **Until J's findings are fixed (j-3, j-5): before `deploy/restore.sh live`, copy
+  - **(Lifted by session 4, once its pull request is deployed: j-3 and j-5 are fixed.)
+    Until J's findings are fixed (j-3, j-5): before `deploy/restore.sh live`, copy
     `data/backups` elsewhere; on a new server, restore before the worker is started.**
     A failed live restore lets the restarted worker back up the half-restored database
     over the last three day files and delete the dump just used; the "new VPS"
@@ -988,7 +1139,8 @@ what the next session must know, open problems.
     ending now, which touch three realm days at that hour; whether that should count as
     three covered days is a question about the seed or about the covered-day rule. Not
     changed here (no page code is involved); the review phase should decide. The other five
-    checks of that file pass.
+    checks of that file pass. **Settled in P15 session 4:** the seed gives the item 45
+    hourly points; the rule is as spec 03 says (12 priced snapshots make a covered day).
   - **Things the next session must know.**
     - To add a table: `DataTable` is a phone card list by itself; give a long text column
       `meta: { wide: true }`, and `meta: { lead: true }` to the name column when it is not
@@ -2443,6 +2595,24 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P15 (session 4): **Discord has no shared channel any more** (the user, 2026-12-19):
+  `DISCORD_ADMIN_WEBHOOK_URL` for built-in alerts and `DISCORD_USER_WEBHOOKS`
+  (login=webhook pairs) for each user's messages; `DISCORD_WEBHOOK_URL` is not read
+  (specs 09 section 4 and 10). A new feature inside a review phase, at the user's
+  request. Also against the specs as they stood, each corrected in its spec: logout
+  and disabling end sessions on the server and twenty wrong passwords a day lock a
+  name (spec 09 section 1); dips and cycle trades for the home house only (spec 07
+  section 4); units logged on a deal count for others up to its quantity (spec 07
+  section 6b); NULLs sort last in both directions, `sku_history` without `from`
+  answers the whole history, daily beyond the hourly retention (spec 09 section 1);
+  the collector is stale per stream, also in the poller, `/api/health` and `fah
+  status` (spec 01); an unprocessed raw body is kept up to 14 days, a live restore
+  holds the backups until "restore OK" and moves replaced day files aside (spec 10);
+  a waiting alert is not sent to Discord after two hours, the digest respects quiet
+  hours, the built-in alert `retention_refused` (specs 09 section 4, 10 section 5);
+  `gap_minutes` is rounded half up to whole minutes (spec 04 section 4, a sentence for
+  what the code always did). Migration numbers 0021 to 0023 were set aside for fixers
+  and not used: the next migration is 0021.
 - P15 (session 3): the phase takes four sessions, not three (usage limit, context).
   The log retention keeps more rows than the two rules the user approved (hand-off
   note; spec 02 section 7 and spec 10 section 5 say which). Spec 01: a `Last-Modified`

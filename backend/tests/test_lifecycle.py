@@ -85,9 +85,69 @@ def test_censored_bounds_table() -> None:
     assert (lo, hi, reset) == (at(15), at(16), False)
 
 
+@pytest.mark.parametrize(
+    ("tl", "lo", "hi"),
+    [
+        ("SHORT", at(10), at(10, 30)),
+        ("MEDIUM", at(10, 30), at(12)),
+        ("LONG", at(12), at(22)),
+        ("VERY_LONG", at(22), at(10, day=1)),
+    ],
+)
+def test_bucket_bounds_of_a_censored_auction(tl: str, lo: datetime, hi: datetime) -> None:
+    """Section 1, `BUCKET_MIN`: SHORT 0-30, MEDIUM 30-120, LONG 120-720, VERY_LONG
+    720-1440 minutes. An auction of the first snapshot (10:00) gets exactly these.
+    (P15: the suite passed with VERY_LONG up to 2,880.)"""
+    assert expiry_bounds(tl, at(10), None) == (lo, hi, False)
+    tr = transition(None, snap([(1, 7, 100, 1, tl)]), None, at(10), commodity=False)
+    row = tr.state.row(0, named=True)
+    assert (row["exp_lo"], row["exp_hi"], row["censored"]) == (lo, hi, True)
+
+
 def test_crossing_bounds_reset() -> None:
     # expected to expire by 13:00 but still LONG at 12:00: reset to the bucket
     assert tighten(at(12), at(13), "LONG", at(12)) == (at(14), at(24), True)
+
+
+def test_crossing_bounds_reset_through_transition() -> None:
+    """The same rule in the survivor code of `transition` (`tighten` is its reference
+    and is called by tests only; P15: the suite passed with the reset removed there).
+    Bounds that meet (`exp_lo == exp_hi`) have not crossed."""
+    p = state(
+        [
+            (1, 1, 100, 1, "LONG", at(12), at(13)),  # still LONG at 12:00: crossed
+            (2, 1, 100, 1, "LONG", at(12), at(14)),  # LONG at 12:00 gives [14:00, 14:00]
+        ]
+    )
+    c = snap([(1, 1, 100, 1, "LONG"), (2, 1, 100, 1, "LONG")])
+    tr = transition(p, c, at(11), at(12), commodity=False)
+    rows = {r["auction_id"]: (r["exp_lo"], r["exp_hi"]) for r in tr.state.iter_rows(named=True)}
+    assert rows == {1: (at(14), at(24)), 2: (at(14), at(14))}
+    assert tr.diagnostics["bounds_reset"] == 1
+
+
+def test_upper_feasibility_bound_is_strict() -> None:
+    """Section 3: a duration is feasible when `lo < D < gap + hi`, "strict on both sides:
+    a posting in the very second of the snapshot is ignored". (P15: the suite passed with
+    `<=` on the upper side.) SHORT (0 to 30) first seen 90 minutes after the last
+    snapshot without it: 120 < 90 + 30 is false, nothing fits. After 91 minutes the
+    2-hour auction fits (posted in the first minute): expiry in [10:00 + 2 h, t + 1]."""
+    assert expiry_bounds("SHORT", at(11, 30), at(10)) == (at(11, 30), at(12), True)
+    assert expiry_bounds("SHORT", at(11, 31), at(10)) == (at(12), at(12, 1), False)
+
+
+@pytest.mark.parametrize(("minutes", "eligible"), [(75, True), (76, False)])
+def test_d1_reads_first_sightings_after_gaps_up_to_75_minutes(minutes: int, eligible: bool) -> None:
+    """Section 5: D1 is "for non-censored auctions with `gap <= 75 min`". (P15: the suite
+    passed with 180.) The anomaly itself is counted at any gap with flows."""
+    c = snap([(1, 7, 100, 1, "LONG"), (2, 7, 100, 1, "SHORT")])
+    tr = transition(state([]), c, at(10), at(10, minutes), commodity=False)
+    d = tr.diagnostics
+    assert tr.flows is not None and d["no_feasible_duration"] == 1
+    assert ("d1_eligible" in d) is eligible
+    if eligible:
+        assert (d["d1_eligible"], d["d1_anomalies"]) == (2, 1)
+        assert d["d1_first_time_left"] == {"SHORT": 1, "LONG": 1}
 
 
 def test_table_through_transition() -> None:
@@ -232,6 +292,32 @@ def _equal_price(vanished_seen: int, survivor_seen: int, *, commodity: bool = Tr
     return tr.flows.row(0, named=True)
 
 
+@pytest.mark.parametrize(
+    ("price_f", "cls"), [(303, "sold_likely"), (304, "cancelled"), (500, "cancelled")]
+)
+def test_price_guard_alone_decides(price_f: int, cls: str) -> None:
+    """Section 4 rule b: a vanished listing is a plausible sale only with `unit_price <=
+    PRICE_GUARD * mkt_price` of the sku in P (3 x 101 = 303 here). (P15: the suite passed
+    with the guard removed, and with `<`: in the worked example F also has cheaper
+    survivors.) The book of the worked example with every listing gone and none
+    expirable: no survivor (rule c), six listings (rule d), so only rule b can keep F
+    from being a sale."""
+    far = (at(20), at(21))
+    book = [(1, 100, 10), (2, 105, 20), (3, 110, 5), (4, 120, 7), (5, 104, 3), (6, price_f, 1)]
+    p = state([(a, 1, price, qty, "LONG", *far) for a, price, qty in book])
+    mkt = market_prices(p.select("sku_id", "unit_price", "qty"), ["sku_id"])
+    assert mkt["mkt_price"].to_list() == [101]
+    tr = transition(p, snap([]), at(12), at(13), commodity=True)
+    assert tr.flows is not None
+    f = tr.flows.row(0, named=True)
+    others = 100 * 10 + 105 * 20 + 110 * 5 + 120 * 7 + 104 * 3  # 45 units, all sold
+    if cls == "sold_likely":
+        assert (f["sold_qty"], f["sold_value"], f["cancelled_qty"]) == (46, others + price_f, 0)
+    else:
+        assert (f["sold_qty"], f["sold_value"], f["cancelled_qty"]) == (45, others, 1)
+    assert tr.diagnostics["classes"][cls] == (6 if cls == "sold_likely" else 1)
+
+
 def test_equal_price_worked_example() -> None:
     """Spec 04 section 4, rule c for commodities: at equal price the most recently posted
     listing sells first, so an older one that vanishes beside it was not bought."""
@@ -298,6 +384,22 @@ def test_non_commodity_worked_example() -> None:
     f = tr.flows.row(0, named=True)
     assert (f["sold_qty"], f["sold_value"], f["cancelled_qty"]) == (2, 2080, 1)
     assert tr.diagnostics["classes"]["sold_likely"] == 2
+
+
+@pytest.mark.parametrize(("price_k", "sold"), [(1092, True), (1093, False)])
+def test_item_tolerance_at_the_limit_of_the_worked_example(price_k: int, sold: bool) -> None:
+    """Section 4 rule c, the non-commodity example: `s_min` = 1,040, limit = 1,040 x 1.05
+    = 1,092, compared in integers. (P15: the suite passed with `ITEM_TOL` 0.06; the
+    example's K at 1,080 is far from the limit.) H at 1,000 and K are gone, I stays."""
+    far = (at(20), at(21))
+    p = state([(a, 1, price, 1, "LONG", *far) for a, price in [(1, 1000), (2, 1040), (4, price_k)]])
+    tr = transition(p, snap([(2, 1, 1040, 1, "LONG")]), at(12), at(13), commodity=False)
+    assert tr.flows is not None
+    f = tr.flows.row(0, named=True)
+    if sold:
+        assert (f["sold_qty"], f["sold_value"], f["cancelled_qty"]) == (2, 1000 + 1092, 0)
+    else:
+        assert (f["sold_qty"], f["sold_value"], f["cancelled_qty"]) == (1, 1000, 1)
 
 
 def test_commodity_tolerance_is_a_parameter() -> None:
@@ -415,3 +517,61 @@ def test_expired_lifetime_histogram() -> None:
     tr = transition(p, snap([(2, 1, 100, 1, "LONG")]), at(12), at(13), commodity=False)
     assert tr.diagnostics["classes"]["expired"] == 1
     assert tr.diagnostics["expired_lifetime_hours"] == {"7": 1}
+
+
+def test_a_quantity_increase_changes_no_flow() -> None:
+    """Section 4 step 1: a survivor whose `qty` rose is counted in `qty_increase` and
+    "treated as unchanged": nothing sold and nothing new. (P15: the suite passed with the
+    increase added to `new_qty`.)"""
+    p = state([(1, 1, 10, 3, "LONG", at(20), at(21))])
+    tr = transition(p, snap([(1, 1, 10, 5, "LONG")]), at(12), at(13), commodity=True)
+    assert tr.flows is not None
+    assert tr.flows.row(0, named=True) == {
+        "sku_id": 1,
+        "sold_qty": 0,
+        "sold_value": 0,
+        "sold_certain_qty": 0,
+        "ambiguous_qty": 0,
+        "cancelled_qty": 0,
+        "expired_qty": 0,
+        "new_qty": 0,
+        "gap_minutes": 60,
+    }
+    assert (tr.diagnostics["qty_increase"], tr.diagnostics["partial_fills"]) == (1, 0)
+
+
+def test_d2_does_not_count_an_untouched_survivor_at_the_same_price() -> None:
+    """Section 5: D2 counts partial fills "where a strictly cheaper survivor kept its full
+    quantity". (P15: the suite passed with `<=`.) One listing at 100 is partly bought
+    while another at 100 and one at 105 keep their units: no violation."""
+    far = (at(20), at(21))
+    p = state(
+        [(1, 1, 100, 5, "LONG", *far), (2, 1, 100, 5, "LONG", *far), (3, 1, 105, 5, "LONG", *far)]
+    )
+    c = snap([(1, 1, 100, 5, "LONG"), (2, 1, 100, 2, "LONG"), (3, 1, 105, 5, "LONG")])
+    tr = transition(p, c, at(12), at(13), commodity=True)
+    assert tr.diagnostics["partial_fills"] == 1
+    assert tr.diagnostics["d2_violations"] == 0
+
+
+@pytest.mark.parametrize(
+    ("seconds", "minutes"),
+    [
+        (59 * 60 + 58, 60),  # the usual jitter of two hourly snapshots
+        (60 * 60 + 29, 60),
+        (60 * 60 + 30, 61),
+        (180 * 60 + 29, 180),  # still a transition with flows
+        (180 * 60 + 30, None),  # 181 minutes: over the limit of 180
+    ],
+)
+def test_gap_minutes_are_rounded_to_the_nearest_minute(seconds: int, minutes: int | None) -> None:
+    """As built (the spec says `gap_minutes = ts1 - ts0` and does not say how seconds
+    are rounded): whole minutes, half up. (P15: the suite passed with the seconds cut
+    off, which would store 59 for most hourly transitions and shrink `covered_hours`.)"""
+    p = state([(1, 1, 10, 3, "LONG", at(20), at(21))])
+    tr = transition(p, snap([]), at(10), at(10) + timedelta(seconds=seconds), commodity=True)
+    if minutes is None:
+        assert tr.flows is None
+        assert (tr.diagnostics["mode"], tr.diagnostics["gap_minutes"]) == ("gap", 181)
+    else:
+        assert tr.flows is not None and tr.flows["gap_minutes"].to_list() == [minutes]

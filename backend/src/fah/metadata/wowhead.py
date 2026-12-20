@@ -1,7 +1,7 @@
 """Wowhead tooltip client (spec 01 section 5 step 2; FACTS.md section 4).
 
-One request per second, a plain generic User-Agent, at most two retries. Only the
-tooltip host and the icon CDN are used.
+One request per second, a plain generic User-Agent, at most two retries, 20 s for a
+whole response. Only the tooltip host and the icon CDN are used.
 
 A refusal (403), a rate limit (429) or a server error that names a `Retry-After` is not
 retried: the client pauses, and until the pause is over `tooltip` raises without sending
@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 import orjson
 
-from fah.blizzard.client import parse_retry_after
+from fah.blizzard.client import parse_retry_after, read_in_time
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +26,10 @@ TOOLTIP_URL = "https://nether.wowhead.com/forever/tooltip/item/{id}"
 ICON_URL = "https://wow.zamimg.com/images/wow/icons/medium/{icon}.jpg"
 USER_AGENT = "Mozilla/5.0 (compatible; item-tooltip-client)"
 MIN_INTERVAL_S = 1.0
+# The client's 20 s limit each read, not the answer: a tooltip (a few kB) that trickled
+# would hold the metadata run, and with it the worker's cycle. A whole response gets as
+# long as one silence may last (P15; the Blizzard client has the same rule).
+RESPONSE_DEADLINE_S = 20.0
 RETRIES = 2
 RETRY_STATUSES = {500, 502, 503, 504}
 PAUSE_STATUSES = {403, 429}
@@ -88,7 +92,10 @@ class WowheadClient:
             self._wait()
             self.calls += 1
             try:
-                r = self._http.get(url, params=params, headers={"User-Agent": USER_AGENT})
+                request = self._http.build_request(
+                    "GET", url, params=params, headers={"User-Agent": USER_AGENT}
+                )
+                r = read_in_time(self._http, request, self._clock, RESPONSE_DEADLINE_S)
             except (httpx.TransportError, httpx.TimeoutException) as exc:
                 log.warning("wowhead %s: %s", item_id, type(exc).__name__)
                 if attempt == RETRIES:

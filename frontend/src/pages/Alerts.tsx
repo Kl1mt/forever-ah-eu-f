@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, streamName, type AlertEvent, type Kind, type AlertRule, type AlertsResponse } from '@/lib/api'
-import { BUILTIN_LABEL, describeRule, EVENT_LABEL, eventLink } from '@/lib/alerts'
+import { BUILTIN_LABEL, describeRule, discordLine, EVENT_LABEL, eventLink, TEST_RESULT } from '@/lib/alerts'
 import { formatTime } from '@/lib/format'
 import { useAlertEvents, useAlerts, useAlertWrite, useSession, useSettings } from '@/lib/queries'
 
@@ -53,8 +53,10 @@ export function EventList({ events, empty }: { events: AlertEvent[]; empty: stri
 }
 
 function RulesTable({ rules, onEdit }: { rules: AlertRule[]; onEdit: (init: AlertRuleInit) => void }) {
-  const toggle = useAlertWrite((r: AlertRule) => api<AlertRule>(`/alerts/${r.rule_id}`, { method: 'PUT', json: { enabled: !r.enabled } }))
-  const remove = useAlertWrite((r: AlertRule) => api(`/alerts/${r.rule_id}`, { method: 'DELETE' }))
+  // Only `mutate` and `isPending` go into the columns: the result object of a mutation is a
+  // new one on every render, and with it as a dependency every cell was replaced each time.
+  const { mutate: toggle, isPending: toggling } = useAlertWrite((r: AlertRule) => api<AlertRule>(`/alerts/${r.rule_id}`, { method: 'PUT', json: { enabled: !r.enabled } }))
+  const { mutate: remove } = useAlertWrite((r: AlertRule) => api(`/alerts/${r.rule_id}`, { method: 'DELETE' }))
   const columns = useMemo<ColumnDef<AlertRule, unknown>[]>(
     () => [
       {
@@ -102,7 +104,7 @@ function RulesTable({ rules, onEdit }: { rules: AlertRule[]; onEdit: (init: Aler
         enableSorting: false,
         cell: ({ row: { original: r } }) => (
           <div className="flex justify-end gap-1">
-            <Button size="sm" variant="outline" onClick={() => toggle.mutate(r, { onError: (e) => toast.error(e.message) })} disabled={toggle.isPending}>
+            <Button size="sm" variant="outline" onClick={() => toggle(r, { onError: (e) => toast.error(e.message) })} disabled={toggling}>
               {r.enabled ? 'Turn off' : 'Turn on'}
             </Button>
             <Button size="icon" variant="ghost" aria-label="Edit alert" onClick={() => onEdit({ kind: r.kind, rule: r })}>
@@ -113,7 +115,7 @@ function RulesTable({ rules, onEdit }: { rules: AlertRule[]; onEdit: (init: Aler
               variant="ghost"
               aria-label="Delete alert"
               onClick={() => {
-                if (window.confirm('Delete this alert?')) remove.mutate(r, { onSuccess: () => toast.success('Alert deleted'), onError: (e) => toast.error(e.message) })
+                if (window.confirm('Delete this alert?')) remove(r, { onSuccess: () => toast.success('Alert deleted'), onError: (e) => toast.error(e.message) })
               }}
             >
               <Trash2 className="size-4" />
@@ -122,7 +124,7 @@ function RulesTable({ rules, onEdit }: { rules: AlertRule[]; onEdit: (init: Aler
         ),
       },
     ],
-    [toggle, remove, onEdit],
+    [toggle, toggling, remove, onEdit],
   )
   return <DataTable columns={columns} data={rules} showFilter={rules.length > 10} getRowId={(r) => String(r.rule_id)} empty="No alerts yet. Create one here, or use “Alert me” on an item or a position." />
 }
@@ -135,11 +137,7 @@ function ChannelCard({ d }: { d: AlertsResponse }) {
     mutationFn: () => api<{ event_id: number; discord: 'sent' | 'failed' | 'off' }>('/alerts/test', { method: 'POST' }),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ['alerts', 'events'] })
-      const text = {
-        sent: 'Sent: check the Discord channel.',
-        failed: 'Discord did not accept it; the server retries it with the next run. Check DISCORD_WEBHOOK_URL.',
-        off: 'Stored in the history below. Discord is not configured on the server.',
-      }[r.discord]
+      const text = TEST_RESULT[r.discord]
       setResult(text)
       if (r.discord === 'failed') toast.error(text)
       else toast.success(text)
@@ -153,7 +151,7 @@ function ChannelCard({ d }: { d: AlertsResponse }) {
           infoTo="/help/alerts"
           info={
             <>
-              <p>Every alert shows up in the history below. Discord, when the server has it configured, is a channel shared by all users.</p>
+              <p>Every alert shows up in the history below. On Discord each user has a channel of their own, which the admin sets up; nobody else’s alerts arrive there.</p>
               <p>
                 Quiet hours, the daily plan times, the new-snapshot digest and whether your alerts go to Discord are on the{' '}
                 <Link to="/settings" className="underline">
@@ -166,14 +164,13 @@ function ChannelCard({ d }: { d: AlertsResponse }) {
         >
           Channels
         </CardTitle>
-        <p className="text-label text-muted">
-          {d.discord ? 'Discord is configured: a channel shared by all users, your messages are prefixed with your name.' : 'Discord is not configured on the server (DISCORD_WEBHOOK_URL).'}
+        <p className="text-label text-muted" data-testid="discord-line">
+          {discordLine(d.discord, discordOn)}
         </p>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={d.discord ? 'ok' : 'outline'}>Discord {d.discord ? 'on' : 'off'}</Badge>
-          {d.discord && !discordOn && <Badge variant="warn">your alerts stay in the app</Badge>}
+          <Badge variant={d.discord && discordOn ? 'ok' : 'outline'}>Discord {d.discord && discordOn ? 'on' : 'off'}</Badge>
           <Button size="sm" variant="outline" onClick={() => test.mutate()} disabled={test.isPending}>
             <Send /> {test.isPending ? 'Sending…' : 'Send test message'}
           </Button>
@@ -244,7 +241,8 @@ function History() {
           <Button size="sm" variant="outline" disabled={stack.length === 1} onClick={() => setStack((s) => s.slice(0, -1))}>
             Newer
           </Button>
-          <Button size="sm" variant="outline" disabled={!d?.next_before} onClick={() => d?.next_before && setStack((s) => [...s, d.next_before])}>
+          {/* While the next page loads, the page shown is still the last one: its cursor must not be pushed a second time. */}
+          <Button size="sm" variant="outline" disabled={!d?.next_before || events.isPlaceholderData} onClick={() => d?.next_before && setStack((s) => [...s, d.next_before])}>
             Older
           </Button>
         </div>

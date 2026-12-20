@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeRule, eventLink, ruleForm, ruleParams, type RuleForm } from '@/lib/alerts'
+import { describeRule, discordLine, eventLink, NO_DISCORD_CHANNEL, ruleForm, ruleParams, TEST_RESULT, type RuleForm } from '@/lib/alerts'
 
 const DEF = { min_profit: 10_000, min_confidence: 0.6, house_id: 111 }
 
@@ -70,5 +70,25 @@ describe('eventLink', () => {
   it('links item events to the Item page', () => {
     expect(eventLink({ payload: { sku_id: 5, house_id: 117 } })).toBe('/item/5?house=117')
     expect(eventLink({ payload: { text: 'hi' } })).toBeNull()
+  })
+})
+
+describe('the Discord channel of an account', () => {
+  it('says so in place of a switch when the admin has set up no channel', () => {
+    expect(NO_DISCORD_CHANNEL).toBe('No Discord channel is set up for your account. Ask the admin.')
+    expect(discordLine(false, true)).toBe(NO_DISCORD_CHANNEL)
+    expect(discordLine(false, false)).toBe(NO_DISCORD_CHANNEL)
+  })
+  it('names the user’s own channel, never a shared one', () => {
+    expect(discordLine(true, true)).toContain('your own Discord channel')
+    expect(discordLine(true, false)).toContain('stay in the app')
+    for (const text of [discordLine(true, true), discordLine(true, false), ...Object.values(TEST_RESULT)]) {
+      expect(text).not.toMatch(/shared|DISCORD_|webhook/i)
+    }
+  })
+  it('answers a test message by its outcome', () => {
+    expect(TEST_RESULT.sent).toBe('Sent: check your Discord channel.')
+    expect(TEST_RESULT.off).toContain(NO_DISCORD_CHANNEL)
+    expect(TEST_RESULT.failed).toContain('ask the admin')
   })
 })

@@ -2,13 +2,26 @@ import { useCallback, useMemo, useState } from 'react'
 
 // The Dashboard's ticked actions (spec 09 section 2a): which rows of today's plan the user
 // has logged. Kept in the browser per user and realm day; the trade itself is in the
-// ledger, this only remembers the tick so "2 of 7 done" survives a reload.
+// ledger, this only remembers the tick so "2 of 7 done" survives a reload. A buy's tick
+// is for one offer of the plan, not for the item all day (`buyKey`).
 
 const KEY = 'fah.done.v1'
 
 /** Today's realm day (`YYYY-MM-DD`, Europe/Paris). */
 export function realmDay(now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+}
+
+/**
+ * The tick key of a buy row of the plan: the house, the item and the snapshot the row was
+ * planned from. These are the three the API matches a logged purchase to its row by (spec
+ * 07 section 6), so the tick belongs to that offer: it stays while the plan shows the row
+ * the user bought from, and when a later snapshot makes the plan offer the item again,
+ * that new row has another key and is open (the user's answer Q12). The old tick still
+ * counts as done (`todoCount`). Craft and sell rows keep one key per realm day.
+ */
+export function buyKey(o: { buy_house: number; sku_id: number; snapshot_ts: string }): string {
+  return `buy:${o.buy_house}:${o.sku_id}@${o.snapshot_ts}`
 }
 
 interface Stored {

@@ -49,22 +49,31 @@ case "$mode" in
     [[ "$answer" == restore ]] || { echo "stopped, nothing changed"; exit 1; }
     dc stop worker api
     # Whatever the restore does (a failed count check, an error, Ctrl-C), worker and api
-    # are started again: `set -e` alone would leave them stopped.
+    # are started again: `set -e` alone would leave them stopped. `rc` stays 1 until the
+    # restore has ended by itself: inside the trap `$?` is 0 when a signal ends the shell.
+    rc=1
     finish() {
-      rc=$?
       trap - EXIT
       dc up -d || echo "could not start the services; run: docker compose ${files[*]} up -d" >&2
       if (( rc == 0 )); then
-        echo "restored; check: docker compose -f deploy/docker-compose.yml exec worker fah status"
+        echo "restored; check: docker compose ${files[*]} exec worker fah status"
       else
         echo "restore FAILED (exit $rc); worker and api were started again." >&2
         echo "Read the lines above. A count MISMATCH: the database holds what the backup" >&2
         echo "could give. An error: run the restore again with a good dump." >&2
+        if [[ -e data/backups/restore-unfinished.json ]]; then
+          echo "Until a live restore ends with 'restore OK' the worker writes no backup, so" >&2
+          echo "the backups in data/backups/ stay as they are. If the database is right as" >&2
+          echo "it is: rm data/backups/restore-unfinished.json" >&2
+        fi
       fi
       exit "$rc"
     }
     trap finish EXIT
+    set +e
     dc run --rm --no-deps worker fah restore "$dump" --into fah --replace --migrate
+    rc=$?
+    set -e
     ;;
   *)
     sed -n '2,11p' "$0"

@@ -1,15 +1,17 @@
 import { Table } from '@/components/ui/table'
 import type { ColumnDef, PaginationState } from '@tanstack/react-table'
 import { AlertTriangle, Bell, Download, Pencil, Trash2, Upload } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AlertRuleDialog, type AlertRuleInit } from '@/components/AlertRuleDialog'
 import { Chart, CHART_COLORS } from '@/components/Chart'
+import { tok } from '@/lib/theme'
 import { Estimated, NotEnoughHistory } from '@/components/Confidence'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
 import { PageHeader, SectionBar } from '@/components/Layout'
+import { SnapshotAges } from '@/components/OpportunityPlan'
 import { Modal, TradeDialog, type TradeFormInit } from '@/components/TradeForm'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -18,6 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import {
   api,
+  ApiError,
   HOUSE_NAMES,
   SIDE_LABEL,
   type AdviceScore,
@@ -27,8 +30,8 @@ import {
   type Trade,
   type TradeSide,
 } from '@/lib/api'
-import { formatGold, formatInt, formatTime, parseGold } from '@/lib/format'
-import { ADVICE_LABEL, adviceLabel, daysSince, editCut, toLocalInput } from '@/lib/ledger'
+import { formatGold, formatInt, formatTime, goldError, parseGold } from '@/lib/format'
+import { ADVICE_LABEL, adviceLabel, daysSince, editCut, importDuplicates, optionDays, rangeStart, toLocalInput, valuedPart } from '@/lib/ledger'
 import { durationLabel, FLAG_LABEL, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
 import { useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
 
@@ -112,7 +115,7 @@ export function AdviceOptions({ p }: { p: PositionRow }) {
               <td className="text-right">
                 <GoldAmount copper={o.net - p.cost_basis} signed />
               </td>
-              <td className="text-right tabular">{o.name === 'vendor' ? 'now' : o.expected_days.toFixed(1)}</td>
+              <td className="text-right tabular">{optionDays(o)}</td>
             </tr>
           ))}
         </tbody>
@@ -212,19 +215,31 @@ export function PositionsTable({ rows, onSold }: { rows: PositionRow[]; onSold?:
   )
 }
 
-function Total({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+function Total({ label, children, hint, note }: { label: string; children: React.ReactNode; hint?: string; /** A muted line under the number. */ note?: React.ReactNode }) {
   return (
     <div className="flex flex-col" title={hint}>
       <span className="text-xs text-muted">{label}</span>
       <span className="text-lg font-semibold">{children}</span>
+      {note && <span className="text-xs text-muted">{note}</span>}
     </div>
   )
 }
 
-function WalletForm({ current, onClose }: { current: number | null; onClose: () => void }) {
+/** The line under a total that holds positions without a price: they count at cost. */
+export function AtCost({ copper, why }: { copper: number; why: string }) {
+  return (
+    <>
+      of which <GoldAmount copper={copper} /> at cost: {why}
+    </>
+  )
+}
+
+export function WalletForm({ current, onClose }: { current: number | null; onClose: () => void }) {
   const [text, setText] = useState(current != null ? formatGold(current) : '')
   const save = useLedgerWrite((copper: number) => api('/wallet', { method: 'PUT', json: { copper } }))
   const copper = parseGold(text)
+  // Typed text that is no amount (`12,5`): the button stays off and the line below says why.
+  const bad = copper == null && text.trim() !== ''
   return (
     <Modal title="Wallet gold" onClose={onClose}>
       <p className="mb-3 text-sm text-muted">
@@ -237,11 +252,16 @@ function WalletForm({ current, onClose }: { current: number | null; onClose: () 
           if (copper != null) save.mutate(copper, { onSuccess: onClose })
         }}
       >
-        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. 1250 or 1250g 30s" aria-label="Wallet gold" autoFocus />
+        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. 1250 or 1250g 30s" aria-label="Wallet gold" aria-invalid={bad} autoFocus />
         <Button type="submit" disabled={copper == null || save.isPending}>
           Save
         </Button>
       </form>
+      {bad && (
+        <p className="mt-2 text-xs text-neg" role="alert">
+          {goldError(text, 'Enter gold, e.g. 1250 or 1250g 30s')}
+        </p>
+      )}
     </Modal>
   )
 }
@@ -257,9 +277,11 @@ function NetWorthChart({ user }: { user?: number }) {
       <Chart
         height={260}
         option={{
-          color: [CHART_COLORS[0], CHART_COLORS[1], CHART_COLORS[2]],
+          color: [CHART_COLORS[0], CHART_COLORS[1], CHART_COLORS[2], tok('muted')],
           tooltip: { trigger: 'axis', valueFormatter: (v) => (typeof v === 'number' ? formatGold(Math.round(v * 10_000)) : '–') },
-          legend: { top: 0 },
+          // one row at every width, with arrows when the names do not fit: with the "at cost"
+          // line a phone's legend broke into a second row that lay over the top of the plot
+          legend: { top: 0, type: 'scroll' },
           grid: { left: 60, right: 16, top: 32, bottom: 28 },
           xAxis: { type: 'category', data: pts.map((p) => p.day) },
           yAxis: { type: 'value', name: 'gold', axisLabel: { formatter: (v: number) => v.toLocaleString('en-US') } },
@@ -267,6 +289,10 @@ function NetWorthChart({ user }: { user?: number }) {
             { name: 'Net worth', type: 'line', showSymbol: false, data: pts.map((p) => (p.total == null ? null : p.total / 10_000)) },
             { name: 'Wallet', type: 'line', showSymbol: false, data: pts.map((p) => (p.wallet == null ? null : p.wallet / 10_000)) },
             { name: 'Positions', type: 'line', showSymbol: false, data: pts.map((p) => p.positions / 10_000) },
+            // the part of "Positions" that is a cost, not a price (no price that day)
+            ...(pts.some((p) => p.at_cost > 0)
+              ? [{ name: 'of which at cost (no price)', type: 'line' as const, showSymbol: false, lineStyle: { type: 'dashed' as const, width: 1 }, data: pts.map((p) => p.at_cost / 10_000) }]
+              : []),
           ],
         }}
       />
@@ -336,11 +362,7 @@ function PnlTable({ group, from, user }: { group: 'item' | 'strategy'; from: str
 
 function ProfitCard({ user }: { user?: number }) {
   const [days, setDays] = useState(30)
-  const from = useMemo(() => {
-    const d = new Date()
-    d.setDate(d.getDate() - (days - 1))
-    return d.toISOString().slice(0, 10)
-  }, [days])
+  const from = useMemo(() => rangeStart(days), [days])
   const byDay = usePnl('day', from, user)
   const rows = byDay.data?.rows ?? []
   return (
@@ -452,7 +474,11 @@ function ScoresCard({ user }: { user?: number }) {
 
 const SIDES_FILTER: (TradeSide | '')[] = ['', 'buy', 'sell', 'vendor_sell', 'craft_in', 'craft_out', 'deposit_lost', 'adjust', 'move']
 
-function editInit(t: Trade): TradeFormInit {
+/** The edit form of a stored trade. The time field shows the stored time to the minute;
+ * `when_stored` lets the form send no time while that text is unchanged, so saving an edit
+ * does not move the trade inside its minute. */
+export function editInit(t: Trade): TradeFormInit {
+  const when = toLocalInput(t.ts)
   return {
     trade_id: t.trade_id,
     item: { sku_id: t.sku_id, name: t.name ?? null, quality: t.quality, icon: t.icon, suffix_name: t.suffix_name },
@@ -464,7 +490,8 @@ function editInit(t: Trade): TradeFormInit {
     price_mode: 'total',
     price: formatGold(t.total),
     cut: editCut(t),
-    when: toLocalInput(t.ts),
+    when,
+    when_stored: when,
     strategy: t.strategy ?? '',
     note: t.note,
   }
@@ -477,7 +504,11 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
   if (side) params.set('side', side)
   if (sku != null) params.set('sku', String(sku))
   const q = useTrades(params.toString(), user)
-  const del = useLedgerWrite((id: number) => api(`/trades/${id}`, { method: 'DELETE' }))
+  // Only `mutate` goes into the columns: it is the same function on every render, while the
+  // mutation's result object is a new one each time. With the object as a dependency the
+  // columns were rebuilt on every render and React replaced every cell, the buttons a user
+  // was about to click (or had the focus on) included.
+  const { mutate: remove } = useLedgerWrite((id: number) => api(`/trades/${id}`, { method: 'DELETE' }))
   const columns = useMemo<ColumnDef<Trade, unknown>[]>(
     () => [
       { id: 'ts', header: 'Time', accessorKey: 'ts', cell: (c) => formatTime(c.getValue() as string) },
@@ -536,7 +567,7 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
                     onClick={() => {
                       const what = t.batch != null ? 'this whole craft (every reagent and the product)' : 'this trade'
                       if (window.confirm(`Delete ${what}? Profit and positions after it are recomputed.`))
-                        del.mutate(t.trade_id, { onSuccess: () => toast.success('Deleted') })
+                        remove(t.trade_id, { onSuccess: () => toast.success('Deleted') })
                     }}
                   >
                     <Trash2 className="size-4" />
@@ -547,7 +578,7 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
           ]
         : []),
     ],
-    [sku, onEdit, del],
+    [sku, onEdit, remove],
   )
   return (
     <DataTable
@@ -587,21 +618,25 @@ interface ImportResult {
   dry_run: boolean
   rows: number
   valid: number
+  /** Rows of the file that the ledger already holds (same time, house, item, type, quantity and total). */
+  duplicates?: number
   imported: number
   errors: { line: number | null; message: string }[]
 }
 
-/** POST the CSV; a 400 with per-line errors is a result to show, not a failure. */
-async function postCsv(text: string, dry: boolean): Promise<ImportResult> {
-  const res = await fetch(`/api/trades/import?dry_run=${dry}`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'text/csv', 'X-Requested-With': 'fah', Accept: 'application/json' },
-    body: text,
-  })
-  const body = (await res.json()) as ImportResult & { error?: string }
-  if (!res.ok && !body.errors) throw new Error(body.error ?? `${res.status} ${res.statusText}`)
-  return body
+/**
+ * POST the CSV; a 400 with per-line errors is a result to show, not a failure. The request
+ * goes through the API client like every other, so a 401 leads to the login page and an
+ * answer that is not JSON (the proxy's 502 page) reads as its status.
+ */
+export async function postCsv(text: string, dry: boolean): Promise<ImportResult> {
+  try {
+    return await api<ImportResult>(`/trades/import?dry_run=${dry}`, { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: text })
+  } catch (e) {
+    const body = e instanceof ApiError ? (e.body as Partial<ImportResult> | undefined) : undefined
+    if (body && Array.isArray(body.errors)) return body as ImportResult
+    throw e
+  }
 }
 
 function CsvImport({ onClose }: { onClose: () => void }) {
@@ -610,6 +645,7 @@ function CsvImport({ onClose }: { onClose: () => void }) {
   const [result, setResult] = useState<ImportResult | null>(null)
   const send = useLedgerWrite((dry: boolean) => postCsv(text ?? '', dry))
   const ok = result != null && result.errors.length === 0
+  const repeats = result ? importDuplicates(result.valid, result.duplicates) : null
   const run = (dry: boolean) =>
     send.mutate(dry, {
       onSuccess: (r) => {
@@ -624,7 +660,8 @@ function CsvImport({ onClose }: { onClose: () => void }) {
     <Modal title="Import trades (CSV)" onClose={onClose}>
       <p className="mb-3 text-sm text-muted">
         Columns: ts, house_id, sku_id or item_id, side, qty, unit_price or total (copper), and optionally cut, strategy, note. The export
-        has the full layout. All rows are added, or none: check first.
+        has the full layout. All rows are added, or none: check first. Rows are always added, also when they are in your ledger already;
+        the check says how many are.
       </p>
       <input
         ref={file}
@@ -640,9 +677,16 @@ function CsvImport({ onClose }: { onClose: () => void }) {
       {result && (
         <div className="mb-3 text-sm" data-testid="import-result">
           {ok ? (
-            <p className="text-pos">
-              {result.valid} rows are fine{result.dry_run ? '; nothing written yet' : ''}.
-            </p>
+            <>
+              <p className="text-pos">
+                {result.valid} rows are fine{result.dry_run ? '; nothing written yet' : ''}.
+              </p>
+              {repeats && (
+                <p className="mt-1 flex items-start gap-1.5 text-warn" data-testid="import-duplicates">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {repeats}
+                </p>
+              )}
+            </>
           ) : (
             <ul className="max-h-48 overflow-auto text-neg">
               {result.errors.map((e, i) => (
@@ -682,10 +726,17 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
   const readOnly = user != null
   const pos = usePositions(user)
   const [form, setForm] = useState<TradeFormInit | null>(null)
+  // One function for the life of the page: the positions table builds its columns from it,
+  // and a new one on every render made React replace every cell (see `LedgerTable`).
+  const onSold = useCallback((p: PositionRow) => setForm(soldInit(p)), [])
   const [wallet, setWallet] = useState(false)
   const [csv, setCsv] = useState(false)
   const d = pos.data
   const unrealized = d ? d.totals.liquidation - d.totals.cost_basis : null
+  // Positions without a price count at cost: the tiles say so instead of showing the cost
+  // as a value (insufficient data means no number).
+  const liq = valuedPart(d?.totals.liquidation_at_cost, d?.totals.cost_basis)
+  const fair = valuedPart(d?.totals.fair_at_cost, d?.totals.cost_basis)
   return (
     <div className="flex flex-col gap-4" data-testid="inventory">
       <PageHeader title={owner ? `Inventory of ${owner}` : 'Inventory'}>
@@ -708,7 +759,11 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
       <SectionBar sections={SECTIONS} />
       <Card id="inv-totals" className="scroll-mt-28">
         <CardContent className="flex flex-wrap items-end gap-x-10 gap-y-3 pt-6" data-testid="inventory-totals">
-          <Total label="Net worth" hint="Wallet gold plus the positions at today's lowest price, after the cut">
+          <Total
+            label="Net worth"
+            hint="Wallet gold plus the positions at today's lowest price, after the cut"
+            note={d && d.net_worth != null && liq !== 'all' ? <AtCost copper={d.totals.liquidation_at_cost} why="not listed now" /> : undefined}
+          >
             <GoldAmount copper={d?.net_worth} />
           </Total>
           <Total label="Wallet (estimated)" hint="The last gold you entered, moved by the ledger's buys and sales since">
@@ -722,14 +777,22 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
           <Total label="Positions, cost">
             <GoldAmount copper={d?.totals.cost_basis} />
           </Total>
-          <Total label="If sold now" hint="Every position listed just under today's lowest price, after the cut">
-            <GoldAmount copper={d?.totals.liquidation} />
+          <Total
+            label="If sold now"
+            hint="Every position listed just under today's lowest price, after the cut"
+            note={d && liq === 'part' ? <AtCost copper={d.totals.liquidation_at_cost} why="not listed now" /> : undefined}
+          >
+            {liq === 'none' ? <span className="text-sm font-normal text-muted">none of it is listed now</span> : <GoldAmount copper={d?.totals.liquidation} />}
           </Total>
-          <Total label="At fair value">
-            <GoldAmount copper={d?.totals.fair} />
+          <Total
+            label="At fair value"
+            hint="Every position at its fair value, after the cut"
+            note={d && fair === 'part' ? <AtCost copper={d.totals.fair_at_cost} why="not enough history" /> : undefined}
+          >
+            {fair === 'none' ? <NotEnoughHistory /> : <GoldAmount copper={d?.totals.fair} />}
           </Total>
-          <Total label="Unrealized">
-            <GoldAmount copper={unrealized} signed />
+          <Total label="Unrealized" hint="If sold now minus the cost; a position that is not listed counts 0">
+            {liq === 'none' ? <span className="text-muted">–</span> : <GoldAmount copper={unrealized} signed />}
           </Total>
         </CardContent>
       </Card>
@@ -746,9 +809,14 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
           >
             Positions
           </CardTitle>
+          {d?.snapshots?.length ? (
+            <div className="flex flex-wrap items-center gap-2" data-testid="positions-age">
+              <SnapshotAges snapshots={d.snapshots} />
+            </div>
+          ) : null}
         </CardHeader>
         <CardContent>
-          <PositionsTable rows={d?.items ?? []} onSold={readOnly ? undefined : (p) => setForm(soldInit(p))} />
+          <PositionsTable rows={d?.items ?? []} onSold={readOnly ? undefined : onSold} />
         </CardContent>
       </Card>
       <Card id="inv-networth" className="scroll-mt-28">

@@ -145,6 +145,23 @@ def test_generation_rules_and_replace(db: psycopg.Connection) -> None:
     assert not generate.generation_due(db, 111)
 
 
+def test_a_route_to_blackwater_is_priced_with_its_cut_and_deposit(db: psycopg.Connection) -> None:
+    """P15 D1-3: the suite passed with cut 5% and deposit multiplier 1 loaded for every
+    house. The route of the seed sells 20 units of sku 6 on Blackwater at 3,000 (spec 05
+    sections 1, 3 and 8): limit = proceeds(3,000) = 2,550 x 10000 // 11500 = 2,217;
+    tau = 10 / 400 days, days to sell 0.0375, q(2 h) = 1 - exp(-2.2222) = 0.8916;
+    deposit 225 x 20 x 5% x 5 = 1,125, loss 136.73; net = proceeds(60,000) = 51,000 -
+    136.73 = 50,863; profit = 50,863 - 20 x 1,200."""
+    _seed(db)
+    generate.run_house(db, 111, NOW)
+    row = db.execute(
+        "SELECT max_buy_price, sell_price, qty, exp_profit, details->'duration',"
+        " details->'deposit' FROM opportunity"
+        " WHERE active AND strategy = 'route' AND profile = 'balanced'"
+    ).fetchone()
+    assert row == (2_217, 3_000, 20, 26_863, 120, 1_125)
+
+
 def test_rows_do_not_depend_on_the_budget(db: psycopg.Connection) -> None:
     """P09B: generation ignores every user's budget; the API sizes per user."""
     _seed(db)
@@ -176,3 +193,24 @@ def test_prune(db: psycopg.Connection) -> None:
     generate.run_house(db, 111, NOW)
     assert generate.prune(db, NOW) == 7
     assert len(_active(db)) == 3
+
+
+def test_inactive_opportunities_are_kept_90_days(db: psycopg.Connection) -> None:
+    """Spec 02 section 3: "Inactive rows are kept 90 days: they are the record of what
+    the tool advised". (P15, area K: tested with 100 days against none; the suite passed
+    with 9 and with 99.) Sets generated an hour more and an hour less than 90 days ago:
+    the first goes, the second stays."""
+    _seed(db)
+    old, kept = NOW - timedelta(days=90, hours=1), NOW - timedelta(days=89, hours=23)
+    for at in (old, kept, NOW):
+        generate.run_house(db, 111, at)
+
+    def left() -> dict[datetime, int]:
+        rows = db.execute("SELECT generated_at, count(*) FROM opportunity GROUP BY 1")
+        return dict(rows.fetchall())
+
+    before = left()
+    assert before[old] > 0 and before[kept] > 0 and before[NOW] > 0
+    assert generate.prune(db, NOW) == before[old]
+    assert left() == {kept: before[kept], NOW: before[NOW]}
+    assert len(_active(db)) == 3  # the newest set is the active one

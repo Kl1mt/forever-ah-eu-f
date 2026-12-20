@@ -3,10 +3,11 @@ import { Check } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { CharactersEditor, characterErrors } from '@/components/CharactersEditor'
+import { DiscordSwitch } from '@/components/DiscordSwitch'
 import { GoldAmount } from '@/components/GoldAmount'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Checkbox, Input, Label } from '@/components/ui/input'
+import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -18,9 +19,9 @@ import {
   type SettingsResponse,
   type UserSettings,
 } from '@/lib/api'
-import { formatGold, parseGold } from '@/lib/format'
+import { formatGold, goldError, parseGold } from '@/lib/format'
 import { browserZone, confirm, PROFILE_WORDS, profileSummary, WIZARD_STEPS, WIZARD_TITLES, wizardStep, type WizardStep } from '@/lib/onboarding'
-import { useOnboarding, useSettings } from '@/lib/queries'
+import { settingsSaved, useOnboarding, useSettings } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 function zones(current: string): string[] {
@@ -34,7 +35,8 @@ function useSave() {
   return useMutation({
     mutationFn: (body: Partial<UserSettings>) => api('/settings', { method: 'PUT', json: body }),
     onSuccess: () => {
-      for (const key of ['settings', 'onboarding', 'plan', 'opportunities', 'crafting']) void qc.invalidateQueries({ queryKey: [key] })
+      void qc.invalidateQueries({ queryKey: ['settings'] })
+      settingsSaved(qc)
     },
   })
 }
@@ -135,7 +137,7 @@ function BudgetStep({ settings, onboarding, state, next }: StepProps) {
         <Input id="wz-budget" inputMode="decimal" placeholder="e.g. 300 or 300g" value={text} onChange={(e) => setText(e.target.value)} aria-invalid={budget == null} className="max-w-xs" />
         <span className={budget == null ? 'text-xs text-neg' : 'text-xs text-muted'}>
           {budget == null ? (
-            'Enter gold, e.g. 1500 or 12g 34s 56c'
+            goldError(text, 'Enter gold, e.g. 1500 or 12g 34s 56c')
           ) : budget === 0 ? (
             'Not set: the daily plan suggests no purchases until you enter one.'
           ) : (
@@ -245,7 +247,7 @@ function ExtrasStep({ settings, state, next }: StepProps) {
         <Label htmlFor="wz-wallet">Gold on your characters now</Label>
         <Input id="wz-wallet" inputMode="decimal" placeholder="e.g. 250" value={wallet} onChange={(e) => setWallet(e.target.value)} aria-invalid={walletBad} className="max-w-xs" />
         <span className={walletBad ? 'text-xs text-neg' : 'text-xs text-muted'}>
-          {walletBad ? 'Enter gold, e.g. 1500 or 12g 34s 56c' : 'With it, Inventory shows your net worth, not only the items you hold.'}
+          {walletBad ? goldError(wallet, 'Enter gold, e.g. 1500 or 12g 34s 56c') : 'With it, Inventory shows your net worth, not only the items you hold.'}
         </span>
       </div>
       <div className="flex flex-col gap-2">
@@ -253,10 +255,7 @@ function ExtrasStep({ settings, state, next }: StepProps) {
         <Input id="wz-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} className="max-w-[10rem]" aria-invalid={timeBad} />
         <span className="text-xs text-muted">In your time zone. Empty: no daily message.</span>
       </div>
-      <label className="flex items-center gap-2 text-sm">
-        <Checkbox checked={discord} onChange={(e) => setDiscord(e.target.checked)} />
-        Send my alerts and the daily plan to the shared Discord channel too
-      </label>
+      <DiscordSwitch checked={discord} onChange={setDiscord} label="Send my alerts and the daily plan to my Discord channel too" />
       <Footer busy={busy} ready={!walletBad && !timeBad} error={error} onSkip={next} />
     </form>
   )

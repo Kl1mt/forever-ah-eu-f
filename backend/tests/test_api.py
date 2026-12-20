@@ -293,7 +293,7 @@ def test_settings_validation() -> None:
 
 def test_page_order_by_whitelist() -> None:
     page = Page(limit=10, offset=0, sort="name", order="asc")
-    assert page.order_by({"name": "n"}, "name") == "n ASC NULLS FIRST"
+    assert page.order_by({"name": "n"}, "name") == "n ASC NULLS LAST"  # P15, h2-1
     assert Page(10, 0, None, "desc").order_by({"t": "ts"}, "t") == "ts DESC NULLS LAST"
     with pytest.raises(ApiError):
         Page(10, 0, "x; DROP TABLE item", "asc").order_by({"name": "n"}, "name")
