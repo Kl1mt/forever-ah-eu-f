@@ -11,6 +11,7 @@
 // Env: BASE_URL, NEW_USER (erin), NEW_PASSWORD (given), OWN_PASSWORD (chosen),
 // ADMIN_USER (admin), ADMIN_PASSWORD (dev-password-123).
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
 const path = require('node:path')
 const { chromium } = require('playwright')
 const { selectOption, selectValue } = require('./helpers.cjs')
@@ -23,6 +24,13 @@ const adminUser = process.env.ADMIN_USER ?? 'admin'
 const adminPassword = process.env.ADMIN_PASSWORD ?? 'dev-password-123'
 const shots = process.env.SHOTS
 const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
+
+// A value that is still loading shows as "…". Since P15 two articles write "…" themselves
+// ("of which … at cost"), so the values are loaded when the page holds as many as the
+// article's own text does, not when it holds none.
+const ownEllipses = (slug) => fs.readFileSync(path.join(__dirname, `../src/help/${slug}.md`), 'utf8').split('…').length - 1
+const valuesLoaded = (page, slug) =>
+  page.waitForFunction((n) => (document.querySelector('.help-prose')?.textContent ?? '').split('…').length - 1 === n, ownEllipses(slug))
 
 ;(async () => {
   const browser = await chromium.launch()
@@ -166,13 +174,14 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
       await page.goto(`${base}${href}`)
       const prose = page.locator('.help-prose')
       await prose.waitFor()
-      await page.waitForFunction(() => !document.querySelector('.help-prose')?.textContent?.includes('…'))
+      await valuesLoaded(page, href.split('/').pop())
       const text = await prose.innerText()
       assert.doesNotMatch(text, /\[[a-z0-9_]+\?\]/, `${href}: a value is missing`)
       assert.doesNotMatch(text, /\{\{/, `${href}: a placeholder is left`)
     }
     await page.goto(`${base}/help/glossary#cut`)
-    await page.waitForFunction(() => /\d/.test(document.querySelector('.help-prose')?.textContent ?? '') && !document.querySelector('.help-prose')?.textContent?.includes('…'))
+    await page.locator('.help-prose').waitFor()
+    await valuesLoaded(page, 'glossary')
     assert.match(await page.locator('.help-prose').innerText(), /keeps: 5% on Alliance and Horde, 15% on Blackwater/)
     await shot(page, 'help-glossary')
   })
