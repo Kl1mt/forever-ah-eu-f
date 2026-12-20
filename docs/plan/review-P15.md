@@ -11,7 +11,7 @@ fixer, in `docs/plan/review-P15-session4/`.
 | 1, continued | 2026-12-18 | the fixes of A, B, C; B-9 and B-10 measured | B-1 and B-9 coded; 32 more findings fixed, 3 in part; C-8 decided (90 days), to build in session 3 |
 | 2 | 2026-12-18 | D fees, strategies, plan and per-user feed; E statistics, seasonality, forecast; F recipes and crafting; carried over A-12, A-13, B-3, B-10, X-2, X-5 | read; 16 defects fixed and 3 decisions of the user built, each with tests; open findings and decisions below |
 | 3 | 2026-12-18 and 19 | G ledger, sell advisor and alerts; H login and data endpoints; I frontend logic; J deploy; L hard rules; the points carried over from sessions 1 and 2 (C-8 among them) | read: 59 confirmed findings, none fixed yet (`docs/plan/review-P15-session3.md`); 19 carried-over points fixed, each with a test; 19 questions for the user |
-| 4 | 2026-12-19 and 20 | the fixes of the 59 findings; the user's answers Q1 to Q13 and Q18 built; K tests; the closing | all 59 fixed, each with a test; 101 fixes in all with what was found on the way; 72 tests added for the gaps of area K; 15 points recorded for later; reports per fixer in `docs/plan/review-P15-session4/` |
+| 4 | 2026-12-19 and 20 | the fixes of the 59 findings; the user's answers Q1 to Q13 and Q18 built; K tests; the closing | all 59 fixed, each with a test; 101 fixes in all with what was found on the way; 72 tests added for the gaps of area K; 17 points recorded for later; reports per fixer in `docs/plan/review-P15-session4/` |
 
 ## Summary for the user (session 4)
 
@@ -21,10 +21,13 @@ the way the fixers found and fixed about forty smaller defects in the same files
 read the six pages the review had not reached. Six fixers worked side by side, each on
 its own group of files in its own working copy, one commit per fix; a seventh closed the
 gaps in the tests (area K). I merged their work, read the login and session code myself,
-and ran the whole suite on the result.
+and ran the whole suite on the result. At the end an eighth helper ran every page in a
+real browser: all page checks pass, and two layout defects on a phone that the fixes
+had caused were found and fixed (a cut-off line on the Dashboard, the legend of the net
+worth chart lying over the plot).
 
-The account's usage limit stopped the helpers twice (four minutes after their start,
-and again in the evening). Nothing was lost: only committed work counts, and every
+The account's usage limit stopped the helpers three times (four minutes after their
+start, in the evening, and overnight). Nothing was lost: only committed work counts, and every
 helper commits after each fix.
 
 **Your check 10 (where "the newest listing sells first" fails).** 407 of 73,334 cases
@@ -94,7 +97,7 @@ reset of 23 December.
 - `/api/health` says `ok: false` when any one stream is stale. Nothing restarts
   because of it.
 
-**Recorded, not fixed (15 points, none urgent).** The list with reasons is under
+**Recorded, not fixed (17 points, none urgent).** The list with reasons is under
 "Session 4" below. The ones you may notice: a plan whose units went into a craft stays
 "open" in "Advice against outcome"; a job that ran once and failed twice keeps its
 alert; an unexpected server error shows its internal name ("internal error (KeyError)")
@@ -1157,20 +1160,21 @@ account's 5-hour limit in fifteen minutes, twice in this phase.
 ## Session 4 (2026-12-19 and 20): the fixes of areas G to L, area K, the closing
 
 **The fixers' reports, fix by fix with the test and the commit, are in
-`docs/plan/review-P15-session4/` (`a.md` to `f.md`, `k.md`; `BRIEF.md` is the set of
+`docs/plan/review-P15-session4/` (`a.md` to `f.md`, `k.md`, `p.md`; `BRIEF.md` is the set of
 rules every fixer worked by).** This part holds the method, the measurement of check
 10, the state of every finding, what is recorded for later and what the next phases
 must know.
 
 ### Method
 
-Six fixers and one for the tests, all subagents on the same model as the reviewers
-(Fable, checked at the start), each in its own git working copy with its own test
+Six fixers, one helper for the tests and one for the page checks, all subagents on the
+same model as the reviewers (the one the phase file names, checked at the start), each
+in its own git working copy with its own test
 database, split by files so that two never edit the same function: **a** ledger, trade
 form, Inventory page; **b** login, sessions, the API's event loop, input checks; **c**
 the data endpoints and the item chart; **d** alerts, the Discord channels, the
 collector's health; **e** the pages; **f** deploy, restore, the archive prune; **k**
-tests only. Each took a finding's failing test out of `docs/plan/review-P15-repro/` into
+tests only; **p** the pages in a browser, after all the others were merged. Each took a finding's failing test out of `docs/plan/review-P15-repro/` into
 the suite, saw it fail for the finding's reason, fixed, and committed that one fix. A
 fixer that needed a decision recorded it instead of deciding. I merged each branch as
 it grew (no merge had a conflict), read the login lock and the session code line by
@@ -1256,7 +1260,7 @@ to measure (check 11 b gives the two rates).
 
 ### Recorded, not fixed
 
-Fifteen rows; none is urgent.
+Seventeen rows; none is urgent.
 
 | From | Point | Proposal | Phase |
 |---|---|---|---|
@@ -1275,6 +1279,8 @@ Fifteen rows; none is urgent.
 | f | After a restore of an older dump the off-site copy keeps the day files that were moved aside on the server | the guide has a command that lists them | none now |
 | f | The icon download has no total deadline | `read_in_time`, 20 s | P16 |
 | k | Spec 02 section 2: an item in both streams at two prices keeps both `book_level` rows (see area K below) | skip by sku | P17 |
+| p | A ledger row stored before this session with a unit price and a total that disagree (only a hand-made CSV file or a direct API call could write one) makes the export of that ledger fail "Check" | first the query in `p.md` on the server (no rows: nothing to do); else the export writes the total per unit | none now |
+| p | Seen in the browser, older than this session: the "Sold" button of the Inventory table is cut at 1440 px; the axis name "gold" sits under the chart's legend; a snapshot under a minute old reads "just now old"; the Alerts page is empty without a word while the server does not answer | wording and layout, a few lines each | P16 |
 
 ### Area K: tests
 
@@ -1310,8 +1316,9 @@ never occurred, which `conflicts` in the pipeline's job detail shows).
 
 ### Results
 
-On the merged branch: backend 1,106 tests (1,102 passed, 3 skipped without the dev
-dataset, 1 expected failure: the spec 02 finding above), against 757 at the start;
+On the merged branch: backend 1,106 tests (1,105 passed, 1 expected failure: the spec
+02 finding above; the three tests that need the dev dataset ran too, with the branch
+`dev-data` unpacked as CI does), against 757 at the start;
 `ruff check`, `ruff format --check` (163 files) and `mypy` clean. Frontend: 195 tests
 in 21 files (102 at the start), `typecheck` and `lint` clean, the build succeeds. No
 expected value of a spec example was changed. Existing tests whose input or shape
@@ -1320,7 +1327,29 @@ reads the streams with the same 101.0 minutes; `test_csv_round_trip_and_dry_run`
 longer feeds a unit price of 0 with a total; the alert tests follow the new
 signatures).
 
-BROWSER_PLACEHOLDER
+**In a browser** (`p.md`; Chromium against the seeded local stack, each script on a
+fresh seed): `flips.cjs` 8 checks, `crafting.cjs` 10, `ledger.cjs` 11, `users.cjs` 10,
+`alerts.cjs` 10, `onboarding.cjs` 14, `phone.cjs` 22, `analytics.cjs` 6 and the new
+`review-p15.cjs` 24 all pass. Two expectations followed the new behaviour (the text
+for an account without a Discord channel; the wait for help values, which took the
+"…" of "of which … at cost" for a value still loading). `review-p15.cjs` walks
+through what this session changed: a wrong and a right login, every page by its link,
+the chart's "units per hour", `12,5` refused and `12.5` saved, "I bought this" with
+the price each on the Dashboard and on Flips, a trade edited twice keeping its second
+and its place, "Check" on the page's own export, the pages without a Discord channel,
+a phone at 390 px, a server that answers 502 for a while, and a logout that ends the
+copied cookie and the phone's session. Found and fixed:
+
+| id | Defect | Fix |
+|---|---|---|
+| p-1 | Dashboard at 390 px: the new line "stale: 4 of 6 streams without a new snapshot for 100 min" was 461 px wide and its end was cut off | the line wraps; `phone.cjs` and `review-p15.cjs` now fail on any text a box cuts off (`clipped` in `helpers.cjs`), on all 17 pages |
+| p-2 | Inventory at 390 px: with the new name "of which at cost (no price)" the net worth chart's legend broke into a second row over the plot | the legend stays on one row and pages with arrows (looked at; a canvas has no test) |
+| seed | `tests.seed_ledger` wrote two rows with a unit price of 0 beside a total, which no form can write since g1-11; "Check" on the page's own export failed | the seed writes the price the form stores |
+| p-3 | `analytics.cjs` failed when its seed ran between 11:00 and 12:00 realm time: the "not enough history" item had 48 points on three realm days and got a fair value (the P14 note in STATUS) | 45 points; the rule is as spec 03 says |
+
+Not run in a browser: `market.cjs`, `shell.cjs` and `measure.cjs` (they need the dev
+dataset loaded into the local stack; nothing of this session touched the Market
+page's layout beyond what `review-p15.cjs` clicks through).
 
 ### For P16 and P17
 

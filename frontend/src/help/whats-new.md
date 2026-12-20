@@ -56,6 +56,9 @@ Changes you can see, newest first.
   answer". After you save Settings, the plan and the advice follow the new budget and
   risk profile at once. The age of the market data no longer depends on the clock of
   your computer. The "getting started" card ticks a step as soon as you have done it.
+- **On a phone.** The Dashboard's line about the collector is no longer cut off at the
+  edge of the screen, and the names above the net worth chart on Inventory no longer
+  lie over the chart.
 - **For the admin.** The Dashboard's "Collector" line turns to "stale" when a single
   data stream has stopped, and says how many are affected. A new system alert tells you
   when the daily clean-up could not remove old hourly history. After a live restore
