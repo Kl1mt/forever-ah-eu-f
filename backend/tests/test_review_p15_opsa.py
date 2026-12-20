@@ -284,6 +284,15 @@ def _hold_metadata_lock(conn: psycopg.Connection) -> None:
     conn.execute("SELECT pg_advisory_lock(%s, 0)", (metadata.METADATA_LOCK,))
 
 
+def _release_metadata_lock(conn: psycopg.Connection) -> None:
+    """Give the lock back before the connection is closed. PostgreSQL frees the locks
+    of a closed session a moment after the close returns, so a try from another
+    connection right after it could still find the lock held (the test below failed
+    now and then on a busy machine, P15 session 4)."""
+    row = conn.execute("SELECT pg_advisory_unlock(%s, 0)", (metadata.METADATA_LOCK,)).fetchone()
+    assert row == (True,)
+
+
 @pytest.mark.db
 def test_a28_worker_skips_its_metadata_run_while_a_command_holds_the_lock(
     url: str,  # noqa: F811
@@ -312,7 +321,8 @@ def test_a28_worker_skips_its_metadata_run_while_a_command_holds_the_lock(
         assert conn.execute("SELECT count(*) FROM job_run WHERE job = 'metadata'").fetchone() == (
             0,
         )
-        command.close()  # the command is done: the next cycle's run is the worker's again
+        _release_metadata_lock(command)  # the command is done:
+        command.close()  # the next cycle's run is the worker's again
         worker.run_metadata(conn, None, None, None, settings, caps, deadline, lambda: False)  # type: ignore[arg-type]
         assert ran == ["run"]
 

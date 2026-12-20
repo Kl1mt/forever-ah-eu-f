@@ -401,3 +401,21 @@ def test_rate_limit_window() -> None:
     assert rl.hit(1) == 1
     t[0] = 60.0
     assert rl.hit(1) == 0
+
+
+def test_the_request_limits_are_600_and_60_a_minute(
+    two: tuple[TestClient, TestClient, psycopg.Connection],
+) -> None:
+    """Spec 09 section 1: "Each logged-in user may make 600 API requests a minute, of
+    which 60 state-changing". (P15, area K: the test of the limits sets its own, 1 and
+    2; the suite passed with 700 and 70.) The app as it starts, and the 601st request of
+    a minute on a limit of 600."""
+    a, _, _ = two
+    state = a.app.state  # type: ignore[attr-defined]
+    assert (state.rate.per_minute, state.write_rate.per_minute) == (600, 60)
+    clock = [0.0]
+    limit = auth.RateLimit(600, now=lambda: clock[0])
+    assert [limit.hit("u") for _ in range(600)] == [0] * 600
+    assert limit.hit("u") == 60  # refused, for the rest of the minute
+    clock[0] = 60.0
+    assert limit.hit("u") == 0
