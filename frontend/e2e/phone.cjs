@@ -1,7 +1,8 @@
 // Redesign page checks at phone width (390 px) against the seeded alerts house
 // (backend/tests/seed_alerts.py, then scripts/dev-stack.sh): no page scrolls sideways,
-// no table or card is wider than the screen, tables are card lists with the price on
-// screen, the filters open in a sheet, and the sort is a select.
+// no table or card is wider than the screen, no text is cut off by its box, tables are
+// card lists with the price on screen, the filters open in a sheet, and the sort is a
+// select.
 //
 //   node frontend/e2e/phone.cjs        # exits 1 on a failed check or a console error
 //
@@ -9,7 +10,7 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { chromium } = require('playwright')
-const { selectOption, fits: pageFits } = require('./helpers.cjs')
+const { selectOption, fits: pageFits, clipped } = require('./helpers.cjs')
 
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:4173'
 const password = process.env.DEV_PASSWORD ?? 'dev-password-123'
@@ -64,9 +65,10 @@ const recipe = process.env.RECIPE ?? '990001'
     components: '/dev/components',
   }
   for (const [name, url] of Object.entries(pages)) {
-    await check(`${name}: nothing is wider than the screen`, async () => {
+    await check(`${name}: nothing is wider than the screen or cut off`, async () => {
       await go(url)
       assert.deepEqual(await fits(), [])
+      assert.deepEqual(await clipped(page), [])
     })
   }
 

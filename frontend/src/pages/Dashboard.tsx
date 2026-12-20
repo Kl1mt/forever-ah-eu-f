@@ -121,8 +121,10 @@ export function ProfitCard() {
   )
 }
 
-function Item({ children }: { children: React.ReactNode }) {
-  return <span className="whitespace-nowrap text-muted [&_b]:font-medium [&_b]:text-text">{children}</span>
+/** One figure of the system line. `wrap`: a sentence that is longer than a phone is wide
+ * breaks into lines there; without it the line ran past the card and its end was cut off. */
+function Item({ children, wrap = false }: { children: React.ReactNode; wrap?: boolean }) {
+  return <span className={cn(wrap ? 'min-w-0' : 'whitespace-nowrap', 'text-muted [&_b]:font-medium [&_b]:text-text')}>{children}</span>
 }
 
 /** System health in one line at the bottom: the collector for everyone, and for admins
@@ -140,7 +142,7 @@ function SystemStrip() {
     <Card data-testid="dashboard-system" className="text-table">
       <div className="flex flex-wrap items-center gap-x-7 gap-y-2 px-4 py-3.5 md:px-6">
         <span className="font-semibold">{isAdmin ? 'System' : 'Market data'}</span>
-        <Item>
+        <Item wrap>
           <span className={cn('mr-2 inline-block size-1.5 rounded-full align-middle', h.collector_stale ? 'bg-neg' : 'bg-pos')} />
           Collector <b>{h.collector_stale ? `stale: ${h.stale_streams.length} of ${h.streams.length} streams without a new snapshot for ${h.stale_after_minutes} min` : 'healthy'}</b>
         </Item>

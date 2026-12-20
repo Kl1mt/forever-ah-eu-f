@@ -14,7 +14,7 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { chromium, request } = require('playwright')
-const { fits } = require('./helpers.cjs')
+const { fits, clipped } = require('./helpers.cjs')
 
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:4173'
 const user = process.env.DEV_USER ?? 'admin'
@@ -228,7 +228,10 @@ function copper(text) {
     await page.getByRole('button', { name: 'I bought this' }).click()
     const form = page.getByTestId('trade-form')
     await eachPrice(form, dip)
-    if (shots) await page.screenshot({ path: path.join(shots, 'i-bought-this-1440.png') })
+    if (shots) {
+      await page.waitForTimeout(400) // the dialog's opening motion
+      await page.screenshot({ path: path.join(shots, 'i-bought-this-1440.png') })
+    }
     await form.getByLabel('Quantity').fill('3') // bought 3 of the plan's units, changed nothing else
     await form.getByLabel('Note').fill('p15 bought')
     await form.getByRole('button', { name: 'Log trade' }).click()
@@ -331,10 +334,11 @@ function copper(text) {
     ['dashboard', '/', () => pp.getByTestId('daily-plan')],
     ['inventory', '/inventory', () => pp.getByTestId('positions')],
   ]) {
-    await check(`phone (390 px): ${name} does not scroll sideways`, async () => {
+    await check(`phone (390 px): ${name} does not scroll sideways and cuts no text off`, async () => {
       await go(url, pp)
       await shows().waitFor()
       assert.deepEqual(await fits(pp), [])
+      assert.deepEqual(await clipped(pp), [])
       if (shots) await pp.screenshot({ path: path.join(shots, `${name}-390.png`), fullPage: true })
     })
   }
