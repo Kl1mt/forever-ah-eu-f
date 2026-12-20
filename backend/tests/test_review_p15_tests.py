@@ -4,6 +4,7 @@ Each names the spec sentence it holds. Nothing here needed a change of the code.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import signal
@@ -16,7 +17,8 @@ import pytest
 import yaml
 from psycopg.types.json import Jsonb
 
-from fah import worker
+from fah import devdata, worker
+from fah.alerts import timer as alert_timer
 from fah.analytics import diagnostics, latest
 from fah.blizzard import BlizzardClient
 from fah.collector import maintenance, poller
@@ -336,3 +338,36 @@ def test_the_services_are_as_spec_10_lists_them() -> None:
     public = _compose("docker-compose.public.yml")["services"]
     assert set(public) == {"caddy"}
     assert public["caddy"]["ports"] == ["80:80", "443:443", "443:443/udp"]
+
+
+def test_the_alert_timer_runs_30_s_after_start_and_then_every_300_s(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Spec 10 section 5: the api evaluates the built-in alerts "on a five-minute
+    timer"; as built, "first 30 s after start, then every 300 s". (No test ran the
+    timer's loop; the suite passed with 60 s and with 600 s.) The loop waits 30 s, runs,
+    waits 300 s, runs, and ends when it is told to stop during the third wait."""
+    waits: list[float] = []
+    runs: list[int] = []
+
+    async def wait_for(stopped: Any, timeout: float) -> bool:
+        stopped.close()  # the unawaited `stop.wait()`
+        waits.append(timeout)
+        if len(waits) == 3:
+            return True
+        raise TimeoutError
+
+    monkeypatch.setattr(asyncio, "wait_for", wait_for)
+    monkeypatch.setattr(alert_timer, "tick", lambda pool, settings: runs.append(1) or {})
+    asyncio.run(alert_timer.run(None, Settings(), asyncio.Event()))  # type: ignore[arg-type]
+    assert waits == [30.0, 300.0, 300.0]
+    assert runs == [1, 1]
+
+
+def test_the_dev_dataset_limits_have_the_values_of_spec_10() -> None:
+    """Spec 10 section 6: "48 hours of normalized snapshots cut to those skus ...
+    under 50 MB". The round-trip test of the export compares the size with the constant
+    and has two hours of snapshots, so both limits passed the suite with other values
+    (80 MB, 72 hours)."""
+    assert devdata.SIZE_LIMIT == 50 * 1024 * 1024
+    assert devdata.NORM_HOURS == 48

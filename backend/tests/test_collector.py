@@ -158,3 +158,22 @@ def test_raw_bodies_are_kept_3_days(mdb: psycopg.Connection, tmp_path: Path) -> 
     assert maintenance.run_daily(mdb, settings, day3)["prune_json"] == {"files": 0, "dirs": 0}
     day4 = maintenance.run_daily(mdb, settings, day3 + timedelta(days=1))
     assert day4["prune_json"] == {"files": 2, "dirs": 2}
+
+
+def test_the_daily_job_marks_a_disk_over_80_percent(
+    mdb: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 10 section 5: the daily job "records table sizes and disk use in
+    `diagnostic`"; the limit is the `disk` alert's, 80% of the data volume. (P15, area
+    K: no test of the mark; the suite passed with 85%.)"""
+    settings = replace(Settings(), data_dir=tmp_path)
+    now = datetime(2026, 12, 16, 4, 30, tzinfo=UTC)
+    for pct, ok in ((79.9, True), (80.1, False)):
+        disk = {"path": str(tmp_path), "total": 1000, "used": 0, "free": 0, "used_pct": pct}
+        monkeypatch.setattr(maintenance, "disk_use", lambda path, disk=disk: disk)
+        maintenance.run_daily(mdb, settings, now)
+        row = mdb.execute(
+            "SELECT ok, result->'disk'->>'used_pct' FROM diagnostic WHERE name = 'sizes'"
+            " ORDER BY diagnostic_id DESC LIMIT 1"
+        ).fetchone()
+        assert row == (ok, str(pct))
