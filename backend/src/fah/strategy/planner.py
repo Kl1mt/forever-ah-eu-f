@@ -257,7 +257,7 @@ def plan_flip(
         fail.append("return under the minimum")
     if cons_profit <= 0:
         fail.append("conservative case loses")
-    flags = ("deposit_unknown",) if vendor_sell is None else ()
+    flags: tuple[str, ...] = ("deposit_unknown",) if vendor_sell is None else ()
     if capped:
         flags += ("recent_price",)
     conf = confidence(

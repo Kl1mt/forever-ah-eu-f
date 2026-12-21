@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Opportunity } from '@/lib/api'
-import { durationLabel, formatDaysToSell, shoppingList, sumCopper } from '@/lib/opportunities'
+import { durationLabel, firstSeen, formatDaysToSell, isNew, shoppingList, sumCopper } from '@/lib/opportunities'
 
 function opp(p: Partial<Opportunity>): Opportunity {
   return {
@@ -92,5 +92,28 @@ describe('formatting', () => {
   })
   it('sums copper as integers', () => {
     expect(sumCopper([opp({}), opp({ buy_cost: 1 })], 'buy_cost')).toBe(16_501)
+  })
+})
+
+describe('new since the last visit', () => {
+  const run = '2026-12-21T12:05:00Z'
+  const old = { first_seen: '2026-12-20T08:05:00Z', generated_at: run }
+  const fresh = { first_seen: run, generated_at: run }
+  const before = Date.parse('2026-12-21T09:00:00Z')
+
+  it('marks what appeared after the visit before this one', () => {
+    expect(isNew(old, before)).toBe(false)
+    expect(isNew(fresh, before)).toBe(true)
+    expect(isNew({ first_seen: '2026-12-21T10:05:00Z', generated_at: run }, before)).toBe(true)
+  })
+
+  it('without an earlier visit marks the rows of the newest run', () => {
+    expect(isNew(old, null)).toBe(false)
+    expect(isNew(fresh, null)).toBe(true)
+  })
+
+  it('reads a row without first_seen as first seen when it was generated', () => {
+    expect(firstSeen({ first_seen: null, generated_at: run })).toBe(Date.parse(run))
+    expect(isNew({ generated_at: run }, before)).toBe(true)
   })
 })

@@ -67,7 +67,12 @@ def _one(db: psycopg.Connection, sql: str, *args: Any) -> Any:
 def test_item_page_numbers_match_sql(
     dev_api: TestClient, db: psycopg.Connection, role: str
 ) -> None:
-    sku, house = _one(db, _PICK[role])
+    picked = db.execute(_PICK[role]).fetchone()
+    if picked is None:
+        # the dataset holds the most traded skus of the day it was exported; on some days
+        # none of them is a second sku of its item (the export of 2026-12-21 has none)
+        pytest.skip(f"the dev dataset has no {role} sku")
+    sku, house = picked
     page = dev_api.get(f"/api/sku/{sku}?house={house}").json()
     # The newest snapshot of the sku's stream, and the sku's row in it.
     kind, ts = _one(

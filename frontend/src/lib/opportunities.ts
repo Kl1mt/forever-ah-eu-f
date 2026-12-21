@@ -23,6 +23,8 @@ export const STRATEGY_HELP: Record<Strategy, string> = {
 
 export const FLAG_LABEL: Record<string, string> = {
   deposit_unknown: 'Deposit unknown (no vendor price): the expected loss on an unsold listing is a guess.',
+  recent_price:
+    'The price of the last 24 hours is under the 7-day fair value: the plan resells at the lower one.',
   check_tooltip: 'Random-suffix item: check the vendor price in its tooltip before buying.',
   no_market: 'No market for the product (no fair value or under one sold a day): cost only.',
   incomplete: 'Not every reagent can be bought: the books hold too few and no vendor or recipe supplies it.',
@@ -124,4 +126,42 @@ export function formatDaysToSell(days: number | null | undefined): string {
 /** Sum of a copper column (integers stay integers). */
 export function sumCopper(rows: Opportunity[], key: 'buy_cost' | 'exp_profit' | 'cons_profit'): number {
   return rows.reduce((s, o) => s + o[key], 0)
+}
+
+// -- new since the last visit -----------------------------------------------------------
+
+const VISIT_KEY = 'fah.flips.visit'
+let visitBefore: number | null | undefined
+
+/** When this browser opened the recommendations before this visit (ms), or null on the
+ * first one. A visit is a tab's session: a reload keeps the marks, so the time before is
+ * held in `sessionStorage` and the newest visit in `localStorage`. */
+export function lastVisit(now: number = Date.now()): number | null {
+  if (visitBefore !== undefined) return visitBefore
+  try {
+    const held = sessionStorage.getItem(VISIT_KEY)
+    if (held != null) {
+      visitBefore = held === '' ? null : Number(held)
+    } else {
+      const stored = Number(localStorage.getItem(VISIT_KEY))
+      visitBefore = Number.isFinite(stored) && stored > 0 ? stored : null
+      sessionStorage.setItem(VISIT_KEY, visitBefore == null ? '' : String(visitBefore))
+    }
+    localStorage.setItem(VISIT_KEY, String(now))
+  } catch {
+    visitBefore = null // storage switched off: the newest run's rows are the new ones
+  }
+  return visitBefore
+}
+
+/** When the recommendation first appeared (ms); every hourly run replaces the row. */
+export function firstSeen(o: Pick<Opportunity, 'first_seen' | 'generated_at'>): number {
+  return Date.parse(o.first_seen ?? o.generated_at)
+}
+
+/** New: it appeared after the visit before this one. Without an earlier visit: it came
+ * with the newest run. */
+export function isNew(o: Pick<Opportunity, 'first_seen' | 'generated_at'>, before: number | null): boolean {
+  const t = firstSeen(o)
+  return before != null ? t > before : t >= Date.parse(o.generated_at)
 }

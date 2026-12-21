@@ -206,9 +206,7 @@ def test_recent_price_caps_the_resale_price() -> None:
     assert p.flags == ("recent_price",)
     assert (p.details["fv"], p.details["recent"]) == (1_000, 800)
     # 700: the limit is 578 and the cheapest unit costs 600
-    assert run(stats=replace(STATS, level=math.log(700))) == Reject(
-        "nothing at or below the limit"
-    )
+    assert run(stats=replace(STATS, level=math.log(700))) == Reject("nothing at or below the limit")
 
 
 def test_single_unit_book() -> None:
