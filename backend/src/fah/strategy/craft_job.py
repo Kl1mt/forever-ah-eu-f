@@ -25,6 +25,7 @@ from fah.db import users
 from fah.db.jobs import job
 from fah.strategy import crafting as cr
 from fah.strategy.generate import (
+    carry_first_seen,
     home_houses,
     load_houses,
     load_settings,
@@ -367,11 +368,14 @@ def write(
                 for c in res.calcs
             ],
         )
-        cur.execute(
-            "UPDATE opportunity SET active = false WHERE active AND strategy = 'craft'"
-            " AND buy_house = %s AND user_id = %s",
-            (house_id, owner),
-        )
+        replaced = [
+            int(r[0])
+            for r in cur.execute(
+                "UPDATE opportunity SET active = false WHERE active AND strategy = 'craft'"
+                " AND buy_house = %s AND user_id = %s RETURNING opp_id",
+                (house_id, owner),
+            ).fetchall()
+        ]
         rows = []
         for o, d in res.opportunities:
             r = recipes[o.recipe_id]
@@ -420,6 +424,7 @@ def write(
             " %s, %s)",
             [(*r, owner) for r in rows],
         )
+        carry_first_seen(conn, replaced, now)
 
 
 def cleanup(conn: psycopg.Connection, house_id: int, owners: list[int] | None = None) -> None:

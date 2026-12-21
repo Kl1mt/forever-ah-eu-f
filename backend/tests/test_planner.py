@@ -1,3 +1,4 @@
+import math
 from dataclasses import replace
 
 import pytest
@@ -185,6 +186,29 @@ def test_empty_book() -> None:
 
 def test_nothing_under_limit() -> None:
     assert run(book=[(900, 5)]) == Reject("nothing at or below the limit")
+
+
+def test_recent_price_caps_the_resale_price() -> None:
+    """Spec 07 section 2, "Worked example (the last 24 hours under the fair value)"."""
+    base = plan()
+    # at or above the fair value, or unknown: nothing changes
+    for level in (math.log(1_100), math.log(1_000)):
+        p = plan(stats=replace(STATS, level=level))
+        assert (p.sell_price, p.s_cons, p.max_buy_price, p.qty) == (1_000, 961, 826, 25)
+        assert "recent_price" not in p.flags
+        assert p.exp_profit == base.exp_profit
+    assert base.details["recent"] is None
+    # 800 over the last 24 hours against a fair value of 1,000
+    p = plan(stats=replace(STATS, level=math.log(800)))
+    assert (p.sell_price, p.s_cons) == (800, 769)
+    assert p.max_buy_price == 660
+    assert (p.details["units"], p.qty, p.buy_cost) == (10, 10, 6_000)
+    assert p.flags == ("recent_price",)
+    assert (p.details["fv"], p.details["recent"]) == (1_000, 800)
+    # 700: the limit is 578 and the cheapest unit costs 600
+    assert run(stats=replace(STATS, level=math.log(700))) == Reject(
+        "nothing at or below the limit"
+    )
 
 
 def test_single_unit_book() -> None:

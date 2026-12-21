@@ -145,6 +145,33 @@ def test_generation_rules_and_replace(db: psycopg.Connection) -> None:
     assert not generate.generation_due(db, 111)
 
 
+def test_first_seen_is_carried_over_by_the_next_run(db: psycopg.Connection) -> None:
+    """A recommendation keeps the time it first appeared while every run replaces its
+    row; one that was absent for a run is new again (spec 02, `opportunity.first_seen`)."""
+
+    def seen() -> dict[tuple[Any, ...], Any]:
+        return {
+            (r[0], r[1], r[2]): (r[3], r[4])
+            for r in db.execute(
+                "SELECT strategy, sku_id, profile, coalesce(first_seen, generated_at),"
+                " generated_at FROM opportunity WHERE active"
+            ).fetchall()
+        }
+
+    _seed(db)
+    generate.run_house(db, 111, NOW)
+    first = seen()
+    assert len(first) == 7 and all(fs == NOW and g == NOW for fs, g in first.values())
+    later = NOW + timedelta(hours=1)
+    generate.run_house(db, 111, later)
+    assert seen() == {k: (NOW, later) for k in first}
+    # the dip is gone for one run (no row to carry from), then back: new again
+    db.execute("UPDATE opportunity SET active = false WHERE active AND strategy = 'dip'")
+    again = NOW + timedelta(hours=2)
+    generate.run_house(db, 111, again)
+    assert seen() == {k: (again if k[0] == "dip" else NOW, again) for k in first}
+
+
 def test_a_route_to_blackwater_is_priced_with_its_cut_and_deposit(db: psycopg.Connection) -> None:
     """P15 D1-3: the suite passed with cut 5% and deposit multiplier 1 loaded for every
     house. The route of the seed sells 20 units of sku 6 on Blackwater at 3,000 (spec 05
