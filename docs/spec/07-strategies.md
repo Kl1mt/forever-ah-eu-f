@@ -44,20 +44,36 @@ Steps:
 1. `drift = exp(min(slope_7d, 0) * HORIZON_DAYS)` (a falling price is assumed to keep
    falling for the days it takes to resell). `s_fair = fair * drift` and
    `s_cons = cons * drift`, each rounded half up, both from the sell house.
-   `fair` and `cons` (added 2026-12-21): with `recent = exp(l)` rounded half up, `l` the
-   forecast level of the sell house (spec 06 section 5: the median of the last 24 hours,
-   NULL with fewer than 12 priced hours), `fair = recent` and
-   `cons = recent * exp(-0.5 * vol)` rounded half up when `recent < fv`; otherwise, and
-   when `l` is NULL, `fair = fv` and `cons = fv_cons`. A plan priced at `recent`
-   carries the flag `recent_price`; `details.recent` holds `recent` (NULL when unknown).
+   `fair` and `cons` (added 2026-12-21): `low` is the lowest of `fv`, `recent` and
+   `now`, where `recent = exp(l)`, `l` the forecast level of the sell house (spec 06
+   section 5: the median of the last 24 hours, NULL with fewer than 12 priced hours),
+   and `now = fv * exp(z * vol)`, the market price `z` was computed from (spec 06
+   section 1), each rounded half up and left out when its input is NULL. When
+   `low < fv`: `fair = low`, `cons = low * exp(-0.5 * vol)` rounded half up, the plan
+   carries the flag `recent_price`. Otherwise `fair = fv`, `cons = fv_cons`.
+   `details.recent` and `details.now` hold the two prices (NULL when unknown).
    Reason: `fv` is a median of up to seven daily medians, so after a spike or a step
    down it stays above the price the item trades at for days, and every listing at the
-   new normal price then passes as a dip. The lower of the two can only remove a plan
-   or lower its profit. A cheap hour does not move `l` (a median of 24 hours); a price
-   that has been low for more than half a day does, and is then the price to plan with.
-   Measured on the dev dataset of 2026-12-21 12:02 UTC (home 111, 400 skus a house):
-   balanced 4 dips and 24 routes without the rule, 0 and 21 with it; aggressive 9 and
-   56, then 5 and 48.
+   new normal price then passes as a dip. A dip is a listing under the market, not a
+   market that has fallen. The rule can only remove a plan or lower its profit.
+   Measured on the dev dataset of 2026-12-21 (400 skus a house, 6.5 days). A replay
+   over 2026-12-19 and 20 (one signal a sku and day at the first hour the cheapest
+   listing was at or below the limit; `fv` from the three or more covered days before;
+   outcome: the median market price of the sell house over the next 24 hours, after
+   the cut, against that listing's price) gave, for `fv` alone, then with `recent`,
+   then with `recent` and `now`:
+
+   | Plan | signals | still profitable | return at the median |
+   |---|---|---|---|
+   | dip on 111 | 362, 205, 69 | 52%, 65%, 97% | +1%, +9%, +26% |
+   | dip on 114 | 363, 210, 58 | 51%, 62%, 98% | 0%, +8%, +29% |
+   | route 111 to 117 | 282, 253, 236 | 88%, 92%, 97% | +30%, +34%, +36% |
+   | route 117 to 111 | 124, 76, 68 | 56%, 86%, 100% | +5%, +22%, +27% |
+
+   The replay (`scripts/flip-replay.py`) prices one listing, not the book's depth, and says nothing about whether
+   the units sell in time. The generator itself, home 111 at 12:02 UTC on the 21st:
+   balanced 4 dips and 24 routes with `fv` alone, 0 and 18 with the rule; aggressive 9
+   and 56, then 1 and 48. P16 measures the rule again on 21 days.
 2. `limit = proceeds(s_fair, sell_house) * 10000 // (10000 + roi_bps)` (the per-unit
    price at which a unit resold at `s_fair` still returns `MIN_ROI`).
 3. `(units, _) = buy_up_to(buy_book, limit)`. No units: stop.
@@ -107,14 +123,15 @@ Book: 600x10, 700x15, 900x40, 1000x200. `fv` 1,000, `vol` 0.08, `slope_7d` +0.01
 The test checks every row, then both emission outcomes. `q` and the losses must be
 computed from the inputs, not from the rounded figures shown.
 
-### Worked example (the last 24 hours under the fair value)
+### Worked example (the last 24 hours or the market now under the fair value)
 
-The same book and statistics, with the level `l` of the sell house:
+The same book and statistics, with the level `l` of the sell house (`z` NULL unless given):
 
 | `recent = exp(l)` | `s_fair`, `s_cons` | `limit` | units at or below it | result |
 |---|---|---|---|---|
 | unknown, 1,000 or 1,100 | 1,000, 961 | 826 | 25 | the example above, no flag |
 | 800 | 800, 769 (800 x exp(-0.04) = 768.63) | 760 x 10000 // 11500 = 660 | 10, costing 6,000 | planned with 10 units, flag `recent_price` |
+| 950, and `z` -1.5 (`now` = 1,000 x exp(-0.12) = 886.92, so 887) | 887, 852 (887 x exp(-0.04) = 852.22) | proceeds(887) = 843; 843 x 10000 // 11500 = 733 | 25, costing 16,500 | planned with 25 units, flag `recent_price` |
 | 700 | 700, 673 | 665 x 10000 // 11500 = 578 | 0 | no opportunity: nothing at or below the limit |
 
 (`test_recent_price_caps_the_resale_price`.)

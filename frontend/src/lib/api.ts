@@ -602,6 +602,8 @@ export interface OpportunityDetails {
   fv?: number | null
   /** The median price of the last 24 hours on the selling house (null: unknown). */
   recent?: number | null
+  /** The market price on the selling house when the plan was made (null: unknown). */
+  now?: number | null
   regime?: string | null
   ahead?: number
   units?: number

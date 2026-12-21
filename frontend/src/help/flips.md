@@ -10,10 +10,12 @@ On a phone the table is a list of cards, one per row. "Filters" opens the filter
 
 - **Dip buy**: bought below [fair value](/help/glossary#fair-value) and resold on the same
   house when the price recovers.
-  The plan resells at fair value, or at the middle price of the last 24 hours when that
-  is lower: after a price spike the 7-day fair value stays high for days, and without
-  this rule ordinary listings would look like dips. Such a plan says "Last 24 hours"
-  among its reasons. Cross-house trades follow the same rule on the house they sell on.
+  The plan resells at the lowest of three prices: the fair value, the middle price of the
+  last 24 hours and the market price now. After a price spike or a fall the 7-day fair
+  value stays high for days, and without this rule ordinary listings would look like
+  dips: a dip is a listing under the market, not a market that has fallen. Such a plan
+  says "Last 24 hours" or "Market now" among its reasons. Cross-house trades follow the
+  same rule on the house they sell on.
 - **Cross-house**: bought on one house and resold on another; you need a character on both.
 - **Vendor flip**: bought below what a vendor pays, and sold to the vendor at once.
 - **Cycle trade**: bought in the cheap hours of a daily or weekly price pattern and sold in

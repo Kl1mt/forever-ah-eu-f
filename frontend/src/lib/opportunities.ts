@@ -24,7 +24,7 @@ export const STRATEGY_HELP: Record<Strategy, string> = {
 export const FLAG_LABEL: Record<string, string> = {
   deposit_unknown: 'Deposit unknown (no vendor price): the expected loss on an unsold listing is a guess.',
   recent_price:
-    'The price of the last 24 hours is under the 7-day fair value: the plan resells at the lower one.',
+    'The market price now or over the last 24 hours is under the 7-day fair value: the plan resells at the lowest of them.',
   check_tooltip: 'Random-suffix item: check the vendor price in its tooltip before buying.',
   no_market: 'No market for the product (no fair value or under one sold a day): cost only.',
   incomplete: 'Not every reagent can be bought: the books hold too few and no vendor or recipe supplies it.',

@@ -180,8 +180,13 @@ export function OpportunityPlan({
           </Why>
         )}
         {d.fv != null && d.recent != null && d.recent < d.fv && (
-          <Why title="The plan resells at the lower of the 7-day fair value and the last 24 hours' price">
+          <Why title="The plan resells at the lowest of the 7-day fair value, the last 24 hours' price and the market price now">
             Last 24 hours <GoldAmount copper={d.recent} />
+          </Why>
+        )}
+        {d.fv != null && d.now != null && d.now < d.fv && (
+          <Why title="The plan resells at the lowest of the 7-day fair value, the last 24 hours' price and the market price now">
+            Market now <GoldAmount copper={d.now} />
           </Why>
         )}
         {d.units != null && o.strategy !== 'craft' && (

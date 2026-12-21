@@ -609,15 +609,25 @@ what the next session must know, open problems.
     estimated sale price 0.88 to 1.11 of `fv` over the 21 balanced routes) and turn the
     listed stock one to two times a day, but only about 13% of the units are certain
     sales.
-  - **Built.** Spec 07 section 2 step 1: the resale price is the lower of `fv` and the
-    last 24 hours' price (the forecast level), flag `recent_price`, a second worked
-    example. Effect on the dataset: balanced 0 dips and 21 routes, aggressive 5 and 48.
+  - **The logic against what happened next (the user asked for this, not a bug
+    hunt).** A replay over 2026-12-19 and 20, table and method in spec 07 section 2
+    step 1. With `fv` alone a dip buy on 111 was still worth it a day later in 52% of
+    362 cases, +1% at the median: the user's impression was right, for dips. Routes
+    home to Blackwater held: 88%, +30% (at listed prices and at the estimated sale
+    prices alike). Routes Blackwater to home were poor: 56%, +5%.
+  - **Built.** Spec 07 section 2 step 1: the resale price is the lowest of `fv`, the
+    last 24 hours' price (the forecast level) and the market price now (from `z`),
+    flag `recent_price`, a second worked example. Replay with the rule: dips 97% and
+    +26% on 69 signals, routes to Blackwater 97% and +36%, routes back 100% and +27%.
+    The generator on the dataset: balanced 0 dips and 18 routes, aggressive 1 and 48.
+    The replay is `scripts/flip-replay.py` (one listing's price, no depth, no selling
+    time, two days); P16 is the real measurement.
     `opportunity.first_seen` (migration 0021, spec 02), carried from the replaced row
     by both writers; the Flips page has a "New" chip (since the visit before this one,
     kept in the browser) and a hidden column "Since" (spec 09). Help and what's new
     updated.
   - **Open, the user's call: are the Blackwater routes real?** The rule above removes
-    only 3 of 24. What is left rests on the estimated sales on Blackwater, which this
+    only 6 of 24, and the replay says their prices hold. What is left rests on the estimated sales on Blackwater, which this
     data cannot confirm or refute: a standing premium of a third over both faction
     houses on a house every character can reach is what one would expect of asking
     prices that few pay, and equally of a small market people pay extra to use. An
