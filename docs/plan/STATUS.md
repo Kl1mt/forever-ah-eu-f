@@ -54,8 +54,8 @@ Updated by every session. Newest notes at the top of each section.
   PR 51): the 59 findings fixed, the user's answers Q1 to Q13 built (a Discord
   channel per user among them; migrations 0019 and 0020), area K (72 tests), the pages
   checked in a browser. Merged and **deployed on the VPS by the user 2026-12-20**
-  ("everything worked"). "The user has read the summary" is the one open criterion;
-  check 11 waits for the reset of 2026-12-23; see "Hand-off notes".
+  ("everything worked"). The user read the summary on 2026-12-21: **every acceptance
+  criterion is met.** Check 11 waits for the reset of 2026-12-23; see "Hand-off notes".
   Reports `docs/plan/review-P15.md`, `docs/plan/review-P15-session3.md` and
   `docs/plan/review-P15-session4/`
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
@@ -626,8 +626,8 @@ what the next session must know, open problems.
     dataset in the local stack). No expected value of a spec example was changed.
     Nothing was run on the VPS; there is no Docker here, so the shell scripts were
     tried with stubs.
-  - **Acceptance criteria.** All met but the last, "the user has read the summary",
-    which is the user's. No fix of this session touched stored history: no replay.
+  - **Acceptance criteria.** All met: the user read the summary on 2026-12-21 (said in
+    the session). No fix of this session touched stored history: no replay.
   - **Deploy: done by the user on 2026-12-20** (steps 1 to 4 below; the user reported
     "everything worked" in the session, no output was pasted). **Left: step 5**, check
     11 after the weekly reset of 2026-12-23, and the optional checks. Since this deploy
