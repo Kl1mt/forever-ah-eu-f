@@ -42,8 +42,22 @@ Eligibility, all required, otherwise no opportunity:
 Steps:
 
 1. `drift = exp(min(slope_7d, 0) * HORIZON_DAYS)` (a falling price is assumed to keep
-   falling for the days it takes to resell). `s_fair = fv * drift` and
-   `s_cons = fv_cons * drift`, each rounded half up, both from the sell house.
+   falling for the days it takes to resell). `s_fair = fair * drift` and
+   `s_cons = cons * drift`, each rounded half up, both from the sell house.
+   `fair` and `cons` (added 2026-12-21): with `recent = exp(l)` rounded half up, `l` the
+   forecast level of the sell house (spec 06 section 5: the median of the last 24 hours,
+   NULL with fewer than 12 priced hours), `fair = recent` and
+   `cons = recent * exp(-0.5 * vol)` rounded half up when `recent < fv`; otherwise, and
+   when `l` is NULL, `fair = fv` and `cons = fv_cons`. A plan priced at `recent`
+   carries the flag `recent_price`; `details.recent` holds `recent` (NULL when unknown).
+   Reason: `fv` is a median of up to seven daily medians, so after a spike or a step
+   down it stays above the price the item trades at for days, and every listing at the
+   new normal price then passes as a dip. The lower of the two can only remove a plan
+   or lower its profit. A cheap hour does not move `l` (a median of 24 hours); a price
+   that has been low for more than half a day does, and is then the price to plan with.
+   Measured on the dev dataset of 2026-12-21 12:02 UTC (home 111, 400 skus a house):
+   balanced 4 dips and 24 routes without the rule, 0 and 21 with it; aggressive 9 and
+   56, then 5 and 48.
 2. `limit = proceeds(s_fair, sell_house) * 10000 // (10000 + roi_bps)` (the per-unit
    price at which a unit resold at `s_fair` still returns `MIN_ROI`).
 3. `(units, _) = buy_up_to(buy_book, limit)`. No units: stop.
@@ -92,6 +106,18 @@ Book: 600x10, 700x15, 900x40, 1000x200. `fv` 1,000, `vol` 0.08, `slope_7d` +0.01
 
 The test checks every row, then both emission outcomes. `q` and the losses must be
 computed from the inputs, not from the rounded figures shown.
+
+### Worked example (the last 24 hours under the fair value)
+
+The same book and statistics, with the level `l` of the sell house:
+
+| `recent = exp(l)` | `s_fair`, `s_cons` | `limit` | units at or below it | result |
+|---|---|---|---|---|
+| unknown, 1,000 or 1,100 | 1,000, 961 | 826 | 25 | the example above, no flag |
+| 800 | 800, 769 (800 x exp(-0.04) = 768.63) | 760 x 10000 // 11500 = 660 | 10, costing 6,000 | planned with 10 units, flag `recent_price` |
+| 700 | 700, 673 | 665 x 10000 // 11500 = 578 | 0 | no opportunity: nothing at or below the limit |
+
+(`test_recent_price_caps_the_resale_price`.)
 
 ## 3. Confidence and score
 

@@ -2,6 +2,17 @@
 
 Changes you can see, newest first.
 
+## 2026-12-21 · Flips: fewer false dips, and what is new
+
+- **Fewer false dips after a price spike.** A plan used to resell at the 7-day fair
+  value alone. After a spike that value stays high for days, so listings at the normal
+  price looked like bargains. A plan now resells at the lower of the fair value and the
+  middle price of the last 24 hours, and says so among its reasons. This removes plans
+  or lowers their profit; it never adds one.
+- **See what is new.** On Flips, a green "New" chip marks the plans that were not there
+  when you last opened the page. The new column "Since" (under "Columns") shows how long
+  each plan has been recommended.
+
 ## 2026-12-20 · Review, last part: Discord channels, login, ledger, pages
 
 - **Discord: everyone gets an own channel.** There is no shared Discord channel any

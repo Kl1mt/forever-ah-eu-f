@@ -40,9 +40,11 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
     enableHiding: false,
     cell: ({ row: { original: o } }) => (
       <div className="flex flex-col gap-0.5">
-        <ItemLink skuId={o.sku_id} name={o.name ?? `item ${o.item_id}`} quality={o.quality} icon={o.icon} suffix={o.suffix_name} className="max-w-64" />
-        <span className="flex flex-wrap gap-1">
+        <span className="flex items-center gap-1.5">
+          <ItemLink skuId={o.sku_id} name={o.name ?? `item ${o.item_id}`} quality={o.quality} icon={o.icon} suffix={o.suffix_name} className="max-w-64" />
           <NewBadge o={o} />
+        </span>
+        <span className="flex flex-wrap gap-1">
           <StrategyBadge o={o} />
           <OthersBadge n={o.others} />
         </span>
@@ -142,9 +144,10 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
   },
 ]
 
-/** Hidden until the user shows them: return and score (both are in the row's full plan).
+/** Hidden until the user shows them: return and score (both are in the row's full plan)
+ * and "Since" (the New chip says what came since the last visit).
  * Phones start with item, quantity, buy price and conservative profit. */
-const DEFAULT_HIDDEN = PHONE ? ['spark', 'buy_cost', 'sell_price', 'exp_profit', 'roi', 'days_to_sell', 'first_seen', 'score'] : ['roi', 'score']
+const DEFAULT_HIDDEN = PHONE ? ['spark', 'buy_cost', 'sell_price', 'exp_profit', 'roi', 'days_to_sell', 'first_seen', 'score'] : ['roi', 'first_seen', 'score']
 
 export function FlipsPage() {
   const [params, setParams] = useSearchParams()
