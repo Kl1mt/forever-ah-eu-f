@@ -592,7 +592,8 @@ what the next session must know, open problems.
 
 - **2026-12-21, outside the phases (the user: "too many flips, false positives, since
   the spike of the 18th; I cannot see which recommendations are new").** Branch
-  `claude/cool-darwin-xzp2dd`. Not deployed.
+  `claude/cool-darwin-xzp2dd`, PR 54, merged. **Deployed on the VPS by the user
+  2026-12-21** ("everything worked"; migration 0021 applied).
   - **Dev dataset republished by the user 2026-12-21 12:23 UTC** (21 days asked, 6.5
     held, 400 skus a house, pipeline version 4). The findings below are from it, home
     house 111, `fah stats` and `fah opportunities` run locally.
