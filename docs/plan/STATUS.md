@@ -636,7 +636,8 @@ what the next session must know, open problems.
     (backtest) cannot settle it either, as it replays the same sales estimates.
     Possible rules if the test fails: confidence or the size cap from the certain
     sales only on Blackwater; a cap on the premium over the home house.
-  - `tests/test_devdata_pages.py` skips a role the dataset has no sku for: the new
+  - `tests/test_devdata_pages.py` picks another sku when the dataset has no item with
+    two skus (CI allows no skipped database test): the new
     export has no item with two skus, and CI unpacks the branch, so `main` fails that
     test until this is merged.
   - Not run: the page checks `frontend/e2e/*.cjs` (the Flips page was looked at in a
