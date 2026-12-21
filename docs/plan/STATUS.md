@@ -590,6 +590,59 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-21, outside the phases (the user: "too many flips, false positives, since
+  the spike of the 18th; I cannot see which recommendations are new").** Branch
+  `claude/cool-darwin-xzp2dd`. Not deployed.
+  - **Dev dataset republished by the user 2026-12-21 12:23 UTC** (21 days asked, 6.5
+    held, 400 skus a house, pipeline version 4). The findings below are from it, home
+    house 111, `fah stats` and `fah opportunities` run locally.
+  - **Measured.** (1) On 111 and 114 the daily medians show no general spike on the
+    18th: the median sku moved from 1.04 of its own median on the 16th to 0.98 on the
+    20th, the upper quarter from 1.21 to 1.00 (a fall, the first days were dearer).
+    (2) The flips are routes home to Blackwater, not dips: balanced 4 dips and 24
+    routes, aggressive 9 and 56 (of 400 skus; the VPS has every sku, so more). (3) On
+    Blackwater several route items did jump on the 18th and stayed (sku 30113 daily
+    medians 3,898 then 8,100, 6,500, 5,840; 30078 89,994 then 193,125, 170,834).
+    (4) Blackwater's fair value is above BOTH faction houses for most skus: 1.33 times
+    the home value at the median of 226 skus, 1.60 at the upper quartile, while 111 and
+    114 agree with each other. The estimated sales there are at those prices (average
+    estimated sale price 0.88 to 1.11 of `fv` over the 21 balanced routes) and turn the
+    listed stock one to two times a day, but only about 13% of the units are certain
+    sales.
+  - **The logic against what happened next (the user asked for this, not a bug
+    hunt).** A replay over 2026-12-19 and 20, table and method in spec 07 section 2
+    step 1. With `fv` alone a dip buy on 111 was still worth it a day later in 52% of
+    362 cases, +1% at the median: the user's impression was right, for dips. Routes
+    home to Blackwater held: 88%, +30% (at listed prices and at the estimated sale
+    prices alike). Routes Blackwater to home were poor: 56%, +5%.
+  - **Built.** Spec 07 section 2 step 1: the resale price is the lowest of `fv`, the
+    last 24 hours' price (the forecast level) and the market price now (from `z`),
+    flag `recent_price`, a second worked example. Replay with the rule: dips 97% and
+    +26% on 69 signals, routes to Blackwater 97% and +36%, routes back 100% and +27%.
+    The generator on the dataset: balanced 0 dips and 18 routes, aggressive 1 and 48.
+    The replay is `scripts/flip-replay.py` (one listing's price, no depth, no selling
+    time, two days); P16 is the real measurement.
+    `opportunity.first_seen` (migration 0021, spec 02), carried from the replaced row
+    by both writers; the Flips page has a "New" chip (since the visit before this one,
+    kept in the browser) and a hidden column "Since" (spec 09). Help and what's new
+    updated.
+  - **Open, the user's call: are the Blackwater routes real?** The rule above removes
+    only 6 of 24, and the replay says their prices hold. What is left rests on the estimated sales on Blackwater, which this
+    data cannot confirm or refute: a standing premium of a third over both faction
+    houses on a house every character can reach is what one would expect of asking
+    prices that few pay, and equally of a small market people pay extra to use. An
+    in-game test settles it: list a few units of two or three route items on Blackwater
+    at the plan's price and see whether they sell in the time the plan says. P16
+    (backtest) cannot settle it either, as it replays the same sales estimates.
+    Possible rules if the test fails: confidence or the size cap from the certain
+    sales only on Blackwater; a cap on the premium over the home house.
+  - `tests/test_devdata_pages.py` picks another sku when the dataset has no item with
+    two skus (CI allows no skipped database test): the new
+    export has no item with two skus, and CI unpacks the branch, so `main` fails that
+    test until this is merged.
+  - Not run: the page checks `frontend/e2e/*.cjs` (the Flips page was looked at in a
+    browser on the dev dataset, 1440 px, chip and column present). Backend: 1,106
+    tests passed before the last edits, the touched files' tests after them.
 - **2026-12-20, P15 session 4 (the fixes of the 59 findings, area K, the closing):
   done, merged and deployed. P15 is finished.** Branch
   `claude/epic-ride-sk7zbv`, PR 51 (merged 2026-12-20). The model check the phase file

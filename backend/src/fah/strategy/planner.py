@@ -34,6 +34,9 @@ class SellStats:
     regime: str | None = None
     sold_qty_7d: float = 0.0
     sold_certain_qty_7d: float = 0.0
+    # the forecast level `l` (spec 06 section 5): the natural log of the median price of
+    # the last 24 hours; None when fewer than 12 of them are priced
+    level: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +110,28 @@ def eligible(stats: SellStats, settings: StrategySettings) -> str | None:
     return None
 
 
+def now_price(stats: SellStats) -> int | None:
+    """The market price `z` was computed from (spec 06 section 1): `fv * exp(z * vol)`."""
+    if stats.fv is None or stats.vol is None or stats.z is None:
+        return None
+    return fees.round_half_up(stats.fv * math.exp(stats.z * stats.vol))
+
+
+def resale_base(stats: SellStats) -> tuple[int, int, int | None, int | None]:
+    """`(fair, conservative, recent, now)` before the drift (spec 07 section 2 step 1):
+    the fair value, or the lowest of it, the price of the last 24 hours (`recent`) and
+    the market price now, each None when unknown. A week's median stays high for days
+    after a spike or a step down, and every listing at the new normal price then looks
+    like a dip; a dip is a listing under the market, not a market that has fallen."""
+    assert stats.fv is not None and stats.fv_cons is not None and stats.vol is not None
+    recent = None if stats.level is None else fees.round_half_up(math.exp(stats.level))
+    now = now_price(stats)
+    low = min([p for p in (recent, now) if p is not None], default=stats.fv)
+    if low >= stats.fv:
+        return stats.fv, stats.fv_cons, recent, now
+    return low, fees.round_half_up(low * math.exp(-0.5 * stats.vol)), recent, now
+
+
 def confidence(
     days_seen: int,
     tier: str,
@@ -161,10 +186,15 @@ def plan_flip(
     cut_bps = sell_house.cut_bps
 
     # 1. prices
+    recent: int | None = None
+    now: int | None = None
+    capped = False
     if prices is None:
+        fair, cons_base, recent, now = resale_base(stats)
+        capped = fair < stats.fv
         drift = math.exp(min(stats.slope_7d, 0.0) * settings.horizon_days)
-        s_fair = fees.round_half_up(stats.fv * drift)
-        s_cons = fees.round_half_up(stats.fv_cons * drift)
+        s_fair = fees.round_half_up(fair * drift)
+        s_cons = fees.round_half_up(cons_base * drift)
     else:
         s_fair, s_cons = prices
     # 2. limit
@@ -236,7 +266,9 @@ def plan_flip(
         fail.append("return under the minimum")
     if cons_profit <= 0:
         fail.append("conservative case loses")
-    flags = ("deposit_unknown",) if vendor_sell is None else ()
+    flags: tuple[str, ...] = ("deposit_unknown",) if vendor_sell is None else ()
+    if capped:
+        flags += ("recent_price",)
     conf = confidence(
         stats.days_seen,
         stats.tier,
@@ -271,6 +303,8 @@ def plan_flip(
             "s_cons": s_cons,
             "z": stats.z,
             "fv": stats.fv,
+            "recent": recent,
+            "now": now,
             "regime": stats.regime,
             "ahead": ahead,
             "units": units,

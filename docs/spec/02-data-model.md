@@ -165,7 +165,8 @@ opportunity(opp_id BIGSERIAL PK, generated_at timestamptz, snapshot_ts timestamp
             active BOOL,
             profile TEXT NULL,   -- P09B: the risk profile a flip was generated for;
                                  -- NULL for vendor flips (no profile changes them) and crafts
-            user_id INT NULL)    -- P09B: crafts only, the crafting owner (0 = shared run)
+            user_id INT NULL,    -- P09B: crafts only, the crafting owner (0 = shared run)
+            first_seen timestamptz NULL)  -- 0021: when the recommendation first appeared
 
 backtest_run(run_id SERIAL PK, started_at timestamptz, params JSONB, window TSTZRANGE,
              metrics JSONB, pipeline_version INT)
@@ -173,6 +174,13 @@ backtest_trade(run_id INT, strategy TEXT, sku_id INT, house_id SMALLINT, opened 
                closed timestamptz, qty INT, cost BIGINT, proceeds BIGINT, fees BIGINT)
 ```
 
+- `opportunity.first_seen` (migration 0021, 2026-12-21): every run replaces a house's
+  rows, so `generated_at` is always the newest run. A new row takes `first_seen` from
+  the active row it replaces, the one with the same strategy, houses, sku, profile,
+  recipe and owner (`generate.carry_first_seen`, used by the flip and the craft
+  writer). NULL reads as the row's own `generated_at`: rows from before the migration
+  and rows that replaced nothing. A recommendation absent for one run is new again.
+  The API returns `first_seen` with the NULL resolved.
 - `opportunity.snapshot_ts` is the newest processed snapshot of the row's buy house when
   the row was generated (spec 07 section 6b; P15, D2-2).
 - `sold_per_day` and `gold_per_day` of `sku_stats` are `REAL` (0006): rate estimates

@@ -10,6 +10,12 @@ On a phone the table is a list of cards, one per row. "Filters" opens the filter
 
 - **Dip buy**: bought below [fair value](/help/glossary#fair-value) and resold on the same
   house when the price recovers.
+  The plan resells at the lowest of three prices: the fair value, the middle price of the
+  last 24 hours and the market price now. After a price spike or a fall the 7-day fair
+  value stays high for days, and without this rule ordinary listings would look like
+  dips: a dip is a listing under the market, not a market that has fallen. Such a plan
+  says "Last 24 hours" or "Market now" among its reasons. Cross-house trades follow the
+  same rule on the house they sell on.
 - **Cross-house**: bought on one house and resold on another; you need a character on both.
 - **Vendor flip**: bought below what a vendor pays, and sold to the vendor at once.
 - **Cycle trade**: bought in the cheap hours of a daily or weekly price pattern and sold in
@@ -39,6 +45,14 @@ house's data is {{app_fresh_minutes}} minutes old or more. A house has two data 
 more than 1,000 plans match, the table holds the 1,000 with the best score and the line
 above the title says so; the item filter then searches these only, so narrow the list
 by strategy, house or confidence first.
+
+A green **New** chip beside the item marks a plan that was not in the list when you last
+looked at this page in this browser. Reloading keeps the chips; after a break of more
+than 30 minutes the next look starts afresh. The first time you
+open the page, the plans that came with the newest snapshot are the new ones. A plan that
+drops out of the list for an hour and returns counts as new again. The column "Since"
+(under "Columns") shows how long each plan has been recommended; sort by it to see the
+newest or the longest-standing first.
 
 Open a row for the whole plan: the plan sentence, the numbers behind it, *why* (fair
 value and z, units at the limit, sales per day, regime, cycle), warning flags, and the

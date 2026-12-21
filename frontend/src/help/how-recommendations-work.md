@@ -29,7 +29,9 @@ price, and fewer units if fewer are there.
 
 - **Fair value** is what the item usually sells for over the last {{fv_days}} days. A
   falling price is assumed to keep falling for the {{horizon_days}} days it takes to
-  resell, so the sell price is lowered for a falling item.
+  resell, so the sell price is lowered for a falling item. When the middle price of
+  the last 24 hours or the market price now is under the fair value, the plan resells at
+  the lowest of them: after a spike or a fall the fair value stays high for days.
 - **Buy limit.** The highest price at which reselling at fair value still returns your
   profile's minimum return after the cut: {{roi_conservative}} on conservative,
   {{roi_balanced}} on balanced, {{roi_aggressive}} on aggressive.

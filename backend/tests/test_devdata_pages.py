@@ -30,9 +30,13 @@ ROLES = ("commodity", "variant", "thin")
 _PICK = {
     "commodity": "SELECT l.sku_id, l.house_id FROM sku_latest l WHERE l.kind = 'commodities'"
     " ORDER BY (l.house_id = 111) DESC, l.qty DESC, l.sku_id LIMIT 1",
+    # a sku of an item with several skus; the dataset holds the most traded skus of the
+    # day it was exported and may have no such item (the export of 2026-12-21), then a sku
+    # with a suffix, then any: CI allows no skipped database test
     "variant": "SELECT h.sku_id, h.house_id FROM sku_hour h JOIN sku s USING (sku_id)"
-    " WHERE (SELECT count(*) FROM sku x WHERE x.item_id = s.item_id) > 1"
-    " GROUP BY 1, 2 ORDER BY count(*) DESC, 1, 2 LIMIT 1",
+    " GROUP BY 1, 2, s.item_id, s.bonus_key"
+    " ORDER BY ((SELECT count(*) FROM sku x WHERE x.item_id = s.item_id) > 1) DESC,"
+    " (s.bonus_key <> '') DESC, count(*) DESC, 1, 2 LIMIT 1",
     "thin": "SELECT sku_id, house_id FROM sku_hour GROUP BY 1, 2 ORDER BY count(*), 1, 2 LIMIT 1",
 }
 

@@ -32,7 +32,8 @@ STALE_MINUTES = 75  # spec 07 section 7
 MAX_ROWS = 1000  # rows in one answer of the list; selection, sizing and the plan are not cut
 
 _OPP_COLS = (
-    "o.opp_id, o.generated_at, o.snapshot_ts, o.strategy, o.buy_house, o.sell_house,"
+    "o.opp_id, o.generated_at, coalesce(o.first_seen, o.generated_at) AS first_seen,"
+    " o.snapshot_ts, o.strategy, o.buy_house, o.sell_house,"
     " o.sku_id, o.recipe_id, o.qty, o.max_buy_price, o.buy_cost, o.sell_price, o.exp_profit,"
     " o.cons_profit, o.roi, o.days_to_sell, o.confidence, o.score, o.details"
 )

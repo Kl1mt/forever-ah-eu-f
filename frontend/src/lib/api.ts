@@ -600,6 +600,10 @@ export interface OpportunityDetails {
   s_cons?: number
   z?: number | null
   fv?: number | null
+  /** The median price of the last 24 hours on the selling house (null: unknown). */
+  recent?: number | null
+  /** The market price on the selling house when the plan was made (null: unknown). */
+  now?: number | null
   regime?: string | null
   ahead?: number
   units?: number
@@ -635,6 +639,8 @@ export interface ShoppingLine {
 export interface Opportunity extends ItemCols {
   opp_id: number
   generated_at: string
+  /** When this recommendation first appeared; later runs replace the row and keep it. */
+  first_seen?: string | null
   snapshot_ts: string
   strategy: Strategy
   buy_house: number

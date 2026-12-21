@@ -23,6 +23,8 @@ export const STRATEGY_HELP: Record<Strategy, string> = {
 
 export const FLAG_LABEL: Record<string, string> = {
   deposit_unknown: 'Deposit unknown (no vendor price): the expected loss on an unsold listing is a guess.',
+  recent_price:
+    'The market price now or over the last 24 hours is under the 7-day fair value: the plan resells at the lowest of them.',
   check_tooltip: 'Random-suffix item: check the vendor price in its tooltip before buying.',
   no_market: 'No market for the product (no fair value or under one sold a day): cost only.',
   incomplete: 'Not every reagent can be bought: the books hold too few and no vendor or recipe supplies it.',
@@ -124,4 +126,57 @@ export function formatDaysToSell(days: number | null | undefined): string {
 /** Sum of a copper column (integers stay integers). */
 export function sumCopper(rows: Opportunity[], key: 'buy_cost' | 'exp_profit' | 'cons_profit'): number {
   return rows.reduce((s, o) => s + o[key], 0)
+}
+
+// -- new since the last visit -----------------------------------------------------------
+
+const VISIT_KEY = 'fah.flips.visit'
+/** A visit goes on while the list was on screen within this time; after a longer break
+ * the next look starts a new one. */
+export const VISIT_GAP_MS = 30 * 60_000
+
+/** `before`: when the visit before the current one last had the list on screen (null on
+ * the first visit); `seen`: when the current one last had. */
+export interface Visit {
+  before: number | null
+  seen: number
+}
+
+/** The visit after the list is seen at `now`. Rows first seen after `before` are new: a
+ * reload or an open tab keeps the marks, and a tab left open for a day does not keep
+ * yesterday's. */
+export function nextVisit(v: Visit | null, now: number): Visit {
+  if (v == null) return { before: null, seen: now }
+  return now - v.seen > VISIT_GAP_MS ? { before: v.seen, seen: now } : { before: v.before, seen: now }
+}
+
+/** When this browser last had the recommendations on screen before this visit (ms), or
+ * null on the first one. Kept in `localStorage`, so every tab shares it. */
+export function lastVisit(now: number = Date.now()): number | null {
+  try {
+    let held: Visit | null = null
+    const raw = localStorage.getItem(VISIT_KEY)
+    if (raw) {
+      const v = JSON.parse(raw) as Partial<Visit> | null
+      if (v && typeof v.seen === 'number') held = { before: typeof v.before === 'number' ? v.before : null, seen: v.seen }
+    }
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return held?.before ?? null
+    const next = nextVisit(held, now)
+    localStorage.setItem(VISIT_KEY, JSON.stringify(next))
+    return next.before
+  } catch {
+    return null // storage switched off: the newest run's rows are the new ones
+  }
+}
+
+/** When the recommendation first appeared (ms); every hourly run replaces the row. */
+export function firstSeen(o: Pick<Opportunity, 'first_seen' | 'generated_at'>): number {
+  return Date.parse(o.first_seen ?? o.generated_at)
+}
+
+/** New: it appeared after the visit before this one. Without an earlier visit: it came
+ * with the newest run. */
+export function isNew(o: Pick<Opportunity, 'first_seen' | 'generated_at'>, before: number | null): boolean {
+  const t = firstSeen(o)
+  return before != null ? t > before : t >= Date.parse(o.generated_at)
 }

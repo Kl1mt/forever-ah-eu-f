@@ -13,7 +13,7 @@ import type { HouseSnapshot, Opportunity, ShoppingLine } from '@/lib/api'
 import { zWord } from '@/lib/analytics'
 import { formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, shoppingList } from '@/lib/opportunities'
+import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, isNew, lastVisit, shoppingList } from '@/lib/opportunities'
 
 /** The strategy as a small badge; a route also names its houses. */
 export function StrategyBadge({ o }: { o: Opportunity }) {
@@ -25,6 +25,16 @@ export function StrategyBadge({ o }: { o: Opportunity }) {
           : {houseName(o.buy_house)} <ArrowRight className="size-3" /> {houseName(o.sell_house)}
         </span>
       )}
+    </Chip>
+  )
+}
+
+/** "New": the recommendation appeared since the user's visit before this one. */
+export function NewBadge({ o }: { o: Opportunity }) {
+  if (!isNew(o, lastVisit())) return null
+  return (
+    <Chip variant="ok" title={`First recommended ${formatTime(o.first_seen ?? o.generated_at)}; not in the list when you last looked`}>
+      New
     </Chip>
   )
 }
@@ -167,6 +177,16 @@ export function OpportunityPlan({
                 {d.z.toFixed(2)}, {zWord(d.z)} against the last 7 days
               </>
             )}
+          </Why>
+        )}
+        {d.fv != null && d.recent != null && d.recent < d.fv && (
+          <Why title="The plan resells at the lowest of the 7-day fair value, the last 24 hours' price and the market price now">
+            Last 24 hours <GoldAmount copper={d.recent} />
+          </Why>
+        )}
+        {d.fv != null && d.now != null && d.now < d.fv && (
+          <Why title="The plan resells at the lowest of the 7-day fair value, the last 24 hours' price and the market price now">
+            Market now <GoldAmount copper={d.now} />
           </Why>
         )}
         {d.units != null && o.strategy !== 'craft' && (

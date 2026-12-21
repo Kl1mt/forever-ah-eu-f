@@ -282,6 +282,7 @@ def load_stats(
             regime=astats.regime(r[6]),
             sold_qty_7d=q,
             sold_certain_qty_7d=c,
+            level=r[14],
         )
         if r[9] in ("weekly", "daily"):
             cycles[sku] = Cycle(
@@ -470,11 +471,14 @@ def write(
     buys from the other house's book, and units other users bought are matched on the
     book's time (spec 07 section 6b; P15, D2-2)."""
     with conn.transaction():
-        conn.execute(
-            "UPDATE opportunity SET active = false WHERE active AND strategy <> 'craft'"
-            " AND (buy_house = %(h)s OR sell_house = %(h)s)",
-            {"h": house_id},
-        )
+        replaced = [
+            int(r[0])
+            for r in conn.execute(
+                "UPDATE opportunity SET active = false WHERE active AND strategy <> 'craft'"
+                " AND (buy_house = %(h)s OR sell_house = %(h)s) RETURNING opp_id",
+                {"h": house_id},
+            ).fetchall()
+        ]
         if opps:
             with conn.cursor() as cur:
                 cur.executemany(
@@ -507,6 +511,26 @@ def write(
                         for profile, o in opps
                     ],
                 )
+            carry_first_seen(conn, replaced, now)
+
+
+def carry_first_seen(conn: psycopg.Connection, replaced: list[int], now: datetime) -> None:
+    """Give the rows written at `now` the `first_seen` of the row each one replaces: the
+    same recommendation (strategy, houses, sku, profile, recipe, owner) among the rows
+    just made inactive. A row that replaces nothing keeps NULL, which reads as its own
+    `generated_at` (spec 02). A recommendation that is absent for one run is new again."""
+    if not replaced:
+        return
+    conn.execute(
+        "UPDATE opportunity n SET first_seen = coalesce(p.first_seen, p.generated_at)"
+        " FROM opportunity p WHERE p.opp_id = ANY(%s) AND n.active AND n.generated_at = %s"
+        " AND n.opp_id <> p.opp_id AND n.strategy = p.strategy AND n.buy_house = p.buy_house"
+        " AND n.sell_house = p.sell_house AND n.sku_id = p.sku_id"
+        " AND n.profile IS NOT DISTINCT FROM p.profile"
+        " AND n.recipe_id IS NOT DISTINCT FROM p.recipe_id"
+        " AND n.user_id IS NOT DISTINCT FROM p.user_id",
+        (replaced, now),
+    )
 
 
 def run_generation(

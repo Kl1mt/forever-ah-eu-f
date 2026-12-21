@@ -11,7 +11,7 @@ import { GoldAmount } from '@/components/GoldAmount'
 import { ItemIcon, ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
 import { ReadinessNote } from '@/components/Readiness'
-import { CopyShoppingList, OpportunityPlan, OthersBadge, PlanSentence, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
+import { CopyShoppingList, NewBadge, OpportunityPlan, OthersBadge, PlanSentence, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { SavedViews } from '@/components/SavedViews'
 import { SparkCell, SparkContext } from '@/components/SparkCell'
 import { Sparkline } from '@/components/Sparkline'
@@ -19,8 +19,8 @@ import { Card } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { HOUSE_NAMES, type Opportunity, type Strategy } from '@/lib/api'
-import { formatGold, formatInt, formatPct } from '@/lib/format'
-import { STRATEGY_HELP, STRATEGY_LABEL, STRATEGY_TABS, formatDaysToSell, itemLabel } from '@/lib/opportunities'
+import { ageMinutes, formatDuration, formatGold, formatInt, formatPct, formatTime } from '@/lib/format'
+import { STRATEGY_HELP, STRATEGY_LABEL, STRATEGY_TABS, firstSeen, formatDaysToSell, itemLabel } from '@/lib/opportunities'
 import { useOpportunities, useSparks } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
@@ -40,7 +40,10 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
     enableHiding: false,
     cell: ({ row: { original: o } }) => (
       <div className="flex flex-col gap-0.5">
-        <ItemLink skuId={o.sku_id} name={o.name ?? `item ${o.item_id}`} quality={o.quality} icon={o.icon} suffix={o.suffix_name} className="max-w-64" />
+        <span className="flex items-center gap-1.5">
+          <ItemLink skuId={o.sku_id} name={o.name ?? `item ${o.item_id}`} quality={o.quality} icon={o.icon} suffix={o.suffix_name} className="max-w-64" />
+          <NewBadge o={o} />
+        </span>
         <span className="flex flex-wrap gap-1">
           <StrategyBadge o={o} />
           <OthersBadge n={o.others} />
@@ -124,6 +127,15 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
     cell: ({ row }) => <ConfidenceMeter value={row.original.confidence} />,
   },
   {
+    id: 'first_seen',
+    accessorFn: (o) => firstSeen(o),
+    header: 'Since',
+    meta: { numeric: true, label: 'Recommended since' },
+    cell: ({ row: { original: o } }) => (
+      <span title={`First recommended ${formatTime(o.first_seen ?? o.generated_at)}`}>{formatDuration(ageMinutes(o.first_seen ?? o.generated_at) ?? 0)}</span>
+    ),
+  },
+  {
     id: 'score',
     accessorKey: 'score',
     header: 'Score',
@@ -132,9 +144,10 @@ const columns: ColumnDef<Opportunity, unknown>[] = [
   },
 ]
 
-/** Hidden until the user shows them: return and score (both are in the row's full plan).
+/** Hidden until the user shows them: return and score (both are in the row's full plan)
+ * and "Since" (the New chip says what came since the last visit).
  * Phones start with item, quantity, buy price and conservative profit. */
-const DEFAULT_HIDDEN = PHONE ? ['spark', 'buy_cost', 'sell_price', 'exp_profit', 'roi', 'days_to_sell', 'score'] : ['roi', 'score']
+const DEFAULT_HIDDEN = PHONE ? ['spark', 'buy_cost', 'sell_price', 'exp_profit', 'roi', 'days_to_sell', 'first_seen', 'score'] : ['roi', 'first_seen', 'score']
 
 export function FlipsPage() {
   const [params, setParams] = useSearchParams()
@@ -303,6 +316,7 @@ function Best({ o, points, span }: { o: Opportunity; points: [number, number][] 
           <div className="min-w-0">
             <div className="mb-1 flex flex-wrap items-center gap-2">
               <span className="text-label font-medium text-muted">Best score right now</span>
+              <NewBadge o={o} />
               <StrategyBadge o={o} />
             </div>
             <ItemLink skuId={o.sku_id} name={o.name ?? `item ${o.item_id}`} quality={o.quality} icon={o.icon} suffix={o.suffix_name} showIcon={false} className="text-h2" />
