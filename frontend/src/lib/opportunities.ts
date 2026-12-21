@@ -131,27 +131,42 @@ export function sumCopper(rows: Opportunity[], key: 'buy_cost' | 'exp_profit' | 
 // -- new since the last visit -----------------------------------------------------------
 
 const VISIT_KEY = 'fah.flips.visit'
-let visitBefore: number | null | undefined
+/** A visit goes on while the list was on screen within this time; after a longer break
+ * the next look starts a new one. */
+export const VISIT_GAP_MS = 30 * 60_000
 
-/** When this browser opened the recommendations before this visit (ms), or null on the
- * first one. A visit is a tab's session: a reload keeps the marks, so the time before is
- * held in `sessionStorage` and the newest visit in `localStorage`. */
+/** `before`: when the visit before the current one last had the list on screen (null on
+ * the first visit); `seen`: when the current one last had. */
+export interface Visit {
+  before: number | null
+  seen: number
+}
+
+/** The visit after the list is seen at `now`. Rows first seen after `before` are new: a
+ * reload or an open tab keeps the marks, and a tab left open for a day does not keep
+ * yesterday's. */
+export function nextVisit(v: Visit | null, now: number): Visit {
+  if (v == null) return { before: null, seen: now }
+  return now - v.seen > VISIT_GAP_MS ? { before: v.seen, seen: now } : { before: v.before, seen: now }
+}
+
+/** When this browser last had the recommendations on screen before this visit (ms), or
+ * null on the first one. Kept in `localStorage`, so every tab shares it. */
 export function lastVisit(now: number = Date.now()): number | null {
-  if (visitBefore !== undefined) return visitBefore
   try {
-    const held = sessionStorage.getItem(VISIT_KEY)
-    if (held != null) {
-      visitBefore = held === '' ? null : Number(held)
-    } else {
-      const stored = Number(localStorage.getItem(VISIT_KEY))
-      visitBefore = Number.isFinite(stored) && stored > 0 ? stored : null
-      sessionStorage.setItem(VISIT_KEY, visitBefore == null ? '' : String(visitBefore))
+    let held: Visit | null = null
+    const raw = localStorage.getItem(VISIT_KEY)
+    if (raw) {
+      const v = JSON.parse(raw) as Partial<Visit> | null
+      if (v && typeof v.seen === 'number') held = { before: typeof v.before === 'number' ? v.before : null, seen: v.seen }
     }
-    localStorage.setItem(VISIT_KEY, String(now))
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return held?.before ?? null
+    const next = nextVisit(held, now)
+    localStorage.setItem(VISIT_KEY, JSON.stringify(next))
+    return next.before
   } catch {
-    visitBefore = null // storage switched off: the newest run's rows are the new ones
+    return null // storage switched off: the newest run's rows are the new ones
   }
-  return visitBefore
 }
 
 /** When the recommendation first appeared (ms); every hourly run replaces the row. */

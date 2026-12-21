@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Opportunity } from '@/lib/api'
-import { durationLabel, firstSeen, formatDaysToSell, isNew, shoppingList, sumCopper } from '@/lib/opportunities'
+import { durationLabel, VISIT_GAP_MS, firstSeen, formatDaysToSell, isNew, nextVisit, shoppingList, sumCopper } from '@/lib/opportunities'
 
 function opp(p: Partial<Opportunity>): Opportunity {
   return {
@@ -115,5 +115,15 @@ describe('new since the last visit', () => {
   it('reads a row without first_seen as first seen when it was generated', () => {
     expect(firstSeen({ first_seen: null, generated_at: run })).toBe(Date.parse(run))
     expect(isNew({ generated_at: run }, before)).toBe(true)
+  })
+
+  it('keeps a visit while the list is looked at, and starts one after a break', () => {
+    const t = Date.parse('2026-12-21T12:00:00Z')
+    expect(nextVisit(null, t)).toEqual({ before: null, seen: t })
+    // a reload 5 minutes later: the same visit, the marks stay
+    expect(nextVisit({ before: 100, seen: t }, t + 5 * 60_000)).toEqual({ before: 100, seen: t + 5 * 60_000 })
+    expect(nextVisit({ before: 100, seen: t }, t + VISIT_GAP_MS)).toEqual({ before: 100, seen: t + VISIT_GAP_MS })
+    // back after three hours: what came since the last look is new
+    expect(nextVisit({ before: 100, seen: t }, t + 180 * 60_000)).toEqual({ before: t, seen: t + 180 * 60_000 })
   })
 })

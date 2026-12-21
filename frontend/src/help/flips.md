@@ -45,7 +45,8 @@ above the title says so; the item filter then searches these only, so narrow the
 by strategy, house or confidence first.
 
 A green **New** chip beside the item marks a plan that was not in the list when you last
-opened this page in this browser (reloading the page keeps the chips). The first time you
+looked at this page in this browser. Reloading keeps the chips; after a break of more
+than 30 minutes the next look starts afresh. The first time you
 open the page, the plans that came with the newest snapshot are the new ones. A plan that
 drops out of the list for an hour and returns counts as new again. The column "Since"
 (under "Columns") shows how long each plan has been recommended; sort by it to see the

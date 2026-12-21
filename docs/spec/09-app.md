@@ -326,9 +326,10 @@ until P10. "Copy shopping list" copies `Item name; quantity; max price` lines fo
 shown; when they buy on more than one house, each house's lines follow a `# House` line.
 Snapshot ages per house head the Flips page, the plan card and the Item card; a warning
 shows when a house the listed plans use is stale. Since 2026-12-21 a row carries a "New"
-chip when its `first_seen` (spec 02) is later than the user's visit before this one. The
-visit is kept in the browser: `localStorage` `fah.flips.visit` holds the newest, and
-`sessionStorage` the one before it for the life of the tab, so a reload keeps the chips.
+chip when its `first_seen` (spec 02) is later than the user's visit before this one. A visit
+goes on while the list was on screen within the last 30 minutes, so a reload keeps the
+chips and a tab left open overnight starts a new visit; `localStorage` `fah.flips.visit`
+holds `{before, seen}` and is shared by the browser's tabs (`nextVisit`).
 Without an earlier visit the rows that came with the newest run are new. The column
 "Since" (hidden at first) shows the age of `first_seen` and sorts by it. The dashboard's plan card shows
 budget, capital used, expected and conservative profit, the buy list (re-planned rows
