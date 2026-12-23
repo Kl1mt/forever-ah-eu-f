@@ -1,11 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<title>Forever AH Trader</title><rect width="512" height="512" rx="56" fill="#e2a336"/>
-<g transform="translate(252 214) rotate(-37) scale(1.12)"><g fill="#1c1814">
-<path d="M-19 80L19 80C17 130 20 168 27 214C30 236 27 262 20 276C10 290-12 290-21 276C-28 262-30 236-27 214C-20 168-17 130-19 80Z"/>
-<path d="M-112-84C-40-94 44-94 112-84L112 86C44 95-40 95-112 86Z"/>
-<path d="M-168-104C-156-112-132-112-122-106L-120 108C-132 114-156 114-167 106C-172 40-172-40-168-104Z"/>
-<path d="M168-104C156-112 132-112 122-106L120 108C132 114 156 114 167 106C172 40 172-40 168-104Z"/>
-</g>
-<g fill="#e2a336"><path d="M-96-52C-30-66 40-66 96-54C40-36-30-34-96-52Z"/><path d="M-96-4C-50-16 0-14 44-6C0 8-50 8-96-4Z"/><path d="M96 54C50 66 6 64-30 58C6 48 50 46 96 54Z"/>
-</g></g>
+  <title>Forever AH Trader</title>
+  <defs>
+    <!-- the gap where one strand of the infinity line passes under the other -->
+    <mask id="gap" maskUnits="userSpaceOnUse" width="512" height="512"><path d="M0 0H512V512H0Z" fill="#fff"/><path d="M16 16L-16-16" transform="translate(254 220) rotate(-28) scale(0.96)" stroke="#000" stroke-width="68"/></mask>
+    <clipPath id="a"><path d="M0 0L-34-34C-58-58 -74-74 -98-74C-132-74 -150-44 -150 0C-150 44 -132 74 -98 74C-74 74 -58 58 -34 34Z" transform="translate(254 220) rotate(-28) scale(0.96)"/></clipPath>
+    <clipPath id="b"><path d="M0 0L34-34C58-58 74-74 98-74C132-74 150-44 150 0C150 44 132 74 98 74C74 74 58 58 34 34Z" transform="translate(254 220) rotate(-28) scale(0.96)"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="56" fill="#1d4a42"/>
+  <path d="M-19 100L19 100C17 140 20 178 27 226C30 250 26 268 20 280C10 290-12 290-20 280C-26 268-30 250-27 226C-20 178-17 140-19 100Z" transform="translate(254 220) rotate(-28) scale(0.96)" fill="#bf6f3c"/>
+  <g mask="url(#gap)">
+    <!-- the sand lies level whatever the tilt -->
+    <path d="M0 240H254V512H0Z" clip-path="url(#a)" fill="#bf6f3c"/>
+    <path d="M254 206H512V512H254Z" clip-path="url(#b)" fill="#bf6f3c"/>
+    <path d="M0 0L34-34C58-58 74-74 98-74C132-74 150-44 150 0C150 44 132 74 98 74C74 74 58 58 34 34ZM0 0L-34-34C-58-58 -74-74 -98-74C-132-74 -150-44 -150 0C-150 44 -132 74 -98 74C-74 74 -58 58 -34 34Z" transform="translate(254 220) rotate(-28) scale(0.96)" fill="none" stroke="#efe3c6" stroke-width="40"/>
+  </g>
+  <g transform="translate(254 220) rotate(-28) scale(0.96)">
+    <path d="M34 34L-34-34" stroke="#efe3c6" stroke-width="40"/>
+    <g fill="#e2a336">
+      <rect x="-170" y="92" width="340" height="26"/>
+      <rect x="-208" y="-118" width="44" height="236" rx="7"/>
+      <rect x="164" y="-118" width="44" height="236" rx="7"/>
+    </g>
+  </g>
 </svg>

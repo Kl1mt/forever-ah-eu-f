@@ -602,9 +602,10 @@ what the next session must know, open problems.
 
 - **2026-12-23, logo (outside the phases, at the user's request).** Branch
   `claude/brave-thompson-u62fdc`. Sources, sizes and the export script in `docs/brand/`
-  (README there); redrawn the same day as a flat woodcut, and five other ideas are in
-  `docs/brand/options/` until the user has chosen. The "F" tiles of the sidebar, login page and setup and the stock Vite
-  favicon are replaced; the token `--brand` is gone (unused). For P18:
+  (README there); an hourglass gavel with an infinity line for its glass (the user's
+  idea, third version of the day); the other ideas are in `docs/brand/options/` until the
+  user calls the logo final. The "F" tiles of the sidebar, login page
+  and setup and the stock Vite favicon are replaced; the token `--brand` is gone (unused). For P18:
   `docs/brand/curseforge-400.png` is the CurseForge project logo; an icon in the game's
   addon list (`## IconTexture`) would need a TGA or BLP export, not made yet.
 

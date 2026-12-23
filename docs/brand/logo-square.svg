@@ -1,19 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<title>Forever AH Trader</title><rect width="512" height="512" fill="#e2a336"/>
-<g transform="translate(262 210) rotate(-37) scale(.98)"><g fill="#1c1814">
-<path d="M-19 80L19 80C17 130 20 168 27 214C30 236 27 262 20 276C10 290-12 290-21 276C-28 262-30 236-27 214C-20 168-17 130-19 80Z"/>
-<path d="M-112-84C-40-94 44-94 112-84L112 86C44 95-40 95-112 86Z"/>
-<path d="M-168-104C-156-112-132-112-122-106L-120 108C-132 114-156 114-167 106C-172 40-172-40-168-104Z"/>
-<path d="M168-104C156-112 132-112 122-106L120 108C132 114 156 114 167 106C172 40 172-40 168-104Z"/>
-</g>
-<g fill="#e2a336">
-<path d="M-94-60C-30-70 40-70 92-61C40-60-30-58-94-60Z"/>
-<path d="M-94-34C-40-43 10-42 48-36C10-33-40-30-94-34Z"/>
-<path d="M-94-8C-60-14-30-14-2-10C-30-6-60-4-94-8Z"/>
-<path d="M94 62C50 69 14 68-20 64C14 60 50 57 94 62Z"/>
-<path d="M-154-84C-148-88-142-88-138-85C-141-30-142 20-146 66C-152 20-155-30-154-84Z"/>
-<path d="M136-84C142-88 148-88 152-85C152-40 150-10 146 28C141-10 137-40 136-84Z"/>
-<path d="M-8 112C-4 150-6 190-12 236C-17 190-14 150-8 112Z"/>
-</g></g><g fill="#1c1814"><path d="M60 372L118 352L64 388Z"/><path d="M92 440L140 378L106 446Z"/><path d="M166 470L172 398L182 468Z"/>
-</g>
+  <title>Forever AH Trader</title>
+  <defs>
+    <!-- the gap where one strand of the infinity line passes under the other -->
+    <mask id="gap" maskUnits="userSpaceOnUse" width="512" height="512"><path d="M0 0H512V512H0Z" fill="#fff"/><path d="M11 11L-11-11" transform="translate(254 225) rotate(-28) scale(0.94)" stroke="#000" stroke-width="50"/></mask>
+    <clipPath id="a"><path d="M0 0L-34-34C-58-58 -74-74 -98-74C-132-74 -150-44 -150 0C-150 44 -132 74 -98 74C-74 74 -58 58 -34 34Z" transform="translate(254 225) rotate(-28) scale(0.94)"/></clipPath>
+    <clipPath id="b"><path d="M0 0L34-34C58-58 74-74 98-74C132-74 150-44 150 0C150 44 132 74 98 74C74 74 58 58 34 34Z" transform="translate(254 225) rotate(-28) scale(0.94)"/></clipPath>
+  </defs>
+  <rect width="512" height="512" fill="#1d4a42"/>
+  <path d="M-19 100L19 100C17 140 20 178 27 226C30 250 26 268 20 280C10 290-12 290-20 280C-26 268-30 250-27 226C-20 178-17 140-19 100Z" transform="translate(254 225) rotate(-28) scale(0.94)" fill="#bf6f3c"/>
+  <g mask="url(#gap)">
+    <!-- the sand lies level whatever the tilt -->
+    <path d="M0 245H254V512H0Z" clip-path="url(#a)" fill="#bf6f3c"/>
+    <path d="M254 211H512V512H254Z" clip-path="url(#b)" fill="#bf6f3c"/>
+    <path d="M0 0L34-34C58-58 74-74 98-74C132-74 150-44 150 0C150 44 132 74 98 74C74 74 58 58 34 34ZM0 0L-34-34C-58-58 -74-74 -98-74C-132-74 -150-44 -150 0C-150 44 -132 74 -98 74C-74 74 -58 58 -34 34Z" transform="translate(254 225) rotate(-28) scale(0.94)" fill="none" stroke="#efe3c6" stroke-width="28"/>
+  </g>
+  <g transform="translate(254 225) rotate(-28) scale(0.94)">
+    <path d="M34 34L-34-34" stroke="#efe3c6" stroke-width="28"/>
+    <g fill="#e2a336">
+      <rect x="-164" y="-104" width="328" height="15"/>
+      <rect x="-164" y="89" width="328" height="19"/>
+      <rect x="-202" y="-118" width="44" height="236" rx="7"/>
+      <rect x="158" y="-118" width="44" height="236" rx="7"/>
+    </g>
+  </g>
 </svg>
