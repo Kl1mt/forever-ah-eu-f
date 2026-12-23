@@ -15,6 +15,7 @@ import math
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -255,6 +256,11 @@ class _Stream:
     fresh: bool = False
 
 
+def _fair(data: dict[int, HouseData], house: int, sku: int) -> int | None:
+    s = data[house].stats.get(sku) if house in data else None
+    return s.fv if s else None
+
+
 class RecordedMarket:
     """`steps()` yields a `MarketStep` per snapshot of the home house's commodity stream in
     `[start, end]`."""
@@ -461,6 +467,7 @@ class RecordedMarket:
                 books={h: d.books for h, d in data.items()},
                 sold=self._sold(prev, as_of),
                 stale=self._stale,
+                fair=partial(_fair, data),
             )
             yield MarketStep(view, as_of, data, crafts)
             prev = as_of

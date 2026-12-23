@@ -94,12 +94,12 @@ def test_a_craft_gets_the_record_of_the_users_profile() -> None:
 def test_only_standard_runs_of_the_current_simulator_count(db: psycopg.Connection) -> None:
     migrate(db)
     assert track.latest(db, 111) == {}
-    good = store_run(db, GROUPS, simulator=None)  # from before it was stored
+    good = store_run(db, GROUPS)
     store_run(db, [], changed={"competition": 2.0})
     store_run(db, [], certain_only=True)
     store_run(db, [], strategies=["dip", "route"])
     store_run(db, [], simulator=1)
-    store_run(db, [], simulator=None, own_recipes=None)  # the runs that ignored cooldowns
+    store_run(db, [], simulator=None)  # from before the version was stored
     store_run(db, [], home=114)
     found = track.latest(db, 111)
     assert {p: r["run_id"] for p, r in found.items()} == {"balanced": good}
