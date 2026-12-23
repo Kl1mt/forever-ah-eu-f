@@ -49,6 +49,7 @@ class Prediction:
     cons_profit: int
     days_to_sell: float
     q: float | None
+    duration: int | None = None  # minutes of the first posting
 
 
 @dataclass(frozen=True, slots=True)

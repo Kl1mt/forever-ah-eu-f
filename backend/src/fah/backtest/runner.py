@@ -26,6 +26,7 @@ from fah.backtest import metrics
 from fah.backtest.decide import STRATEGIES, Advisor
 from fah.backtest.market import RecordedMarket
 from fah.backtest.sim import SimConfig, SimState, Simulator
+from fah.backtest.track import SIM_VERSION
 from fah.collector import archive
 from fah.collector.archive import atomic_write
 from fah.pipeline.run import PIPELINE_VERSION
@@ -36,7 +37,7 @@ from fah.strategy.settings import PROFILES, StrategySettings
 log = logging.getLogger(__name__)
 
 LOCK = 0x62746573  # advisory lock: one backtest at a time
-STATE_VERSION = 2  # raise when the saved state's classes change
+STATE_VERSION = 3  # raise when the saved state's classes change
 DEFAULT_BUDGET = 1_000_000  # 100 g
 # The worker's jobs a backtest makes room for; an older 'running' row is a crashed job.
 BUSY_JOBS = (
@@ -149,8 +150,10 @@ def run_settings(
 ) -> StrategySettings:
     if spec.profile not in PROFILES:
         raise ValueError(f"unknown profile {spec.profile}")
-    s = replace(profile_settings(conn, home)[spec.profile], budget=budget)
-    unknown = [k for k in spec.changed if not hasattr(s, k)]
+    # no track record: a run measures every strategy, the ones switched off included, and
+    # its result must not depend on the results of runs before it
+    s = replace(profile_settings(conn, home)[spec.profile], budget=budget, track=())
+    unknown = [k for k in spec.changed if not isinstance(getattr(s, k, None), int | float)]
     if unknown:
         raise ValueError(f"unknown setting {', '.join(unknown)}")
     return replace(s, **spec.changed)  # type: ignore[arg-type]
@@ -280,6 +283,7 @@ def _start_runs(
             "budget": req.budget,
             "certain_only": req.certain_only,
             "own_recipes": req.crafting is not None,
+            "simulator": SIM_VERSION,
         }
         row = conn.execute(
             "INSERT INTO backtest_run (params, span, pipeline_version) VALUES (%s, %s, %s)"

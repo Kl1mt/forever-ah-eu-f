@@ -21,10 +21,11 @@ from psycopg.rows import dict_row
 from fah.api.common import JSON, ApiError
 from fah.api.market import _ITEM_COLS, _st, _uid
 from fah.api.routes import Conn, private
+from fah.backtest import track
 from fah.ledger import core, store
 from fah.strategy import craft_job, generate, personal
 from fah.strategy.allocator import allocate
-from fah.strategy.settings import StrategySettings
+from fah.strategy.settings import StrategySettings, track_key
 from fah.strategy.strategies import Opportunity
 
 STRATEGIES = ("dip", "route", "vendor", "cycle", "craft")
@@ -58,6 +59,17 @@ def snapshots(conn: psycopg.Connection, houses: tuple[int, ...]) -> list[dict[st
     return out
 
 
+def add_track(
+    conn: psycopg.Connection, home: int, profile: str, rows: list[dict[str, Any]]
+) -> None:
+    """On each row the backtest's record of its strategy and tier (spec 11 section 5), or
+    None when no run covers it."""
+    record = track.of_rows(track.latest(conn, home).get(profile)) if rows else {}
+    for r in rows:
+        tier = (r["details"] or {}).get("tier")
+        r["track"] = record.get(track_key(r["strategy"], tier))
+
+
 def settings_view(s: StrategySettings) -> dict[str, Any]:
     return {
         "profile": s.profile,
@@ -80,7 +92,6 @@ def _rows(
     reach: tuple[int, ...],
     strategy: str | None = None,
     house: int | None = None,
-    min_conf: float | None = None,
     sku: int | None = None,
 ) -> list[dict[str, Any]]:
     """Stored candidates for one user: flips of the user's profile (vendor flips fit
@@ -105,9 +116,6 @@ def _rows(
     if house is not None:
         where.append("(o.buy_house = %s OR o.sell_house = %s)")
         args += [house, house]
-    if min_conf is not None:
-        where.append("o.confidence >= %s")
-        args.append(min_conf)
     if sku is not None:
         where.append("o.sku_id = %s")
         args.append(sku)
@@ -138,7 +146,11 @@ def user_settings(conn: psycopg.Connection, uid: int) -> tuple[StrategySettings,
     return generate.load_settings(conn, uid), craft_job.craft_owner(cs, uid)
 
 
-def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
+def user_advice(
+    conn: psycopg.Connection, uid: int, *, min_conf: float | None = None, **filters: Any
+) -> Advice:
+    """`min_conf` is compared with the user's own confidence (a craft's track record
+    depends on the profile), so it is not part of the query."""
     settings, owner = user_settings(conn, uid)
     houses = generate.load_houses(conn)
     reach = generate.reachable(settings.home_house, generate.blackwater(houses))
@@ -155,10 +167,11 @@ def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
     cands: list[tuple[dict[str, Any], Opportunity]] = []
     for r in rows:
         o = _to_opp(r)
-        if o.strategy == "craft" and not personal.craft_fits(
-            o, (r["details"] or {}).get("tier"), settings
-        ):
-            continue
+        if o.strategy == "craft":
+            mine = personal.craft_for(o, (r["details"] or {}).get("tier"), settings)
+            if mine is None:
+                continue
+            r, o = {**r, "confidence": mine.confidence, "score": mine.score}, mine
         cands.append((r, o))
     # a cycle trade is advice while its buy window is open, for every user alike (h2-9)
     is_open = rp.open_cycles([o for _, o in cands if o.strategy == "cycle"])
@@ -192,7 +205,8 @@ def user_advice(conn: psycopg.Connection, uid: int, **filters: Any) -> Advice:
             continue
         if sized is not o:
             r = {**r, **_numbers(sized), "sized": True}
-        picked.append((r, sized))
+        if min_conf is None or sized.confidence >= min_conf:
+            picked.append((r, sized))
     picked.sort(key=lambda p: (-p[1].score, p[0]["opp_id"]))
     _name_shopping(conn, [r for r, _ in picked])
     return Advice(settings, [r for r, _ in picked], [o for _, o in picked], rp, held)
@@ -325,6 +339,7 @@ def opportunities(
     uid = _uid(request)
     adv = user_advice(conn, uid, strategy=strategy, house=house, min_conf=min_conf, sku=sku)
     rows = adv.rows[:MAX_ROWS]
+    add_track(conn, adv.settings.home_house, adv.settings.profile, rows)
     others = other_plans(conn, houses, uid)
     for r in rows:
         r["others"] = others.get(row_key(r), 0)
@@ -376,6 +391,8 @@ def plan_with_others(conn: psycopg.Connection, houses: tuple[int, ...], uid: int
     """The user's plan with the counter of other plans on each row (also the admin's
     read-only view of it)."""
     body = build_plan(conn, houses, uid)
+    s = body["settings"]
+    add_track(conn, s["home_house"], s["profile"], body["buys"] + body["crafts"])
     others = other_plans(conn, houses, uid)
     for r in body["buys"] + body["crafts"]:
         r["others"] = others.get(row_key(r), 0)

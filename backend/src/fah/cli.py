@@ -619,6 +619,59 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_tune(args: argparse.Namespace) -> int:
+    import os
+
+    from fah.backtest import tune
+    from fah.db import connect
+
+    os.nice(19)
+    settings = load_settings()
+    with connect(settings) as conn:
+        for profile in args.profile or ["balanced"]:
+            try:
+                tune.tune(
+                    conn,
+                    settings.data_dir,
+                    profile,
+                    home=args.home,
+                    budget=round(args.budget * 10000),
+                    say=lambda m: print(m, flush=True),
+                )
+            except (ValueError, RuntimeError) as exc:
+                print(f"tune: {exc}", file=sys.stderr)
+                return 1
+    return 0
+
+
+def _cmd_track_record(args: argparse.Namespace) -> int:
+    from fah.backtest import track
+    from fah.db import connect
+
+    settings = load_settings()
+    with connect(settings) as conn:
+        if args.clear:
+            print("cleared" if track.clear(conn) else "nothing was stored")
+            return 0
+        found = track.propose(conn, args.home)
+        if not found:
+            print(f"no finished standard backtest for home house {args.home}")
+        for profile, p in found.items():
+            note = ", PRELIMINARY: sets nothing" if p["preliminary"] else ""
+            print(f"{profile}, run {p['run_id']}, {p['days']:.1f} days{note}")
+            for key, f in p["factors"].items():
+                rate = f"{f['hits'] / f['closed'] * 100:.0f}%" if f["closed"] else "-"
+                roi = "-" if f["roi"] is None else f"{f['roi'] * 100:.0f}%"
+                print(
+                    f"  {key:<10}{f['closed']:>6} closed trades, {rate:>4} made money,"
+                    f" return {roi:>4}: factor {f['factor']:.2f}{', OFF' if f['off'] else ''}"
+                )
+        if args.apply:
+            done = track.apply(conn, args.home)
+            print(f"stored for {', '.join(done)}" if done else "nothing stored")
+    return 0
+
+
 def _cmd_export_dev(args: argparse.Namespace) -> int:
     from fah.db import connect
     from fah.devdata import export_dev
@@ -877,6 +930,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--parts", action="store_true", help="also print the tuning and test parts")
     p.add_argument("--fresh", action="store_true", help="do not continue an interrupted run")
     p.set_defaults(func=_cmd_backtest)
+
+    p = sub.add_parser("tune", help="compare settings on the recorded market; changes nothing")
+    p.add_argument(
+        "--profile", nargs="+", choices=("conservative", "balanced", "aggressive"),
+        help="default: balanced",
+    )  # fmt: skip
+    p.add_argument("--home", type=int, default=111, help="home house")
+    p.add_argument("--budget", type=float, default=100.0, help="gold (default 100)")
+    p.set_defaults(func=_cmd_tune)
+
+    p = sub.add_parser(
+        "track-record", help="what the newest backtests say about each strategy and tier"
+    )
+    p.add_argument("--home", type=int, default=111, help="home house")
+    p.add_argument("--apply", action="store_true", help="store it for the recommendations")
+    p.add_argument("--clear", action="store_true", help="remove the stored track record")
+    p.set_defaults(func=_cmd_track_record)
 
     p = sub.add_parser("export-dev", help="write the dev dataset to data/export/dev")
     p.add_argument("--days", type=int, default=21)

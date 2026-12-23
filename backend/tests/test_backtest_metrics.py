@@ -24,6 +24,7 @@ def trade(
     first: int | None = None,
     pause: bool = False,
     tier: str = "A",
+    duration: int = 1440,
 ) -> Trade:
     """Decided on day `day`, sold for `gross` less 5%, closed `days` later (None: open)."""
     opened = T0 + timedelta(days=day)
@@ -38,7 +39,7 @@ def trade(
         planned_qty=2 * qty,
         qty=qty,
         cost=cost,
-        predicted=Prediction(2 * cost, 2_000, 1_000, 0.75, q),
+        predicted=Prediction(2 * cost, 2_000, 1_000, 0.75, q, duration),
         price=1,
         duration=1440,
         left=left,

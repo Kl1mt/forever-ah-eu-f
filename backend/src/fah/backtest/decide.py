@@ -110,11 +110,10 @@ class Advisor:
                 found.setdefault(personal.key(o), o)
         assert self.market is not None
         out = list(found.values())
-        out += [
-            o
-            for o in self.market.crafts
-            if personal.craft_fits(o, o.details.get("tier"), self.settings)
-        ]
+        crafts = (
+            personal.craft_for(o, o.details.get("tier"), self.settings) for o in self.market.crafts
+        )
+        out += [o for o in crafts if o is not None]
         return [o for o in out if o.strategy in self.strategies]
 
     @staticmethod
@@ -188,7 +187,9 @@ class Advisor:
 
     def order(self, o: st.Opportunity, data: Mapping[int, HouseData]) -> Order:
         d = o.details
-        predicted = Prediction(o.buy_cost, o.exp_profit, o.cons_profit, o.days_to_sell, d.get("q"))
+        predicted = Prediction(
+            o.buy_cost, o.exp_profit, o.cons_profit, o.days_to_sell, d.get("q"), d.get("duration")
+        )
         stats = data[o.sell_house].stats.get(o.sku_id)
         common: dict[str, Any] = {
             "strategy": o.strategy,
