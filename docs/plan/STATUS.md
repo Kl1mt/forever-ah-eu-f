@@ -425,6 +425,7 @@ uv run fah backtest --all                       # everything recorded, three pro
 uv run fah backtest --profile balanced --budget 500 --parts     # tuning and test part too
 uv run fah backtest --profile balanced --set competition=2.0    # one setting changed
 uv run fah backtest --profile balanced --certain                # sell only from certain sales
+uv run fah backtest --user                                      # craft only with the user's professions
 ```
 
 Statistics (P07):
@@ -643,6 +644,16 @@ what the next session must know, open problems.
     backtest builds the same inputs itself. Nothing had to be fixed. A leak of one hour
     put in on purpose is caught by `test_later_rows_change_nothing_before_them` and
     `test_day_statistics_equal_the_live_jobs`.
+  - **First VPS run (2026-12-23, by the user; 8.2 days, 4,264 items, 100 g): 27 minutes,
+    about 6 of them waiting for the worker. Its craft numbers are WRONG** (stored runs 1 to
+    3; do not show them): the simulator ignored craft cooldowns from one hour to the next,
+    so Mooncloth (95 h) was made 36 times. Conservative: 2,007 of 2,023 g craft profit came
+    from cooldown recipes. **Fixed** (spec 11, "Cooldowns"; `Advisor.ready`), with `--user`
+    for the user's own professions. The gold those crafts made also paid for the other
+    trades, so the whole runs need repeating. What else they showed: (1) vendor flips +75
+    to +84 g, but nearly all of it one item, Blinding Powder (96,360 units bought and sold
+    to a vendor, 7% return, in 68 hourly purchases): check its vendor price in the game.
+    (2) Routes of tiers B and C: 99% of the postings expired; tier C -21 g (aggressive).
   - **Preliminary numbers, dev dataset, 8.1 days, 100 g, home 111. No conclusion, nothing
     tuned** (under 21 days; decisions only from the fifth covered day on):
 

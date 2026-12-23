@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import pickle
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from fah.backtest.decide import Advisor
 from fah.backtest.sim import (
     Leg,
     Order,
@@ -20,6 +22,7 @@ from fah.backtest.sim import (
     Trade,
 )
 from fah.strategy.planner import Book, House
+from fah.strategy.strategies import Opportunity
 
 T0 = datetime(2026, 12, 20, 10, 2, 30, tzinfo=UTC)
 A, BW = 111, 117
@@ -193,6 +196,41 @@ def test_a_craft_is_made_only_when_every_reagent_filled() -> None:
         assert (t.posting is not None) is made
         if not made:  # held at cost
             assert s.state.equity[-1][2] == t.cost
+
+
+def test_a_craft_made_is_remembered_for_its_cooldown() -> None:
+    o = replace(order(1, 1, 100, 3000), strategy="craft", craft=True, recipe=9, crafts=1)
+    s = sim({at(0): [o], at(3): [o]})
+    for h in range(5):  # the second order finds no reagent, so nothing is made
+        s.step(view(h, {A: {1: [(100, 1)]} if h < 3 else {}}, {}))
+    assert s.state.crafts_since(9, at(0)) == 1  # made at hour 1
+    assert s.state.crafts_since(9, at(1)) == 0  # a full cooldown later
+    assert s.state.crafts_since(8, at(0)) == 0
+
+
+def test_a_craft_is_cut_to_the_cooldowns_that_are_up() -> None:
+    o = Opportunity(
+        strategy="craft", buy_house=A, sell_house=A, sku_id=1, qty=4, max_buy_price=0,
+        buy_cost=402, sell_price=3000, exp_profit=1000, cons_profit=602, roi=2.5,
+        days_to_sell=1.0, confidence=0.5, score=1.0,
+        details={
+            "recipe_id": 9, "cooldown_s": 23 * 3600, "characters": 2, "units": 12,
+            "shopping": [{"item_id": 7, "qty": 8, "cost": 402, "limit": 60, "source": "ah"}],
+        },
+    )  # fmt: skip
+    state = SimState(cash=1000)
+    [r] = Advisor.ready([o], at(30), state)  # two characters: two of the four crafts
+    assert (r.qty, r.details["units"], r.buy_cost) == (2, 6, 201)
+    assert (r.exp_profit, r.cons_profit, r.details["shopping"][0]["qty"]) == (500, 301, 4)
+    state.made[9] = [(at(10), 1)]
+    [r] = Advisor.ready([o], at(30), state)  # one of them is used up
+    assert (r.qty, r.details["units"]) == (1, 3)
+    state.made[9].append((at(29), 1))
+    assert Advisor.ready([o], at(30), state) == []
+    [r] = Advisor.ready([o], at(33), state)  # 23 hours after the first
+    assert r.qty == 1
+    free = replace(o, details={**o.details, "cooldown_s": None})
+    assert Advisor.ready([free], at(30), state) == [free]
 
 
 def _five_trades() -> tuple[Simulator, list[StepView]]:

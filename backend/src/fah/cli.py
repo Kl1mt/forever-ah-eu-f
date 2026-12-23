@@ -572,6 +572,7 @@ def _cmd_diagnostics(args: argparse.Namespace) -> int:
 
 def _cmd_backtest(args: argparse.Namespace) -> int:
     import os
+    from dataclasses import replace
 
     from fah.analytics.series import day_start
     from fah.backtest import runner
@@ -604,6 +605,8 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
     )
     with connect(settings) as conn:
         try:
+            if args.user is not None:
+                req = replace(req, crafting=runner.user_crafting(conn, args.user or None))
             ids = runner.run(
                 conn, settings.data_dir, req, fresh=args.fresh, say=lambda m: print(m, flush=True)
             )
@@ -866,6 +869,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--home", type=int, default=111, help="home house")
     p.add_argument("--budget", type=float, default=100.0, help="gold (default 100)")
     p.add_argument("--set", action="append", metavar="NAME=NUMBER", help="change a setting")
+    p.add_argument(
+        "--user", nargs="?", const="", metavar="NAME",
+        help="craft only with this user's professions (no name: the only user with any)",
+    )  # fmt: skip
     p.add_argument("--certain", action="store_true", help="sell only from certain sales")
     p.add_argument("--parts", action="store_true", help="also print the tuning and test parts")
     p.add_argument("--fresh", action="store_true", help="do not continue an interrupted run")

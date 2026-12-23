@@ -7,6 +7,7 @@ from __future__ import annotations
 import random
 from dataclasses import fields
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +22,10 @@ from fah.backtest import runner
 from fah.backtest.decide import MarketStep
 from fah.collector import archive
 from fah.db.migrate import migrate
+from fah.db.users import write_characters
 from fah.pipeline.normalize import NORM_SCHEMA
 from fah.strategy import generate
+from fah.strategy.craft_job import CraftSettings
 from fah.strategy.settings import StrategySettings
 from tests.synth_house import SkuSpec, seed
 
@@ -304,3 +307,52 @@ def test_a_craft_is_bought_made_and_sold(synth: tuple[psycopg.Connection, Path])
         assert qty == planned and qty % 4 == 0 and tier in ("A", "B", "C")
         # a flat item near 9,000 (or a cheap one near 5,400) and two threads each craft
         assert 5_000 < cost / (qty / 4) < 12_000 and pred > 0
+
+
+def test_a_cooldown_recipe_is_made_once_per_cooldown_by_ones_own_characters(
+    synth: tuple[psycopg.Connection, Path],
+) -> None:
+    """Asked every hour, the plan would make it every hour (found on the first VPS run)."""
+    conn, data = synth
+    conn.execute(
+        "INSERT INTO recipe (recipe_id, profession_id, name, crafted_item_id, yield_min,"
+        " yield_max, cooldown_s, source, status)"
+        " VALUES (9, 197, 'Cloth', %s, 4, 4, 82800, 'blizzard', 'ok')",
+        (CYCLE,),
+    )
+    conn.execute("INSERT INTO recipe_reagent (recipe_id, item_id, qty) VALUES (9, %s, 1)", (FLAT,))
+    conn.execute(  # the item that teaches it: skill 250
+        "INSERT INTO item (item_id, name, is_commodity, status, class_id, subclass_id,"
+        " skill_profession_id, skill_level)"
+        " VALUES (4, 'Pattern: Cloth', false, 'ok', 9, 2, 197, 250)"
+    )
+    with pytest.raises(ValueError, match="no such user"):
+        runner.user_crafting(conn, None)
+
+    def made(crafting: CraftSettings | None) -> list[datetime]:
+        req = runner.Request(
+            (runner.RunSpec("aggressive"),), ("craft",), budget=5_000_000, crafting=crafting
+        )
+        [run_id] = runner.run(conn, data, req)
+        rows = conn.execute(
+            "SELECT opened, qty FROM backtest_trade WHERE run_id = %s AND NOT unmade"
+            " ORDER BY opened",
+            (run_id,),
+        ).fetchall()
+        assert all(q == 4 for _t, q in rows)  # one craft of four
+        return [t for t, _q in rows]
+
+    times = made(None)
+    assert len(times) > 1
+    assert all(b - a >= timedelta(hours=23) for a, b in pairwise(times))
+    assert made(CraftSettings({197: 148}, skills={197: [148]})) == []  # skill too low
+
+    user = conn.execute(
+        "INSERT INTO app_user (username, password_hash) VALUES ('tess', 'x') RETURNING user_id"
+    ).fetchone()
+    assert user is not None
+    chars = [{"name": "T", "house_id": 111, "professions": [{"id": 197, "skill": 300}]}]
+    write_characters(conn, user[0], chars)
+    mine = runner.user_crafting(conn, None)
+    assert mine == runner.user_crafting(conn, "TESS") and mine.skills == {197: [300]}
+    assert made(mine) == times

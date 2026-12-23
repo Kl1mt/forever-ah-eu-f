@@ -29,13 +29,14 @@ from fah.backtest.sim import SimConfig, SimState, Simulator
 from fah.collector import archive
 from fah.collector.archive import atomic_write
 from fah.pipeline.run import PIPELINE_VERSION
+from fah.strategy.craft_job import CraftSettings, load_craft_settings
 from fah.strategy.generate import profile_settings
 from fah.strategy.settings import PROFILES, StrategySettings
 
 log = logging.getLogger(__name__)
 
 LOCK = 0x62746573  # advisory lock: one backtest at a time
-STATE_VERSION = 1  # raise when the saved state's classes change
+STATE_VERSION = 2  # raise when the saved state's classes change
 DEFAULT_BUDGET = 1_000_000  # 100 g
 # The worker's jobs a backtest makes room for; an older 'running' row is a crashed job.
 BUSY_JOBS = (
@@ -65,6 +66,7 @@ class Request:
     start: datetime | None = None
     end: datetime | None = None
     certain_only: bool = False  # postings sell only from certain sales
+    crafting: CraftSettings | None = None  # a user's professions; None: every recipe
 
     def key(self) -> dict[str, Any]:
         return {**asdict(self), "pipeline": PIPELINE_VERSION, "state": STATE_VERSION}
@@ -122,6 +124,24 @@ def archive_window(data_dir: Path, home: int) -> tuple[datetime, datetime]:
     if not snaps:
         raise ValueError(f"no archived snapshots of house {home}")
     return snaps[0].ts, snaps[-1].ts
+
+
+def user_crafting(conn: psycopg.Connection, username: str | None) -> CraftSettings:
+    """The professions of a user's characters; no name: of the only user who entered any.
+    Sub-crafts through cooldown recipes stay off: their cooldowns are not simulated."""
+    rows = conn.execute(
+        "SELECT DISTINCT u.user_id FROM app_user u JOIN character c USING (user_id)"
+        " JOIN character_profession p USING (character_id)"
+        " WHERE %s::text IS NULL OR lower(u.username) = lower(%s)",
+        (username, username),
+    ).fetchall()
+    if len(rows) != 1:
+        raise ValueError(
+            "several users entered professions; name one: --user NAME"
+            if rows
+            else "no such user with professions entered"
+        )
+    return replace(load_craft_settings(conn, int(rows[0][0])), cooldowns_ready=False)
 
 
 def run_settings(
@@ -198,6 +218,7 @@ def _run(
         end=end,
         crafting="craft" in req.strategies,
         certain_only=req.certain_only,
+        craft_settings=req.crafting,
     )
     say(
         f"{len(market.clock)} snapshots, {market.clock[0]:%Y-%m-%d %H:%M} to"
@@ -258,6 +279,7 @@ def _start_runs(
             "home": req.home,
             "budget": req.budget,
             "certain_only": req.certain_only,
+            "own_recipes": req.crafting is not None,
         }
         row = conn.execute(
             "INSERT INTO backtest_run (params, span, pipeline_version) VALUES (%s, %s, %s)"
