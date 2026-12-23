@@ -270,6 +270,7 @@ class RecordedMarket:
         crafting: bool = False,
         universe_tiers: tuple[str, ...] = UNIVERSE_TIERS,
         certain_only: bool = False,
+        craft_settings: craft_job.CraftSettings | None = None,
     ) -> None:
         """`certain_only`: our postings sell only from the sales the lifecycle calls certain
         (spec 04), the lower bound of what the market bought; the advice is unchanged."""
@@ -287,6 +288,7 @@ class RecordedMarket:
             if s.ts <= end
         ]
         self.crafting = crafting
+        self.craft_settings = craft_settings or craft_job.CraftSettings()
         self.sales = "certain" if certain_only else "sold"
         self.recipes = craft_job.load_recipes(conn) if crafting else []
         if not self.clock:
@@ -405,8 +407,9 @@ class RecordedMarket:
         return out
 
     def _crafts(self, data: dict[int, HouseData], now: datetime) -> list[st.Opportunity]:
-        """The crafting job's rows on the home house: every recipe, as for a user without
-        professions entered; the most permissive profile, which the advisor filters."""
+        """The crafting job's rows on the home house: for the professions given, else every
+        recipe, as for a user without professions entered; the most permissive profile,
+        which the advisor filters."""
         hd = data[self.home]
         item_of = {s: i for i, s in self.base_sku.items()}
         inp = craft_job.HouseInputs(
@@ -418,10 +421,13 @@ class RecordedMarket:
             sku_of=self.base_sku,
         )
         settings = StrategySettings.for_profile("aggressive", home_house=self.home)
-        res = craft_job.calculate(self.recipes, inp, craft_job.CraftSettings(), settings)
+        res = craft_job.calculate(self.recipes, inp, self.craft_settings, settings)
         by_id = {r.recipe_id: r for r in self.recipes}
-        return [craft_row(o, d, by_id[o.recipe_id], self.home, self.base_sku) for o, d in
-                res.opportunities]  # fmt: skip
+        out = []
+        for o, d in res.opportunities:
+            r = by_id[o.recipe_id]
+            out.append(craft_row(o, d, r, self.home, self.base_sku, self.craft_settings.able(r)))
+        return out
 
     def steps(self, after: datetime | None = None) -> Iterator[MarketStep]:
         """Every step, or those after `after` (a resumed run)."""
@@ -470,6 +476,7 @@ def craft_row(
     r: cr.RecipeDef,
     home: int,
     sku_of: dict[int, int],
+    characters: int,
 ) -> st.Opportunity:
     """The `opportunity` row `craft_job.write` stores, as far as the backtest reads it."""
     sale = d["sale"] if isinstance(d["sale"], dict) else {}
@@ -491,6 +498,8 @@ def craft_row(
         score=o.score,
         details={
             "recipe_id": r.recipe_id,
+            "cooldown_s": r.cooldown_s,
+            "characters": characters,
             "units": product.get("units"),
             "tier": product.get("tier"),
             "duration": sale.get("duration"),

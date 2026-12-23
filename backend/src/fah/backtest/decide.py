@@ -4,6 +4,7 @@ statistics (spec 11 section 2). Pure."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -15,6 +16,7 @@ from fah.strategy import strategies as st
 from fah.strategy.advisor import advise
 from fah.strategy.allocator import allocate
 from fah.strategy.generate import HouseData, ItemInfo, generate, reachable, replan_with
+from fah.strategy.planner import EPS
 from fah.strategy.settings import StrategySettings
 
 STRATEGIES = ("dip", "route", "vendor", "cycle", "craft")
@@ -29,6 +31,32 @@ class MarketStep:
     as_of: datetime
     data: dict[int, HouseData]
     crafts: Sequence[st.Opportunity] = field(default_factory=list)
+
+
+def cap_crafts(o: st.Opportunity, crafts: int) -> st.Opportunity | None:
+    """The craft `o` made only `crafts` times, everything in proportion (reagents rounded
+    up, money and units down); None when none is left."""
+    if crafts >= o.qty:
+        return o
+    if crafts < 1:
+        return None
+
+    def up(n: int) -> int:
+        return -(-n * crafts // o.qty)
+
+    d = dict(o.details)
+    d["units"] = math.floor(d["units"] * crafts / o.qty + EPS)
+    if d["units"] < 1:
+        return None
+    d["shopping"] = [{**s, "qty": up(s["qty"]), "cost": up(s["cost"])} for s in d["shopping"]]
+    return replace(
+        o,
+        qty=crafts,
+        buy_cost=sum(s["cost"] for s in d["shopping"]),
+        exp_profit=o.exp_profit * crafts // o.qty,
+        cons_profit=o.cons_profit * crafts // o.qty,
+        details=d,
+    )
 
 
 class Advisor:
@@ -89,6 +117,24 @@ class Advisor:
         ]
         return [o for o in out if o.strategy in self.strategies]
 
+    @staticmethod
+    def ready(opps: list[st.Opportunity], now: datetime, state: SimState) -> list[st.Opportunity]:
+        """Crafts cut to the cooldowns that are up at `now`: one craft per character, less
+        what was made within the last cooldown. The plan itself counts the crafts of the
+        whole horizon, so asked every hour it would make them every hour."""
+        out: list[st.Opportunity] = []
+        for o in opps:
+            cooldown = o.details.get("cooldown_s") if o.strategy == "craft" else None
+            if cooldown:
+                since = now - timedelta(seconds=cooldown)
+                made = state.crafts_since(o.details["recipe_id"], since)
+                r = cap_crafts(o, max(1, o.details["characters"]) - made)
+                if r is not None:
+                    out.append(r)
+            else:
+                out.append(o)
+        return out
+
     def decide(self, view: StepView, state: SimState) -> list[Order]:
         data = self._data(view)
         held = state.held()
@@ -126,7 +172,7 @@ class Advisor:
 
         sized = [
             r
-            for o in self.opportunities(view)
+            for o in self.ready(self.opportunities(view), view.ts, state)
             if (r := personal.size(o, settings, plan_again, held.get(o.sku_id, 0))) is not None
         ]
         # as in the daily plan the stock held counts against the budget; losses do too,
@@ -164,6 +210,8 @@ class Advisor:
                 duration=d["duration"] or 1440,
                 legs=legs,
                 craft=True,
+                recipe=d["recipe_id"],
+                crafts=o.qty,
                 fixed_cost=sum(s["cost"] for s in d["shopping"] if s["source"] != "ah"),
             )
         vendor = o.strategy == "vendor"

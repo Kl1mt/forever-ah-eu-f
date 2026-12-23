@@ -67,7 +67,17 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`).
 - The budget is the setting; the plan counts the stock held, and gold lost, against it.
 - A vendor flip is sold at the snapshot it was bought. A craft without all reagents is
   held at cost until the end (`unmade`). Crafts are planned with every recipe, as for a
-  user without professions, on the home house.
+  user without professions, on the home house; with `--user` only those the user's
+  characters have the profession and skill for. The tool does not know which recipes a
+  character has learned, so all of those count as known.
+- **Cooldowns.** The craft plan counts the crafts that fit the horizon with the cooldown
+  ready now (spec 08 section 2). Asked again every hour it would make them every hour, so
+  the backtest cuts a plan to the cooldowns that are up: one craft per able character, less
+  the crafts of the recipe made within the last `cooldown_s`; quantities in proportion.
+  Example (`test_a_craft_is_cut_to_the_cooldowns_that_are_up`): 23 hours, 2 characters, a
+  plan of 4 crafts: 2; with one made 20 hours ago: 1; with another an hour ago: none.
+  Recipes do not share a cooldown, as in spec 08. A cooldown reagent is never made as a
+  sub-craft (`cooldowns_ready` is off).
 - The streams of one hour are seconds apart; a step holds every snapshot up to 10 minutes
   after the clock, as the live jobs do.
 - **Statistics:** fair value, volatility, trend, tier, sales rate and cycles once per realm

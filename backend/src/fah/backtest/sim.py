@@ -66,6 +66,8 @@ class Order:
     to_vendor: bool = False  # sold to a vendor at `sell_price` as soon as bought
     craft: bool = False  # the legs are reagents: nothing is made unless all are bought
     fixed_cost: int = 0  # craft: reagents bought from a vendor
+    recipe: int | None = None
+    crafts: int = 0  # how often `recipe` is made
 
     @property
     def buy_house(self) -> int:
@@ -192,7 +194,12 @@ class SimState:
     # units we bought that the recorded books still show, per (house, sku) and price
     taken: dict[Key, dict[int, int]] = field(default_factory=dict)
     orders: dict[tuple[str, str | None, str, datetime], OrderStat] = field(default_factory=dict)
+    made: dict[int, list[tuple[datetime, int]]] = field(default_factory=dict)  # recipe: crafts
     equity: list[tuple[datetime, int, int]] = field(default_factory=list)  # ts, cash, stock
+
+    def crafts_since(self, recipe: int, since: datetime) -> int:
+        """Crafts of `recipe` made after `since`."""
+        return sum(n for ts, n in self.made.get(recipe, []) if ts > since)
 
     def held(self) -> dict[int, int]:
         """Cost basis of the stock per sku, every house."""
@@ -401,6 +408,8 @@ class Simulator:
             if made:
                 cost += o.fixed_cost
                 qty = o.qty
+                if o.recipe is not None:
+                    s.made.setdefault(o.recipe, []).append((ts, o.crafts))
         s.cash -= cost
         t = Trade(
             strategy=o.strategy,
