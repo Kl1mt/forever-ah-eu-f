@@ -320,7 +320,7 @@ export function WizardPage() {
     <div className="mx-auto flex min-h-screen max-w-2xl flex-col gap-4 p-4 sm:py-10">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="grid size-8 place-items-center rounded-lg bg-accent text-sm font-bold text-bg">F</div>
+          <img src="/favicon.svg" alt="" className="size-8" />
           <span className="text-sm font-semibold">Set up Forever AH Trader</span>
         </div>
         <Button variant="ghost" size="sm" onClick={finish} disabled={!state || save.isPending}>

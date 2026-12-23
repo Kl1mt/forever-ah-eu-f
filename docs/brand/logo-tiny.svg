@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Forever AH Trader</title>
+  <defs>
+    <!-- the gap where one strand of the infinity line passes under the other -->
+    <mask id="gap" maskUnits="userSpaceOnUse" width="512" height="512"><path d="M0 0H512V512H0Z" fill="#fff"/><path d="M19 19L-19-19" transform="translate(256 256) rotate(0) scale(1.08)" stroke="#000" stroke-width="82"/></mask>
+  </defs>
+  <rect width="512" height="512" rx="56" fill="#1d4a42"/>
+  <g mask="url(#gap)">
+    <path d="M0 0L34-34C58-58 74-74 98-74C132-74 150-44 150 0C150 44 132 74 98 74C74 74 58 58 34 34ZM0 0L-34-34C-58-58 -74-74 -98-74C-132-74 -150-44 -150 0C-150 44 -132 74 -98 74C-74 74 -58 58 -34 34Z" transform="translate(256 256) rotate(0) scale(1.08)" fill="none" stroke="#efe3c6" stroke-width="50"/>
+  </g>
+  <g transform="translate(256 256) rotate(0) scale(1.08)">
+    <path d="M34 34L-34-34" stroke="#efe3c6" stroke-width="50"/>
+    <g fill="#e2a336">
+      <rect x="-175" y="-160" width="350" height="30"/>
+      <rect x="-175" y="130" width="350" height="30"/>
+      <rect x="-211" y="-170" width="42" height="340" rx="7"/>
+      <rect x="169" y="-170" width="42" height="340" rx="7"/>
+    </g>
+  </g>
+</svg>

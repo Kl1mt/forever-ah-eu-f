@@ -2,6 +2,12 @@
 
 Changes you can see, newest first.
 
+## 2026-12-23 · A logo
+
+- **The site has a logo**: an hourglass that is also an auction gavel, with an
+  infinity sign for its glass. It is in the sidebar, on the login page, in the setup and
+  on the browser tab, where a plain "F" and a stand-in icon were.
+
 ## 2026-12-21 · Flips: fewer false dips, and what is new
 
 - **Fewer false dips after a price spike or a fall.** A plan used to resell at the
