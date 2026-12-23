@@ -8,7 +8,7 @@ import { APP_VALUES, headings, placeholders } from '@/lib/help'
 
 describe('help articles', () => {
   it('every built page in the navigation has an article, and the link resolves', () => {
-    for (const n of NAV.filter((x) => !x.soon && x.to !== '/help')) {
+    for (const n of NAV.filter((x) => x.to !== '/help')) {
       const to = helpFor(n.to)
       expect(to, n.label).not.toBeNull()
       const [slug, anchor] = to!.replace('/help/', '').split('#')

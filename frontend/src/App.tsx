@@ -19,6 +19,7 @@ import { InventoryPage } from '@/pages/Inventory'
 import { ItemPage } from '@/pages/Item'
 import { LoginPage } from '@/pages/Login'
 import { MarketPage } from '@/pages/Market'
+import { ModelPage } from '@/pages/Model'
 import { NotFoundPage } from '@/pages/NotFound'
 import { RecipePage } from '@/pages/Recipe'
 import { SettingsPage } from '@/pages/Settings'
@@ -103,6 +104,7 @@ export function App() {
               <Route index element={<DashboardPage />} />
               <Route path="market" element={<MarketPage />} />
               <Route path="flips" element={<FlipsPage />} />
+              <Route path="model" element={<ModelPage />} />
               <Route path="crafting" element={<CraftingPage />} />
               <Route path="crafting/:recipeId" element={<RecipePage />} />
               <Route path="help" element={<HelpIndexPage />} />

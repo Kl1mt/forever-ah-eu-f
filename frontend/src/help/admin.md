@@ -35,6 +35,12 @@ The job runs, the diagnostics and the alert history are kept {{log_retention_day
 newest successful run of each job and the newest result of each diagnostic stay, however
 old; the size figures cover every table of the database.
 
+The backtest behind the [Model page](/model) is started by hand:
+`docker compose -f deploy/docker-compose.yml run --rm --no-deps worker fah backtest --all`.
+It waits whenever the collector works and continues after an interruption. `fah
+track-record` shows what the newest runs say about each strategy and tier; `--apply` lets
+it count in everyone's recommendations, `--clear` takes that back.
+
 Backups run every day after the maintenance job, into `data/backups/` on the server.
 
 Five wrong passwords within 15 minutes lock a login name. A name that is locked out a

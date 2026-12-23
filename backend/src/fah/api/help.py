@@ -20,6 +20,8 @@ from fah.api import auth, timing
 from fah.api.common import JSON, ApiError, RawBody, parse_json
 from fah.api.routes import Conn, admin, private, user_id
 from fah.api.usersettings import MAX_BRIEFINGS, MAX_VIEWS
+from fah.backtest import truth
+from fah.backtest.metrics import MIN_TRADES, PRELIMINARY_DAYS, TUNE_SHARE
 from fah.db import jobs
 from fah.pipeline.lifecycle import DEFAULT_PARAMS
 from fah.strategy import advisor, allocator, crafting, fees, planner
@@ -94,6 +96,12 @@ def code_values() -> dict[str, str]:
         # confidence (spec 07 section 3)
         "history_full_days": num(planner.HISTORY_FULL_DAYS),
         "unknown_deposit": num(planner.UNKNOWN_DEPOSIT),
+        # the backtest (spec 11)
+        "backtest_min_days": num(PRELIMINARY_DAYS),
+        "backtest_min_trades": num(MIN_TRADES),
+        "backtest_test_share": pct(1 - TUNE_SHARE),
+        "sales_check_min": num(truth.MIN_SALES),
+        "sales_check_price": pct(truth.PRICE_TOL),
         # liquidity tiers and regime (spec 06 section 3)
         "tier_a_gold": gold_words(int(t.a_gold)),
         "tier_a_sold": num(t.a_sold),

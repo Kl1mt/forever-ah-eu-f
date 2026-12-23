@@ -35,8 +35,6 @@ interface NavItem {
   to: string
   label: string
   icon: typeof Activity
-  /** Not built yet: shown greyed out with this note (no phase numbers: P12). */
-  soon?: string
   /** Shown to admins only (P09B). */
   admin?: boolean
 }
@@ -48,7 +46,7 @@ export const NAV: NavItem[] = [
   { to: '/crafting', label: 'Crafting', icon: Hammer },
   { to: '/inventory', label: 'Inventory', icon: Boxes },
   { to: '/alerts', label: 'Alerts', icon: Bell },
-  { to: '/model', label: 'Model', icon: FlaskConical, soon: 'Coming once there is enough history: how often the advice was right on past prices' },
+  { to: '/model', label: 'Model', icon: FlaskConical },
   { to: '/system', label: 'System', icon: Activity, admin: true },
   { to: '/admin', label: 'Users', icon: Users, admin: true },
   { to: '/settings', label: 'Settings', icon: Settings },
@@ -62,28 +60,21 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const onboarding = useOnboarding().data
   // P12: a dot on Help until the newest "what's new" entry was opened.
   const news = onboarding != null && hasUnseenNews(newestNews, onboarding.state.seen_news)
-  const entry = ({ to, label, icon: Icon, soon }: NavItem) =>
-    soon ? (
-      <span key={to} aria-disabled="true" title={soon} className={cn(navLink, 'cursor-not-allowed text-faint/60')}>
-        <Icon className="size-[18px]" />
-        {label}
-        <span className="ml-auto text-[10px] tracking-wide uppercase">soon</span>
-      </span>
-    ) : (
-      <NavLink
-        key={to}
-        to={to}
-        end={to === '/'}
-        onClick={onNavigate}
-        className={({ isActive }) =>
-          cn(navLink, isActive ? 'bg-surface-2 text-text [&>svg]:text-accent-ink' : 'text-muted hover:bg-surface hover:text-text')
-        }
-      >
-        <Icon className="size-[18px]" />
-        {label}
-        {to === '/help' && news && <span className="ml-auto size-1.5 rounded-full bg-accent" aria-label="new in help" data-testid="nav-news-dot" />}
-      </NavLink>
-    )
+  const entry = ({ to, label, icon: Icon }: NavItem) => (
+    <NavLink
+      key={to}
+      to={to}
+      end={to === '/'}
+      onClick={onNavigate}
+      className={({ isActive }) =>
+        cn(navLink, isActive ? 'bg-surface-2 text-text [&>svg]:text-accent-ink' : 'text-muted hover:bg-surface hover:text-text')
+      }
+    >
+      <Icon className="size-[18px]" />
+      {label}
+      {to === '/help' && news && <span className="ml-auto size-1.5 rounded-full bg-accent" aria-label="new in help" data-testid="nav-news-dot" />}
+    </NavLink>
+  )
   return (
     <nav className="flex flex-col gap-0.5" aria-label="Main">
       {NAV.filter((n) => !n.admin).map(entry)}
@@ -267,7 +258,7 @@ export function Layout() {
           <div className="mt-3">{account}</div>
         </Dialog>
       )}
-      <CommandPalette open={palette} onOpenChange={setPalette} pages={NAV.filter((n) => !n.soon)} />
+      <CommandPalette open={palette} onOpenChange={setPalette} pages={NAV} />
     </div>
   )
 }

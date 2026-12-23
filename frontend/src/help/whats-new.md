@@ -2,6 +2,18 @@
 
 Changes you can see, newest first.
 
+## 2026-12-23 · The Model page
+
+- **How good is the advice?** The new [Model page](/model) replays the recorded market: a
+  simulated player follows the daily plan, one hour late, and you see what came of it, per
+  strategy and tier, next to what the plans had promised. It also shows how good the price
+  forecast is, and will compare the tool's sales estimate with the sales you log once there
+  are {{sales_check_min}} of them.
+- **Preliminary for now.** There is about a week of history. The page says "preliminary"
+  until it covers {{backtest_min_days}} days, and until then it changes no recommendation.
+- **Plans show their track record.** An opened plan on Flips says how such trades did in
+  the backtest, or that too few have finished to judge.
+
 ## 2026-12-23 · A logo
 
 - **The site has a logo**: an hourglass that is also an auction gavel, with an

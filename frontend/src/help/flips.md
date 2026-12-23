@@ -55,7 +55,8 @@ drops out of the list for an hour and returns counts as new again. The column "S
 newest or the longest-standing first.
 
 Open a row for the whole plan: the plan sentence, the numbers behind it, *why* (fair
-value and z, units at the limit, sales per day, regime, cycle), warning flags, and the
+value and z, units at the limit, sales per day, regime, cycle, and how such trades did in
+the [backtest](/help/model#track-record)), warning flags, and the
 buttons "I bought this" (or "I crafted this") and "Open item page". When other users logged
 a purchase from the same order book since the snapshot, your plan already leaves out the
 units they took. A purchase counts up to the size of the plan it was logged on, so a
