@@ -600,6 +600,7 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
         budget=round(args.budget * 10000),
         start=moment(getattr(args, "from"), 0),
         end=moment(args.to, 1),
+        certain_only=args.certain,
     )
     with connect(settings) as conn:
         try:
@@ -865,6 +866,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--home", type=int, default=111, help="home house")
     p.add_argument("--budget", type=float, default=100.0, help="gold (default 100)")
     p.add_argument("--set", action="append", metavar="NAME=NUMBER", help="change a setting")
+    p.add_argument("--certain", action="store_true", help="sell only from certain sales")
     p.add_argument("--parts", action="store_true", help="also print the tuning and test parts")
     p.add_argument("--fresh", action="store_true", help="do not continue an interrupted run")
     p.set_defaults(func=_cmd_backtest)

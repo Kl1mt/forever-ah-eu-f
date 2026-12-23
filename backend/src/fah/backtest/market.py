@@ -269,7 +269,10 @@ class RecordedMarket:
         end: datetime,
         crafting: bool = False,
         universe_tiers: tuple[str, ...] = UNIVERSE_TIERS,
+        certain_only: bool = False,
     ) -> None:
+        """`certain_only`: our postings sell only from the sales the lifecycle calls certain
+        (spec 04), the lower bound of what the market bought; the advice is unchanged."""
         self.conn = conn
         houses = generate.load_houses(conn)
         self.home = home
@@ -284,6 +287,7 @@ class RecordedMarket:
             if s.ts <= end
         ]
         self.crafting = crafting
+        self.sales = "certain" if certain_only else "sold"
         self.recipes = craft_job.load_recipes(conn) if crafting else []
         if not self.clock:
             raise ValueError("no archived snapshots in the window")
@@ -395,8 +399,8 @@ class RecordedMarket:
             return {}
         out: dict[Key, int] = {}
         for h, hist in self.history.items():
-            rows = hist.between(prev, as_of).filter(pl.col("sold") > 0)
-            for sku, n in rows.group_by("sku_id").agg(pl.col("sold").sum()).iter_rows():
+            rows = hist.between(prev, as_of).filter(pl.col(self.sales) > 0)
+            for sku, n in rows.group_by("sku_id").agg(pl.col(self.sales).sum()).iter_rows():
                 out[(h, int(sku))] = int(n)
         return out
 

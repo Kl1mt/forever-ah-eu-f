@@ -246,6 +246,20 @@ def test_the_stored_rows_add_up_to_the_report(synth: tuple[psycopg.Connection, P
     assert "PRELIMINARY" in runner.table(conn, run_id)
 
 
+def test_certain_only_sells_from_the_certain_sales(
+    synth: tuple[psycopg.Connection, Path],
+) -> None:
+    conn, data = synth
+    conn.execute("UPDATE sku_hour SET sold_certain_qty = 7")
+    start = END - timedelta(hours=4)
+    for certain, sold in ((False, {CYCLE: 20, FLAT: 30}), (True, {CYCLE: 7, FLAT: 7})):
+        m = bm.RecordedMarket(
+            conn, data, home=111, start=start, end=END, certain_only=certain
+        )  # fmt: skip
+        last = list(m.steps())[-1]
+        assert last.view.sold == {(h, k): n for h in (111, 117) for k, n in sold.items()}
+
+
 def test_the_backtest_waits_for_the_worker(db: psycopg.Connection) -> None:
     migrate(db)
     db.execute("INSERT INTO job_run (job) VALUES ('stats')")

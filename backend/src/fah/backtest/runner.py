@@ -64,6 +64,7 @@ class Request:
     budget: int = DEFAULT_BUDGET
     start: datetime | None = None
     end: datetime | None = None
+    certain_only: bool = False  # postings sell only from certain sales
 
     def key(self) -> dict[str, Any]:
         return {**asdict(self), "pipeline": PIPELINE_VERSION, "state": STATE_VERSION}
@@ -190,7 +191,13 @@ def _run(
     )
     waited = wait_for_worker(conn)
     market = RecordedMarket(
-        conn, data_dir, home=req.home, start=start, end=end, crafting="craft" in req.strategies
+        conn,
+        data_dir,
+        home=req.home,
+        start=start,
+        end=end,
+        crafting="craft" in req.strategies,
+        certain_only=req.certain_only,
     )
     say(
         f"{len(market.clock)} snapshots, {market.clock[0]:%Y-%m-%d %H:%M} to"
@@ -250,6 +257,7 @@ def _start_runs(
             "strategies": list(req.strategies),
             "home": req.home,
             "budget": req.budget,
+            "certain_only": req.certain_only,
         }
         row = conn.execute(
             "INSERT INTO backtest_run (params, span, pipeline_version) VALUES (%s, %s, %s)"
@@ -350,6 +358,7 @@ def table(conn: psycopg.Connection, run_id: int, part: str = "all") -> str:
         return f"run {run_id}: not finished"
     params, m, lo, hi = row
     changed = "".join(f", {k} {v}" for k, v in params["changed"].items())
+    changed += ", certain sales only" if params["certain_only"] else ""
     head = (
         f"run {run_id}: {params['profile']}{changed}, {lo:%Y-%m-%d %H:%M} to {hi:%Y-%m-%d %H:%M}"
         f" UTC ({m['days']:.1f} days){', PRELIMINARY' if m['preliminary'] else ''}, part {part}\n"

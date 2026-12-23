@@ -44,6 +44,46 @@ copper and no positions. At each snapshot `t`:
 End of window: open positions are valued at liquidation (spec 09) and reported
 separately from realized profit.
 
+**As built (P16, 2026-12-23)**, `fah.backtest`: `sim` (this section, pure), `decide` (the
+production generator, sizing, allocator and sell advisor), `market` (the recorded books,
+sales and statistics), `metrics` (section 3), `runner` (`fah backtest`).
+
+- Order at a snapshot: sales and expiries, buy fills, postings, new decisions. A flip
+  bought at `t` is posted at `t`; its first sales are those of `(t, t_next]`.
+- **Bought units leave the book.** The recorded book goes on showing a listing we bought
+  until somebody bought it in history; without a correction the same cheap listing would
+  be bought again at every snapshot. Units bought are taken off the book at their price
+  for as long as history shows units at that price. Demand is not reduced: the recorded
+  buyer still buys. Example (`test_the_same_listing_is_not_bought_twice`): 14 units under
+  the limit in five snapshots and an order of 10 at each: 10 are bought, then 4, then none.
+- Two orders on one book share its units. Two of our postings of one item and house: the
+  dearer (then newer) one waits for the other as well.
+- A posting that ends inside a longer interval gets the part of the sales up to its end
+  (`floor(v * part)`). Example: posted for 2 hours, 5 hours until the next snapshot, 10
+  sold: 4 count. Snapshots may come five minutes early or late.
+- Deposit: paid at posting, returned in proportion to the units sold, the rest lost at the
+  expiry; an unknown vendor price counts as 0. When the cash does not cover it, fewer units
+  are posted and the rest wait.
+- The budget is the setting; the plan counts the stock held, and gold lost, against it.
+- A vendor flip is sold at the snapshot it was bought. A craft without all reagents is
+  held at cost until the end (`unmade`). Crafts are planned with every recipe, as for a
+  user without professions, on the home house.
+- The streams of one hour are seconds apart; a step holds every snapshot up to 10 minutes
+  after the clock, as the live jobs do.
+- **Statistics:** fair value, volatility, trend, tier, sales rate and cycles once per realm
+  day, at its first snapshot. The price now (`z`) and the last 24 hours' level at every
+  snapshot, since spec 07 section 2 step 1 rests on them. Compared with the live job at
+  four snapshots on two houses (dev dataset): every value equal, except that the live job
+  has no level for 1 to 7 of about 380 items a house (it stores none without a forecast).
+- No forecast is replayed, so the sell advisor's option `peak` never appears.
+- A buy decided or a unit sold in the 12 hours after a pause of the snapshots over 75
+  minutes is marked (`after_pause`): the sales inferred there are doubtful (`FACTS.md`).
+- `--certain`: our postings sell only from the sales the lifecycle calls certain. The
+  advice is unchanged. It is a lower bound for how much of a result rests on estimates.
+
+Hand-computed run: `test_five_trades_end_with_the_cash_computed_by_hand` (budget 1,000,000;
++6,450, +5,880, +1,000, +5,200, -1,450; cash at the end 1,017,080).
+
 Assumptions, stated on the Model page: our trades do not move the market; the inferred
 sales are real sales; in-game time to act is one snapshot interval.
 
@@ -55,6 +95,21 @@ return on deployed capital, profit per 1,000 gold-days, share of trades that mad
 expired, worst running loss. Also the calibration of predictions: predicted
 `days_to_sell` against realized, predicted `q` against realized sell rate (ten buckets),
 `exp_profit` and `cons_profit` against realized profit.
+
+As built: return is realized profit over the cost of the units sold; hit rate and days to
+exit are over closed trades, so the open ones are counted next to them (`open`), and
+their days are unknown and long. The fill share is the mean over orders of units filled
+over units planned. Predictions are scaled to the quantity bought. Predicted `q` is
+compared with the share of the first posting that sold. Every number is given for the
+parts `all`, `tune`, `test`, `pause` (`after_pause`) and `steady` (the others). The split
+falls on midnight UTC. Liquidation values use the last book; the deposit of a posting
+still up is not in them.
+
+The universe follows section 1, so tier C results come only from items that were tier A
+or B at some time in the window; read them with that in mind.
+
+**Blackwater.** The backtest replays the estimated sales, so it cannot show whether items
+really sell there at the planned prices. Every place that shows Blackwater results says so.
 
 ## 4. Splits and tuning
 
