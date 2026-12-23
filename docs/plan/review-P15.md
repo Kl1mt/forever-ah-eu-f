@@ -37,7 +37,8 @@ maintenance, and two on 19 December at 00:02 UTC. In the evening hours it is 19 
 30,308 (0.06%). This fits a realm restart after which older listings are no longer
 taken newest first; it is not proven. You decided to keep the sales rule. Check 11 is
 new and shows whether each burst follows a pause of the snapshots: run it after the
-reset of 23 December.
+reset of 23 December. *(Run on 23 December: yes, every burst follows a pause. 2.59% in
+the 12 hours after one, 0.03% otherwise; the end of "Check 10" below.)*
 
 **What changes for you, most important first.**
 
@@ -1215,6 +1216,29 @@ the hours after a restart rule c errs in roughly 1 to 13% of the cases it decide
 first snapshot against the hours 06 to 09 as a whole), in the evening in under 0.1%; whether those hours need a special case is P16's
 to measure (check 11 b gives the two rates).
 
+**Check 11, pasted by the user on 2026-12-23 (after the weekly reset).** Both
+predictions above came true: the 120-minute pause that ended on 2026-12-18 at 23:02 UTC
+lies just before the burst of 19 December, and the reset of 23 December repeated the
+shape. Share of the partial fills with another listing at their price that left a newer
+one whole, by snapshot after the pause (three houses together):
+
+| Pause ended (UTC) | Length | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-16 04:02 | 179 min | 0% | 10.7% | 8.0% | 3.9% | 3.7% | 1.9% | 1.5% | 1.8% | 0.8% |
+| 2026-12-18 23:02 | 120 min | 0% | 4.3% | 2.9% | 1.8% | 1.1% | 0.8% | 0.9% | 1.4% | 0.5% |
+| 2026-12-23 03:14 | 132 min | 0% | 11.5% | 7.2% | 5.3% | 3.8% | 3.3% | 2.0% | 1.6% | 1.5% |
+
+| Snapshots | Number | Such fills | Exceptions | Share |
+|---|---|---|---|---|
+| up to 12 hours after a pause | 102 | 25,726 | 666 | 2.59% |
+| all others | 471 | 126,354 | 37 | 0.03% |
+
+So 95% of all exceptions lie in the 12 hours after a pause, and "a buyer's own listing is
+skipped" can explain at most the other 37. The restart as the reason is an inference
+from the shape. No change proposed: rule c as a whole moved 0.7% of the gold counted as
+sold (B-9), and the exceptions are a small share of what it decides, in 102 of 573
+snapshots.
+
 ### The 59 findings of session 3
 
 | Area | findings | fixed | by | what is left of them |
@@ -1363,8 +1387,10 @@ page's layout beyond what `review-p15.cjs` clicks through).
   the same or a lower price in the same snapshot is not sold (B-10, rule d: 1.5% of the
   gold on the auctions side). Anything calibrated before 2026-12-18 would be measured
   on other numbers; nothing was.
-- **Rule c has exceptions after a realm restart** (check 10 above). The backtest should
-  look at the hours after Wednesday's maintenance on their own.
+- **Rule c has exceptions in the 12 hours after a pause of the snapshots** (checks 10 and
+  11 above: 2.59% against 0.03%). The backtest should report the hours after a gap over
+  75 minutes on their own (`gap_minutes` of the snapshot), not only Wednesday's: the
+  pause of 2026-12-18 was not the weekly one.
 - **Statistics** (session 2 and 3): a stored price of 0 is no price; a house's first
   days no longer re-run the seasonal job every hour; `CANDIDATE_PAST_DAYS` is 1; the
   daily run comes at 05:00 realm time on clock-change days. Decisions S1 to S8 of

@@ -122,7 +122,11 @@ listings at one price the game sells the most recently posted first (FACTS, in-g
 check C4; on the 12-hour sample, of 2,196 partial fills with another listing at their
 price none left a newer one whole and 489 left an older one whole), so a listing cannot
 have sold while one posted after it still has units at its price. Added on 2026-12-18
-with the user's agreement (P15 review, finding B-9).
+with the user's agreement (P15 review, finding B-9). Known limit: in the 12 hours after a
+pause of the snapshots over 75 minutes (the weekly reset) 2.6% of the partial fills with
+another listing at their price break that order, against 0.03% otherwise (FACTS, check 11
+of 2026-12-23), so rule c calls a few real sales of those hours cancelled or expired. The
+rule has no special case for them.
 
 Rule d is the re-post rule. For the only listing of a sku the market price of rule b is
 its own price, so rule b cannot fire, and there is no survivor for rule c: a seller who

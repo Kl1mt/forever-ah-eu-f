@@ -55,7 +55,7 @@ Updated by every session. Newest notes at the top of each section.
   channel per user among them; migrations 0019 and 0020), area K (72 tests), the pages
   checked in a browser. Merged and **deployed on the VPS by the user 2026-12-20**
   ("everything worked"). The user read the summary on 2026-12-21: **every acceptance
-  criterion is met.** Check 11 waits for the reset of 2026-12-23; see "Hand-off notes".
+  criterion is met.** Check 11 was run on 2026-12-23; see "Hand-off notes".
   Reports `docs/plan/review-P15.md`, `docs/plan/review-P15-session3.md` and
   `docs/plan/review-P15-session4/`
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
@@ -166,9 +166,9 @@ Finished phases kept their numbers, P09B included.
     shared `DISCORD_WEBHOOK_URL` is no longer used. Secrets stay in `.env` (hard rule).
   - **Q18: keep rule c** of spec 04 section 4. The user ran check 10 (the exceptions
     to "newest first" sit in the hours after the weekly maintenance of 2026-12-16 and
-    in a second burst on 2026-12-19 00:02 UTC; `FACTS.md`); check 11 was added, to be
-    run after the reset of 2026-12-23. P16 decides whether the hours after a restart
-    need a special case.
+    in a second burst on 2026-12-19 00:02 UTC; `FACTS.md`); check 11 was added and run
+    on 2026-12-23: the exceptions follow a pause of the snapshots. P16 decides whether
+    the hours after a pause need a special case.
 - **P15 session 3 (2026-12-19), seven answers: "everything as proposed except 5", then
   5 as well** (the
   seven questions put to the user at the end of the session; `docs/plan/review-P15.md`,
@@ -312,7 +312,7 @@ Finished phases kept their numbers, P09B included.
 |---|---|---|
 | D1 time-left buckets and durations | **Gate PASS** on the VPS (2026-12-15 14:37 to 2026-12-18 14:37 UTC, 70 snapshots a stream, output pasted by the user in P15 session 1): 0.00% anomalies. Earlier: first live transition, 0 of 201,107 | 0 of 8,615,501 new auctions without a feasible duration; first time_left only LONG, MEDIUM, VERY_LONG (no SHORT); expired lifetimes near a duration 95.8% to 96.4%; `qty_increase` 0; `bounds_reset` 0.06% to 0.29% of new auctions (to look at, P15) |
 | D2 cheapest first | **Gate PASS** on the VPS (same three days): 0.02% violations (limit 5%). C1 passed in game | 13 of 70,699 commodity partial fills behind a cheaper untouched survivor (111: 6 of 29,729; 114: 4 of 28,224; 117: 3 of 12,746). So `COMMODITY_TOL` stays 0 |
-| C4 newest first at equal price | **Holds for 99.57%, not for all** (VPS, 79 transitions a stream, pipeline version 4, pasted by the user in P15 session 3). In game: C4 passed 2026-12-15. The cause of the exceptions is not known; rule c of spec 04 section 4 is kept (the user, Q18, 2026-12-19). **Check 10 (2026-12-19): 407 of 73,334 (0.55%), 193 of them in ten snapshots: the four hours after the weekly maintenance of 2026-12-16 and 2026-12-19 00:02 UTC; realm hours 16 to 00: 19 of 30,308 (0.06%).** Candidate: after a realm restart older listings are not taken newest first (`FACTS.md`). Check 11 (after the reset of 2026-12-23) shows whether each burst follows a pause | 270 of 62,496 partial fills that had another listing of the sku at their price left a later-posted one whole (111: 137 of 26,839; 114: 97 of 25,423; 117: 36 of 10,234). Dev dataset: 0 of 2,196 |
+| C4 newest first at equal price | **Holds for 99.57%, not for all** (VPS, 79 transitions a stream, pipeline version 4, pasted by the user in P15 session 3). In game: C4 passed 2026-12-15. **The exceptions follow a pause of the snapshots (check 11, 2026-12-23): 666 of 25,726 (2.59%) in the 12 hours after a gap over 75 minutes, 37 of 126,354 (0.03%) otherwise**; rule c of spec 04 section 4 is kept (the user, Q18, 2026-12-19). **Check 10 (2026-12-19): 407 of 73,334 (0.55%), 193 of them in ten snapshots: the four hours after the weekly maintenance of 2026-12-16 and 2026-12-19 00:02 UTC; realm hours 16 to 00: 19 of 30,308 (0.06%).** Reason inferred, not proven: after a realm restart older listings are not taken newest first (`FACTS.md`) | 270 of 62,496 partial fills that had another listing of the sku at their price left a later-posted one whole (111: 137 of 26,839; 114: 97 of 25,423; 117: 36 of 10,234). Dev dataset: 0 of 2,196 |
 | D3 commodity or not | none in both streams (P03, 18:04 UTC 2026-12-15, all houses); runs daily in maintenance (`diagnostic` name `D3`) | 0 of 7,805 item ids |
 | D4 snapshot cadence | hourly at :03 for five hours (11:03 to 15:03 UTC 2026-12-15); a 20-s poll of all six streams from 13:51 to 15:51 saw nothing between rebuilds, and new snapshots were downloadable 2 to 25 s after `Last-Modified`. The minute drifts: after the 2026-12-16 maintenance gap it moved from :03-:04 to :02:30. Weekly maintenance skips snapshots (gap 01:03 to 04:02 UTC on Wednesday 2026-12-16, FACTS.md section 2) | Last-Modified 11:03:28-38 and 12:03:28-39 UTC on 2026-12-15; P02 measures properly |
 
@@ -683,12 +683,13 @@ what the next session must know, open problems.
   - **Acceptance criteria.** All met: the user read the summary on 2026-12-21 (said in
     the session). No fix of this session touched stored history: no replay.
   - **Deploy: done by the user on 2026-12-20** (steps 1 to 4 below; the user reported
-    "everything worked" in the session, no output was pasted). **Left: step 5**, check
-    11 after the weekly reset of 2026-12-23, and the optional checks. Since this deploy
+    "everything worked" in the session, no output was pasted), **step 5 on 2026-12-23** (check 11: every burst of exceptions
+    follows a pause; numbers in `FACTS.md` and the report). Left: the optional checks.
+    Since this deploy
     Discord messages go to the admins' channel and to each user's own channel. What
     was deployed: migrations **0019** (`app_user.unlock_requested`,
     `session_epoch`) and **0020** (the built-in alert `retention_refused`);
-    `PIPELINE_VERSION` stays 4. The next migration is 0021. The api reads the columns
+    `PIPELINE_VERSION` stays 4. The next migration is 0022 (0021 came with PR 54). The api reads the columns
     of 0019 on every request, so pages answer 500 for the few seconds between the new
     api's start and the worker's migration. Nobody is logged out by the upgrade. The
     steps, from `/opt/fah` with `$DC` as in `docs/operations.md`:
@@ -704,7 +705,7 @@ what the next session must know, open problems.
        lets a new server refuse to rotate copied dumps away).
     4. `$DC exec api fah discord-test` and `$DC exec api fah discord-test --user NAME`.
     5. After the weekly reset of 2026-12-23: check 11 of `scripts/p15-checks.sql` (the
-       command is in the file's last part), pasted to the next session.
+       command is in the file's last part). Done.
     Optional checks on the server, none urgent: the table of ten in `f.md` ("For the
     lead"), and in `b.md` the check that a forged `X-Real-IP` header moves no login
     lock behind Caddy.
@@ -751,8 +752,9 @@ what the next session must know, open problems.
     cap on logins in progress wanted.
   - **For P16** (the report's "For P16 and P17" has the detail): the sales estimates
     are at pipeline version 4 since 2026-12-18 and did not change in this session;
-    rule c has exceptions in the hours after a realm restart (check 10, `FACTS.md`),
-    so the backtest should look at those hours on their own; the pairs of "Advice
+    rule c has exceptions in the 12 hours after a pause of the snapshots (check 11:
+    2.59% against 0.03%, `FACTS.md`), so the backtest should report the hours after a gap
+    over 75 minutes on their own; the pairs of "Advice
     against outcome" miss trades edited and crafts logged before this deploy (every
     edit dropped the opportunity id, a craft from a craft plan had no advice row);
     `channels.Channels` replaced the single Discord channel in the alert engine's
@@ -2671,7 +2673,7 @@ what the next session must know, open problems.
   hours, the built-in alert `retention_refused` (specs 09 section 4, 10 section 5);
   `gap_minutes` is rounded half up to whole minutes (spec 04 section 4, a sentence for
   what the code always did). Migration numbers 0021 to 0023 were set aside for fixers
-  and not used: the next migration is 0021.
+  and not used: the next migration is 0022 (0021 came with PR 54).
 - P15 (session 3): the phase takes four sessions, not three (usage limit, context).
   The log retention keeps more rows than the two rules the user approved (hand-off
   note; spec 02 section 7 and spec 10 section 5 say which). Spec 01: a `Last-Modified`
