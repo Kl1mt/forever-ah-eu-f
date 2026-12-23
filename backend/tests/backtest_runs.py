@@ -40,7 +40,7 @@ def store_run(
         "days": 8.0 if prelim else 22.0,
         "preliminary": prelim,
         "parts": {"test": {"groups": groups}, "all": {"total": total or {}, "groups": []}},
-        "calibration": {"q": [], "days": [], "profit": {}},
+        "calibration": {"q": [], "days": [], "duration": [], "profit": {}},
         "equity": equity or [],
     }
     row = conn.execute(

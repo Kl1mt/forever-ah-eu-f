@@ -220,7 +220,9 @@ Endpoints (each phase adds its own; names are fixed here):
 | P12 | `GET /api/help/values` | every value a help article names, as display text keyed by name (`{"values": {...}}`): read from the analytics, strategy, alert and lifecycle constants (`fah.api.help.code_values`) and the `house` table (`cut_<house>`, `deposit_mult_<house>`, `house_<house>`) |
 | P12 | `POST /api/feedback` | a problem report `{"body", "page"?}` (body 1 to 4000 characters after trimming, page cut to 200); 201 with `feedback_id`; at most `FEEDBACK_PER_HOUR` (5) per user an hour, then 429 with `Retry-After`. Adds a built-in `feedback` alert event (admins only; the admins' Discord channel gets one line with the number of open reports and a link, never the text) |
 | P12 | `GET /api/admin/feedback?resolved=`, `PATCH /api/admin/feedback/{id}` | admin only: reports newest first (at most 200) with `username`, and `open`; `{"resolved": bool}` |
-| P16 | `GET /api/backtests`, `GET /api/model-quality` | backtest results, calibration |
+| P16 | `GET /api/backtests` | the 100 newest finished backtests: window, profile, changed settings, strategies, home house, budget, `certain_only`, `own_recipes`, `standard` (stands for the advice, spec 11 section 5), `preliminary`, totals of the whole window; `outdated`, the number of runs left out because their simulator had a defect |
+| P16 | `GET /api/backtests/{run_id}` | one run with its report (spec 11 section 3): the parts `all`, `tune`, `test`, `pause`, `steady` with total and groups per strategy and tier, calibration, equity curve (at most about 600 points), `min_trades`, `tune_share`; 404 for an unknown or outdated run |
+| P16 | `GET /api/model-quality` | the newest weekly forecast check per house (spec 06 section 5) with its limits, the sales estimate against logged sales (spec 11 section 6; counts and shares over all users, no sale of anybody), the track record stored and proposed for the user's home house, the settings in effect |
 | P05 | `GET /api/diagnostics?name=&house=&latest=` (admin only from P09B) | diagnostics (spec 04 section 5); by default the newest row per name and house; sort `run_at`, `name`, `house_id` |
 
 ## 2. Web app (`frontend/`)
@@ -243,7 +245,7 @@ sales-derived number, "not enough history" placeholder.
 | Inventory | P10 | positions with sell advice, trade ledger, profit and loss by day, item and strategy, net worth chart |
 | Alerts | P11 | rules, history, channel test button |
 | Help | P12 | articles per page, glossary, questions and answers, what's new, problem report, search; the "how recommendations work" page is one of the articles |
-| Model | P16 | backtest results per strategy and tier, forecast calibration, sales-inference check against own trades |
+| Model | P16 | backtest results per strategy and tier, forecast calibration, sales-inference check against own trades; see "As built in P16" below |
 | System | P04, grows | diagnostics, job runs, disk use, pipeline version; admins only from P09B |
 | Users | P09B | admin only: accounts (create, reset password, enable or disable, make admin) and a read-only view of one user's settings, characters and plan |
 | Settings | P05, grows | home house, budget, risk profile, characters with their professions, sub-crafting, time zone; from P09B the user's own, plus a password change; from P11 alert settings (quiet hours, daily plan times, digest, whether my alerts go to my Discord channel, or one sentence in place of the switch when the admin has set up no channel for the account) |
@@ -437,9 +439,8 @@ the start: prices, books, vendor flips, crafting at today's listing; then sales 
 tiers, fair value with dip and route flips and crafting at fair value, the full fair-value
 window, daily and weekly cycles) with the days still to go. Flips (no rows), Crafting (no
 fair value yet) and the Item page's Opportunities card (none) add one readiness line; the
-Item page names the per-item rules from `rules`. The navigation's unbuilt Model entry
-says what it will show instead of a phase number; a unit test fails on a phase number in
-any string of the frontend source or the help Markdown.
+Item page names the per-item rules from `rules`. A unit test fails on a phase number in any
+string of the frontend source or the help Markdown.
 As built in P14 (last session): Crafting's table sits in a card; its introduction and
 sort note are the "i" in the table's toolbar. Flips says the profile's rules (tiers,
 minimum return and profit, budget, the link to Settings and to the explain page) in the "i"
@@ -537,6 +538,26 @@ lone "." on the way to ".5" is not asked with (the API answered 422 and the tabl
 way to the error). The line above the title names the number of items once the first
 answer is there (it read "0 items" while loading). A help address whose `#section`
 cannot be decoded opens the article at its top (decoding threw).
+
+As built in P16: **Model** (`/model`, `pages/Model.tsx`, every user). Buttons choose the
+profile (the user's own first), a list any other stored run. Cards, top to bottom: the
+result of the newest standard run for the user's home house (realized profit, unsold stock
+at what it would fetch against its cost, share of trades that made money, share of listings
+that expired, the curve of gold and of gold with stock against the budget; the realized
+profit of the certain-sales run of the same window when there is one, as the floor); per
+strategy and tier, for the reported part, the whole window or without pauses, with the note
+that a simulation cannot show whether items sell on Blackwater; predicted against realized
+(profit, sale chance, days to sell, and by listing length); the track record in use; the
+sales estimate against logged sales; the weekly forecast check; what the simulation assumes
+with the settings in effect. A run under 21 days says "Preliminary". A share over fewer
+than 30 finished trades or orders reads "too few"; a calibration group under 10 trades is
+drawn pale, in the listing-length table it reads "too few". Predicted is orange and realized
+purple in every chart: the theme's purple and blue are not told apart by colour-blind
+readers. **Flips, Dashboard, Item:** an opened plan names the record of its strategy and
+tier among the reasons ("In the backtest: 64% of 212 such trades made money", with
+"(preliminary, 8 days)" when it is, or "only 4 such trades finished, too few to judge").
+Rows of `/api/opportunities` and `/api/plan` carry it as `track`; `min_conf` filters after
+the track-record factor.
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

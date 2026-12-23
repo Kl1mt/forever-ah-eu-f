@@ -67,7 +67,6 @@ def backtest(conn: Conn, run_id: Annotated[int, Path(ge=1, le=2_147_483_647)]) -
         raise ApiError(404, "no such backtest")
     m = row["metrics"]
     m["equity"] = thin(m["equity"])
-    m["calibration"].setdefault("duration", [])  # stored before 2026-12-24
     return JSON({**row, "min_trades": MIN_TRADES, "tune_share": TUNE_SHARE})
 
 
