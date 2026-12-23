@@ -13,8 +13,8 @@ icon or font of Blizzard's), which CurseForge requires of a project's logo.
 | `curseforge-400.png` | **CurseForge project logo**: 400 x 400, full square, no transparency |
 | `logo.svg` | the logo on its rounded tile, 48 px and larger (login page) |
 | `logo-square.svg` | the same on a full square, for places that round the corners themselves |
-| `logo-small.svg` | simplified, 20 to 48 px: thicker line, one post (favicon, sidebar) |
-| `logo-tiny.svg` | 16 px: the infinity glass alone, level, without handle and sand |
+| `logo-small.svg` | simplified, 20 to 48 px: thicker line and frame (favicon, sidebar) |
+| `logo-tiny.svg` | 16 px: the infinity glass in its frame, level, without handle and sand |
 | `mark.svg`, `mark-512.png` | without a tile, transparent background |
 | `options/*.svg` | the other ideas shown to the user on 2026-12-23; delete them once the logo is final |
 
