@@ -160,4 +160,4 @@ def test_backtests_are_listed_and_served(ctx: tuple[TestClient, psycopg.Connecti
     assert r["min_trades"] == 30 and r["metrics"]["calibration"]["duration"] == []
     _get(c, f"/api/backtests/{old}", 404)
     _get(c, "/api/backtests/999", 404)
-    _get(c, "/api/backtests/0", 400)
+    _get(c, "/api/backtests/0", 422)
