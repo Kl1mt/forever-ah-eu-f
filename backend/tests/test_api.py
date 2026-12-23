@@ -510,6 +510,7 @@ def test_password_change_ends_other_sessions(api: TestClient, tmp_path: Path) ->
     r = c.post("/api/password", json={"current": PASSWORD, "new": "a brand new password"})
     assert r.status_code == 200
     assert c.get("/api/session").status_code == 200  # this session got a new cookie
+    c.cookies.clear()  # or the client sends both cookies and their order decides
     c.cookies.set(auth.COOKIE_NAME, old_cookie or "")
     assert c.get("/api/session").status_code == 401  # the old cookie is dead
     c.cookies.clear()
