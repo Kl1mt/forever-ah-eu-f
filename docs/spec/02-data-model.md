@@ -137,8 +137,11 @@ sku_latest(house_id SMALLINT, sku_id INT, kind TEXT, ts timestamptz, snapshot_id
   instead of every reader waiting behind it. Two sessions that make the same piece at
   once both get its name (before 0018 the second failed with "relation already exists").
 - If an item ever appears in both streams of a house at the same `ts`, the second
-  stream's `sku_hour` and `book_level` rows for it are skipped (`ON CONFLICT DO NOTHING`)
-  and counted in the pipeline job's `conflicts`.
+  stream's `sku_hour` and `book_level` rows for it are skipped and counted (per sku) in
+  the pipeline job's `conflicts`. The `book_level` rows are skipped by sku, at every price,
+  so the book of an item is the one its `sku_hour` row was computed from. A sku
+  whose first `sku_hour` row has `qty = 0` (it left that stream, the row only carries
+  flows) has no book there and keeps the second stream's `book_level` rows.
 - The daily maintenance job creates the partitions of the coming eight days.
 - Lifecycle state (one row per live auction) is **not** in PostgreSQL. It is a Parquet
   file per stream under `data/state/` (spec 04). Reason: 800,000 rows change every hour.

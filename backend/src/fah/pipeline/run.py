@@ -328,6 +328,16 @@ def store(
                 " n_auctions INT) ON COMMIT DROP"
             )
             _copy_frame(cur, "tmp_levels", levels)
+            if conflicts:
+                # Skus the other stream lists at this hour: their book stays that stream's,
+                # like their `sku_hour` row (spec 02 section 2). The key of `book_level` has
+                # the price in it, so ON CONFLICT alone would keep levels at other prices.
+                cur.execute(
+                    "DELETE FROM tmp_levels l USING sku_hour h WHERE h.house_id = %s"
+                    " AND h.ts = %s AND h.snapshot_id <> %s AND h.sku_id = l.sku_id"
+                    " AND h.qty > 0",
+                    (house, ts, snapshot_id),
+                )
             cur.execute(
                 "INSERT INTO book_level (house_id, kind, sku_id, unit_price, qty, n_auctions)"
                 " SELECT %s, %s, sku_id, unit_price, qty, n_auctions FROM tmp_levels"

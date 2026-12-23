@@ -1302,7 +1302,7 @@ Seventeen rows; none is urgent.
 | f | A restore container may run on after a lost SSH session | check 7 of the server list first | P17 |
 | f | After a restore of an older dump the off-site copy keeps the day files that were moved aside on the server | the guide has a command that lists them | none now |
 | f | The icon download has no total deadline | `read_in_time`, 20 s | P16 |
-| k | Spec 02 section 2: an item in both streams at two prices keeps both `book_level` rows (see area K below) | skip by sku | P17 |
+| k | Spec 02 section 2: an item in both streams at two prices keeps both `book_level` rows (see area K below) | skip by sku | P17; fixed 2026-12-23 |
 | p | A ledger row stored before this session with a unit price and a total that disagree (only a hand-made CSV file or a direct API call could write one) makes the export of that ledger fail "Check" | first the query in `p.md` on the server (no rows: nothing to do); else the export writes the total per unit | none now |
 | p | Seen in the browser, older than this session: the "Sold" button of the Inventory table is cut at 1440 px; the axis name "gold" sits under the chart's legend; a snapshot under a minute old reads "just now old"; the Alerts page is empty without a word while the server does not answer | wording and layout, a few lines each | P16 |
 
@@ -1335,7 +1335,8 @@ copper, then auctions with item 700 at 55: both levels are stored. It has never
 happened on the live data (`FACTS.md`: no item is in both streams), and a fix is in the
 pipeline, so it is not made in this session. The test is in the suite as an expected
 failure (`test_pipeline_run.py::test_an_item_in_both_streams_at_two_prices_keeps_one_stream_s_book`).
-Proposed: P17, skip by sku (a few lines; no stored row changes as long as the case
+**Fixed 2026-12-23 (skip by sku, chosen by the user; see `STATUS.md`).**
+Proposed here: P17, skip by sku (a few lines; no stored row changes as long as the case
 never occurred, which `conflicts` in the pipeline's job detail shows).
 
 ### Results
