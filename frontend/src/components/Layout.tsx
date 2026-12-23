@@ -100,7 +100,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
 function Brand({ className }: { className?: string }) {
   return (
     <Link to="/" className={cn('flex items-center gap-2.5 text-[15px] font-semibold tracking-[-0.02em]', className)}>
-      <span className="grid size-[26px] place-items-center rounded-[8px] bg-(image:--brand) text-[13px] font-bold text-bg">F</span>
+      <img src="/favicon.svg" alt="" className="size-[26px]" />
       <span>Forever AH</span>
     </Link>
   )
