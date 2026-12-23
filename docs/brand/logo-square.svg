@@ -1,25 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <title>Forever AH Trader</title>
-  <defs>
-    <radialGradient id="t" cx=".3" cy=".2" r="1">
-      <stop offset="0" stop-color="#4f40a6"/><stop offset=".55" stop-color="#271e56"/><stop offset="1" stop-color="#110d24"/>
-    </radialGradient>
-    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff0ba"/><stop offset=".3" stop-color="#f8d673"/><stop offset=".68" stop-color="#eab044"/><stop offset="1" stop-color="#b9731f"/>
-    </linearGradient>
-    <linearGradient id="h" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#ddd6ff"/><stop offset=".45" stop-color="#a493ff"/><stop offset="1" stop-color="#6b54e0"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" fill="url(#t)"/>
-  <g transform="translate(246 222) rotate(-35) scale(1.02)">
-    <rect x="-25" y="60" width="50" height="232" rx="25" fill="url(#h)"/>
-    <path d="M-25 80H25V112Q0 122-25 112Z" fill="#1a1339" opacity=".45"/>
-    <rect x="-126" y="-82" width="252" height="164" fill="url(#g)"/>
-    <path d="M-117-82V82M117-82V82" stroke="#8a5212" stroke-opacity=".55" stroke-width="6"/>
-    <rect x="-164" y="-104" width="46" height="208" rx="16" fill="url(#g)"/>
-    <rect x="118" y="-104" width="46" height="208" rx="16" fill="url(#g)"/>
-    <path d="M16.26 16.26L27.58 27.58A39 39 0 1 0 27.58 -27.58L-27.58 27.58A39 39 0 1 1 -27.58 -27.58L-16.26 -16.26" transform="translate(-2 4)" fill="none" stroke="#fff3c9" stroke-opacity=".75" stroke-width="28"/>
-    <path d="M16.26 16.26L27.58 27.58A39 39 0 1 0 27.58 -27.58L-27.58 27.58A39 39 0 1 1 -27.58 -27.58L-16.26 -16.26" fill="none" stroke="#1d1540" stroke-width="28"/>
-  </g>
+<title>Forever AH Trader</title><rect width="512" height="512" fill="#e2a336"/>
+<g transform="translate(262 210) rotate(-37) scale(.98)"><g fill="#1c1814">
+<path d="M-19 80L19 80C17 130 20 168 27 214C30 236 27 262 20 276C10 290-12 290-21 276C-28 262-30 236-27 214C-20 168-17 130-19 80Z"/>
+<path d="M-112-84C-40-94 44-94 112-84L112 86C44 95-40 95-112 86Z"/>
+<path d="M-168-104C-156-112-132-112-122-106L-120 108C-132 114-156 114-167 106C-172 40-172-40-168-104Z"/>
+<path d="M168-104C156-112 132-112 122-106L120 108C132 114 156 114 167 106C172 40 172-40 168-104Z"/>
+</g>
+<g fill="#e2a336">
+<path d="M-94-60C-30-70 40-70 92-61C40-60-30-58-94-60Z"/>
+<path d="M-94-34C-40-43 10-42 48-36C10-33-40-30-94-34Z"/>
+<path d="M-94-8C-60-14-30-14-2-10C-30-6-60-4-94-8Z"/>
+<path d="M94 62C50 69 14 68-20 64C14 60 50 57 94 62Z"/>
+<path d="M-154-84C-148-88-142-88-138-85C-141-30-142 20-146 66C-152 20-155-30-154-84Z"/>
+<path d="M136-84C142-88 148-88 152-85C152-40 150-10 146 28C141-10 137-40 136-84Z"/>
+<path d="M-8 112C-4 150-6 190-12 236C-17 190-14 150-8 112Z"/>
+</g></g><g fill="#1c1814"><path d="M60 372L118 352L64 388Z"/><path d="M92 440L140 378L106 446Z"/><path d="M166 470L172 398L182 468Z"/>
+</g>
 </svg>

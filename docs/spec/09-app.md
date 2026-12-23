@@ -593,7 +593,7 @@ em); labels 500. On phones: display 36, h1 25, big number 19. Tailwind sizes: `t
 `text-h1`, `text-big`, `text-say`, `text-h2`, `text-sm` (body), `text-table`, `text-label`,
 `text-head`; radius `rounded-sm` 7, `rounded-md` 10, `rounded-lg` 12, `rounded-xl` 16.
 
-**Logo** (2026-12-23). A gold gavel with an infinity sign in its head on a violet tile;
+**Logo** (2026-12-23). A striking gavel drawn like a woodcut, ink on a flat gold tile;
 sources, sizes and the export script are in `docs/brand/`. The app uses `/favicon.svg`
 (simplified) at 26 px in the sidebar and the phone's top bar and at 32 px in the setup,
 and `/logo.svg` at 56 px on the login page. Both are images from `frontend/public/`, so

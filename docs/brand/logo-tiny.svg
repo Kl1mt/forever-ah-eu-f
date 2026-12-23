@@ -1,15 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <title>Forever AH Trader</title>
-  <defs>
-    <radialGradient id="t" cx=".3" cy=".2" r="1">
-      <stop offset="0" stop-color="#4f40a6"/><stop offset=".55" stop-color="#271e56"/><stop offset="1" stop-color="#110d24"/>
-    </radialGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#t)"/>
-  <g transform="translate(246 222) rotate(-35) scale(1.12)">
-    <rect x="-31" y="60" width="62" height="206" rx="28" fill="#b9adff"/>
-    <rect x="-130" y="-68" width="260" height="136" fill="#f2c14e"/>
-    <rect x="-164" y="-90" width="48" height="180" rx="14" fill="#f9dc85"/>
-    <rect x="116" y="-90" width="48" height="180" rx="14" fill="#f9dc85"/>
-  </g>
+<title>Forever AH Trader</title><rect width="512" height="512" rx="56" fill="#e2a336"/>
+<g transform="translate(252 214) rotate(-37) scale(1.12)"><g fill="#1c1814">
+<path d="M-19 80L19 80C17 130 20 168 27 214C30 236 27 262 20 276C10 290-12 290-21 276C-28 262-30 236-27 214C-20 168-17 130-19 80Z"/>
+<path transform="scale(1 .78)" d="M-112-84C-40-94 44-94 112-84L112 86C44 95-40 95-112 86Z"/>
+<path d="M-168-104C-156-112-132-112-122-106L-120 108C-132 114-156 114-167 106C-172 40-172-40-168-104Z"/>
+<path d="M168-104C156-112 132-112 122-106L120 108C132 114 156 114 167 106C172 40 172-40 168-104Z"/>
+</g>
+</g>
 </svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<title>Lot tag</title><rect width="512" height="512" rx="56" fill="#7d2b24"/>
+<g transform="rotate(-14 256 256)"><path d="M150 150L256 74L362 150L362 446L150 446Z" fill="#efe3c6"/><circle cx="256" cy="146" r="20" fill="#7d2b24"/>
+<path d="M256 146C262 92 300 40 372 26" fill="none" stroke="#e2a336" stroke-width="13" stroke-linecap="round"/>
+<path d="M204 214H318V254H250V296H302V334H250V408H204Z" fill="#1c1814"/>
+</g>
+</svg>

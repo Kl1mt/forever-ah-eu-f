@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<title>Hourglass gavel</title><rect width="512" height="512" rx="56" fill="#23302f"/><defs><clipPath id="l"><path d="M-126 -84C-70 -80 -34 -30 -3 -9L-3 9C-34 30 -70 80 -126 84Z" transform="translate(250 206) rotate(-35) scale(1.05)"/></clipPath><clipPath id="r"><path d="M126 -84C70 -80 34 -30 3 -9L3 9C34 30 70 80 126 84Z" transform="translate(250 206) rotate(-35) scale(1.05)"/></clipPath></defs>
+<g transform="translate(250 206) rotate(-35) scale(1.05)"><path d="M-19 96L19 96C17 140 20 178 27 226C30 250 26 268 20 280C10 290-12 290-20 280C-26 268-30 250-27 226C-20 178-17 140-19 96Z" fill="#bf6f3c"/>
+<path d="M-126 -84C-70 -80 -34 -30 -3 -9L-3 9C-34 30 -70 80 -126 84ZM126 -84C70 -80 34 -30 3 -9L3 9C34 30 70 80 126 84Z" fill="#efe3c6"/>
+</g>
+<rect x="0" y="246" width="260" height="200" fill="#bf6f3c" clip-path="url(#l)"/><path d="M240 214L330 176L420 190V330H240Z" fill="#bf6f3c" clip-path="url(#r)"/>
+<g transform="translate(250 206) rotate(-35) scale(1.05)" fill="#e2a336"><rect x="-130" y="-106" width="260" height="17"/><rect x="-130" y="87" width="260" height="21"/>
+<rect x="-168" y="-122" width="44" height="246" rx="7"/><rect x="124" y="-122" width="44" height="246" rx="7"/>
+</g>
+</svg>

@@ -4,7 +4,7 @@ Changes you can see, newest first.
 
 ## 2026-12-23 · A logo
 
-- **The site has a logo**: a gold auction gavel with an infinity sign. It is in the
+- **The site has a logo**: an auction gavel, black on gold. It is in the
   sidebar, on the login page, in the setup and on the browser tab, where a plain "F" and
   a stand-in icon were.
 
