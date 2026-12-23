@@ -577,7 +577,7 @@ def _cmd_export_dev(args: argparse.Namespace) -> int:
     settings = load_settings()
     with connect(settings) as conn:
         m = export_dev(
-            conn, settings.data_dir, days=args.days, top=args.top,
+            conn, settings.data_dir, days=args.days, top=args.top, raw_days=args.raw_days,
             out=Path(args.out) if args.out else None,
         )  # fmt: skip
     print(f"rows {m['rows']}, {m['norm_snapshots']} normalized snapshots")
@@ -808,6 +808,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("export-dev", help="write the dev dataset to data/export/dev")
     p.add_argument("--days", type=int, default=21)
     p.add_argument("--top", type=int, default=400, help="skus per house")
+    p.add_argument("--raw-days", type=int, help="days of order books (default: 48 hours)")
     p.add_argument("--out", help="output folder")
     p.set_defaults(func=_cmd_export_dev)
 
