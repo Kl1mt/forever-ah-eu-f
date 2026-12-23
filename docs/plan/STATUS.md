@@ -608,7 +608,8 @@ what the next session must know, open problems.
   and setup and the stock Vite favicon are replaced; the token `--brand` is gone (unused). For P18:
   `docs/brand/curseforge-400.png` is the CurseForge project logo; an icon in the game's
   addon list (`## IconTexture`) would need a TGA or BLP export, not made yet. Deploy: the
-  usual command, no migration.
+  usual command, no migration. After the merge (PR 59) the browser tab kept the old icon
+  until a reload, because the address was the same; the links now carry `?v=2`.
 
 - **2026-12-23, P16 session 1. RESUME: tasks 1 to 4 and the metrics half of task 5 are
   done; the rest is left.** Branch `claude/p16-backtest`; PR 57 (the dev export, merged)

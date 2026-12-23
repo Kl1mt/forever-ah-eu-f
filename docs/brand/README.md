@@ -24,5 +24,9 @@ The SVG files are the source. After changing one, export the PNG files and the c
 node docs/brand/render.cjs
 ```
 
+Then raise the number in `/favicon.svg?v=2` and `/favicon.ico?v=2` in
+`frontend/index.html`. Browsers remember a tab icon by its address and keep showing the
+old one until the page is reloaded.
+
 The colours in these files are fixed on purpose: a logo does not follow the theme tokens
 of `frontend/src/index.css`.
