@@ -73,7 +73,8 @@ def test_the_flows_of_the_day_before_a_logged_sale(db: psycopg.Connection) -> No
             assert snap is not None
             db.execute(
                 "INSERT INTO sku_hour (house_id, sku_id, ts, snapshot_id, qty, n_auctions,"
-                " n_bid_only, sold_qty, sold_value) VALUES (111, %s, %s, %s, 5, 1, 0, %s, %s)",
+                " n_bid_only, qty_5pct, qty_10pct, qty_25pct, sold_qty, sold_value)"
+                " VALUES (111, %s, %s, %s, 5, 1, 0, 0, 0, 0, %s, %s)",
                 (sku[0], ts, snap[0], h, h * 1_000),
             )
         for at in (t0 + timedelta(hours=2), T, t0 + timedelta(hours=60)):

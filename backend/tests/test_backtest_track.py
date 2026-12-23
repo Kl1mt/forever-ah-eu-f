@@ -3,29 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
 import pytest
-from psycopg.types.json import Jsonb
-from psycopg.types.range import Range
 
 from fah.backtest import runner, track, tune
-from fah.backtest.decide import STRATEGIES
 from fah.db.migrate import migrate
 from fah.strategy import personal
 from fah.strategy import strategies as st
 from fah.strategy.planner import House, Reject, SellStats, confidence
 from fah.strategy.settings import StrategySettings
 from fah.strategy.strategies import Opportunity
-
-
-def group(strategy: str, tier: str | None, closed: int, hits: int, roi: float | None) -> Any:
-    return {
-        "strategy": strategy, "tier": tier, "closed": closed, "hits": hits, "roi": roi, "open": 2,
-    }  # fmt: skip
-
+from tests.backtest_runs import group, store_run
 
 GROUPS = [
     group("dip", "A", 40, 12, -0.02),
@@ -100,40 +90,17 @@ def test_a_craft_gets_the_record_of_the_users_profile() -> None:
     assert personal.craft_for(o, "A", replace(s, track=(("craft:A", 0.0),))) is None
 
 
-def _run(
-    conn: psycopg.Connection, groups: list[Any], *, prelim: bool = False, **params: Any
-) -> int:
-    p = {
-        "profile": "balanced", "changed": {}, "strategies": list(STRATEGIES), "home": 111,
-        "budget": 1_000_000, "certain_only": False, "own_recipes": False,
-        "simulator": track.SIM_VERSION, **params,
-    }  # fmt: skip
-    p = {k: v for k, v in p.items() if v is not None}
-    span = Range(datetime(2026, 12, 15, tzinfo=UTC), datetime(2027, 1, 6, tzinfo=UTC), "[]")
-    metrics = {
-        "days": 8.0 if prelim else 22.0, "preliminary": prelim,
-        "parts": {"test": {"groups": groups}},
-    }  # fmt: skip
-    row = conn.execute(
-        "INSERT INTO backtest_run (params, span, metrics, status, finished_at, pipeline_version)"
-        " VALUES (%s, %s, %s, 'ok', now(), 4) RETURNING run_id",
-        (Jsonb(p), span, Jsonb(metrics)),
-    ).fetchone()
-    assert row is not None
-    return int(row[0])
-
-
 @pytest.mark.db
 def test_only_standard_runs_of_the_current_simulator_count(db: psycopg.Connection) -> None:
     migrate(db)
     assert track.latest(db, 111) == {}
-    good = _run(db, GROUPS, simulator=None)  # stored before the version was: own_recipes says 2
-    _run(db, [], changed={"competition": 2.0})
-    _run(db, [], certain_only=True)
-    _run(db, [], strategies=["dip", "route"])
-    _run(db, [], simulator=1)
-    _run(db, [], simulator=None, own_recipes=None)  # the runs that ignored cooldowns
-    _run(db, [], home=114)
+    good = store_run(db, GROUPS, simulator=None)  # from before it was stored
+    store_run(db, [], changed={"competition": 2.0})
+    store_run(db, [], certain_only=True)
+    store_run(db, [], strategies=["dip", "route"])
+    store_run(db, [], simulator=1)
+    store_run(db, [], simulator=None, own_recipes=None)  # the runs that ignored cooldowns
+    store_run(db, [], home=114)
     found = track.latest(db, 111)
     assert {p: r["run_id"] for p, r in found.items()} == {"balanced": good}
     rows = track.of_rows(found["balanced"])
@@ -144,10 +111,10 @@ def test_only_standard_runs_of_the_current_simulator_count(db: psycopg.Connectio
 @pytest.mark.db
 def test_a_preliminary_run_sets_nothing(db: psycopg.Connection) -> None:
     migrate(db)
-    _run(db, GROUPS, prelim=True)
+    store_run(db, GROUPS, prelim=True)
     assert track.apply(db, 111) == [] and track.stored(db) == {}
-    _run(db, GROUPS)
-    _run(db, GROUPS, prelim=True, profile="aggressive")
+    store_run(db, GROUPS)
+    store_run(db, GROUPS, prelim=True, profile="aggressive")
     assert track.apply(db, 111) == ["balanced"]
     rows: dict[str, Any] = dict(db.execute("SELECT key, value FROM setting").fetchall())
     s = StrategySettings.from_rows(rows)

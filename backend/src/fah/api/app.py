@@ -21,6 +21,7 @@ from fah.api import (
     alerts,
     analytics,
     auth,
+    backtests,
     crafting,
     help,
     ledger,
@@ -151,6 +152,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     assert opportunities.STRATEGIES  # and the P08 ones
     assert tooltip.CACHE
     assert crafting.RECIPE_CLASS  # and the P09 ones
+    assert backtests.MAX_RUNS  # and the P16 ones
     assert admin.INSIGHT  # and the P09B ones
     assert ledger.STRATEGIES  # and the P10 ones
     assert alerts.MAX_EVENTS  # and the P11 ones
