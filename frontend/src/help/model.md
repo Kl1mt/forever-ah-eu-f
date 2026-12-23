@@ -23,7 +23,11 @@ changes a recommendation.
 - **Listings that expired**: each one cost its deposit.
 
 Most sales the tool counts are estimates. When a run exists that counts only the sales that
-are certain, the card gives its result as well. The truth lies between the two.
+are certain, the card gives its result as well. Read that one as the floor: the estimated
+sales that are real come on top.
+
+The first days of a run have no trades, because the tool needs a few days of prices before
+it recommends anything.
 
 ## Per strategy and tier {#per-strategy}
 
@@ -46,8 +50,9 @@ prices. List a few to find out.
 
 Each plan predicts a profit, a sale chance per listing and the days to sell. The charts put
 the trades into groups by what was predicted and show what happened. Two bars of equal
-height mean that the prediction was right; a shorter purple bar in the left chart means that
-listings sold less often than promised. Unsold trades are not in the days to sell, so the
+height mean that the prediction was right; a realized bar shorter than the predicted one in the left
+chart means that listings sold less often than promised. Pale bars stand for only a few
+trades. Unsold trades are not in the days to sell, so the
 real numbers are longer than shown.
 
 ## The track record {#track-record}

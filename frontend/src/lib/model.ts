@@ -1,6 +1,6 @@
 // Pure helpers of the Model page (spec 11, spec 09).
 import type { Backtest, BacktestGroup, BacktestListRow, BacktestPart, DaysBucket, Profile } from '@/lib/api'
-import { formatGold } from '@/lib/format'
+import { formatInt } from '@/lib/format'
 import { durationLabel, STRATEGY_LABEL } from '@/lib/opportunities'
 
 export const PROFILE_LABEL: Record<Profile, string> = {
@@ -14,6 +14,9 @@ export const PART_LABEL: Partial<Record<BacktestPart, string>> = {
   all: 'Whole window',
   steady: 'Without pauses',
 }
+
+/** Fewer trades than this in one bucket of a calibration say next to nothing. */
+export const MIN_BUCKET = 10
 
 const SETTING_LABEL: Record<string, string> = {
   competition: 'competition',
@@ -42,7 +45,7 @@ export function runLabel(r: BacktestListRow): string {
   if (r.certain_only) extra.push('certain sales only')
   if (!r.standard && !extra.length) extra.push(r.strategies.map((s) => STRATEGY_LABEL[s] ?? s).join(', '))
   if (r.own_recipes) extra.push('own professions')
-  return [`#${r.run_id}`, PROFILE_LABEL[r.profile], formatGold(r.budget, { compact: true }), ...extra].join(' · ')
+  return [`#${r.run_id}`, PROFILE_LABEL[r.profile], `${formatInt(Math.round(r.budget / 10_000))}g`, ...extra].join(' · ')
 }
 
 export function daysRange(b: DaysBucket): string {

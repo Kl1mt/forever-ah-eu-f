@@ -41,7 +41,7 @@ const run = (over: Partial<BacktestListRow> = {}): Backtest => {
       calibration: {
         q: [{ bucket: 9, n: 39, predicted: 0.96, realized: 0.61 }],
         days: [{ from: 0, to: 0.25, n: 40, open: 15, predicted: 0.06, realized: 0.31 }],
-        duration: [{ minutes: 1440, n: 39, predicted_q: 0.96, realized_q: 0.61, closed: 40, open: 15, predicted_days: 0.06, realized_days: 0.31 }],
+        duration: [{ minutes: 720, n: 4, predicted_q: 0.99, realized_q: 0.25, closed: 4, open: 0, predicted_days: 0.05, realized_days: 0.4 }, { minutes: 1440, n: 39, predicted_q: 0.96, realized_q: 0.61, closed: 40, open: 15, predicted_days: 0.06, realized_days: 0.31 }],
         profit: { n: 42, expected: 1_630_000, conservative: 980_000, realized: 1_451_300 },
       },
       equity: [['2026-12-20T08:00:00Z', 1_000_000, 0], ['2026-12-23T16:14:00Z', 1_454_200, 1_519_900]],
@@ -72,7 +72,7 @@ describe('picking runs', () => {
   })
 
   it('names what is special about a run', () => {
-    expect(runLabel(row())).toBe('#2 · Balanced · 100g 00s 00c')
+    expect(runLabel(row())).toBe('#2 · Balanced · 100g')
     expect(runLabel(tuned)).toContain('competition 2')
     expect(runLabel(certain)).toContain('certain sales only')
     expect(runLabel(row({ standard: false, strategies: ['dip', 'route'] }))).toContain('Dip buy, Cross-house')
@@ -115,6 +115,9 @@ describe('the page', () => {
     expect(b.textContent).toContain('too few')
     expect(b.textContent).not.toContain('100%')
     expect(groups.getAllByText('Cross-house, tier A')[0].closest('tr')!.textContent).toContain('92%')
+    const lengths = within(screen.getByTestId('model-calibration'))
+    expect(lengths.getByText('12 h').closest('tr')!.textContent).toBe('12 h4too few')
+    expect(lengths.getByText('24 h').closest('tr')!.textContent).toContain('61%')
     expect(screen.getByTestId('model-sales').textContent).toContain('3 of the 30 logged sales')
     expect(screen.getByTestId('model-track').textContent).toContain('Not used yet')
   })

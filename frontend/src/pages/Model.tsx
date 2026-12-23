@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Segmented } from '@/components/ui/tabs'
 import type { Backtest, BacktestGroup, BacktestListRow, BacktestPart, ModelQuality, Profile } from '@/lib/api'
 import { formatGold, formatInt, formatPct, formatTime } from '@/lib/format'
-import { certainOnly, chanceRange, daysRange, durationLabel, groupName, keyName, newestStandard, PART_LABEL, PROFILE_LABEL, runLabel } from '@/lib/model'
+import { certainOnly, chanceRange, daysRange, durationLabel, groupName, keyName, MIN_BUCKET, newestStandard, PART_LABEL, PROFILE_LABEL, runLabel } from '@/lib/model'
 import { houseName } from '@/lib/opportunities'
 import { useBacktest, useBacktests, useModelQuality } from '@/lib/queries'
 import { tok } from '@/lib/theme'
@@ -69,7 +69,7 @@ function Equity({ run }: { run: Backtest }) {
       tooltip: { trigger: 'axis' as const, valueFormatter: goldTip },
       grid: { left: 4, right: 12, top: 36, bottom: 4 },
       xAxis: { type: 'time' as const },
-      yAxis: { type: 'value' as const, name: 'gold', scale: true, axisLabel: { formatter: (v: number) => v.toLocaleString('en-US') } },
+      yAxis: { type: 'value' as const, scale: true, axisLabel: { formatter: (v: number) => `${v.toLocaleString('en-US')} g` } },
       series: [
         {
           name: 'Gold and stock',
@@ -138,7 +138,7 @@ function Result({ run, certain }: { run: Backtest; certain?: BacktestListRow }) 
           <p className="max-w-3xl text-sm text-muted" data-testid="certain-only">
             Most sales are estimates. Counting only the sales that are certain, the same advice realized{' '}
             <GoldAmount copper={certain.total.profit} signed /> on {formatInt(certain.total.closed)} finished trades, with stock worth{' '}
-            <GoldAmount copper={certain.total.open_value} /> left. The truth lies between the two.
+            <GoldAmount copper={certain.total.open_value} /> left. Read that as the floor: the estimated sales that are real come on top.
           </p>
         )}
         <Equity run={run} />
@@ -215,20 +215,28 @@ function Groups({ run }: { run: Backtest }) {
   )
 }
 
-/** Two bars per bucket, predicted and realized, with the sample size under each. */
+/** Two bars per bucket, predicted and realized, with the sample size under each. A bucket
+ * of few trades is pale: its bar can be one lucky sale. */
 function Pairs({ rows, unit, tip }: { rows: { label: string; n: number; predicted: number; realized: number | null }[]; unit: string; tip: (v: unknown) => string }) {
   const option = useMemo(
     () => ({
       tooltip: { trigger: 'axis' as const, axisPointer: { type: 'shadow' as const }, valueFormatter: tip },
       grid: { left: 4, right: 4, top: 40, bottom: 4 },
       xAxis: { type: 'category' as const, data: rows.map((r) => `${r.label}\n${formatInt(r.n)} trades`), axisLabel: { interval: 0, hideOverlap: false, lineHeight: 15 } },
-      yAxis: { type: 'value' as const, name: unit },
+      yAxis: { type: 'value' as const, axisLabel: { formatter: `{value}${unit}` } },
       series: (
         [
           ['Predicted', PREDICTED, rows.map((r) => r.predicted)],
           ['Realized', REALIZED, rows.map((r) => r.realized)],
         ] as const
-      ).map(([name, color, data]) => ({ name, type: 'bar' as const, data: [...data], barMaxWidth: 22, barGap: '12%', itemStyle: { color, borderRadius: [4, 4, 0, 0] } })),
+      ).map(([name, color, data]) => ({
+        name,
+        type: 'bar' as const,
+        data: data.map((value, i) => (rows[i].n < MIN_BUCKET ? { value, itemStyle: { opacity: 0.35 } } : { value })),
+        barMaxWidth: 22,
+        barGap: '12%',
+        itemStyle: { color, borderRadius: [4, 4, 0, 0] },
+      })),
     }),
     [rows, unit, tip],
   )
@@ -277,10 +285,11 @@ function Calibration({ run }: { run: Backtest }) {
           </section>
           <section>
             <h3 className="mb-1 text-sm font-medium">Median days to sell, by predicted days</h3>
-            <Pairs rows={days} unit="days" tip={(v) => (typeof v === 'number' ? v.toFixed(2) : '–')} />
+            <Pairs rows={days} unit=" d" tip={(v) => (typeof v === 'number' ? v.toFixed(2) : '–')} />
             {unsold > 0 && <p className="mt-1 text-label text-muted">{formatInt(unsold)} unsold trades are not in the realized days: the real numbers are longer.</p>}
           </section>
         </div>
+        {[...c.q, ...c.days].some((b) => b.n < MIN_BUCKET) && <p className="-mt-3 text-label text-muted">Pale bars stand for fewer than {MIN_BUCKET} trades: do not read much into them.</p>}
         {c.duration.length > 0 && (
           <div className="overflow-x-auto">
             <Table>
@@ -299,10 +308,18 @@ function Calibration({ run }: { run: Backtest }) {
                   <TableRow key={d.minutes}>
                     <TableCell>{durationLabel(d.minutes)}</TableCell>
                     <TableCell className="tabular text-right">{formatInt(d.n)}</TableCell>
-                    <TableCell className="tabular text-right">{formatPct(d.predicted_q, 0)}</TableCell>
-                    <TableCell className="tabular text-right">{formatPct(d.realized_q, 0)}</TableCell>
-                    <TableCell className="tabular text-right">{d.predicted_days.toFixed(2)}</TableCell>
-                    <TableCell className="tabular text-right">{d.realized_days?.toFixed(2) ?? '–'}</TableCell>
+                    {d.n < MIN_BUCKET ? (
+                      <TableCell colSpan={4} className="text-right text-muted">
+                        too few
+                      </TableCell>
+                    ) : (
+                      <>
+                        <TableCell className="tabular text-right">{formatPct(d.predicted_q, 0)}</TableCell>
+                        <TableCell className="tabular text-right">{formatPct(d.realized_q, 0)}</TableCell>
+                        <TableCell className="tabular text-right">{d.predicted_days.toFixed(2)}</TableCell>
+                        <TableCell className="tabular text-right">{d.realized_days?.toFixed(2) ?? '–'}</TableCell>
+                      </>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
