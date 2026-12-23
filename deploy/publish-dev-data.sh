@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Export the dev dataset on the VPS and publish it to the orphan branch `dev-data`
 # (spec 10 section 6). Run as root from anywhere:  bash /opt/fah/deploy/publish-dev-data.sh
-# Extra arguments go to `fah export-dev` (e.g. --days 14 --top 300).
+# Extra arguments go to `fah export-dev` (e.g. --days 30 --raw-days 14 --top 400).
 # Needs the deploy key that bootstrap.sh creates, added with write access under the
 # repository's Settings > Deploy keys. Each run replaces the branch with one fresh
 # commit (force push), so the repository does not grow with every export.
@@ -11,7 +11,7 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/opt/fah}"
 KEY="${DEV_DATA_KEY:-/root/.ssh/fah_dev_data}"
 REMOTE="${DEV_DATA_REMOTE:-git@github.com:Kl1mt/forever-ah-eu-f.git}"
-LIMIT=$((50 * 1024 * 1024))
+LIMIT=$((200 * 1024 * 1024))
 
 [ -f "$KEY" ] || { echo "no deploy key at $KEY: run bootstrap.sh (or set DEV_DATA_KEY)" >&2; exit 1; }
 cd "$APP_DIR"
@@ -21,7 +21,7 @@ SRC="$APP_DIR/data/export/dev"
 [ -f "$SRC/manifest.json" ] || { echo "export failed: no manifest in $SRC" >&2; exit 1; }
 size=$(du -sb "$SRC" | cut -f1)
 if [ "$size" -gt "$LIMIT" ]; then
-    echo "export is $((size / 1048576)) MB, over 50 MB; rerun with a smaller --top or --days" >&2
+    echo "export is $((size / 1048576)) MB, over 200 MB; rerun with a smaller --raw-days, --top or --days" >&2
     exit 1
 fi
 

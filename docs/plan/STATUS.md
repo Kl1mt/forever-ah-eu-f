@@ -376,7 +376,7 @@ uv run fah replay --house 111 --kind commodities --from 2026-12-16 --to 2026-12-
                                             # it are read for the state only, not rewritten
 uv run fah rollup --from 2026-12-15         # recompute sku_day (realm days, Europe/Paris)
 uv run fah diagnostics [--days 3] [--json]  # D1 to D4, class shares, the spec 04 gate
-uv run fah export-dev [--days 21 --top 400] # dev dataset to data/export/dev
+uv run fah export-dev [--days 21 --top 400 --raw-days 2]  # dev dataset to data/export/dev
 ```
 
 Dev dataset in a session (once the user has published it):

@@ -142,3 +142,20 @@ def test_export_has_no_tooltip_html(db: psycopg.Connection, tmp_path: Path) -> N
     for p in out.rglob("*"):
         if p.is_file():
             assert b"wowhead-tooltip-5c1e" not in p.read_bytes(), p
+
+
+def test_raw_days_widens_the_window_of_books(db: psycopg.Connection, tmp_path: Path) -> None:
+    """P16: the backtest replays more order books than the default 48 hours."""
+    migrate(db)
+    data = tmp_path / "data"
+    body = orjson.dumps({"auctions": COM["auctions"]})
+    for days in (0, 3, 5):
+        ts = TS + timedelta(days=days)
+        run.ingest(db, data / "raw", house=111, kind="commodities", ts=ts, body=body, fetched_at=ts)
+    now = TS + timedelta(days=5, hours=1)
+    m = devdata.export_dev(db, data, top=5, now=now)
+    assert (m["norm_snapshots"], m["norm_hours"]) == (1, 48)
+    m = devdata.export_dev(db, data, top=5, raw_days=3, now=now)
+    assert (m["norm_snapshots"], m["norm_hours"]) == (2, 72)
+    m = devdata.export_dev(db, data, top=5, raw_days=14, now=now)
+    assert m["norm_snapshots"] == 3

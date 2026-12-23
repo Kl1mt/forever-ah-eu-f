@@ -370,8 +370,10 @@ def test_the_alert_timer_runs_30_s_after_start_and_then_every_300_s(
 
 def test_the_dev_dataset_limits_have_the_values_of_spec_10() -> None:
     """Spec 10 section 6: "48 hours of normalized snapshots cut to those skus ...
-    under 50 MB". The round-trip test of the export compares the size with the constant
+    under 200 MB" (50 MB until P16). The round-trip test compares the size with the constant
     and has two hours of snapshots, so both limits passed the suite with other values
     (80 MB, 72 hours)."""
-    assert devdata.SIZE_LIMIT == 50 * 1024 * 1024
+    assert devdata.SIZE_LIMIT == 200 * 1024 * 1024
     assert devdata.NORM_HOURS == 48
+    script = (Path(__file__).parents[2] / "deploy/publish-dev-data.sh").read_text()
+    assert "LIMIT=$((200 * 1024 * 1024))" in script

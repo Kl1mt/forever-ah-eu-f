@@ -319,7 +319,7 @@ Later phases need real history to develop against. Two mechanisms:
    (items, skus, `sku_hour` and `sku_day` for the 400 most traded skus per house, the
    bonus suffixes without Wowhead's tooltip text, the vendor list, the snapshot rows, and
    48 hours of normalized snapshots cut to those skus) into `data/export/dev/`, under
-   50 MB, with a `manifest.json`. "Most traded" is the estimated gold sold in the window
+   200 MB, with a `manifest.json`. "Most traded" is the estimated gold sold in the window
    (then listed quantity). No watchlist, no statistics, no account data: a watchlist is
    a user's data, and the branch is public. `deploy/publish-dev-data.sh`
    commits that folder as a single fresh commit to the orphan branch `dev-data` and
@@ -328,6 +328,9 @@ Later phases need real history to develop against. Two mechanisms:
    `fah import-dev --src ../data/export/dev` (into an empty database; `--force` replaces
    the market tables). The data is market data only; trades and settings are never
    exported.
+   The backtest needs more order books than 48 hours: `--raw-days 14` sets the days of
+   normalized snapshots, and the size limit went from 50 to 200 MB for that export (P16,
+   2026-12-23; `SIZE_LIMIT` in `fah.devdata` and `LIMIT` in the publish script).
 
    Pushing from the VPS needs a deploy key with write access; `bootstrap.sh` creates the
    key (`/root/.ssh/fah_dev_data`) and prints the public half for the user to add in the

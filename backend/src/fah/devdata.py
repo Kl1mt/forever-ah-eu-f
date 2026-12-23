@@ -25,8 +25,8 @@ from fah.pipeline.run import PIPELINE_VERSION
 
 log = logging.getLogger(__name__)
 
-SIZE_LIMIT = 50 * 1024 * 1024
-NORM_HOURS = 48
+SIZE_LIMIT = 200 * 1024 * 1024  # as LIMIT in deploy/publish-dev-data.sh
+NORM_HOURS = 48  # the default window of normalized snapshots; `raw_days` widens it
 
 # table -> SELECT list; JSON columns as text so Parquet and COPY handle them plainly.
 # `item.raw` (the stored API documents) is left out: large and not needed.
@@ -76,10 +76,14 @@ def export_dev(
     *,
     days: int = 21,
     top: int = 400,
+    raw_days: int | None = None,
     out: Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
+    """`raw_days`: days of normalized snapshots to include (None: `NORM_HOURS`); the
+    backtest replays them (P16)."""
     now = now or datetime.now(UTC)
+    norm_hours = NORM_HOURS if raw_days is None else raw_days * 24
     since = now - timedelta(days=days)
     out = out or data_dir / "export" / "dev"
     if out.exists():
@@ -128,11 +132,12 @@ def export_dev(
         frame.write_parquet(out / f"{name}.parquet", compression="zstd", compression_level=19)
         counts[name] = frame.height
 
-    norm = _export_norm(data_dir, out, tables["sku"], sel, now)
+    norm = _export_norm(data_dir, out, tables["sku"], sel, now - timedelta(hours=norm_hours))
     manifest: dict[str, Any] = {
         "created_at": now.isoformat(),
         "days": days,
         "top": top,
+        "norm_hours": norm_hours,
         "pipeline_version": PIPELINE_VERSION,
         "migrations": [
             r[0] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY 1")
@@ -144,19 +149,22 @@ def export_dev(
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str) + "\n")
     manifest["bytes"] = _dir_size(out)
     if manifest["bytes"] > SIZE_LIMIT:
-        log.warning("dev dataset is %.1f MB, over the 50 MB budget", manifest["bytes"] / 2**20)
+        log.warning(
+            "dev dataset is %.1f MB, over the %d MB budget",
+            manifest["bytes"] / 2**20,
+            SIZE_LIMIT // 2**20,
+        )
     return manifest
 
 
 def _export_norm(
-    data_dir: Path, out: Path, skus: pl.DataFrame, sel: pl.DataFrame, now: datetime
+    data_dir: Path, out: Path, skus: pl.DataFrame, sel: pl.DataFrame, after: datetime
 ) -> int:
-    """The last `NORM_HOURS` of normalized snapshots, cut to the exported skus."""
+    """The normalized snapshots after `after`, cut to the exported skus."""
     root = archive.archive_root(data_dir)
     dest = archive.archive_root(out)
     keys = sel.join(skus.select("sku_id", "item_id", "bonus_key"), on="sku_id")
     n = 0
-    after = now - timedelta(hours=NORM_HOURS)
     for house_dir in sorted((root / "norm").glob("*")) if (root / "norm").is_dir() else []:
         house = int(house_dir.name)
         wanted = keys.filter(pl.col("house_id") == house).select(
