@@ -603,11 +603,12 @@ what the next session must know, open problems.
 - **2026-12-23, logo (outside the phases, at the user's request).** Branch
   `claude/brave-thompson-u62fdc`. Sources, sizes and the export script in `docs/brand/`
   (README there); an hourglass gavel with an infinity line for its glass (the user's
-  idea, third version of the day); the other ideas are in `docs/brand/options/` until the
-  user calls the logo final. The "F" tiles of the sidebar, login page
+  idea, third version of the day, accepted). The other ideas (carved gavel, order-book F,
+  coin stacks, pixel gavel, lot tag) are in commit `a79a80a` under `docs/brand/options/`. The "F" tiles of the sidebar, login page
   and setup and the stock Vite favicon are replaced; the token `--brand` is gone (unused). For P18:
   `docs/brand/curseforge-400.png` is the CurseForge project logo; an icon in the game's
-  addon list (`## IconTexture`) would need a TGA or BLP export, not made yet.
+  addon list (`## IconTexture`) would need a TGA or BLP export, not made yet. Deploy: the
+  usual command, no migration.
 
 - **2026-12-23, P16 session 1. RESUME: tasks 1 to 4 and the metrics half of task 5 are
   done; the rest is left.** Branch `claude/p16-backtest`; PR 57 (the dev export, merged)
