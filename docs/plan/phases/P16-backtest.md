@@ -63,7 +63,9 @@ New strategies. This phase measures and tunes what exists.
 
 ## Deploy
 
-Standard update commands, then `docker compose exec worker fah backtest --all`.
+Standard update commands, then the run in a container of its own (`exec` would share
+the worker's memory limit):
+`docker compose -f deploy/docker-compose.yml run --rm --no-deps worker fah backtest --all`.
 
 ## Hand-off
 

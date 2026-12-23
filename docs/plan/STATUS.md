@@ -58,7 +58,8 @@ Updated by every session. Newest notes at the top of each section.
   criterion is met.** Check 11 was run on 2026-12-23; see "Hand-off notes".
   Reports `docs/plan/review-P15.md`, `docs/plan/review-P15-session3.md` and
   `docs/plan/review-P15-session4/`
-- [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05)
+- [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05).
+  Session 1 (2026-12-23): tasks 1 to 4 and the metrics of task 5; **see the Resume note**
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
   backtest or older data, a review of the backtest, the open real-data checks)
 - [ ] P18 Optional: in-game companion addon (was P14)
@@ -417,6 +418,15 @@ node frontend/e2e/market.cjs        # P06 page checks against the seeded dev sta
 PAGES="market=/market,item=/item/30516" node frontend/e2e/screens.cjs docs/plan/screens/P06
 ```
 
+Backtest (P16; spec 11). It continues an interrupted run by itself; `--fresh` does not:
+
+```bash
+uv run fah backtest --all                       # everything recorded, three profiles, 100 g
+uv run fah backtest --profile balanced --budget 500 --parts     # tuning and test part too
+uv run fah backtest --profile balanced --set competition=2.0    # one setting changed
+uv run fah backtest --profile balanced --certain                # sell only from certain sales
+```
+
 Statistics (P07):
 
 ```bash
@@ -590,6 +600,58 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-23, P16 session 1. RESUME: tasks 1 to 4 and the metrics half of task 5 are
+  done; the rest is left.** Branch `claude/p16-backtest`; PR 57 (the dev export, merged)
+  and the pull request of this note. Migration **0022**. No page changed, so no "what's
+  new" entry.
+  - **Built.** `fah export-dev --raw-days`, limit 200 MB. The new dev dataset (2026-12-23
+    17:00 UTC, published by the user) holds all books since the start: 192 snapshots a
+    stream, 80 MB. `fah.backtest` (spec 11, "As built"), `fah backtest`. The pure half of
+    `Replanner.replan` is now `generate.replan_with`, which both use.
+  - **As-of audit (task 1).** `daily_medians`, `fair_value`, `trend`, `seasonality`,
+    `build_grid` and `sales_rates` take `as_of` and read nothing later; `generate`,
+    `replan_with`, `allocate`, `advise` and the crafting calculation read only what they
+    are handed. Not `as_of`: `load_books` and `load_stats` (the live tables), so the
+    backtest builds the same inputs itself. Nothing had to be fixed. A leak of one hour
+    put in on purpose is caught by `test_later_rows_change_nothing_before_them` and
+    `test_day_statistics_equal_the_live_jobs`.
+  - **Preliminary numbers, dev dataset, 8.1 days, 100 g, home 111. No conclusion, nothing
+    tuned** (under 21 days; decisions only from the fifth covered day on):
+
+    | run | trades (open) | made money | realized | stock against its cost |
+    |---|---|---|---|---|
+    | conservative | 78 (16) | 97% | +154 g | +30 g |
+    | balanced | 57 (15) | 93% | +145 g | +65 g |
+    | aggressive | 38 (11) | 96% | +94 g | +66 g |
+    | balanced, 20 g | 53 (7) | 93% | +61 g | +12 g |
+    | balanced, 1,000 g | 78 (49) | 93% | +197 g | +428 g |
+    | **balanced, certain sales only** | 12 (10) | 2 of 2 | **-2 g** | +63 g |
+
+    (1) **Nearly all of it is the route 111 to Blackwater.** Counting only certain sales
+    the balanced run earns nothing and all its gold ends up in unsold stock, so the
+    result rests on the estimated sales there. The in-game test (note of 2026-12-21)
+    is what settles it. (2) No dip buy filled (one was planned). Vendor flips: 4% to 5%
+    of the planned units an order, the rest was gone an hour later. (3) Selling is slower
+    than predicted: postings with a predicted chance of 96% sold 61% of their units
+    (39 trades); predicted 0.06 days at the median, realized 0.31 for the closed ones
+    (S1, `COMPETITION`). (4) Realized profit of the closed balanced trades 145 g against
+    163 g expected and 98 g conservative; closed trades only, which favours them.
+    (5) `STALE_FILL` 0.6: routes filled 68% to 91% per order.
+  - **Run time and memory:** 11 s and 193 MB for 521 items and three profiles in the
+    session. **Not measured:** the VPS with every item, and crafts on real data (the dev
+    dataset has no recipes; the craft path is tested on the synthetic market only).
+  - **Run it on the VPS with `run --rm`, not `exec`** (deviation from the phase file):
+    `exec` shares the worker container's 1.5 GB limit, so a large run could get the
+    worker killed. A separate container has its own limit.
+  - **Left:** task 5 the tuning script and its before and after tables; task 6 (the
+    factor `metrics.track_factor` exists; storing it, passing it to `plan_flip` and the
+    crafting confidence, and switching strategies off do not); task 7 (30 timed sales);
+    task 8 endpoints and the Model page with forecast calibration; task 9; task 10; task 11
+    with screenshots; the P15 points "For P16", S1, S2 and S6. The build tasks 8, 9 and
+    11 can go ahead now on preliminary data; the VPS run, tuning, factors and findings
+    wait for 2027-01-05 to 2027-01-13 (then the first archive day is deleted).
+  - `test_the_timer_and_the_worker_use_the_channels_they_are_given` failed on `main` too
+    when run between 17:00 and 19:00 UTC (a briefing was due); it uses a fixed hour now.
 - **2026-12-21, outside the phases (the user: "too many flips, false positives, since
   the spike of the 18th; I cannot see which recommendations are new").** Branch
   `claude/cool-darwin-xzp2dd`, PR 54, merged. **Deployed on the VPS by the user
@@ -2656,6 +2718,10 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P16 (session 1): units the backtest bought are taken off the recorded book, the price
+  now and the 24-hour level are computed at every snapshot and not once a day, the column
+  `window` is `span`, `--certain` is new (specs 11 and 02 corrected). The run on the VPS
+  uses `docker compose run --rm`, not `exec`.
 - P15 (session 4): **Discord has no shared channel any more** (the user, 2026-12-19):
   `DISCORD_ADMIN_WEBHOOK_URL` for built-in alerts and `DISCORD_USER_WEBHOOKS`
   (login=webhook pairs) for each user's messages; `DISCORD_WEBHOOK_URL` is not read

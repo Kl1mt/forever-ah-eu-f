@@ -6,7 +6,7 @@ import argparse
 import logging
 import sys
 import time
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from fah.config import ConfigError, Settings, load_settings
@@ -570,6 +570,52 @@ def _cmd_diagnostics(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_backtest(args: argparse.Namespace) -> int:
+    import os
+
+    from fah.analytics.series import day_start
+    from fah.backtest import runner
+    from fah.backtest.decide import STRATEGIES
+    from fah.db import connect
+
+    os.nice(19)  # the collector and the API come first
+    changed: dict[str, float] = {}
+    for item in args.set or []:
+        name, _, value = item.partition("=")
+        try:
+            changed[name.strip().lower()] = float(value)
+        except ValueError:
+            print(f"--set takes NAME=NUMBER, not {item!r}", file=sys.stderr)
+            return 2
+    profiles = args.profile or ["conservative", "balanced", "aggressive"]
+
+    def moment(d: date | None, days: int) -> datetime | None:
+        return None if d is None else day_start(d + timedelta(days=days))
+
+    settings = load_settings()
+    req = runner.Request(
+        specs=tuple(runner.RunSpec(p, changed) for p in profiles),
+        strategies=tuple(args.strategies or STRATEGIES),
+        home=args.home,
+        budget=round(args.budget * 10000),
+        start=moment(getattr(args, "from"), 0),
+        end=moment(args.to, 1),
+        certain_only=args.certain,
+    )
+    with connect(settings) as conn:
+        try:
+            ids = runner.run(
+                conn, settings.data_dir, req, fresh=args.fresh, say=lambda m: print(m, flush=True)
+            )
+        except (ValueError, RuntimeError) as exc:
+            print(f"backtest: {exc}", file=sys.stderr)
+            return 1
+        for i in ids:
+            for part in ("all", "pause") if not args.parts else ("all", "tune", "test", "pause"):
+                print("\n" + runner.table(conn, i, part))
+    return 0
+
+
 def _cmd_export_dev(args: argparse.Namespace) -> int:
     from fah.db import connect
     from fah.devdata import export_dev
@@ -804,6 +850,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--days", type=int, default=3)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_cmd_diagnostics)
+
+    p = sub.add_parser("backtest", help="replay the recorded market with the tool's advice")
+    p.add_argument("--all", action="store_true", help="the default: everything recorded")
+    p.add_argument("--from", type=date.fromisoformat, help="first realm day")
+    p.add_argument("--to", type=date.fromisoformat, help="last realm day")
+    p.add_argument(
+        "--profile", nargs="+", choices=("conservative", "balanced", "aggressive"),
+        help="default: all three",
+    )  # fmt: skip
+    p.add_argument(
+        "--strategies", nargs="+", choices=("dip", "route", "vendor", "cycle", "craft"),
+        help="default: all",
+    )  # fmt: skip
+    p.add_argument("--home", type=int, default=111, help="home house")
+    p.add_argument("--budget", type=float, default=100.0, help="gold (default 100)")
+    p.add_argument("--set", action="append", metavar="NAME=NUMBER", help="change a setting")
+    p.add_argument("--certain", action="store_true", help="sell only from certain sales")
+    p.add_argument("--parts", action="store_true", help="also print the tuning and test parts")
+    p.add_argument("--fresh", action="store_true", help="do not continue an interrupted run")
+    p.set_defaults(func=_cmd_backtest)
 
     p = sub.add_parser("export-dev", help="write the dev dataset to data/export/dev")
     p.add_argument("--days", type=int, default=21)

@@ -168,12 +168,24 @@ opportunity(opp_id BIGSERIAL PK, generated_at timestamptz, snapshot_ts timestamp
             user_id INT NULL,    -- P09B: crafts only, the crafting owner (0 = shared run)
             first_seen timestamptz NULL)  -- 0021: when the recommendation first appeared
 
-backtest_run(run_id SERIAL PK, started_at timestamptz, params JSONB, window TSTZRANGE,
-             metrics JSONB, pipeline_version INT)
-backtest_trade(run_id INT, strategy TEXT, sku_id INT, house_id SMALLINT, opened timestamptz,
-               closed timestamptz, qty INT, cost BIGINT, proceeds BIGINT, fees BIGINT)
+-- 0022 (P16)
+backtest_run(run_id SERIAL PK, started_at timestamptz, finished_at timestamptz NULL,
+             status TEXT, params JSONB, span TSTZRANGE, metrics JSONB, pipeline_version INT)
+backtest_trade(run_id INT, trade_no INT, strategy TEXT, tier CHAR(1) NULL, sku_id INT,
+               buy_house SMALLINT, house_id SMALLINT, decided timestamptz, opened timestamptz,
+               closed timestamptz NULL, planned_qty INT, qty INT, sold_qty INT, cost BIGINT,
+               proceeds BIGINT, fees BIGINT, profit BIGINT, left_value BIGINT, n_postings INT,
+               n_expired INT, first_share REAL NULL, pred_cost BIGINT, pred_profit BIGINT,
+               pred_cons BIGINT, pred_days REAL, pred_q REAL NULL, after_pause BOOL,
+               unmade BOOL, PRIMARY KEY (run_id, trade_no))
 ```
 
+- `backtest_run` (migration 0022): `status` running, ok or failed; `params` holds the
+  profile, changed settings, strategies, home house, budget and `certain_only`; `span` is
+  the replayed window (named so because `window` is reserved in PostgreSQL); `metrics` is
+  `fah.backtest.metrics.report`. `backtest_trade.house_id` is the sell house, `proceeds`
+  the sale totals before the cut, `fees` the cut and the lost deposits, `profit` the
+  realized part, `left_value` the liquidation value of the units left.
 - `opportunity.first_seen` (migration 0021, 2026-12-21): every run replaces a house's
   rows, so `generated_at` is always the newest run. A new row takes `first_seen` from
   the active row it replaces, the one with the same strategy, houses, sku, profile,

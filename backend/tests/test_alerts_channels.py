@@ -360,7 +360,9 @@ def test_the_timer_and_the_worker_use_the_channels_they_are_given(two: Two) -> N
     a, _, db = two
     pool = a.app.state.pool  # type: ignore[attr-defined]
     settings = Settings(houses=(111,))
-    late = datetime.now(UTC) + timedelta(days=1)  # every stream is stale by then
+    # every stream is stale by then; a fixed hour, because a briefing that is due then is
+    # delivered too (the test failed when it ran in the two hours after the briefing's time)
+    late = (datetime.now(UTC) + timedelta(days=1)).replace(hour=3, minute=0)
     out = timer.tick(pool, settings, late, ch.Channels(users={"admin": ch.FakeChannel()}))
     assert out["fired"] >= 1 and out["delivered"] == 0
     assert {e[2] for e in _events(db)} == {None}
