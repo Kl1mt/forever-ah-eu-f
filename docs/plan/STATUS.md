@@ -600,6 +600,23 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-23, outside the phases: the backend suite has no warning and no expected
+  failure any more.** Branch `claude/laughing-ptolemy-g9wwk1`. No migration, no page
+  changed, `PIPELINE_VERSION` stays 4: no replay.
+  - **`httpx2` is a development dependency** (agreed by the user 2026-12-23).
+    `starlette.testclient` is built on it and deprecates plain `httpx`
+    (<https://starlette.dev/testclient/>). Genuine: owned on PyPI by Pydantic, published
+    from `github.com/pydantic/httpx2`. Only the tests load it, through `TestClient`; the
+    app's client stays `httpx`, and the server image is built with `--no-dev`.
+    **A test that puts an old cookie back must call `cookies.clear()` first:** with two
+    cookies of one name the two clients send them in opposite order.
+    `test_password_change_ends_other_sessions` depended on that order.
+  - **An item in both streams of a house at one time** (decided by the user 2026-12-23:
+    change the code, not the spec). `run.store` skips the second stream's `book_level`
+    rows by sku, as spec 02 section 2 says; before, only levels at a price both streams
+    had were skipped. An item that left the first stream keeps its new stream's book
+    (spec sentence and test added). Why no version bump: `book_level` holds only the
+    latest snapshot, a replay does not write it, and the `sku_hour` rows are as before.
 - **2026-12-23, logo (outside the phases, at the user's request).** Branch
   `claude/brave-thompson-u62fdc`. Sources, sizes and the export script in `docs/brand/`
   (README there); an hourglass gavel with an infinity line for its glass (the user's
@@ -806,10 +823,8 @@ what the next session must know, open problems.
     (Q16, about February 2027); "never replace a day file by a much smaller one"; a
     restore that runs on after a lost SSH session; **spec 02 section 2 against the
     code** (an item in both streams of a house at two prices keeps both `book_level`
-    rows; never seen live; the test is in the suite as an expected failure,
-    `test_pipeline_run.py::test_an_item_in_both_streams_at_two_prices_keeps_one_stream_s_book`;
-    when it is fixed the mark comes off). No phase: the lock per name can be set
-    again by whoever knows the name; `stats_job` picks an arbitrary row for a sku in
+    rows; never seen live): fixed 2026-12-23, see the note of that day. No phase: the
+    lock per name can be set again by whoever knows the name; `stats_job` picks an arbitrary row for a sku in
     both streams; the rest of G2-3; the off-site copy keeps day files moved aside; a
     ledger row from before this session whose unit price and total disagree makes the
     ledger's own export fail "Check" (only a hand-made CSV file or a direct API call

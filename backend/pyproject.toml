@@ -28,6 +28,7 @@ dev = [
     "mypy>=1.14",
     "types-pyyaml>=6.0.12.20261206",
     "httpx>=0.28",
+    "httpx2>=2.0", # only for starlette.testclient; the app's own client is httpx
 ]
 
 [build-system]

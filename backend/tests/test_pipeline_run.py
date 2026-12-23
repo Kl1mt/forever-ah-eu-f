@@ -377,9 +377,8 @@ def test_an_item_in_both_streams_is_stored_once_and_counted(
 ) -> None:
     """Spec 02 section 2: "If an item ever appears in both streams of a house at the
     same `ts`, the second stream's `sku_hour` and `book_level` rows for it are skipped
-    (`ON CONFLICT DO NOTHING`) and counted in the pipeline job's `conflicts`." (P15,
-    area K: the only test had no such item.) Here the two streams list it at the same
-    price."""
+    and counted (per sku) in the pipeline job's `conflicts`." (P15, area K: the only
+    test had no such item.) Here the two streams list it at the same price."""
     r1, r2 = _both_streams(mdb, root, auction_price=40)
     assert (r1.status, r1.conflicts, r2.status, r2.conflicts) == ("processed", 0, "processed", 1)
     hours = mdb.execute(
@@ -395,22 +394,35 @@ def test_an_item_in_both_streams_is_stored_once_and_counted(
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="P15 area K, for the lead: spec 02 section 2 says the second stream's book_level"
-    " rows of such an item are skipped; the key of book_level is (house, sku, price), so"
-    " a level at another price is stored (here auctions, item 700 at 55)",
-)
 def test_an_item_in_both_streams_at_two_prices_keeps_one_stream_s_book(
     mdb: psycopg.Connection, root: Path
 ) -> None:
     """The same sentence of spec 02 section 2, with the item at another price in the
-    second stream: its `book_level` rows are skipped too. The code stores the level:
-    the conflict is found by price level, not by item. Never seen on the live data
-    (an item is in one stream of a house)."""
+    second stream: its `book_level` rows are skipped too, by item and not by price level.
+    Never seen on the live data (an item is in one stream of a house)."""
     _both_streams(mdb, root, auction_price=55)
     assert _levels(mdb) == [
         ("auctions", 702, 80),
         ("commodities", 700, 40),
         ("commodities", 701, 9),
     ]
+
+
+def test_an_item_that_changed_streams_keeps_its_new_stream_s_book(
+    mdb: psycopg.Connection, root: Path
+) -> None:
+    """Spec 02 section 2: only an item the other stream lists is skipped. Item 700 left
+    the commodities stream (its `sku_hour` row there has `qty = 0` and the flows) and is
+    listed in the auctions stream of the same hour: its price levels are stored."""
+    _ingest(mdb, root, "commodities", _com([(1, 700, 40, 5, "LONG"), (2, 701, 9, 1, "LONG")]))
+    later = TS + timedelta(hours=1)
+    _ingest(mdb, root, "commodities", _com([(2, 701, 9, 1, "LONG")]), later)
+    gone = mdb.execute(
+        "SELECT h.qty FROM sku_hour h JOIN sku s USING (sku_id)"
+        " WHERE s.item_id = 700 AND h.ts = %s",
+        (later,),
+    ).fetchall()
+    assert gone == [(0,)]
+    res = _ingest(mdb, root, "auctions", _auc([(11, 700, 55, None, "LONG")]), later)
+    assert res.conflicts == 1
+    assert _levels(mdb) == [("auctions", 700, 55), ("commodities", 701, 9)]

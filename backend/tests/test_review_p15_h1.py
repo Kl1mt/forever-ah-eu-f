@@ -397,6 +397,7 @@ def test_logout_ends_every_session_of_the_user(app_db: Any) -> None:
         _login(phone, "bob", BOB_PW)
         _login(carol, "admin", PASSWORD)  # another user
         value = c.cookies.get(auth.COOKIE_NAME)
+        assert value is not None
         r = c.post("/api/logout")
         assert r.status_code == 200 and "max-age=0" in r.headers["set-cookie"].lower()
         c.cookies.clear()
