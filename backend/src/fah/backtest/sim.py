@@ -164,7 +164,7 @@ class SimConfig:
 
 @dataclass(slots=True)
 class OrderStat:
-    """How the decided buys filled, per (strategy, tier)."""
+    """How the decided buys filled, per (strategy, tier, pause or not, UTC day)."""
 
     orders: int = 0
     filled_orders: int = 0  # at least one unit
@@ -191,7 +191,7 @@ class SimState:
     pending_paused: bool = False  # `pending` was decided in the hours after a pause
     # units we bought that the recorded books still show, per (house, sku) and price
     taken: dict[Key, dict[int, int]] = field(default_factory=dict)
-    orders: dict[tuple[str, str | None, str], OrderStat] = field(default_factory=dict)
+    orders: dict[tuple[str, str | None, str, datetime], OrderStat] = field(default_factory=dict)
     equity: list[tuple[datetime, int, int]] = field(default_factory=list)  # ts, cash, stock
 
     def held(self) -> dict[int, int]:
@@ -231,6 +231,7 @@ class Simulator:
         self.decide = decide
         self.reprice = reprice
         self.state = state or SimState(cash=config.budget)
+        self.last_view: StepView | None = None
 
     # -- one snapshot ---------------------------------------------------------------
 
@@ -257,6 +258,7 @@ class Simulator:
                 )
         s.equity.append((raw.ts, s.cash, sum(self.liquidation(view, t) for t in s.open)))
         s.prev = raw.ts
+        self.last_view = view
 
     @staticmethod
     def _book(view: StepView, house: int, sku: int) -> Book:
@@ -377,7 +379,8 @@ class Simulator:
             planned = sum(leg.qty for leg in o.legs)
             units = sum(u for u, _ in fills)
             pause = "pause" if s.pending_paused else ""
-            s.orders.setdefault((o.strategy, o.tier, pause), OrderStat()).add(planned, units)
+            day = s.prev.replace(hour=0, minute=0, second=0, microsecond=0)
+            s.orders.setdefault((o.strategy, o.tier, pause, day), OrderStat()).add(planned, units)
             if units or (o.craft and not o.legs and not late):
                 bought = True
                 self._open(o, fills, view.ts)
@@ -472,6 +475,11 @@ class Simulator:
         self._close(view.ts)
 
     # -- the stock's value --------------------------------------------------------------------
+
+    def left_value(self, t: Trade) -> int:
+        """`liquidation` in the book of the last snapshot."""
+        assert self.last_view is not None
+        return self.liquidation(self.last_view, t) if t.left else 0
 
     def liquidation(self, view: StepView, t: Trade) -> int:
         """Spec 09: `proceeds(n * (min_price - 1))`; at cost when the item is not listed

@@ -89,7 +89,7 @@ def test_a_buy_gone_by_the_next_snapshot_does_not_fill() -> None:
     s.step(view(0, {A: {1: [(900, 10)]}}, {}))
     s.step(view(1, {A: {1: [(1100, 10)]}}, {}))
     assert s.state.cash == 1_000_000 and not s.state.open and not s.state.closed
-    stat = s.state.orders[("dip", "A", "")]
+    stat = next(iter(s.state.orders.values()))
     assert (stat.orders, stat.filled_orders, stat.planned_units, stat.filled_units) == (1, 0, 10, 0)
 
 
@@ -99,7 +99,7 @@ def test_a_buy_does_not_fill_more_than_two_hours_later() -> None:
         s = sim({at(0): [order(1, 10, 1000, 1500)]})
         s.step(view(0, book, {}))
         s.step(view(gap, book, {}))
-        assert s.state.orders[("dip", "A", "")].filled_units == units
+        assert next(iter(s.state.orders.values())).filled_units == units
         assert not any(t.after_pause for t in s.state.open)  # decided before the pause
 
 

@@ -648,55 +648,88 @@ class Replanner:
         if o.strategy == "craft":
             return None
         sku = o.sku_id
-        buy_h, sell_h = self.houses[o.buy_house][0], self.houses[o.sell_house][0]
         self._load_books(o.buy_house, {sku})
         self._load_items({sku})
-        buy_book = self._books[(o.buy_house, sku)]
-        info = self._items[sku]
-        vs = info.vendor_sell if info else None
-        kw: dict[str, Any] = {} if max_cost is None else {"max_cost": max_cost}
-        r: st.Opportunity | Reject
-        if o.strategy == "vendor":
-            r = st.vendor(
-                sku, buy_book, buy_h, vs, info.bonus_key if info else None, settings, **kw
-            )
-            return None if isinstance(r, Reject) else r
-        self._load_stats(o.sell_house, {sku})
-        stats = self._stats.get((o.sell_house, sku))
-        if stats is None or eligible(stats, settings) is not None:
-            return None
-        if o.strategy == "dip":
-            r = st.dip(sku, buy_book, stats, buy_h, vs, settings, **kw)
-        elif o.strategy == "route":
+        if o.strategy == "route":
             self._load_books(o.sell_house, {sku})
-            sell_book = self._books[(o.sell_house, sku)]
-            r = st.route(sku, buy_book, buy_h, sell_book, stats, sell_h, vs, settings, **kw)
-        elif o.strategy == "cycle" and (o.sell_house, sku) in self._cycles:
-            c = self._cycles[(o.sell_house, sku)]
-            r = st.cycle(
-                sku,
-                buy_book,
-                stats,
-                buy_h,
-                vs,
-                settings,
-                now=self.now,
-                kind=c.kind,
-                tradable=c.tradable,
-                buy_start=c.buy_start,
-                sell_start=c.sell_start,
-                effect=self._effect(o.buy_house, sku),
-                level=c.level,
-                **kw,
-            )
-        else:
-            return None
-        if isinstance(r, Reject):
-            return None
-        for k in ("sell_window",):
-            if k in o.details and k not in r.details:
-                r.details[k] = o.details[k]
-        return r
+        effect: list[float] | None = None
+        if o.strategy != "vendor":
+            self._load_stats(o.sell_house, {sku})
+            if o.strategy == "cycle" and (o.sell_house, sku) in self._cycles:
+                effect = self._effect(o.buy_house, sku)
+        return replan_with(
+            o,
+            max_cost,
+            settings,
+            buy_house=self.houses[o.buy_house][0],
+            sell_house=self.houses[o.sell_house][0],
+            buy_book=self._books[(o.buy_house, sku)],
+            sell_book=self._books.get((o.sell_house, sku), []),
+            stats=self._stats.get((o.sell_house, sku)),
+            cycle=self._cycles.get((o.sell_house, sku)),
+            effect=effect,
+            info=self._items[sku],
+            now=self.now,
+        )
+
+
+def replan_with(
+    o: st.Opportunity,
+    max_cost: int | None,
+    settings: StrategySettings,
+    *,
+    buy_house: House,
+    sell_house: House,
+    buy_book: Book,
+    sell_book: Book,
+    stats: SellStats | None,
+    cycle: Cycle | None,
+    effect: list[float] | None,
+    info: ItemInfo | None,
+    now: datetime,
+) -> st.Opportunity | None:
+    """The pure part of `Replanner.replan`: the flip `o` planned again with `settings` and
+    its buy cost capped at `max_cost`, or None when that plan is not emitted. The backtest
+    calls it with recorded books and statistics."""
+    sku = o.sku_id
+    vs = info.vendor_sell if info else None
+    kw: dict[str, Any] = {} if max_cost is None else {"max_cost": max_cost}
+    r: st.Opportunity | Reject
+    if o.strategy == "vendor":
+        r = st.vendor(
+            sku, buy_book, buy_house, vs, info.bonus_key if info else None, settings, **kw
+        )
+        return None if isinstance(r, Reject) else r
+    if stats is None or eligible(stats, settings) is not None:
+        return None
+    if o.strategy == "dip":
+        r = st.dip(sku, buy_book, stats, buy_house, vs, settings, **kw)
+    elif o.strategy == "route":
+        r = st.route(sku, buy_book, buy_house, sell_book, stats, sell_house, vs, settings, **kw)
+    elif o.strategy == "cycle" and cycle is not None:
+        r = st.cycle(
+            sku,
+            buy_book,
+            stats,
+            buy_house,
+            vs,
+            settings,
+            now=now,
+            kind=cycle.kind,
+            tradable=cycle.tradable,
+            buy_start=cycle.buy_start,
+            sell_start=cycle.sell_start,
+            effect=effect,
+            level=cycle.level,
+            **kw,
+        )
+    else:
+        return None
+    if isinstance(r, Reject):
+        return None
+    if "sell_window" in o.details and "sell_window" not in r.details:
+        r.details["sell_window"] = o.details["sell_window"]
+    return r
 
 
 def replan(
