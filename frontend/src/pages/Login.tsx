@@ -30,7 +30,7 @@ export function LoginPage() {
     <div className="grid min-h-screen place-items-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <div className="mb-2 grid size-10 place-items-center rounded-lg bg-accent text-lg font-bold text-bg">F</div>
+          <img src="/logo.svg" alt="" className="mb-2 size-14" />
           <CardTitle className="text-lg">Forever AH Trader</CardTitle>
           <CardDescription>Sign in to see your auction house data.</CardDescription>
         </CardHeader>

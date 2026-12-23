@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Forever AH Trader</title>
+  <defs>
+    <radialGradient id="t" cx=".3" cy=".2" r="1">
+      <stop offset="0" stop-color="#4f40a6"/><stop offset=".55" stop-color="#271e56"/><stop offset="1" stop-color="#110d24"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#t)"/>
+  <g transform="translate(246 222) rotate(-35) scale(1.12)">
+    <rect x="-31" y="60" width="62" height="206" rx="28" fill="#b9adff"/>
+    <rect x="-130" y="-84" width="260" height="168" fill="#f2c14e"/>
+    <rect x="-164" y="-106" width="48" height="212" rx="14" fill="#f9dc85"/>
+    <rect x="116" y="-106" width="48" height="212" rx="14" fill="#f9dc85"/>
+    <path d="M21.21 21.21L29.7 29.7A42 42 0 1 0 29.7 -29.7L-29.7 29.7A42 42 0 1 1 -29.7 -29.7L-21.21 -21.21" fill="none" stroke="#1d1540" stroke-width="36"/>
+  </g>
+</svg>

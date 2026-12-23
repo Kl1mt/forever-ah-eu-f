@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Forever AH Trader</title>
+  <defs>
+    <radialGradient id="t" cx=".3" cy=".2" r="1">
+      <stop offset="0" stop-color="#4f40a6"/><stop offset=".55" stop-color="#271e56"/><stop offset="1" stop-color="#110d24"/>
+    </radialGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff0ba"/><stop offset=".3" stop-color="#f8d673"/><stop offset=".68" stop-color="#eab044"/><stop offset="1" stop-color="#b9731f"/>
+    </linearGradient>
+    <linearGradient id="h" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ddd6ff"/><stop offset=".45" stop-color="#a493ff"/><stop offset="1" stop-color="#6b54e0"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#t)"/>
+  <g transform="translate(246 222) rotate(-35) scale(1.02)">
+    <rect x="-25" y="60" width="50" height="232" rx="25" fill="url(#h)"/>
+    <path d="M-25 80H25V112Q0 122-25 112Z" fill="#1a1339" opacity=".45"/>
+    <rect x="-126" y="-82" width="252" height="164" fill="url(#g)"/>
+    <path d="M-117-82V82M117-82V82" stroke="#8a5212" stroke-opacity=".55" stroke-width="6"/>
+    <rect x="-164" y="-104" width="46" height="208" rx="16" fill="url(#g)"/>
+    <rect x="118" y="-104" width="46" height="208" rx="16" fill="url(#g)"/>
+    <path d="M16.26 16.26L27.58 27.58A39 39 0 1 0 27.58 -27.58L-27.58 27.58A39 39 0 1 1 -27.58 -27.58L-16.26 -16.26" transform="translate(-2 4)" fill="none" stroke="#fff3c9" stroke-opacity=".75" stroke-width="28"/>
+    <path d="M16.26 16.26L27.58 27.58A39 39 0 1 0 27.58 -27.58L-27.58 27.58A39 39 0 1 1 -27.58 -27.58L-16.26 -16.26" fill="none" stroke="#1d1540" stroke-width="28"/>
+  </g>
+</svg>
