@@ -35,8 +35,8 @@ read_globals = {
   C_Map = fields("GetBestMapForUnit GetMapInfo"),
   C_Timer = fields("After"),
   Enum = { fields = { AuctionStatus = fields("Sold"), CompressionMethod = fields("Zlib"), GameRule = any } },
-  "ATTACHMENTS_MAX_RECEIVE", "CreateFrame", "GetBuildInfo", "GetCurrentRegionName", "GetInboxHeaderInfo",
-  "GetInboxInvoiceInfo", "GetInboxItem", "GetInboxItemLink", "GetInboxNumItems", "GetLocale", "GetMoney",
-  "GetServerTime", "GetTime", "HasInboxItem", "RETRIEVING_DATA", "UnitFactionGroup", "UnitGUID", "UnitName",
-  "hooksecurefunc", "issecretvalue",
+  "ATTACHMENTS_MAX_RECEIVE", "AUCTION_MAIL_ITEM_STACK", "CreateFrame", "GetBuildInfo", "GetCurrentRegionName",
+  "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "GetInboxItem", "GetInboxItemLink", "GetInboxNumItems", "GetLocale",
+  "GetMoney", "GetServerTime", "GetTime", "HasInboxItem", "RETRIEVING_DATA", "UnitFactionGroup", "UnitGUID",
+  "UnitName", "hooksecurefunc", "issecretvalue",
 }

@@ -1,0 +1,359 @@
+"""What the addon records of the auction letters (spec 12 section 6)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+from tests.addon.game import Game
+
+# In most of these tests the server does not answer: `mail.show` says what the client lists.
+SETUP = """
+for _, late in ipairs({ "lateInvoice", "lateSubject", "lateGoods" }) do mail.settings[late] = 0 end
+game.now = 1798300800 -- 16:00:00 UTC
+game.item(4306, "Silk Cloth", 150)
+game.item(9809, "Old Cloak", 413)
+
+function at(minutes, seconds) return 1798300800 + 30 * 86400 + minutes * 60 + (seconds or 0) end
+function sold(ends, count)
+  count = count or 8
+  local letter = { type = "seller", what = "sold", item = 4306, count = count, bid = 2000 * count,
+    buyout = count, dep = 360, cut = 100 * count, gold = 1900 * count + 360, goods = {},
+    player = "Fremder Spieler" }
+  return { letter, ends }
+end
+function won(ends, goods)
+  local count = goods[1][2] + (goods[2] and goods[2][2] or 0)
+  local letter = { type = "buyer", what = "won", item = goods[1][1], suffix = goods[1][4],
+    count = count, bid = 200 * count, buyout = count, dep = 0, cut = 0, gold = 0, goods = goods,
+    sender = "Horde Auction House" }
+  return { letter, ends }
+end
+function returned(what, count, ends)
+  local goods = { { 4306, count } }
+  return { { what = what, item = 4306, count = count, gold = 0, goods = goods }, ends }
+end
+function expired(ends, count) return returned("expired", count or 12, ends) end
+"""
+
+
+@pytest.fixture
+def game() -> Iterator[Game]:
+    """The player stands at the mailbox."""
+    game = Game(SETUP)
+    game.do("CheckInbox = function() end mail.open()")
+    yield game
+    assert game.errors == [] and game.fields("error") == []
+
+
+SILK_LINK = "item:4306::::::::29:1485:::::::"
+
+
+def letters(game: Game) -> list[dict[str, Any]]:
+    return game.fields("letter")
+
+
+def taken(game: Game) -> list[int]:
+    """The letters recorded as taken, by their place among the records of letters."""
+    ids = [f"{r['s']}-{r['n']}" for r in game.records("letter")]
+    return [ids.index(r["of"]) for r in game.records("taken")]
+
+
+# --- which letters, and what of them ---------------------------------------------------------
+
+
+def test_a_sale_letter(game: Game) -> None:
+    game.do("mail.show({ sold(at(-60)) })")
+    [letter] = letters(game)
+    assert letter.pop("left") == pytest.approx(30 - 3600 / 86400, abs=0.00001)
+    assert letter == {
+        "k": "letter",
+        "type": "seller",
+        "what": "sold",
+        "from": "Alliance Auction House",
+        "name": "Silk Cloth",
+        "count": 8,
+        "bid": 16000,
+        "buyout": 8,
+        "dep": 360,
+        "cut": 800,
+        "gold": 15560,
+        "seen": 1798300800,
+    }
+
+
+def test_a_purchase_in_two_slots(game: Game) -> None:
+    game.do("""
+        local bear = " of the Bear"
+        mail.show({ won(at(0), { { 9809, 10, 12728, bear }, { 9809, 14, 12728, bear } }) })
+    """)
+    [letter] = letters(game)
+    link, name = "item:9809::::::::29:1485::1:1:12728:::::", "Old Cloak of the Bear"
+    assert letter["att"] == [[9809, link, 10, name], [9809, link, 14, name]]
+    assert (letter["type"], letter["what"], letter["count"]) == ("buyer", "won", 24)
+    assert (letter["name"], letter["from"]) == (name, "Horde Auction House")
+
+
+@pytest.mark.parametrize("locale", ["enUS", "deDE", "zhTW"])
+@pytest.mark.parametrize("what", ["expired", "cancelled", "outbid"])
+def test_letters_without_an_invoice(locale: str, what: str) -> None:
+    """Their subject ends with the units of a stack: "Auction expired: Silk Cloth (5)"."""
+    game = Game(SETUP + f"game.locale = '{locale}'")
+    game.do(f"""
+        game.open("mail")
+        mail.show({{ returned("{what}", 1, at(0)), returned("{what}", 5, at(-5)) }})
+    """)
+    name = "Deutsch: Silk Cloth" if locale == "deDE" else "Silk Cloth"
+    assert len(letters(game)) == 2
+    assert [r.get("count") for r in letters(game)] == [None, 5]
+    for letter in letters(game):
+        assert (letter["what"], letter["name"], letter["gold"]) == (what, name, 0)
+        assert letter["att"] == [[4306, SILK_LINK, letter.get("count", 1), name]]
+        assert not {"type", "bid", "buyout", "dep", "cut"} & letter.keys()
+
+
+def test_a_sale_that_is_not_paid_out_yet(game: Game) -> None:
+    """Its type is recorded; the import never books it."""
+    game.do("local s = sold(at(0)) s[1].type = 'seller_temp_invoice' mail.show({ s })")
+    [letter] = letters(game)
+    assert letter["type"] == "seller_temp_invoice" and "what" not in letter
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "canReply = true",  # a player can write any subject
+        "payment = 500",
+        "returned = true",
+        "subject = 'Hello'",
+        "subject = 'Won: Silk Cloth'",
+    ],
+)
+def test_other_letters_are_ignored(game: Game, change: str) -> None:
+    game.do(f"""
+        local letter = expired(at(0))
+        letter[1].sender = "Fremder Spieler"
+        letter[1].{change}
+        mail.show({{ letter }})
+        game.run(20)
+    """)
+    assert game.fields() == []
+
+
+def test_a_letter_with_an_invoice_counts_whatever_else_it_says(game: Game) -> None:
+    game.do("local s = sold(at(0)) s[1].canReply, s[1].subject = true, 'Hello' mail.show({ s })")
+    assert [r["what"] for r in letters(game)] == ["sold"]
+
+
+# --- letters that have not loaded ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("late", ["lateInvoice", "lateSubject", "lateGoods"])
+def test_a_letter_waits_until_it_has_loaded(game: Game, late: str) -> None:
+    game.do(f"""
+        mail.settings.{late}, mail.settings.latest = 1, 3
+        mail.show({{ won(at(0), {{ {{ 4306, 5 }} }}), expired(at(-1)) }})
+    """)
+    # an expired auction has no invoice, so nothing of it can be late then
+    assert len(letters(game)) == (1 if late == "lateInvoice" else 0)
+    game.do("game.run(5)")
+    assert len(letters(game)) == 2 and not any("part" in r for r in letters(game))
+    assert {r["what"] for r in letters(game)} == {"won", "expired"}
+
+
+def test_a_letter_taken_before_it_has_loaded(game: Game) -> None:
+    game.do("""
+        mail.settings.lateInvoice, mail.settings.latest = 1, 1000
+        first, second = sold(at(0)), expired(at(-5))
+        mail.show({ first, second })
+        mail.show({ second })
+    """)
+    early, late = letters(game)
+    assert early["what"] == "expired" and "part" not in early
+    assert (late["what"], late["name"], late["gold"], late["part"]) == (
+        "sold",
+        "Silk Cloth",
+        15560,
+        1,
+    )
+    assert "type" not in late and "count" not in late
+    game.do("game.run(60)")
+    assert len(letters(game)) == 2
+
+
+def test_the_addon_looks_again_ten_times_at_most(game: Game) -> None:
+    game.do("""
+        looks = 0
+        hooksecurefunc(_G, "GetInboxNumItems", function() looks = looks + 1 end)
+        mail.settings.lateInvoice, mail.settings.latest = 1, 1000
+        mail.show({ sold(at(0)) })
+        game.run(60)
+    """)
+    assert game.do("return looks") == 11  # at once and ten times more
+    game.do("game.fire('MAIL_INBOX_UPDATE') game.run(60)")
+    assert game.do("return looks") == 22
+
+
+# --- the same letter seen again --------------------------------------------------------------
+
+FIVE = "{" + ", ".join(f"expired(at(-3, {seconds}))" for seconds in (40, 39, 37, 0, -60)) + "}"
+OTHERS = ", ".join(f"expired(at({m}), {20 + m})" for m in range(9, 4, -1))  # newer than the rest
+
+
+def test_equal_letters_are_recorded_once_each(game: Game) -> None:
+    game.do(f"list = {FIVE} mail.show(list)")
+    assert len(letters(game)) == 5
+    game.do("game.run(180) game.fire('MAIL_INBOX_UPDATE') game.run(180) mail.close() mail.open()")
+    game.do("game.run(200) mail.show(list)")  # a new list that says the same
+    assert len(letters(game)) == 5 and taken(game) == []
+
+
+def test_a_new_letter_beside_an_equal_one(game: Game) -> None:
+    game.do("mail.show({ expired(at(0, 10)) })")
+    game.do("game.run(300) mail.show({ expired(at(0, 50)), expired(at(0, 11)) })")
+    assert len(letters(game)) == 2 and taken(game) == []
+
+
+def test_a_letter_hidden_behind_newer_ones_is_known_again(game: Game) -> None:
+    game.do(f"mail.show({{ expired(at(0, 10)) }}) game.run(300) mail.show({{ {OTHERS} }}, 6)")
+    assert len(letters(game)) == 6 and taken(game) == []
+    game.do(f"game.run(300) mail.show({{ {OTHERS}, expired(at(0, 12)) }})")
+    assert len(letters(game)) == 6 and taken(game) == []
+
+
+def test_a_letter_that_was_taken_is_not_known_again(game: Game) -> None:
+    game.do("other = expired(at(-5), 3) mail.show({ expired(at(0, 10)), other })")
+    game.do("mail.show({ other })")
+    assert taken(game) == [0]
+    game.do("game.run(300) mail.show({ expired(at(0, 12)), expired(at(-5), 3) })")
+    assert len(letters(game)) == 3 and taken(game) == [0]
+
+
+def test_a_short_list_that_hides_nothing_shows_what_was_taken(game: Game) -> None:
+    """For example on another computer."""
+    game.do(f"mail.show({{ expired(at(0, 10)) }}) game.run(300) mail.show({{ {OTHERS} }})")
+    assert len(letters(game)) == 6 and taken(game) == [0]
+
+
+def test_a_list_of_fifty_may_hide_letters_whatever_the_game_says(game: Game) -> None:
+    game.do("""
+        mail.show({ expired(at(0, 10)) })
+        local list = {}
+        for i = 1, 50 do list[i] = expired(at(90 - i), 100 + i) end
+        game.run(300)
+        mail.show(list)
+    """)
+    assert len(letters(game)) == 51 and taken(game) == []
+
+
+def test_all_letters_of_a_new_list_are_shifted_by_the_same_time(game: Game) -> None:
+    """Equal letters a second apart, one of them not loaded: "the next one" would be wrong."""
+    game.do("""
+        function list(shift)
+          return { expired(at(5, shift), 2), sold(at(0, 13 + shift)), sold(at(0, 9 + shift)),
+            sold(at(0, 5 + shift)), sold(at(0, 1 + shift)), expired(at(-5, shift), 3) }
+        end
+        mail.show(list(0))
+        game.run(300)
+        local new = list(-3)
+        new[5][1].late = 2
+        mail.show(new)
+        game.run(10)
+    """)
+    assert len(letters(game)) == 6 and taken(game) == []
+
+
+def test_days_left_that_count_down(game: Game) -> None:
+    game.do(f"mail.settings.countsDown = true list = {FIVE} mail.show(list) game.run(30)")
+    game.do("for i = 1, 20 do game.run(0.37) game.fire('MAIL_INBOX_UPDATE') end")
+    assert len(letters(game)) == 5 and taken(game) == []
+    game.do("table.remove(list, 2) mail.show(list) game.run(5)")
+    assert len(letters(game)) == 5 and len(taken(game)) == 1
+
+
+# --- empty lists, /reload, another language --------------------------------------------------
+
+
+def test_an_empty_list_means_nothing_until_this_visit_has_shown_letters(game: Game) -> None:
+    game.do("list = { expired(at(0, 10)) } mail.show(list) mail.close() mail.show({})")
+    game.do("mail.open() mail.show({}) game.run(5)")
+    assert taken(game) == []
+    game.do("mail.show(list) mail.show({})")
+    assert len(letters(game)) == 1 and taken(game) == [0]
+    game.do("mail.show({ expired(at(0, 12)) })")
+    assert len(letters(game)) == 2
+
+
+def test_a_list_that_came_while_the_closed_mailbox_read_empty(game: Game) -> None:
+    """Its days left count from the moment it came, not from the opening."""
+    game.do(f"mail.settings.readsEmpty = true list = {FIVE} mail.show(list) mail.close()")
+    game.do("game.run(60) table.insert(list, 1, expired(at(1))) mail.show(list) game.run(900)")
+    assert len(letters(game)) == 5
+    game.do("mail.open() game.run(5)")
+    assert len(letters(game)) == 6 and taken(game) == []
+    assert letters(game)[-1]["seen"] == 1798300860
+
+
+@pytest.mark.parametrize("keeps", ["true", "false"])
+def test_letters_are_known_after_a_reload(game: Game, keeps: str) -> None:
+    game.do(f"mail.settings.keepsList = {keeps} list = {FIVE} mail.show(list) game.run(20)")
+    game.do("game.reload() game.run(100) mail.open() game.run(5)")
+    if keeps == "false":
+        game.do("mail.show(list)")
+    assert len(letters(game)) == 5 and taken(game) == []
+    game.do("table.remove(list) mail.show(list) game.run(5)")
+    assert len(letters(game)) == 5 and taken(game) == [0]
+
+
+def test_letters_are_known_in_another_language(game: Game) -> None:
+    game.do(f"list = {FIVE} table.insert(list, sold(at(-9))) mail.show(list) game.logout()")
+    game.do("game.locale = 'deDE' game.run(60) game.start() mail.open() mail.show(list)")
+    assert len(letters(game)) == 6 and taken(game) == []
+    game.do("mail.show({ expired(at(9)), unpack(list) })")
+    assert len(letters(game)) == 7
+    assert letters(game)[-1]["name"] == "Deutsch: Silk Cloth"
+
+
+def test_each_character_has_its_own_letters(game: Game) -> None:
+    game.do(f"list = {FIVE} mail.show(list) game.logout() game.player.guid = 'Player-4711-0B'")
+    game.do("game.start() mail.open() mail.show({ expired(at(-3, 40)) })")
+    assert len(letters(game)) == 6 and taken(game) == []
+
+
+def test_a_letter_is_forgotten_two_days_after_its_end(game: Game) -> None:
+    game.do("mail.show({ expired(at(0)) }) mail.close() game.run(32 * 86400 - 10)")
+    game.do("game.open('mail') mail.show({ sold(at(0) + 86400 * 20) }, 2)")
+    [char] = game.db[b"chars"].values()
+    assert len(char[b"letters"]) == 2
+    game.do("game.run(11) game.fire('MAIL_INBOX_UPDATE')")
+    assert len(char[b"letters"]) == 1 and taken(game) == []
+
+
+# --- privacy ---------------------------------------------------------------------------------
+
+
+def test_no_name_of_another_player_reaches_the_file() -> None:
+    game = Game(SETUP)
+    game.do("""
+        game.npc.name = "Fremder Spieler"
+        for i = 1, 30 do
+          local letter = (i % 3 == 0 and expired or sold)(0, i)[1]
+          if i % 6 == 0 then letter.canReply, letter.sender = true, "Fremder Spieler" end
+          if i % 7 == 0 then letter.subject = "Fremder Spieler: Auction won: Silk Cloth" end
+          mail.send(letter)
+        end
+        mail.settings.lateInvoice, mail.settings.lateSubject = 0.5, 0.5
+        game.open("auction")
+        game.fire("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", 4, "Fremder Spieler bought it", 7)
+        game.close("auction")
+        mail.open()
+        game.run(1)
+        mail.openAll(0.1, game.now + 60, 0)
+        game.run(60)
+        game.logout()
+    """)
+    assert len(letters(game)) > 20 and game.errors == []
+    text = "".join(str(r) for r in game.records())
+    assert "Fremder" not in text and b"Fremder" not in game.saved

@@ -20,6 +20,7 @@ local mail = {
     keepsList = true, -- the client keeps its list over a /reload
     loadsAgain = false, -- and loads the texts again then
     countsDown = false, -- the days left go on while the client keeps a list
+    wholeSeconds = false, -- they are counted in whole seconds
   },
 }
 game.mail = mail
@@ -35,6 +36,7 @@ local TEXTS = {
     cancelled = "Auction cancelled: %s",
     outbid = "Outbid on %s",
     pending = "Sale Pending: %s",
+    stack = "%s (%d)",
     loading = "Retrieving data",
   },
   deDE = {
@@ -44,25 +46,35 @@ local TEXTS = {
     cancelled = "Auktion abgebrochen: %s",
     outbid = "Höheres Gebot für %s",
     pending = "Ausstehender Verkauf: %s",
+    stack = "%s (%d)",
     loading = "Rufe Daten ab",
+  },
+  zhTW = {
+    sold = "拍賣成功：%s",
+    won = "競拍獲勝：%s",
+    expired = "拍賣已到期：%s",
+    cancelled = "拍賣取消：%s",
+    outbid = "競標%s失敗",
+    pending = "即將賣出：%s",
+    stack = "%s（%d）",
+    loading = "資料讀取中",
   },
 }
 
-local function setTexts()
+function game.setTexts()
   local texts = TEXTS[game.locale]
   AUCTION_SOLD_MAIL_SUBJECT, AUCTION_WON_MAIL_SUBJECT = texts.sold, texts.won
   AUCTION_EXPIRED_MAIL_SUBJECT, AUCTION_REMOVED_MAIL_SUBJECT = texts.expired, texts.cancelled
   AUCTION_OUTBID_MAIL_SUBJECT, AUCTION_INVOICE_MAIL_SUBJECT = texts.outbid, texts.pending
-  RETRIEVING_DATA = texts.loading
+  AUCTION_MAIL_ITEM_STACK, RETRIEVING_DATA = texts.stack, texts.loading
 end
 
 -- "Silk Cloth (20)" for several units, as the server writes it into letters without an invoice.
 local function subjectOf(letter)
   if letter.subject then return letter.subject end
-  local name = game.itemName(letter.item) .. (letter.suffix or "")
-  if not letter.type and (letter.count or 1) > 1 then name = name .. " (" .. letter.count .. ")" end
-  local text = TEXTS[game.locale][letter.type == "seller_temp_invoice" and "pending" or letter.what]
-  return (text:gsub("%%s", function() return name end))
+  local texts, name = TEXTS[game.locale], game.itemName(letter.item) .. (letter.suffix or "")
+  if not letter.type and (letter.count or 1) > 1 then name = texts.stack:format(name, letter.count) end
+  return texts[letter.type == "seller_temp_invoice" and "pending" or letter.what]:format(name)
 end
 
 -- The server ------------------------------------------------------------------------------------
@@ -70,7 +82,7 @@ end
 -- Puts a letter into the box, at `time` or now. Its fields: `type` (of the invoice), `what`,
 -- `item`, `suffix`, `count`, `bid`, `buyout`, `dep`, `cut`, `gold`, `goods` ({ item, quantity,
 -- bonus, suffix } each), `sender`; `subject`, `canReply`, `returned` and `payment` for letters
--- of players.
+-- of players; `late`, the seconds its texts need to load.
 function mail.send(letter, time)
   local function arrive()
     letter.ends = game.now + 30 * DAY
@@ -98,9 +110,10 @@ local function toClient(action)
   end)
 end
 
--- The client hands numbers with a fraction to addons with 32 bits.
-local function short(value)
-  local mantissa, exponent = math.frexp(value)
+-- The days a letter has left at `time`. The client hands such numbers to addons with 32 bits.
+local function daysLeft(ends, time)
+  if mail.settings.wholeSeconds then ends, time = floor(ends), floor(time) end
+  local mantissa, exponent = math.frexp((ends - time) / DAY)
   return math.ldexp(floor(mantissa * 2 ^ 24 + 0.5) / 2 ^ 24, exponent)
 end
 
@@ -108,7 +121,9 @@ end
 
 local function loadTexts(letter)
   local settings = mail.settings
-  local function wait(share) return random() < share and 0.05 + random() * settings.latest or 0 end
+  local function wait(share)
+    return letter.late or random() < share and 0.05 + random() * settings.latest or 0
+  end
   client.loaded[letter] = {
     invoice = game.now + wait(settings.lateInvoice),
     subject = game.now + wait(settings.lateSubject),
@@ -129,13 +144,15 @@ function CheckInbox()
   toServer(function()
     local list, total = {}, #mail.box
     for i = 1, math.min(mail.settings.listed, total) do
-      list[i] = { letter = mail.box[i], left = short((mail.box[i].ends - game.now) / DAY) }
+      local letter = mail.box[i]
+      list[i] = { letter = letter, ends = letter.ends, left = daysLeft(letter.ends, game.now) }
     end
     toClient(function()
       client.list, client.total, client.waits = list, total, false
+      local readable = game.window.mail or not mail.settings.readsEmpty
       for _, entry in ipairs(list) do
         if not client.loaded[entry.letter] then loadTexts(entry.letter) end
-        entry.letter.listed = entry.letter.listed or game.window.mail
+        entry.letter.listed = entry.letter.listed or readable
       end
       update()
     end)
@@ -154,7 +171,7 @@ function GetInboxHeaderInfo(i)
   local entry = visible()[i]
   if not entry then return end
   local letter, left = entry.letter, entry.left
-  if mail.settings.countsDown then left = short((letter.ends - game.now) / DAY) end
+  if mail.settings.countsDown then left = daysLeft(entry.ends, game.now) end
   local subject = hasLoaded(letter, "subject") and subjectOf(letter) or RETRIEVING_DATA
   return nil, nil, letter.sender or "Alliance Auction House", subject, letter.gold, letter.payment or 0, left,
     #letter.goods, false, letter.returned == true, false, letter.canReply == true
@@ -289,15 +306,15 @@ function game.newMailClient(reloaded)
       end
     end
   end
-  setTexts()
 end
 game.newMailClient(false)
 
--- For tests of single looks: the client now has this list, { letter, end of its life } each.
-function mail.show(list)
-  client.list, client.total = {}, #list
+-- For tests of single looks: the client now has this list, { letter, end of its life } each, and
+-- knows that there are `total` letters.
+function mail.show(list, total)
+  client.list, client.total = {}, total or #list
   for i, entry in ipairs(list) do
-    client.list[i] = { letter = entry[1], left = short((entry[2] - game.now) / DAY) }
+    client.list[i] = { letter = entry[1], ends = entry[2], left = daysLeft(entry[2], game.now) }
     if not client.loaded[entry[1]] then loadTexts(entry[1]) end
   end
   game.fire("MAIL_INBOX_UPDATE")

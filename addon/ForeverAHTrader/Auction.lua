@@ -126,8 +126,9 @@ ns.hook(AH, "CalculateItemDeposit", function(place, duration)
     deposit = askDeposit(AH.CalculateItemDeposit, place, duration, 1),
   }
 end)
-ns.hook(AH, "CalculateCommodityDeposit", function(item)
-  if not asking then lastCommodity = known(item) end
+ns.hook(AH, "CalculateCommodityDeposit", function(item, duration, quantity)
+  if asking then return end
+  lastCommodity = { id = known(item), duration = duration, quantity = quantity }
 end)
 
 -- `deposit` is that of the whole post for a commodity, for other goods that of one piece: they
@@ -135,8 +136,9 @@ end)
 local function recordPost(kind, commodity, place, duration, quantity, unit, bid)
   local item, deposit = itemInSlot(place), nil
   if commodity then
-    if not item and lastCommodity then
-      item = { id = lastCommodity, name = known(C_Item.GetItemNameByID(lastCommodity)) }
+    local last = lastCommodity
+    if not item and last and last.id and last.duration == duration and last.quantity == quantity then
+      item = { id = last.id, name = known(C_Item.GetItemNameByID(last.id)) }
     end
     if item then deposit = askDeposit(AH.CalculateCommodityDeposit, item.id, duration, quantity) end
   elseif item then

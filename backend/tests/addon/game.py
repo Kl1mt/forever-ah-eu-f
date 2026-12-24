@@ -20,13 +20,18 @@ def _compress(text: bytes, method: int = 0, level: int = 0) -> bytes:
     return packer.compress(text) + packer.flush()
 
 
+def items(table: Any) -> list[Any]:
+    """The entries of a Lua list in their order."""
+    return [table[i] for i in range(1, len(table) + 1)]
+
+
 class Game:
     """One client with the addon loaded and the player logged in.
 
     Strings of the Lua side are bytes, because compressed data is no text."""
 
-    def __init__(self, setup: str = "") -> None:
-        self._lua: Any = LuaRuntime(encoding=None, unpack_returned_tuples=True)
+    def __init__(self, setup: str = "", runtime: Any = LuaRuntime) -> None:
+        self._lua: Any = runtime(encoding=None, unpack_returned_tuples=True)
         load = self._lua.eval(
             b"function(code, name, ...) return assert(loadstring(code, name))(...) end"
         )
@@ -46,10 +51,13 @@ class Game:
         self.do(setup)
         self.do("game.start()")
 
-    def do(self, code: str) -> Any:
+    def do(self, code: str, **options: Any) -> Any:
         """Runs Lua code that plays the player or the server through `game` and `mail`."""
         run = self._lua.eval(b"function(code, ...) return assert(loadstring(code))(...) end")
-        return run(b"local game, mail = ... " + code.encode(), self.state, self.mail)
+        table = self._lua.table_from({k.encode(): v for k, v in options.items()})
+        return run(
+            b"local game, mail, options = ... " + code.encode(), self.state, self.mail, table
+        )
 
     @property
     def db(self) -> Any:
@@ -69,14 +77,14 @@ class Game:
     @property
     def errors(self) -> list[str]:
         """Errors nobody caught, and calls an addon must not make."""
-        return [text.decode() for text in self.state[b"errors"].values()]
+        return [text.decode() for text in items(self.state[b"errors"])]
 
     def records(self, *kinds: str) -> list[dict[str, Any]]:
         """What the addon has recorded so far, the oldest first."""
         out: list[dict[str, Any]] = []
-        for part in self.db[b"parts"].values():
+        for part in items(self.db[b"parts"]):
             out += json.loads(zlib.decompress(base64.b64decode(part[b"data"][6:])))["r"]
-        out += [json.loads(text) for text in self.db[b"open"].values()]
+        out += [json.loads(text) for text in items(self.db[b"open"])]
         return [r for r in out if not kinds or r["k"] in kinds]
 
     def fields(self, *kinds: str) -> list[dict[str, Any]]:

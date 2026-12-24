@@ -116,7 +116,8 @@ function hooksecurefunc(owner, name, hook)
   end
 end
 
--- What the player does with a click; some functions answer nothing else.
+-- What the player does with a click. Some functions refuse everything else; `game.answer(name,
+-- ...)` plays what the client does when one of them is called.
 function game.click(action)
   clicked = true
   local ok, text = pcall(action)
@@ -125,17 +126,18 @@ function game.click(action)
 end
 
 local function onlyByClick(owner, name)
-  owner[name] = function()
+  owner[name] = function(...)
     if not clicked then
       table.insert(game.errors, "ADDON_ACTION_FORBIDDEN " .. name)
       error("ADDON_ACTION_FORBIDDEN " .. name)
     end
+    if game.answer then game.answer(name, ...) end
   end
 end
 
 -- The world and the character -------------------------------------------------------------------
 
-game.player = { guid = "Player-4711-0ABCDEF1", name = "Elfiehu", faction = "Alliance", gold = 1000000 }
+game.player = { guid = "Player-4711-0ABCDEF1", name = "Testalda", faction = "Alliance", gold = 1000000 }
 game.npc = { guid = "Creature-0-4711-0-1-8670-000012AB", faction = "Alliance" }
 game.map, game.maps = 1453, { [1453] = 1415, [1434] = 1415, [1415] = 947, [947] = 946, [946] = 0 }
 game.locale, game.rules = "enUS", {}
@@ -279,12 +281,18 @@ local function write(value, out)
     out[#out + 1] = '"' .. value .. '"'
   elseif type(value) == "table" then
     out[#out + 1] = "{\r\n"
-    for name, content in pairs(value) do
-      out[#out + 1] = "["
-      write(name, out)
-      out[#out + 1] = "] = "
+    for _, content in ipairs(value) do
       write(content, out)
       out[#out + 1] = ",\r\n"
+    end
+    for name, content in pairs(value) do
+      if type(name) ~= "number" or not value[1] or name > #value then
+        out[#out + 1] = "["
+        write(name, out)
+        out[#out + 1] = "] = "
+        write(content, out)
+        out[#out + 1] = ",\r\n"
+      end
     end
     out[#out + 1] = "}"
   else
@@ -313,6 +321,7 @@ end
 
 function game.start()
   ForeverAHTraderDB, game.quitting = nil, false
+  game.setTexts() -- mailbox.lua
   if game.saved ~= "" then assert(loadstring(game.saved))() end
   game.addon = {} -- the table the addon's files share
   for _, file in ipairs(game.files) do

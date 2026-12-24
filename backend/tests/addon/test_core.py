@@ -43,7 +43,7 @@ def test_the_header_of_a_session(game: Game) -> None:
     [first, second] = upload(game)[-1].sessions.values()
     assert first == {
         "guid": "Player-4711-0ABCDEF1",
-        "name": "Elfiehu",
+        "name": "Testalda",
         "faction": "Alliance",
         "region": "EU",
         "mode": 15,

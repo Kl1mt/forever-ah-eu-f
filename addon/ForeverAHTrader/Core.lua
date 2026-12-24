@@ -111,12 +111,12 @@ local CLOSED = {
 local begins, ends = {}, {}
 ns.visit = {} -- kind -> a table of its own for as long as the window is open
 
--- `begin(visit)` and `finish(visit)` of one kind of window.
+-- `begin(visit)` and, if given, `finish(visit)` of one kind of window.
 function ns.onVisit(kind, begin, finish)
   begins[kind] = begins[kind] or {}
   ends[kind] = ends[kind] or {}
   table.insert(begins[kind], { where = kind .. " begins", handler = begin })
-  table.insert(ends[kind], { where = kind .. " ends", handler = finish })
+  if finish then table.insert(ends[kind], { where = kind .. " ends", handler = finish }) end
 end
 
 local function beginVisit(kind)
