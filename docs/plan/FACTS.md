@@ -109,6 +109,48 @@ Repeated right after the 17:03 UTC snapshot (with fast polling on the VPS): in g
 | Unknown ids answer HTTP 404 with `{"error": "Entity not found"}` (or `"ID is out of range"`). | MEASURED 2026-12-15 (P03) |
 | Blizzard: `GET /data/wow/media/item/{id}` gives the icon as `render.worldofwarcraft.com/forever-eu/icons/56/{file_data_id}.jpg` (no icon name). `GET /data/wow/search/item?name.en_US=...` works on `static-forever` (fuzzy match, pages of up to 100, documents include prices). The item document has no stack size. `purchase_price` is for a bundle of `purchase_quantity` (Empty Vial 20 for 5); per unit it is about 4x `sell_price` on all 31 vendor entries, and `sell_price` equals Wowhead's on the ten checked. | MEASURED 2026-12-15 (P03) |
 
+## 4b. The game client, seen by an addon (P18)
+
+Collected 2026-12-24 for the addon (spec 12). Nothing here was tried in the game by us yet;
+the checks C6 to C11 in section 5 do that. One more status tag is used:
+
+- `CLIENT` — read in Blizzard's own interface code for Forever, build 1.60.1.71619
+  (mirror <https://github.com/Gethe/wow-ui-source>, branch `forever`). True for the code,
+  not seen running.
+
+`COMMUNITY` means here: measured in the running game by the author of an addon for Forever,
+mostly <https://github.com/matejkadlec/forever-addons> (`docs/forever-api-notes.md`), and
+<https://github.com/jlnunezfv/auction-forever>, <https://github.com/velibkolay/CraftWise>,
+<https://github.com/jkc-be/goldbook>, <https://github.com/mooreatv/AuctionDB>,
+<https://github.com/dookers-code/midas>.
+
+| # | Fact | Status |
+|---|---|---|
+| A1 | The client is 1.60.1, interface number 16001; the test realm runs 1.60.2, number 16002. The auction house is the modern `C_AuctionHouse`. Addons may use hooks (`hooksecurefunc`), events and saved variables. | CLIENT; numbers COMMUNITY |
+| A2 | Seven auction functions refuse calls from an addon's own code: `StartCommoditiesPurchase`, `PlaceBid`, `PostItem`, `PostCommodity`, `ConfirmPostItem`, `ConfirmPostCommodity`, `CancelAuction`. Watching them with a hook is allowed, whoever calls them. Reading is free, and so is asking for the own auctions (`QueryOwnedAuctions`). | CLIENT |
+| A3 | Buying a commodity: `StartCommoditiesPurchase(item, quantity)`, the server's quote `COMMODITY_PRICE_UPDATED(unit, total)`, `ConfirmCommoditiesPurchase(item, quantity)`, then `COMMODITY_PURCHASE_SUCCEEDED` (no content) or `COMMODITY_PURCHASE_FAILED`. The quoted unit price is the total divided by the units, rounded down; **the total is what is paid** (1,441 of 1,465 purchases matched one letter in units and total). The answer takes 1.1 s in the middle and 4.2 s at most. `COMMODITY_PURCHASED` and `ITEM_PURCHASED` are documented and never came in 30 purchases. A commodity purchase also sends `AUCTION_HOUSE_PURCHASE_COMPLETED` and `AUCTION_CANCELED` with the id 0. | CLIENT for the calls, COMMUNITY for the rest |
+| A4 | Buying one auction of a single item: `PlaceBid(auction id, amount)`; `AUCTION_HOUSE_PURCHASE_COMPLETED(auction id)` says it was bought. An amount below the buyout is a bid. 4 of 18 calls vanished without an answer and without cost. | CLIENT; COMMUNITY for the 4 of 18 |
+| A5 | Posting: `PostCommodity(place in the bag, duration, quantity, unit price)` makes one auction; `PostItem(place, duration, quantity, bid, buyout)` makes one auction per unit, prices per unit. Duration 1, 2, 3 = 2, 8, 24 h. Some posts ask first (`AUCTION_HOUSE_POST_WARNING`) and are repeated with `ConfirmPost...`: still one post. `AUCTION_HOUSE_AUCTION_CREATED(auction id)` follows for each auction; that it comes once per auction of a post of several units is ASSUMED (check C6). The event names only the id, not the post it belongs to, so quick posts can be mixed up. | CLIENT; COMMUNITY |
+| A6 | Deposits on the faction houses fit spec 05 section 3 (5, 20, 60% of the vendor price, rounded down, at least 1 copper) on 1,732 posts with the gold really paid. **Goods that do not stack: every auction is rounded on its own**, so n auctions cost n times the deposit of one. Vendor price 413, 9 pieces, 8 h: 738 paid, not 743; vendor price 1, 7 pieces: 7, not 1. A minimum of 1 silver per post existed until 2026-11-18. Blackwater: not measured. | COMMUNITY |
+| A7 | `AUCTION_CANCELED(auction id)` also comes when an auction sells or expires (832 of 983). Alone it does not mean "cancelled". | COMMUNITY |
+| A8 | `AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION(kind, text, auction id)` reports a sale (kind 4) or an expiry (5), with the id in 847 of 847 cases, without units or money. Whether it reaches a player who is not at the auction house: ASSUMED (check C7). | CLIENT; COMMUNITY |
+| A9 | The list of own auctions: a running commodity auction shows the price of one unit and the units left; a sold row shows the total of that sale, one row per sale with the same auction id, and `timeLeftSeconds` until its letter. No deposit in it. Blizzard's window asks for it only on its Auctions tab. Read while the window closes, it is empty: an empty list never means "nothing is up". | CLIENT; COMMUNITY |
+| A10 | **The auction id in the game is the API's `id`.** One project found 200 of 323 ids of own posts in the API with the same item, suffix, quantity, price and time; 6 differed in quantity only, 117 were never in an hourly snapshot, none was in two houses. | ASSUMED, strongly supported (check C6) |
+| A11 | Auction letters: `GetInboxInvoiceInfo(i)` gives type (`seller`, `buyer`, `seller_temp_invoice` = not paid out yet), item name, other player, `bid` (the **total**), `buyout` (on commodities the number of units), deposit returned, `consignment` (= the cut) and as 11th value the units. Money received = bid + deposit - cut. It can be read without opening the letter. The other player's name comes late or never. | CLIENT; COMMUNITY |
+| A12 | A sale letter has no item id, link, auction id or house, only the item's name in the client's language. Letters of expired, cancelled and bought auctions carry the item itself; one stack can come in several slots (24 = 10 + 10 + 4). | CLIENT; COMMUNITY |
+| A13 | Times: a letter lives 30 days and tells the days left as a fraction. An expiry letter is dated at the auction's end (180 of 184 within a minute), a purchase letter in the minute of the purchase (1,416 of 1,441; 24 a minute later), a sale letter about an hour after the sale, sometimes several hours. Some sale letters never come (Blizzard knows it). | COMMUNITY |
+| A14 | Letters and auctions are many to many: one sale letter can hold several auctions, one auction can sell in several letters, and a purchase of more than 16 stacks comes in several letters of the same minute (480 = 320 + 160). | COMMUNITY |
+| A15 | Known bug: the letter of a returned auction can carry the text of another one ("Auction won: other item"). The item inside is right. | COMMUNITY (Blizzard forum threads 2415051, 2429779) |
+| A16 | Nothing in the client names the auction house. Hints: the map (1434 Stranglethorn, 1446 Tanaris, 1452 Winterspring hold the neutral auctioneers), the auctioneer's number (neutral 15677, 9858, 15681, 8661; Alliance 8670, 8669) and his faction. What a neutral auctioneer's faction reads as: unknown (check C10). | CLIENT; numbers COMMUNITY |
+| A17 | An item link holds the bonus ids: field 13 (the item id is field 1) is their number, the ids follow. That they are the numbers of the API's `bonus_lists` is ASSUMED, strongly supported (check C6). 3524 marks a preview link and is dropped. `itemSuffix` of an `ItemKey` is another number and cannot be converted. | COMMUNITY |
+| A18 | Crafting: `TRADE_SKILL_CRAFT_BEGIN(recipe spell id)`, `UNIT_SPELLCAST_SUCCEEDED` for each finished craft, `TRADE_SKILL_ITEM_CRAFTED_RESULT` with item, link and units (without the recipe). `GetRecipeInfo(spell).skillLineAbilityID` is Blizzard's API recipe id (spell 7421 = recipe 4291). | CLIENT; COMMUNITY |
+| A19 | **The sell price in the game's item data is wrong for some items**: 2865 says 962 copper, vendors pay 577; 4390 says 500, they pay 125. For 7734 Blizzard's item API says 15,495, they pay 12,002. Wowhead's Forever tooltip has the paid price in all three cases (looked up 2026-12-24). Which price the deposit follows: unknown. | COMMUNITY |
+| A20 | When the player quits, bags read empty and gold reads 0 at the last event (`PLAYER_LOGOUT`); after /reload they are right. | COMMUNITY |
+| A21 | Saved variables: `World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/<Addon>.lua`, one file per game account, written at /reload, logout and exit, not in a crash. A file with more than 262,143 different values cannot be loaded and is then lost. An addon cannot write to the clipboard; the player can copy from a text box (16,384 characters tried). | COMMUNITY |
+| A22 | The realm name is empty since 2026-11-20. The ruleset shows in `C_GameRules.IsGameRuleActive` (PvP, RP, Hardcore; none = Normal) and `GetCurrentGameModeRecordID()` (15 Normal, 14 PvP). A character's GUID is stable and readable. | COMMUNITY |
+| A23 | The client can hide values from addons ("secret" values, for example a unit's GUID). A hidden value must not be compared or stored; `issecretvalue` tells. | CLIENT |
+| A24 | TradeSkillMaster 4.15 runs on Forever and keeps sales and purchases in `TradeSkillMasterDB` (`r@Normal@internalData@csvSales`, `csvBuys`): item, units, price per unit (**sales: after the cut**), time (Unix, arrival of the letter), kind. No house, cut, deposit, posting or craft. | COMMUNITY |
+
 ## 5. In-game checks for the user (about ten minutes, once)
 
 These settle the `ASSUMED` rows. P02 asks for C3; P04 asks for C1, C2, C4, C5.
@@ -124,6 +166,26 @@ These settle the `ASSUMED` rows. P02 asks for C3; P04 asks for C1, C2, C4, C5.
   game say which sells first (newest or oldest)? If the UI does not say, answer "unknown".
 - **C5 Reset day and addon support.** Which weekday do raid lockouts reset? Do you use
   auction addons (Auctionator, TSM), and is the addon interface enabled in Forever?
+
+For the addon (P18, about an hour of play, a few silver; the addon writes down what it sees,
+so most checks answer themselves when its file is imported):
+
+- **C6 Ids and links.** At least ten minutes before the hourly snapshot, on the home house:
+  post one stack of a commodity with an odd number and price, three equal pieces of
+  something that does not stack, and one piece of gear with a suffix ("of the ..."). After
+  the next snapshot cancel one of them. Settles A5, A6, A10, A17.
+- **C7 A sale while away.** A friend buys a part of the stack while you stand far from the
+  auction house, the rest while you are logged out. Settles A8, A13, A14.
+- **C8 Other addons.** Buy, post and take letters with TSM (and Auctionator, if used).
+  Settles whether purchases and posts made with other addons are seen.
+- **C9 Saving.** /reload, normal logout, Alt+F4: does the file's time change each time?
+  Copy the text from the addon's window into the import page.
+- **C10 Blackwater, only if you trade there.** At your home auctioneer and in Booty Bay type
+  `/dump UnitFactionGroup("npc"), UnitGUID("npc"), C_Map.GetBestMapForUnit("player")` and
+  `/dump C_AuctionHouse.CalculateCommodityDeposit(2589,3,1000)`. Settles A16 and the
+  Blackwater deposit.
+- **C11 Crafting.** Craft three of a cheap recipe in one go, and one recipe that makes
+  several pieces. Settles A18.
 
 ## 6. Diagnostics the tool runs on its own data
 

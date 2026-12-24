@@ -65,7 +65,9 @@ Updated by every session. Newest notes at the top of each section.
   tuning, factors, findings; see the Resume note of session 2**
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
   backtest or older data, a review of the backtest, the open real-data checks)
-- [ ] P18 Optional: in-game companion addon (was P14)
+- [ ] P18 In-game companion addon and trade import (was P14). Task 1, the research, done
+  2026-12-24: viable. Draft `docs/spec/12-addon.md`, facts in `FACTS.md` section 4b, four
+  sessions A to D in the phase file. **Waits for the user's answers D1 to D4; no code yet**
 
 **Phase numbers changed on 2026-12-17.** Old P12 (backtest) is P16 and old P14 (addon) is
 P18; P13 is still hardening. Every reference in the code, specs, phase files and the
