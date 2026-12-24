@@ -659,8 +659,10 @@ what the next session must know, open problems.
     `--blackwater` is given (`fah backtest`, `fah tune`, `fah track-record`), and the Model
     page and the track record take the runs that match the user's setting. After the deploy
     every user, the ones who traded there included, starts with it off.
-  - **Fewer plans for a while, as expected:** without Blackwater the lists rest on dips,
-    cycle trades, vendor flips and crafting on the home house.
+  - **Few plans are left with it off.** In the dev dataset the balanced list is empty (21
+    cross-house plans with the switch on); there are no recipes in it, so crafting is
+    missing from the picture. How full the lists are on the VPS is not known yet. Look at
+    Flips after the deploy.
 - **2026-12-23, P16 session 2: tasks 5 to 9 and 11 are built; the real runs, the tuning
   and the findings (task 10) wait for 21 days of data.** Branch
   `claude/lucid-knuth-adjsob`. No migration, `PIPELINE_VERSION` stays 4: no replay.

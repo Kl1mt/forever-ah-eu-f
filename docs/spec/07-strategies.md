@@ -327,15 +327,17 @@ shared, so generation runs once per house, not once per user:
    three risk profiles and **no budget**. Rows carry `profile`; a vendor flip does not
    depend on the profile and is stored once with `profile` NULL.
 2. **Selection** (the API, per request): the user's rows are the active flips of the
-   user's profile (and the vendor flips) whose buy and sell houses are both reachable
-   from the user's home house (home, and Blackwater when the user trades there, section 4),
-   plus the user's crafts (spec 08 section 4). Of these, a dip or cycle row is the user's only when it is on the user's
-   home house (section 4). Dips and cycle trades on Blackwater are stored when some
-   user's home is Blackwater (step 1); selecting by reachable houses alone showed them to
-   every user, so what one user was offered depended on another account's home house
-   (P15, h2-8). Routes and vendor flips on the reachable houses are the user's. Example (`test_a_dip_on_blackwater_is_for_users_whose_home_it_is`): the
-   admin's home is 111, bob's is 117, both trade on Blackwater; the dip on 117 is in bob's
-   list and not in the admin's, and the route 111 to 117 is in the admin's.
+   user's profile (and the vendor flips) whose buy and sell houses are both reachable from
+   the user's home house (home, and Blackwater when the user trades there, section 4),
+   plus the user's crafts (spec 08 section 4). Of these, a dip or cycle row is the user's
+   only when it is on the user's home house (section 4). Dips and cycle trades on
+   Blackwater are stored when some user's home is Blackwater (step 1); selecting by
+   reachable houses alone showed them to every user, so what one user was offered depended
+   on another account's home house (P15, h2-8). Routes and vendor flips on the reachable
+   houses are the user's. Example
+   (`test_a_dip_on_blackwater_is_for_users_whose_home_it_is`): the admin's home is 111,
+   bob's is 117, both trade on Blackwater; the dip on 117 is in bob's list and not in the
+   admin's, and the route 111 to 117 is in the admin's.
 3. **Sizing**: a dip, route or cycle row whose `buy_cost` exceeds the user's room
    `floor(MAX_POSITION_PCT * budget)` minus the cost basis of the user's open positions in
    the sku on every house (P10; section 2 step 4) is re-planned with the user's settings
