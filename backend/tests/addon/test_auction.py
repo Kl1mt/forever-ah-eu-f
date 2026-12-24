@@ -64,6 +64,12 @@ def test_at_most_three_parents_of_a_map() -> None:
     assert game.fields("open")[0]["maps"] == [1, 2, 3, 4]
 
 
+def test_a_place_without_a_map() -> None:
+    game = Game(SETUP + "game.map = nil")
+    game.do("game.open('auction')")
+    assert "maps" not in game.fields("open")[0]
+
+
 def test_the_opening_is_recorded_again_when_something_was_missing() -> None:
     game = Game(SETUP + "game.items[2589] = nil")
     game.do("game.open('auction') game.item(2589, 'Linen Cloth', 13) game.run(5)")
@@ -290,7 +296,7 @@ SOLD = "row(7, 5, 10000, true, 3600)"  # the letter comes in an hour
         (RUNNING, 0, RUNNING, 0),
         (RUNNING, 0, f"row(7, 15, 2000, false, 80000), {SOLD}", 2),
         (RUNNING, 0, "row(7, 20, 2000, true, 3600)", 1),  # all of them sold
-        (RUNNING, 0, "row(7, 20, 2100, false, 80000)", 1),  # another bid
+        (RUNNING, 0, "row(7, 20, 2100, false, 80000)", 1),  # another price
         (SOLD, 0, f"{SOLD}, {SOLD}", 1),
         (SOLD, 90 * 60, SOLD, 1),  # the same sale 90 minutes later: another letter
         (SOLD, 30 * 60, "row(7, 5, 10000, true, 1800)", 0),
@@ -319,9 +325,11 @@ def test_the_fields_of_a_row(game: Game) -> None:
     assert seen(game) == [first, first | {"sold": 1, "qty": 5, "price": 10000, "left": 3600}]
 
 
-def test_an_auction_with_a_bid_only_has_its_price(game: Game) -> None:
-    game.do("local r = row(7, 1, nil, false, 80000) r.bidAmount = 500 show(r)")
-    assert [r["price"] for r in seen(game)] == [500]
+def test_a_bid_is_no_price(game: Game) -> None:
+    """Without a buyout there is only the bid, and it can rise."""
+    game.do("cloak = row(7, 1, nil, false, 80000) cloak.bidAmount = 500 show(cloak) show(cloak)")
+    game.do("cloak.bidAmount = 650 show(cloak)")
+    assert [(r.get("price"), r["bid"]) for r in seen(game)] == [(None, 500), (None, 650)]
 
 
 def test_a_row_waits_for_its_name(game: Game) -> None:

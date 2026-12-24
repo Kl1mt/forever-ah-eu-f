@@ -124,7 +124,7 @@ local function readLetter(index, header)
   return letter
 end
 
-local function write(letter, seen, part)
+local function write(letter, part)
   return record(
     "letter",
     "type", letter.kind,
@@ -137,7 +137,7 @@ local function write(letter, seen, part)
     "dep", letter.deposit,
     "cut", letter.cut,
     "gold", letter.money,
-    "seen", seen,
+    "seen", letter.seen,
     "left", letter.left,
     "att", letter.goods.n > 0 and letter.goods or nil,
     "part", part
@@ -281,7 +281,7 @@ local function remember(letters, box)
     local entry = letter.entry
     if letter.complete then
       if not entry then
-        entry = { rec = write(letter, box.time) }
+        entry = { rec = write(letter) }
         entries[#entries + 1], shown[entry] = entry, true
       end
       entry.key, entry.short, entry.lang = letter.key, letter.short, language
@@ -295,7 +295,7 @@ local function remember(letters, box)
   -- What this very list has shown and shows no more was taken or deleted. It is forgotten, so it
   -- can never stand for a later equal letter. Others may only be hidden behind newer letters.
   for _, letter in ipairs(loading) do
-    if not shown[letter] and not letter.unsure then write(letter, box.time, 1) end -- as far as read
+    if not shown[letter] and not letter.unsure then write(letter, 1) end -- as far as read
   end
   loading = open
   local now, kept = GetServerTime(), {}
@@ -343,7 +343,7 @@ function look()
   for i, header in ipairs(headers) do
     local letter = readLetter(i, header)
     if letter then
-      letter.ends = box.time + letter.left * DAY
+      letter.ends, letter.seen = box.time + letter.left * DAY, box.time
       letters[#letters + 1] = letter
     end
   end

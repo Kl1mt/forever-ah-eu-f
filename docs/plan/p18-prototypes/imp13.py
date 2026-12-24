@@ -179,6 +179,11 @@ class Read:
     skipped: int = 0
 
 
+# Fields the addon leaves out when they are missing and that this code asks for without looking.
+_POST = {"com": 0, "unit": None}
+LEFT_OUT = {"post": _POST, "post_yes": _POST, "own": {"price": None, "left": 86400}}
+
+
 def read_upload(body: bytes, now: int, rules: Rules | None = None) -> Read:
     rules = rules or Rules()
     if len(body) > 5_000_000:
@@ -220,7 +225,7 @@ def read_upload(body: bytes, now: int, rules: Rules | None = None) -> Read:
             except (Bad, KeyError, IndexError, TypeError):
                 out.skipped += 1
                 continue
-            base = {**r, "db": db}
+            base = {**LEFT_OUT.get(r["k"], {}), **r, "db": db}
             rid = f"{db}-{r['s']}-{r['n']}"
             if r["k"] == "shop":  # stored one by one, each with the visit's fields
                 visit = {k: v for k, v in base.items() if k != "rows"}

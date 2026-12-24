@@ -79,7 +79,7 @@ class S:
         return self.letter(seen, arr, "seller", item=item, count=count, bid=bid, cut=bid * 5 // 100 if cut is None else cut, **f)
 
     def post(self, t, qty, unit, item=1, com=1, dur=3, dep=0, ids=(), named=True, name=None, k="post"):
-        self.add(t, k, com=com, item=item, link=link(item), name=name or NAME[item], qty=qty, unit=unit, dur=dur, dep=dep)
+        self.add(t, k, com=com or None, item=item, link=link(item), name=name or NAME[item], qty=qty, unit=unit, dur=dur, dep=dep)
         for i in ids:
             self.ok(t + 1, i, item if named else None, unit)
 

@@ -111,6 +111,7 @@ def test_letters_are_neither_lost_nor_counted_twice(setting: str) -> None:
     assert result["listed"] >= 900
     assert result["lost"] <= 0.001 * result["listed"], result
     assert result["twice"] <= 0.003 * result["listed"], result
+    assert result["unread"] <= 0.005 * result["listed"], result
 
 
 def main(first: int, last: int, only: str = "") -> None:
@@ -122,7 +123,8 @@ def main(first: int, last: int, only: str = "") -> None:
         }
         for name, results in runs.items():
             total = sum((r.result() for r in results), Counter[str]())
-            share = {k: f"{100 * total[k] / total['listed']:.3f}%" for k in ("lost", "twice")}
+            kinds = ("lost", "twice", "unread")
+            share = {k: f"{100 * total[k] / total['listed']:.3f}%" for k in kinds}
             print(f"{name:40}", dict(total), share, flush=True)
 
 

@@ -430,9 +430,9 @@ class Game:
             assert c.bags[it] >= qty, (item, c.bags[it], qty)
             c.bags[it] -= qty  # reserved
             dep = self.dep(c, it, qty, dur)
-            f = {"com": int(it.com), "item": it.id, "link": it.link, "name": it.name, "qty": qty, "unit": unit, "dur": dur, "dep": dep}
+            f = {"com": int(it.com) or None, "item": it.id, "link": it.link, "name": it.name, "qty": qty, "unit": unit, "dur": dur, "dep": dep}
             if blind:
-                f = {"com": int(it.com), "qty": qty, "unit": unit, "dur": dur, "dep": dep if it.com else None}
+                f = {"com": int(it.com) or None, "qty": qty, "unit": unit, "dur": dur, "dep": dep if it.com else None}
             if hook:
                 self.rec(c, "post", **f)
                 if ask:

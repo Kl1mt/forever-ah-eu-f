@@ -6,7 +6,7 @@ from it; B2 deletes this folder. It is not linted, not typed and no part of the 
 
 | File | What it is |
 |---|---|
-| `imp13.py` | The import, sections 1 to 5: reading, storing, `interpret`, booking, undo, stock, wallet. Doubtful rules are switches in `Rules`; the defaults are the readings that gave the right ledger. It uses the real ledger (`fah.ledger.core`) |
+| `imp13.py` | The import, sections 1 to 5: reading, storing, `interpret`, booking, undo, stock, wallet. Doubtful rules are switches in `Rules`; the defaults are the readings that gave the right ledger. It uses the real ledger (`fah.ledger.core`). Its `read_upload` reads the files of the real addon and fills in what that leaves out (`LEFT_OUT`) |
 | `game13.py` | A small game that knows the truth: auctions, letters, crafts, merchants, two computers |
 | `evenings13.py`, `sim13.py` | Random evenings: the game writes records, a player answers the page, the ledger is compared with the truth |
 | `tables13.py` | Every table and worked example of the spec |

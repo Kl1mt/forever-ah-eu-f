@@ -153,6 +153,31 @@ def test_lists_and_rows() -> None:
     assert only(pack(body([short]))).skipped == {"value out of range": 1}
 
 
+@pytest.mark.parametrize(
+    ("field", "good", "bad"),
+    [
+        ("count", 0, -1),
+        ("count", 10_000_000, 10_000_001),
+        ("gold", 0, -1),
+        ("gold", 10**15, 10**15 + 1),
+        ("left", 0, -0.001),
+        ("left", 31, 31.001),
+    ],
+)
+def test_the_limits_of_a_number(field: str, good: int, bad: float) -> None:
+    letter = record(1, "letter", seen=S, left=29.5)
+    part = only(pack(body([letter | {field: good}, letter | {"n": 2, field: bad}])))
+    assert [r.data[field] for r in part.records] == [good]
+    assert part.skipped == {"value out of range": 1}
+
+
+def test_a_field_that_is_missing() -> None:
+    """What the game did not tell costs a record only if nothing is left to say."""
+    part = only(pack(body([record(1, "notice", what=4), record(2, "notice", id=7)])))
+    assert [r.data for r in part.records] == [{"what": 4}]
+    assert part.skipped == {"incomplete": 1}
+
+
 def test_a_record_names_another_one() -> None:
     taken = record(1, "taken", of=f"{S}-12")
     part = only(pack(body([taken, *(taken | {"n": 2, "of": bad} for bad in (12, "12", "a-1"))])))
@@ -193,9 +218,13 @@ def test_what_a_character_holds() -> None:
     part = only(pack(body([], st=state)))
     assert set(part.states) == {GUID} and set(part.states[GUID]) == {"gold", "bags"}
     assert len(part.states[GUID]["bags"]["rows"]) == 501
+    more = {GUID: {"bags": {"t": S, "rows": goods * 3000}, "bank": {"t": S, "rows": goods * 3001}}}
+    assert set(only(pack(body([], st=more))).states[GUID]) == {"bags"}
 
 
 def test_limits_of_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    limits = (chunks.MAX_FILE, chunks.MAX_PARTS, chunks.MAX_TOTAL, chunks.MAX_RECORDS)
+    assert limits == (8_000_000, 400, 60_000_000, 200_000)
     part = pack(body([record(1)]))
     with pytest.raises(UploadError, match="too large"):
         read(part + b" " * chunks.MAX_FILE)
@@ -207,6 +236,12 @@ def test_limits_of_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(chunks, "MAX_TOTAL", 500)
     with pytest.raises(UploadError, match="too large"):
         read(saved(part, part, part))
+
+
+def test_a_part_of_two_million_bytes() -> None:
+    text = json.dumps(body([record(1)])).encode()
+    assert only(pack(text.ljust(1_999_999))).records
+    assert read(pack(text.ljust(2_000_001))) == [None]
 
 
 def test_a_bomb_is_not_unpacked() -> None:

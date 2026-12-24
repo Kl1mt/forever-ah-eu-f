@@ -101,18 +101,19 @@ character (characters of this game have a surname too: "First Last"), `faction` 
 out when this client does not tell) [A22], `locale`, `build`, `addon` (version), and `prev` and
 `prev_n`: the number of the session before in this file and of its last record, as the file knew
 them when it loaded. Each field is asked on its own: a function that a patch has dropped costs its
-field, not the session.
+field, not the session. Only without `guid` nothing is recorded: nobody could say whose it is.
 
 ## 4. Kinds
 
 `item` is the item id, `link` the item string without colour and name
 (`item:9809::::::::29:1485::1:1:12728:1:28:4512:::::`). `name` is the text between the brackets
 of the link: in the client's language and with the suffix, like the name in a sale letter;
-without a link it is `C_Item.GetItemNameByID`.
+without a link, or while its brackets are still empty, it is `C_Item.GetItemNameByID`, which has
+no suffix.
 
 | Kind | Written when | Fields |
 |---|---|---|
-| `open` | the auction house opens; again half a second later if something was missing | `npc` (the auctioneer's number), `fac` (his faction as the game says it), `maps` (the player's map and up to three parents), `gold`, `probe` (deposits the game names for 1,000 Linen Cloth over 2, 8 and 24 h) |
+| `open` | the auction house opens; again half a second later if something was missing | `npc` (the auctioneer's number), `fac` (its faction as the game says it), `maps` (the player's map and up to three parents), `gold`, `probe` (deposits the game names for 1,000 Linen Cloth over 2, 8 and 24 h) |
 | `close` | the visit ends | |
 | `buy` | hook `StartCommoditiesPurchase` | `item`, `qty` |
 | `quote` | `COMMODITY_PRICE_UPDATED`, unless equal to the one before in the same purchase | `unit`, `total` |
@@ -121,7 +122,7 @@ without a link it is `C_Item.GetItemNameByID`.
 | `buy_ok`, `buy_no` | `COMMODITY_PURCHASE_SUCCEEDED`, `COMMODITY_PURCHASE_FAILED` | |
 | `bid` | hook `PlaceBid` | `id` (auction), `amount`; from `GetAuctionInfoByID`: `item`, `link`, `name`, `buyout` |
 | `bid_ok` | `AUCTION_HOUSE_PURCHASE_COMPLETED`, id not 0 | `id` |
-| `post` | hooks `PostItem`, `PostCommodity` | `com` (1 commodity), `item`, `link`, `name`, `qty`, `unit` (price of one), `bid`, `dur` (1 to 3), `dep` (the game's deposit: a commodity's whole post, else of **one** piece) |
+| `post` | hooks `PostItem`, `PostCommodity` | `com` (1 for a commodity, missing for other goods), `item`, `link`, `name`, `qty`, `unit` (price of one), `bid`, `dur` (1 to 3), `dep` (the game's deposit: a commodity's whole post, else of **one** piece) |
 | `post_ask` | `AUCTION_HOUSE_POST_WARNING` | |
 | `post_yes` | hooks `ConfirmPostItem`, `ConfirmPostCommodity` | as `post` |
 | `post_ok` | `AUCTION_HOUSE_AUCTION_CREATED` | `id`; from `GetAuctionInfoByID` when it answers: `item`, `link`, `name`, `unit` |
@@ -129,8 +130,8 @@ without a link it is `C_Item.GetItemNameByID`.
 | `refused` | `AUCTION_HOUSE_SHOW_ERROR` | `code` (`Enum.AuctionHouseError`, 10 = internal error). Most refused posts end so, but the event also comes for bids, purchases and searches |
 | `cancel` | hook `CancelAuction` | `id` |
 | `gone` | `AUCTION_CANCELED`, id not 0 | `id` |
-| `notice` | `AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION` | `what` (4 sold, 5 expired, others as they come), `id`. The text is not stored |
-| `own` | section 5 | `id`, `sold` (0, 1), `item`, `link`, `name`, `qty`, `price` (as the game gives it [A9]), `left` (seconds) |
+| `notice` | `AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION` | `what` (4 sold, 5 expired, others as they come), `id` (if the game names it). The text is not stored |
+| `own` | section 5 | `id`, `sold` (0, 1), `item`, `link`, `name`, `qty`, `price` (the buyout as the game gives it [A9]; missing for an auction with a bid only), `bid` (as the game gives it; it can rise), `left` (seconds) |
 | `gold` | `PLAYER_MONEY` while the auction house is open | `gold` |
 | `letter` | section 6 | `type`, `what`, `from`, `name`, `count`, `bid`, `buyout`, `dep`, `cut`, `gold`, `seen`, `left`, `att`, `part` |
 | `taken` | section 6 | `of` (`session-n` of the letter's record) |
@@ -142,12 +143,14 @@ without a link it is `C_Item.GetItemNameByID`.
 | `error` | section 2 | `where`, `text` |
 
 - **Finding the item of a post.** The hook runs after the call, and the bag slot is not always
-  readable any more. In this order: the slot; what the sell window asked the deposit for last in
-  this visit (hooks on `C_AuctionHouse.CalculateItemDeposit` for the same bag and slot, and on
-  `CalculateCommodityDeposit` for the same duration and quantity; our own calls do not count);
-  `GetAuctionInfoByID` at `post_ok`; the `own` row with that id. A post is recorded even when none
-  of them answers. With an empty slot `dep` of a commodity is asked with the item id; for other
-  goods it is what the slot gave when the window asked for the same duration, else missing.
+  readable any more. In this order: the slot; what the sell window asked the deposit for last (our
+  own calls do not count), that is `C_AuctionHouse.CalculateItemDeposit` for the same bag and slot
+  in this visit, or `CalculateCommodityDeposit` for the same duration and quantity less than a
+  second before the post, because that question names no slot (Blizzard's window asks it again when
+  the button is pressed); `GetAuctionInfoByID` at `post_ok`; the `own` row with that id. A post is
+  recorded even when none of them answers. With an empty slot `dep` of a commodity is asked with
+  the item id; for other goods it is what the game named for the posted duration when the window
+  asked last (the addon then asks for all three), else missing.
 - **Not hooked:** `CancelCommoditiesPurchase`. The game calls it every time the purchase window
   closes, also after a success.
 
@@ -166,10 +169,10 @@ open. The list may still be loading: a missing row never means anything. A row w
 not recorded yet; the addon looks again every half second, at most ten times, and then records it
 without one.
 
-A row is recorded unless the character's remembered rows have it: the same id, `sold`, `qty` and
-`price`, for a sold row also the same time of its letter (`t` + `left`, within 60 seconds). Each
-remembered row counts once per look, so two sales of 5 units of one auction are two rows.
-Remembered rows are saved per character and forgotten two days after they were recorded.
+A row is recorded unless the character's remembered rows have it: the same id, `sold`, `qty`,
+`price` and `bid`, for a sold row also the same time of its letter (`t` + `left`, within 60
+seconds). Each remembered row counts once per look, so two sales of 5 units of one auction are two
+rows. Remembered rows are saved per character and forgotten two days after they were recorded.
 
 | Remembered | In the list now | Recorded |
 |---|---|---|
@@ -200,7 +203,8 @@ an auction house, never a player [A12]. `name` is the item name of the invoice, 
 has in place of `%s`. The subject of a stack ends with its units, "Auction expired: Linen Cloth
 (20)"; the client's text for that is `AUCTION_MAIL_ITEM_STACK`. They are no part of `name`: without
 an invoice they are `count`, which is missing for one unit. `gold` is what lies in the letter,
-`seen` the time of the list, `left` the days left, `att` the list of `[item, link, qty, name]`.
+`seen` the time of the list that was read, `left` the days left in it, `att` the list of
+`[item, link, qty, name]`.
 
 **Loaded.** The subject is neither empty nor `RETRIEVING_DATA`, a letter whose subject says `sold`
 or `won` has its invoice, an invoice has its item name, every attachment its link with a name in
@@ -271,6 +275,7 @@ last, and the last look: the time and the number of the list and all its days le
 | one, while an equal one of the same moment still loads | only the second, which has loaded now | it is new; the first was taken |
 | 5 equal letters, still there | a new list with one more, which came 15 minutes before the opening, while the closed mailbox read empty | only that one is new |
 | three; then one was taken on another computer | a new list with the other two and something new | the two are known, the third stays remembered |
+
 ## 7. Merchant
 
 A visit is one record, `shop`. The addon compares the bags; it hooks nothing and does not follow
@@ -292,7 +297,7 @@ the bags are right.
 during the visit, also when it is the same again at the end. Goods of one id with other bonus ids
 are another item. `units` = after less before. `sell`
 is the price of one in the buyback list (price divided by quantity), `price` and `pack` are the
-merchant's price for one pack and its size, if he sells it for gold alone; what was not seen is
+merchant's price for one pack and its size, if it is sold for gold alone; what was not seen is
 0. `rise` and `fall` are the sums of all gains and all losses of gold in the visit.
 
 | Bags before | Bags after | Seen | Row |
@@ -305,7 +310,11 @@ merchant's price for one pack and its size, if he sells it for gold alone; what 
 
 ## 8. What a character holds
 
-One state per character, replaced and not collected. Each part has its own time.
+One state per character, replaced and not collected. Each part has its own time. In the file
+`gold` is `{t, gold}`, `bags` and `bank` are `{t, rows}` and `mail` is `{t, rows, gold, more}`; `t`
+is the time of the look. The reader (`STATE` in `backend/src/fah/addon/chunks.py`, beside the
+limits of every record in `KINDS`) drops any other name, and a part without `t`, and does not count
+them as skipped, so the test of the evening compares the states too.
 
 - `gold`: from `PLAYER_MONEY`, and once two seconds after `PLAYER_ENTERING_WORLD`.
 - `bags`: bags 0 to 5, after `BAG_UPDATE_DELAYED`; `bank`: tabs 6 to 14 during a visit to the
@@ -396,12 +405,16 @@ from the client's own text constants, never from words.
   slow server, also with a closed mailbox that reads empty; letters left lying with many a /reload,
   with a list or its texts gone after it, with another language; days left that count down, or in
   whole seconds. In `pytest` each setting plays about 1,000 letters: at most 0.1% of them may be
-  lost and 0.3% recorded twice. The long run (`uv run python -m tests.addon.test_mailbox 1 3`, five
-  times as long, two seeds) on 2026-12-24: of 264,547 letters 38 lost and 44 recorded twice; in the
-  worst setting 0.04% and 0.08%.
+  lost, 0.3% recorded twice and 0.5% taken before the game had loaded them (these are recorded as
+  far as they were read, with `part`). The long run (`uv run python -m tests.addon.test_mailbox
+  1 3`, five times as long, two seeds) on 2026-12-24: of 264,547 letters 38 lost, 44 recorded twice
+  and 264 taken before they had loaded; in the worst setting 0.04%, 0.08% and 0.4%.
 - `luacheck` in CI (Ubuntu package `lua-check`). The names the addon may use of the game stand in
   `addon/.luacheckrc`, the events in the fake client (`EVENTS`). Each was looked up in Blizzard's
-  documentation of this client or, for the old functions missing there (mailbox, merchant,
-  `hooksecurefunc`, `CreateFrame`), in the windows that call them. A new name is looked up before
-  it is added.
+  documentation of this client or, for the old functions missing there (mailbox, most of the
+  merchant's, `hooksecurefunc`, `CreateFrame`), in the windows that call them. The mirror also
+  holds windows of other clients: only files that a `.toc` loads for game type `camelot` or its
+  family `mainline` count. So a merchant's goods are read with `C_MerchantFrame.GetItemInfo(i)`;
+  `GetMerchantItemInfo` stands only in `Vanilla/MerchantFrame.lua` and does not exist here. A new
+  name is looked up before it is added.
 - In the game: checks C6 to C13 (`FACTS.md` section 5).

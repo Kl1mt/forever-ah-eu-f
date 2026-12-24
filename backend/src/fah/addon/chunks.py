@@ -160,7 +160,8 @@ KINDS: dict[str, dict[str, Check]] = {
     "cancel": {"id": WHOLE},
     "gone": {"id": WHOLE},
     "notice": {"what": WHOLE, "id": WHOLE},
-    "own": _ITEM | {"id": WHOLE, "sold": FLAG, "qty": UNITS, "price": WHOLE, "left": WHOLE},
+    "own": _ITEM
+    | {"id": WHOLE, "sold": FLAG, "qty": UNITS, "price": WHOLE, "bid": WHOLE, "left": WHOLE},
     "gold": {"gold": WHOLE},
     "letter": {
         "type": _text,
@@ -215,7 +216,7 @@ NEEDED: dict[str, tuple[str, ...]] = {
     "post_ok": ("id",),
     "cancel": ("id",),
     "gone": ("id",),
-    "notice": ("what", "id"),
+    "notice": ("what",),
     "own": ("id", "sold", "qty"),
     "gold": ("gold",),
     "letter": ("seen", "left"),

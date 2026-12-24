@@ -642,10 +642,10 @@ what the next session must know, open problems.
     `Mail.lua` (letters). The reader `fah.addon.chunks` with every limit of spec 13 section 1, and
     `fah addon-check --file`. Tests in `backend/tests/addon/` with a fake client; `luacheck` in CI.
   - **How it was checked.** Every table of spec 12 up to section 6 is a test. The mailbox is
-    simulated in 19 settings: of 264,547 letters 38 were lost and 44 recorded twice. Four
-    reviewers read the code: 26 findings, all built in. The rules for the letters were rewritten
-    after that and measured again. Nearly every rule of the addon was then taken out once to see
-    that a test fails.
+    simulated in 19 settings: of 264,547 letters 38 were lost, 44 recorded twice and 264 recorded
+    only in part (`part` = 1: taken before the game had loaded them). Four reviewers read the code:
+    26 findings, all built in. The rules for the letters were rewritten after that and measured
+    again. Nearly every rule of the addon was then taken out once to see that a test fails.
   - **Not checked: anything in the running game.** Two things nobody could tell us are handled
     either way: whether the days left of a letter stand still while the client keeps its list, and
     whether its texts load again after a /reload (check C12).

@@ -41,6 +41,7 @@ end
 
 local function recordOpen()
   local complete, npc, faction, maps, probe = describeHouse()
+  if maps.n == 0 then maps = nil end
   record("open", "npc", npc, "fac", faction, "maps", maps, "gold", GetMoney(), "probe", probe)
   return complete
 end
@@ -210,7 +211,8 @@ local looks, looking = 0, false -- how often we looked again for names, and whet
 ns.on("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT", function() sentAt = GetTime() end)
 
 local function sameRow(a, b)
-  if a.id ~= b.id or a.sold ~= b.sold or a.qty ~= b.qty or a.price ~= b.price then return false end
+  if a.id ~= b.id or a.sold ~= b.sold or a.qty ~= b.qty then return false end
+  if a.price ~= b.price or a.bid ~= b.bid then return false end
   -- two sales of one auction differ only in the time of their letter
   if a.sold == 0 or a.letter == b.letter then return true end
   return a.letter ~= nil and b.letter ~= nil and math.abs(a.letter - b.letter) <= 60
@@ -240,7 +242,8 @@ local function readOwnAuctions()
         id = known(info.auctionID),
         sold = known(info.status) == Enum.AuctionStatus.Sold and 1 or 0,
         qty = known(info.quantity),
-        price = known(info.buyoutAmount) or known(info.bidAmount),
+        price = known(info.buyoutAmount),
+        bid = known(info.bidAmount),
         letter = left and now + left,
       }
       local old
@@ -265,6 +268,7 @@ local function readOwnAuctions()
             "name", name,
             "qty", row.qty,
             "price", row.price,
+            "bid", row.bid,
             "left", left
           )
         else

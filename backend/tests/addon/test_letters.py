@@ -216,6 +216,19 @@ def test_a_letter_taken_before_it_has_loaded(game: Game) -> None:
     assert len(letters(game)) == 2
 
 
+def test_the_time_of_a_letter_taken_before_it_has_loaded(game: Game) -> None:
+    """`seen` and `left` are of the same look: together they give the letter's end."""
+    game.do("""
+        mail.settings.lateInvoice, mail.settings.latest = 1, 1000
+        first = sold(at(0))
+        mail.show({ first }) game.run(90)
+        mail.show({}) game.run(5)
+    """)
+    [letter] = letters(game)
+    assert letter["part"] == 1
+    assert abs(letter["seen"] + letter["left"] * 86400 - (1798300800 + 30 * 86400)) < 1
+
+
 def test_the_addon_looks_again_ten_times_at_most(game: Game) -> None:
     game.do("""
         looks = 0
@@ -265,9 +278,25 @@ def test_a_letter_taken_on_another_computer_stays_remembered(game: Game) -> None
     assert len(letters(game)) == len(char[b"letters"]) == 4 and taken(game) == []
 
 
-def test_a_third_equal_letter_after_the_first_was_taken_on_another_computer(game: Game) -> None:
-    game.do("mail.show({ expired(at(0, 9)), expired(at(0)) }) game.run(300)")
-    game.do("mail.show({ expired(at(0, 17.5)), expired(at(0, 9)) })")
+@pytest.mark.parametrize("shift", [-1.5, 0, 1])
+@pytest.mark.parametrize("gap", [8.5, 6, 4])
+def test_a_third_equal_letter_after_the_first_was_taken_on_another_computer(
+    game: Game, gap: float, shift: float
+) -> None:
+    """Three shifts fit one pair each. The one nearest to 0 is right."""
+    game.do("mail.show({ expired(at(0, 7)), expired(at(0)) }) game.run(300)")
+    second = 7 + shift
+    game.do(f"mail.show({{ expired(at(0, {second + gap})), expired(at(0, {second})) }})")
+    assert len(letters(game)) == 3 and taken(game) == []
+
+
+def test_two_letters_with_the_same_days_left_are_two(game: Game) -> None:
+    """The second one is new, so this is another list and the third letter may only be hidden."""
+    game.do("""
+        first, twin, other = expired(at(-20), 1), expired(at(-20), 2), expired(at(-30), 3)
+        mail.show({ first, other })
+        mail.show({ twin, first })
+    """)
     assert len(letters(game)) == 3 and taken(game) == []
 
 
@@ -355,8 +384,10 @@ def test_letters_a_second_apart_one_taken_on_another_computer(game: Game) -> Non
     assert len(letters(game)) == 2
 
 
-def test_all_letters_of_a_new_list_are_shifted_by_the_same_time(game: Game) -> None:
+@pytest.mark.parametrize("late", [2, 3, 4, 5])
+def test_all_letters_of_a_new_list_are_shifted_by_the_same_time(game: Game, late: int) -> None:
     """Equal letters a second apart, one of them not loaded: "the next one" would be wrong."""
+    game.do(f"late = {late}")
     game.do("""
         function list(shift)
           return { expired(at(5, shift), 2), sold(at(0, 13 + shift)), sold(at(0, 9 + shift)),
@@ -365,7 +396,7 @@ def test_all_letters_of_a_new_list_are_shifted_by_the_same_time(game: Game) -> N
         mail.show(list(0))
         game.run(300)
         local new = list(-3)
-        new[5][1].late = 2
+        new[late][1].late = 2
         mail.show(new)
         game.run(10)
     """)
@@ -533,6 +564,7 @@ def test_no_name_of_another_player_reaches_the_file() -> None:
           mail.send(letter)
         end
         mail.settings.lateInvoice, mail.settings.lateSubject = 0.5, 0.5
+        game.npc.guid = game.secret
         game.open("auction")
         game.fire("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", 4, "Fremder Spieler bought it", 7)
         game.close("auction")

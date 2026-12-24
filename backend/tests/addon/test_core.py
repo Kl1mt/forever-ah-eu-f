@@ -185,11 +185,12 @@ def test_a_hidden_value_counts_as_missing(game: Game) -> None:
 
 def test_an_error_stops_only_its_own_handler() -> None:
     game = Game()
-    game.do("C_Map.GetBestMapForUnit = function() error('broken') end")
+    game.do("C_Map.GetBestMapForUnit = function() error('broken' .. ('!'):rep(500)) end")
     game.do("for i = 1, 30 do game.open('auction') game.close('auction') end game.setGold(5)")
     errors = game.fields("error")
     assert len(errors) == 20
     assert errors[0]["where"] == "auction begins" and "broken" in errors[0]["text"]
+    assert {len(e["text"]) for e in errors} == {200}
     assert len(game.fields("close")) == 30
     assert game.errors == []
 

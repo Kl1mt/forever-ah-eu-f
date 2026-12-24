@@ -33,7 +33,9 @@ NUL and without half a surrogate pair; units from 1 to 10,000,000 (`count` of a 
 the rows of a `shop` also 0 and below), other whole numbers from 0 to 10^15; only `left` of a
 letter is a decimal, from 0 to 31; the time of a record from 2026-11-04 to ten minutes from now,
 every other time from 2026-11-04 to the year 2100. Every record is checked by itself: one that
-breaks a limit or has an unknown kind is skipped and counted. A part of a state that breaks a
+breaks a limit, has an unknown kind, belongs to a session without a header or lacks a field without
+which it says nothing (`NEEDED` in `fah.addon.chunks`) is skipped and counted, and its number is
+then one of those missing (below). Any other field may be missing. A part of a state that breaks a
 limit is left out; the one stored before stays. Parts are read with Python's `json`, not `orjson`
 (see `api/common.py`).
 
@@ -215,18 +217,20 @@ end (time + 2, 8 or 24 h), deposit, house of the visit.
   that way, without a `post_no`.
 - `post_ask` belongs to a `post` up to two seconds before or after it; together with `post_yes`
   they are one post. Without `post_yes` nothing was posted.
-- An `own` row of a running auction that shows another item or price for the id corrects it (the
-  ids of two quick posts were mixed up): the id goes to the post of that visit with this item and
-  price and takes its units, end and deposit. If there is none, all of it comes from the row, and
-  the deposit is not known. The price of a sold row is the total of that sale [A9] and never
-  changes the posting.
-- **An auction without a `post`** (running before the addon was installed, posted past our hook,
-  or lost in a crash) is an own auction too: house of the visit, deposit not known. Its first
-  running `own` row gives item, name, price, end = `t + left`, and the units: those of the row and
-  of the sold rows beside it, whose letters are still on the way; a letter that came before that
-  look takes none of them. It counts as posted at its `post_ok`, else 24 hours before that end. As
-  long as only its `post_ok` is known, it is one unit for 24 hours; the units of a commodity are
-  then not known (a letter of any size fits, section 5 does not count it).
+- An `own` row of a running auction that shows another item, or another `price` than the post's
+  `unit`, corrects it (the ids of two quick posts were mixed up): the id goes to the post of that
+  visit with this item and price and takes its units, end and deposit. If there is none, all of it
+  comes from the row, and the deposit is not known. An auction with a starting bid only has neither
+  `unit` nor `price`; its `bid` can rise and is not compared. The price of a sold row is the total
+  of that sale [A9] and never changes the posting.
+- **An auction without a `post`** (running before the addon was installed, posted past our hook, or
+  lost in a crash) is an own auction too: house of the visit, deposit not known. Its first running
+  `own` row gives item, name, price or `bid`, end = `t + left` (`t` + 24 h without `left`), and the
+  units: those of the row and of the sold rows beside it, whose letters are still on the way; a
+  letter that came before that look takes none of them. It counts as posted at its `post_ok`, else
+  24 hours before that end. As long as only its `post_ok` is known, it is one unit for 24 hours;
+  the units of a commodity are then not known (a letter of any size fits, section 5 does not count
+  it).
 - Deposit paid: `dep` for a commodity; `dep` per auction for other goods.
 - A posting is no ledger row. The goods stay in stock.
 
@@ -243,11 +247,12 @@ Blizzard's own window), total = `bid`, cut = `cut`, time = the letter's arrival 
 30 days). Type `seller_temp_invoice` is not paid out yet and is never booked.
 
 The own auction gives the sku and, if the letter does not decide it, the house: same character,
-same name, price of one = `bid / count` (a post with a starting `bid`: any price from that on),
-units left, posted at most 27 hours before the arrival (24 hours of duration, one for the letter,
-two in reserve). Only if none of those fits, at most 31 days before it, because a letter may be
-dated when the mailbox is opened (check C7). Several that fit are used oldest first, and a letter
-may take units from several. If those that fit differ in house or sku, the page asks.
+same name, price of one = `bid / count` (an auction with a `bid` in its `post` or its `own` row:
+any price from that on), units left, posted at most 27 hours before the arrival (24 hours of
+duration, one for the letter, two in reserve). Only if none of those fits, at most 31 days before
+it, because a letter may be dated when the mailbox is opened (check C7). Several that fit are used
+oldest first, and a letter may take units from several. If those that fit differ in house or sku,
+the page asks.
 
 Letters are worked through in order of arrival; each takes its units from the auctions. One row
 per letter, with the letter's cut: three sales of 33 copper cost 1 + 1 + 1 = 3, one of 99 costs
@@ -417,7 +422,7 @@ letters or crafts that add up to one row are one proposal with one answer. It ma
 trade when side and sku are equal, the house too (if the proposal still asks for the house, a row
 on the character's home house or on Blackwater answers it), and it lies within 24 hours of the
 proposal; for a letter the 24 hours after it count from the moment the letter was first seen (`t`
-of its record), because the user logs a sale when he reads it. Equal money goes first, then the
+of its record), because users log a sale when they read it. Equal money goes first, then the
 nearest in time.
 
 - **The units fit**, in this order: one row and one proposal; one row and neighbouring purchases

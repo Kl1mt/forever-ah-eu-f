@@ -1,7 +1,8 @@
 -- What the addon may use of the game; `luacheck .` in this folder reports every other name. Each
 -- one was looked up in Blizzard's own files of client 1.60.1.71619 (mirror named in
 -- docs/plan/FACTS.md section 4b): in the API documentation, or, for the old functions that are
--- missing there, in the windows that call them. Look a new name up there before you add it.
+-- missing there, in the windows that call them (only files that a .toc loads for game type
+-- `camelot` or its family `mainline`). Look a new name up there before you add it.
 max_line_length = 120
 globals = { "ForeverAHTraderDB" }
 
