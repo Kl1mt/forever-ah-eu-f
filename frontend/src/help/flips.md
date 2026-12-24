@@ -17,7 +17,9 @@ On a phone the table is a list of cards, one per row. "Filters" opens the filter
   says "Last 24 hours" or "Market now" among its reasons. Cross-house trades follow the
   same rule on the house they sell on.
 - **Cross-house**: bought on one house and resold on another; you need a character on both.
-- **Vendor flip**: bought below what a vendor pays, and sold to the vendor at once.
+- **Vendor flip**: bought below what a vendor pays, and sold to the vendor at once. A few
+  items have a vendor price in the game data and are still refused by every vendor; report
+  one you meet and it leaves the list.
 - **Cycle trade**: bought in the cheap hours of a daily or weekly price pattern and sold in
   the dear hours. It is listed only while the cheap hours last, and leaves the list for
   everyone when they are over.

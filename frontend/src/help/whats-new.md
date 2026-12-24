@@ -2,6 +2,13 @@
 
 Changes you can see, newest first.
 
+## 2026-12-24 · Blinding Powder is no vendor flip
+
+- **No more vendor flips with Blinding Powder.** The game data still lists a vendor price,
+  but no vendor takes it at the moment. Flips, the daily plan and the sell advice no
+  longer count on it, and the Item page says so. Backtests from before this change are
+  hidden, because much of their vendor profit came from this one item.
+
 ## 2026-12-23 · The Model page
 
 - **How good is the advice?** The new [Model page](/model) replays the recorded market: a

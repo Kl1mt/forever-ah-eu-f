@@ -306,7 +306,7 @@ function Header({
               )}
             </Fact>
             <Fact label="Vendor pays">
-              <GoldAmount copper={it.vendor_sell} />
+              {it.vendor_refuses ? 'not taken at the moment' : <GoldAmount copper={it.vendor_sell} />}
             </Fact>
           </dl>
         </div>

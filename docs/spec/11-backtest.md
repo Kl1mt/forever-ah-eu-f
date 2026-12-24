@@ -61,7 +61,8 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` 
   made its numbers wrong, `track.SIM_VERSION` goes up: runs of an older version stay in
   the table and are neither shown, listed nor used (the API counts them as `outdated`).
   Runs without the key are version 1 (cooldowns ignored, stock valued at the lowest
-  listing however dear); 2 has both fixed.
+  listing however dear); 2 has both fixed; 3 no longer sells Blinding Powder to a vendor
+  (spec 01 section 6).
 
 - Order at a snapshot: sales and expiries, buy fills, postings, new decisions. A flip
   bought at `t` is posted at `t`; its first sales are those of `(t, t_next]`.

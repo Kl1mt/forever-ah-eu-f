@@ -515,6 +515,7 @@ export interface SkuDetail {
     required_level: number | null
     inventory_type: string | null
     vendor_sell: number | null
+    vendor_refuses: boolean // in the data with a sell price, but no vendor takes it
     vendor_buy: number | null
     max_stack: number | null
     is_stackable: boolean | null

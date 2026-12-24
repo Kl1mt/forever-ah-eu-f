@@ -65,6 +65,10 @@ def test_trades_positions_and_profit(pair: Two) -> None:
     adv = p["advice"]  # sku 1 has statistics and a book in the P08 seed
     assert adv["option"]["name"] in ("now", "fair", "peak", "vendor") and adv["reason"]
     assert {o["name"] for o in adv["options"]} >= {"now", "vendor"}
+    with pytest.MonkeyPatch.context() as mp:  # an item no vendor takes (spec 01 section 6)
+        mp.setattr("fah.api.ledger.VENDOR_REFUSES", {1: "Item 1"})
+        (q,) = _get(a, "/api/positions")["items"]
+    assert "vendor" not in {o["name"] for o in q["advice"]["options"]}
     assert "no_history" not in adv["flags"]
     assert pos["totals"]["cost_basis"] == 600
 

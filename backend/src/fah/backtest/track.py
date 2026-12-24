@@ -19,8 +19,9 @@ from fah.strategy.settings import PROFILES, TRACK_SETTING, track_key
 
 # Raised when a defect of the simulator made its numbers wrong: older runs are kept, and
 # neither shown nor used. 1: runs from before the version was stored (craft cooldowns
-# ignored, unsold stock valued at the lowest listing however dear); 2: both fixed.
-SIM_VERSION = 2
+# ignored, unsold stock valued at the lowest listing however dear); 2: both fixed; 3:
+# Blinding Powder is no longer sold to a vendor who does not take it.
+SIM_VERSION = 3
 VERSION_SQL = "coalesce((params->>'simulator')::int, 1)"
 STANDARD_SQL = (
     f"status = 'ok' AND {VERSION_SQL} >= {SIM_VERSION} AND params->'changed' = '{{}}'::jsonb"

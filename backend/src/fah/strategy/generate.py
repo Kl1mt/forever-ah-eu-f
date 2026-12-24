@@ -24,6 +24,7 @@ from psycopg.types.json import Jsonb
 from fah.analytics import seasonality as seas
 from fah.analytics import stats as astats
 from fah.db.jobs import job
+from fah.metadata.vendor_refuses import VENDOR_REFUSES
 from fah.strategy import personal
 from fah.strategy import strategies as st
 from fah.strategy.planner import Book, House, Reject, SellStats, eligible
@@ -58,6 +59,7 @@ class ItemInfo:
     vendor_sell: int | None
     bonus_key: str
     class_id: int | None
+    vendor_buys: bool = True  # False: `vendor_sell` counts for the deposit only
 
 
 @dataclass(slots=True)
@@ -139,6 +141,8 @@ def generate(
         for sku, book in hd.books.items():
             info = items.get(sku)
             if info is None or not info.vendor_sell or not book or book[0][0] >= info.vendor_sell:
+                continue
+            if not info.vendor_buys:
                 continue
             keep(
                 "vendor",
@@ -313,9 +317,9 @@ def load_items(conn: psycopg.Connection, skus: set[int]) -> dict[int, ItemInfo]:
     if not skus:
         return {}
     return {
-        int(s): ItemInfo(None if v is None else int(v), str(b or ""), c)
-        for s, v, b, c in conn.execute(
-            "SELECT s.sku_id, i.vendor_sell, s.bonus_key, i.class_id"
+        int(s): ItemInfo(None if v is None else int(v), str(b or ""), c, i not in VENDOR_REFUSES)
+        for s, v, b, c, i in conn.execute(
+            "SELECT s.sku_id, i.vendor_sell, s.bonus_key, i.class_id, i.item_id"
             " FROM sku s JOIN item i USING (item_id) WHERE s.sku_id = ANY(%s)",
             (sorted(skus),),
         ).fetchall()

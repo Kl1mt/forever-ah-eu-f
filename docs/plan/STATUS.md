@@ -637,6 +637,19 @@ what the next session must know, open problems.
   usual command, no migration. After the merge (PR 59) the browser tab kept the old icon
   until a reload, because the address was the same; the links now carry `?v=2`.
 
+- **2026-12-24, P16 session 2, after the merge of PR 63: Blinding Powder is not
+  vendorable.** The user knows it from the game (`FACTS.md`). Nearly all vendor-flip profit
+  of the first VPS run (+75 to +84 g) was this item. New list
+  `metadata/vendor_refuses.py` (spec 01 section 6): no vendor flip, no vendor option in the
+  sell advice, "not taken at the moment" on the Item page. `SIM_VERSION` 3, so runs from
+  before are hidden: **the VPS backtest of 2026-12-24 (version 2) has to be repeated after
+  the deploy**. No migration, no replay.
+  - **Measured for the user's question whether to leave Blackwater out** (dev dataset, 8.1
+    days, 400 skus a house, no recipes): all stored opportunities are routes over
+    Blackwater. The backtest without routes (`--strategies dip vendor cycle craft`):
+    conservative and balanced 1 finished trade, +0.36 g; aggressive 4 trades, +10 g.
+    Crafting is not in these numbers. **Waiting for the user's decision.** One place would
+    do it: `generate.reachable` with no Blackwater house.
 - **2026-12-23, P16 session 2: tasks 5 to 9 and 11 are built; the real runs, the tuning
   and the findings (task 10) wait for 21 days of data.** Branch
   `claude/lucid-knuth-adjsob`. No migration, `PIPELINE_VERSION` stays 4: no replay.

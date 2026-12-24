@@ -105,6 +105,18 @@ def _active(db: psycopg.Connection, profile: str = "balanced") -> list[tuple[Any
     ).fetchall()
 
 
+def test_no_vendor_flip_with_an_item_no_vendor_takes(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 01 section 6: the sell price in the data stays, for the deposit."""
+    _seed(db)
+    monkeypatch.setattr(generate, "VENDOR_REFUSES", {5: "sku 5's item"})
+    d = generate.run_house(db, 111, NOW)
+    assert d["emitted"]["balanced"] == {"dip": 1, "route": 1}
+    info = generate.load_items(db, {1, 5})
+    assert not info[5].vendor_buys and info[5].vendor_sell and info[1].vendor_buys
+
+
 def test_generation_rules_and_replace(db: psycopg.Connection) -> None:
     _seed(db)
     assert generate.generation_due(db, 111)

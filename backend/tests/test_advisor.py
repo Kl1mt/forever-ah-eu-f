@@ -45,6 +45,13 @@ def by_name(a: advisor.Advice) -> dict[str, advisor.Option]:
     return {o.name: o for o in a.options}
 
 
+def test_no_vendor_option_for_an_item_no_vendor_takes() -> None:
+    a, b = run(), run(vendor_buys=False)
+    assert set(by_name(a)) - set(by_name(b)) == {"vendor"}
+    assert by_name(b)["now"] == by_name(a)["now"]  # the deposit still counts the price
+    assert "deposit_unknown" not in b.flags
+
+
 def test_now_and_fair_are_sale_plans_valued_net_of_holding() -> None:
     a = run()
     o = by_name(a)

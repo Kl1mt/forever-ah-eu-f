@@ -259,6 +259,7 @@ def test_item_search(mapi: TestClient) -> None:
 def test_sku_detail(mapi: TestClient) -> None:
     body = _get(mapi, "/api/sku/1")
     assert body["sku"]["name"] == "Runecloth" and body["sku"]["vendor_sell"] == 5
+    assert body["sku"]["vendor_refuses"] is False
     assert body["house"]["cut_bps"] == 500
     assert body["latest"]["mkt_price"] == 10_600
     assert body["snapshot_ts"] == "2026-12-20T12:03:00Z"

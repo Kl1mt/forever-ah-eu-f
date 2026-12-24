@@ -21,6 +21,7 @@ from fah.analytics.latest import RATE_WINDOW_DAYS
 from fah.api import usersettings
 from fah.api.common import JSON, MAX_LIMIT, ApiError, RawBody, paged, parse_json
 from fah.api.routes import Conn, PageQ, private
+from fah.metadata.vendor_refuses import VENDOR_REFUSES
 from fah.strategy import fees
 from fah.strategy.fees import proceeds
 
@@ -316,6 +317,7 @@ def _sku_meta(conn: psycopg.Connection, sku_id: int) -> dict[str, Any]:
         ).fetchone()
     if row is None:
         raise ApiError(404, f"no sku {sku_id}")
+    row["vendor_refuses"] = row["item_id"] in VENDOR_REFUSES
     return row
 
 

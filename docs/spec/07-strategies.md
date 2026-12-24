@@ -169,7 +169,9 @@ Example continued (taking `MIN_PROFIT` 5,000 so that the opportunity exists):
 X != Y, for skus listed on X whose stats on Y are eligible. The UI notes the travel.
 Routes involving the other faction's house are not generated (spec 05 section 8).
 
-**Vendor flip** (`vendor`). For every sku with `vendor_sell` known and positive:
+**Vendor flip** (`vendor`). For every sku with `vendor_sell` known and positive, except the
+items no vendor takes (spec 01 section 6; the sell advice of section 5 has no `vendor`
+option for them either):
 `(units, cost) = buy_up_to(book, vendor_sell - 1)`; `exp_profit = units * vendor_sell -
 cost`; `cons_profit = floor(STALE_FILL * exp_profit)`; `days_to_sell = 0`;
 `confidence` = 1.0, or 0.7 when `bonus_key` is not empty (the vendor price of a suffixed
