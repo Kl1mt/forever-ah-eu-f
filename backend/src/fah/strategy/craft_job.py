@@ -36,6 +36,7 @@ from fah.strategy.generate import (
     unseen_streams,
 )
 from fah.strategy.planner import Book, House, SellStats
+from fah.strategy.strategies import VENDOR_SOLD
 
 ALL_TIERS = ("A", "B", "C", "D")
 
@@ -314,6 +315,9 @@ def calculate(
         if not opp.emit:
             for f in opp.fail:
                 counts[f"reject: {f}"] += 1
+            continue
+        if r.product in inp.vendor:
+            counts[f"reject: {VENDOR_SOLD}"] += 1
             continue
         if cs.professions and r.profession_id not in cs.professions:
             counts["reject: profession not set"] += 1

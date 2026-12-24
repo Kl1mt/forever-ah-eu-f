@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 const totals = (over: Partial<BacktestTotals> = {}): BacktestTotals => ({
-  trades: 57, closed: 42, open: 15, capital: 1, profit: 1_451_300, roi: 0.37, hits: 39, hit_rate: 39 / 42, median_days: 0.31,
+  trades: 57, closed: 42, open: 15, overdue: 0, capital: 1, profit: 1_451_300, roi: 0.37, hits: 39, hit_rate: 39 / 42, median_days: 0.31,
   orders: 90, fill_share: 0.71, postings: 200, expired: 0.81, worst_loss: -100, open_cost: 865_800, open_value: 1_519_900, unrealized: 654_100, ...over,
 })
 
@@ -31,6 +31,7 @@ const run = (over: Partial<BacktestListRow> = {}): Backtest => {
   const groups = [
     { strategy: 'route' as const, tier: 'A', ...totals({ closed: 37, hits: 34, hit_rate: 34 / 37 }) },
     { strategy: 'route' as const, tier: 'B', ...totals({ closed: 4, hits: 4, hit_rate: 1, orders: 7, fill_share: 0.86 }) },
+    { strategy: 'craft' as const, tier: 'C', ...totals({ closed: 1, hits: 1, open: 50, overdue: 47, hit_rate: 1 / 48 }) },
   ]
   const part = { total: all, groups }
   return {
@@ -90,11 +91,12 @@ describe('picking runs', () => {
 })
 
 describe('the track record of a plan', () => {
-  const t = { closed: 212, hits: 136, open: 9, enough: true, days: 22.4, preliminary: false }
+  const t = { closed: 212, hits: 136, open: 9, overdue: 0, enough: true, days: 22.4, preliminary: false }
   it('gives a share only for 30 or more finished trades', () => {
     expect(trackText(t)).toBe('In the backtest: 64% of 212 such trades made money')
     expect(trackText({ ...t, preliminary: true, days: 8.1 })).toBe('In the backtest: 64% of 212 such trades made money (preliminary, 8 days)')
     expect(trackText({ ...t, closed: 4, hits: 4, enough: false })).toBe('In the backtest: only 4 such trades finished, too few to judge')
+    expect(trackText({ ...t, closed: 100, hits: 30, overdue: 200 })).toBe('In the backtest: 10% of 300 such trades made money, 200 never sold in time')
     expect(trackText({ ...t, closed: 0, hits: 0, enough: false })).toBe('In the backtest: no such trade finished yet')
     expect(trackText(null)).toBeNull()
   })
@@ -118,6 +120,10 @@ describe('the page', () => {
     expect(b.textContent).toContain('too few')
     expect(b.textContent).not.toContain('100%')
     expect(groups.getAllByText('Cross-house, tier A')[0].closest('tr')!.textContent).toContain('92%')
+    // one of 48 judged made money, and one finished trade is too few for a return or days
+    const unsold = groups.getAllByText('Crafting, tier C')[0].closest('tr')!.textContent!
+    expect(unsold).toContain('50 (47 late)2%')
+    expect(unsold.match(/too few/g)).toHaveLength(2)
     const lengths = within(screen.getByTestId('model-calibration'))
     expect(lengths.getByText('12 h').closest('tr')!.textContent).toBe('12 h4too few')
     expect(lengths.getByText('24 h').closest('tr')!.textContent).toContain('61%')
@@ -137,7 +143,7 @@ describe('the page', () => {
   })
 
   it('shows the factors in use and the check against logged sales', async () => {
-    const factors = { 'dip:A': { closed: 40, hits: 12, roi: -0.02, factor: 0.5, off: true }, 'route:A': { closed: 60, hits: 45, roi: 0.3, factor: 1.2, off: false }, 'route:B': { closed: 9, hits: 9, roi: 1, factor: 1, off: false } }
+    const factors = { 'dip:A': { closed: 40, overdue: 0, hits: 12, roi: -0.02, factor: 0.5, off: true }, 'route:A': { closed: 60, overdue: 0, hits: 45, roi: 0.3, factor: 1.2, off: false }, 'route:B': { closed: 9, overdue: 0, hits: 9, roi: 1, factor: 1, off: false } }
     serve([], quality({
       track: { applied: { balanced: { run_id: 3, days: 22.1, applied_at: '2027-01-06T10:00:00Z', factors } }, min_trades: 30, min_days: 21 },
       sales_check: { n: 40, needed: 30, enough: true, matched: 0.7, low: 0.25, verdicts: { match: 28, too_dear: 4, too_cheap: 1, not_sold: 5, nothing: 2 } },

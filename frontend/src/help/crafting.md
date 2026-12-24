@@ -29,6 +29,9 @@ recipe has a cooldown (Mooncloth, transmutes), as many as the cooldown allows; w
 off, those reagents are bought. Recipes with a cooldown are marked, with the profit per
 cooldown.
 
+A product that vendors sell without limit is never recommended for sale. Its recipe is still
+listed, with a note on its page.
+
 ### Transmutes {#transmutes}
 
 Arcanite, Legionite and the essence transmutes share one cooldown, as players report it: after

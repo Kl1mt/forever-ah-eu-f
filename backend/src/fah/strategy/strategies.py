@@ -27,6 +27,7 @@ from fah.strategy.settings import StrategySettings
 REALM_TZ = ZoneInfo("Europe/Paris")
 WINDOW = 3  # hours in a seasonal window (spec 06 section 4)
 
+VENDOR_SOLD = "vendors sell it without limit"  # spec 01 section 6
 SWITCHED_OFF = "switched off by the backtest"  # a loss on the test part (spec 11 section 5)
 
 

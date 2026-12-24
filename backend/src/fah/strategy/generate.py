@@ -60,6 +60,7 @@ class ItemInfo:
     bonus_key: str
     class_id: int | None
     vendor_buys: bool = True  # False: `vendor_sell` counts for the deposit only
+    vendor_sold: bool = False  # vendors sell it without limit: nothing to resell
 
 
 @dataclass(slots=True)
@@ -107,6 +108,9 @@ def generate(
                 rej[f"dip: {why}"] += 1
                 continue
             info = items.get(sku)
+            if info is not None and info.vendor_sold:
+                rej[f"dip: {st.VENDOR_SOLD}"] += 1
+                continue
             vs = info.vendor_sell if info else None
             cyc = hd.cycles.get(sku)
             r = st.dip(sku, book, stats, hd.house, vs, settings)
@@ -160,6 +164,9 @@ def generate(
                 if eligible(stats, settings) is not None:
                     continue
                 info = items.get(sku)
+                if info is not None and info.vendor_sold:
+                    rej[f"route: {st.VENDOR_SOLD}"] += 1
+                    continue
                 r = st.route(
                     sku,
                     book,
@@ -327,9 +334,12 @@ def load_items(conn: psycopg.Connection, skus: set[int]) -> dict[int, ItemInfo]:
     if not skus:
         return {}
     return {
-        int(s): ItemInfo(None if v is None else int(v), str(b or ""), c, i not in VENDOR_REFUSES)
-        for s, v, b, c, i in conn.execute(
-            "SELECT s.sku_id, i.vendor_sell, s.bonus_key, i.class_id, i.item_id"
+        int(s): ItemInfo(
+            None if v is None else int(v), str(b or ""), c, i not in VENDOR_REFUSES, sold
+        )
+        for s, v, b, c, i, sold in conn.execute(
+            "SELECT s.sku_id, i.vendor_sell, s.bonus_key, i.class_id, i.item_id,"
+            " EXISTS (SELECT FROM vendor_item v WHERE v.item_id = i.item_id)"
             " FROM sku s JOIN item i USING (item_id) WHERE s.sku_id = ANY(%s)",
             (sorted(skus),),
         ).fetchall()
@@ -715,6 +725,8 @@ def replan_with(
         )
         return None if isinstance(r, Reject) else r
     if stats is None or eligible(stats, settings) is not None:
+        return None
+    if info is not None and info.vendor_sold:
         return None
     if o.strategy == "dip":
         r = st.dip(sku, buy_book, stats, buy_house, vs, settings, **kw)

@@ -682,7 +682,9 @@ export interface TrackRecord {
   hits: number
   /** Trades with units left at the end of the window. */
   open: number
-  /** 30 or more closed trades; else no share may be shown. */
+  /** Of the open ones: unsold long after the planned time, so they count as no profit. */
+  overdue: number
+  /** 30 or more closed or overdue trades; else no share may be shown. */
   enough: boolean
   days: number
   preliminary: boolean
@@ -743,7 +745,7 @@ export interface TooltipResponse {
 
 // ------------------------------------------------------------------ P09 crafting
 
-export type CraftFlag = 'no_market' | 'incomplete' | 'deposit_unknown' | 'cooldown' | 'shared_cooldown' | 'zero_qty_reagent' | 'cap_below_one_craft'
+export type CraftFlag = 'no_market' | 'incomplete' | 'deposit_unknown' | 'cooldown' | 'shared_cooldown' | 'vendor_sold' | 'zero_qty_reagent' | 'cap_below_one_craft'
 export type CraftStop = 'incomplete' | 'market_share' | 'unprofitable' | 'no_added_profit' | 'no_market' | 'cooldown' | 'max_crafts'
 
 /** A `craft_calc` row with its recipe, profession and product (`GET /api/crafting`). */
@@ -1130,6 +1132,8 @@ export interface BacktestTotals {
   trades: number
   closed: number
   open: number
+  /** Of the open ones: unsold long after the planned time, so they count as no profit. */
+  overdue: number
   capital: number
   profit: number
   roi: number | null
@@ -1233,6 +1237,7 @@ export interface ForecastCheck {
 }
 export interface TrackFactor {
   closed: number
+  overdue: number
   hits: number
   roi: number | null
   factor: number

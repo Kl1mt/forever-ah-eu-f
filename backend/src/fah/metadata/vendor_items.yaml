@@ -5,8 +5,8 @@
 # P03 checked the API's list prices (purchase_price / purchase_quantity) against the
 # sell prices of the API and of Wowhead tooltips: see STATUS.md. No override is needed.
 # P09 corrects this list against the reagents recipes actually use.
-# Left out until checked in game: Coal, Flask of Oil, Orange Dye, Pink Dye (supply or
-# availability not certain).
+# Left out until checked in game: Coal, Flask of Oil, Orange Dye, Pink Dye, Flash Powder
+# (supply or availability not certain).
 
 items:
   # Alchemy vials (bought in fives; the price is per vial)
@@ -41,6 +41,14 @@ items:
     note: "Alliance innkeepers and general supplies (Dun Morogh, Loch Modan, Hinterlands); Wowhead shows 47c to 52c, the API 50c (P09, user check)"
   - name: Ice Cold Milk
   - name: Refreshing Spring Water
+  # Food and drink nobody needs to buy from players (FACTS.md section 1; not used as
+  # reagents: they are here because listed goods are never resold)
+  - name: Spinefin Halibut
+    note: "Fish vendors, by several databases for Forever (2026-12-24, not checked in game)"
+  - name: Thunder Ale
+    note: "Innkeepers, by one database for Forever that says its data is from Classic (2026-12-24)"
+  - name: Cherry Grog
+    note: "Vendors, by one database for Forever (2026-12-24, not checked in game)"
   # Enchanting and engineering supplies
   - name: Simple Wood
   - name: Copper Rod

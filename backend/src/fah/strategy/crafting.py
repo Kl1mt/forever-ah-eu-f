@@ -275,6 +275,8 @@ def evaluate(
         flags.append("cooldown")
     if r.cooldown_group:
         flags.append("shared_cooldown")
+    if r.product in m.vendor:
+        flags.append("vendor_sold")
     c1 = recipe_cost(m, r, 1)
     if not c1.complete:
         flags.append("incomplete")

@@ -25,6 +25,9 @@ On a phone the table is a list of cards, one per row. "Filters" opens the filter
   the dear hours. It is listed only while the cheap hours last, and leaves the list for
   everyone when they are over.
 - Dip buys and cycle trades are for your home house.
+- **Never listed for resale**: goods that vendors sell without limit, such as spices, thread
+  or Spinefin Halibut. Whoever wants them can buy them from the vendor. The Item page gives
+  the vendor's price. Such a good that still shows up is worth a report.
 - **Crafting**: recipes whose product sells for more than the reagents cost. See
   [Crafting](/help/crafting).
 

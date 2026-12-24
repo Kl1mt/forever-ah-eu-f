@@ -658,12 +658,16 @@ what the next session must know, open problems.
   - **Tier B and C crafts are not to be trusted.** Balanced: 122 of 138 never sold.
     Spinefin Halibut +72.9 g with 1 of 48 finished; gear with a random suffix is promised a
     sale chance of 25% per listing and got 0 to 7%.
-  - **The track record counts finished trades only** (spec 11 section 5), so such a group
-    can earn the factor 1.2. Proposed to the user, not decided: a plan still unsold long
-    after its predicted days counts as a miss.
-  - **To check: goods vendors sell in unlimited supply on the sell side.** Mild Spices is in
-    `vendor_items.yaml` and was still a route; Spinefin Halibut, Thunder Ale, Cherry Grog
-    and Flash Powder may be such goods too (not known, ask the user).
+  - **Plans that never sold count as misses** (the user left the choice to the session). The
+    track record counted finished trades only, so such a group kept a hit rate of 100%.
+    Rule and examples: spec 11 section 3, "Overdue"; `metrics.overdue`. Chosen: after
+    `max(2 days, 2 x predicted)`, and not when the units sold have paid for all.
+  - **What vendors sell is never resold or crafted for sale** (same decision; spec 01
+    section 6). Mild Spices had been a route. Spinefin Halibut, Thunder Ale and Cherry
+    Grog added to `vendor_items.yaml` on the word of web databases for Forever, not checked
+    in game; Flash Powder left out, nothing found (`FACTS.md` section 1). The list loads
+    when the worker starts. **Check after the deploy** that its log has "vendor list
+    loaded: 35 items": a name the API does not know exactly once keeps the old list.
 - **2026-12-24, P16 session 2, after the merge of PR 63: Blinding Powder is not
   vendorable.** The user knows it from the game (`FACTS.md`). Nearly all vendor-flip profit
   of the first VPS run (+75 to +84 g) was this item. New list

@@ -306,5 +306,5 @@ k = 1 up to the first failing step, at most 100 points), `stop` (why the walk en
 `max_crafts`: the walk's safety bound of 1,000 crafts was reached with every craft still
 adding profit), `flags`
 (`no_market`, `incomplete`, `deposit_unknown`, `cooldown`, `shared_cooldown`,
-`zero_qty_reagent`, `cap_below_one_craft`), `today` (section 3a). With `best_qty` 0 the reagents and shopping list are those of one
+`zero_qty_reagent`, `cap_below_one_craft`, `vendor_sold`), `today` (section 3a). With `best_qty` 0 the reagents and shopping list are those of one
 craft.

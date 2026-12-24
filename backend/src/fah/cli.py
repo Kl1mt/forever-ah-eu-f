@@ -665,10 +665,12 @@ def _cmd_track_record(args: argparse.Namespace) -> int:
             note = ", PRELIMINARY: sets nothing" if p["preliminary"] else ""
             print(f"{profile}, run {p['run_id']}, {p['days']:.1f} days{note}")
             for key, f in p["factors"].items():
-                rate = f"{f['hits'] / f['closed'] * 100:.0f}%" if f["closed"] else "-"
+                n = f["closed"] + f["overdue"]
+                rate = f"{f['hits'] / n * 100:.0f}%" if n else "-"
                 roi = "-" if f["roi"] is None else f"{f['roi'] * 100:.0f}%"
                 print(
-                    f"  {key:<10}{f['closed']:>6} closed trades, {rate:>4} made money,"
+                    f"  {key:<10}{f['closed']:>6} closed and {f['overdue']:>4} overdue trades,"
+                    f" {rate:>4} made money,"
                     f" return {roi:>4}: factor {f['factor']:.2f}{', OFF' if f['off'] else ''}"
                 )
         if args.apply:

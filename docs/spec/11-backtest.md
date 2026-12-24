@@ -62,7 +62,8 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` 
   the table and are neither shown, listed nor used (the API counts them as `outdated`).
   Runs without the key are version 1 (cooldowns ignored, stock valued at the lowest
   listing however dear); 2 has both fixed; 3 no longer sells Blinding Powder to a vendor
-  (spec 01 section 6); 4 lets the big transmutes share one cooldown.
+  (spec 01 section 6); 4 lets the big transmutes share one
+  cooldown, does not resell what vendors sell and judges the plans that never sold.
 
 - Order at a snapshot: sales and expiries, buy fills, postings, new decisions. A flip
   bought at `t` is posted at `t`; its first sales are those of `(t, t_next]`.
@@ -125,13 +126,25 @@ sales are real sales; in-game time to act is one snapshot interval.
 
 Per run and per (strategy, tier): number of trades, capital deployed, realized profit,
 return on deployed capital, profit per 1,000 gold-days, share of trades that made money
-(hit rate), median days to exit, share of buys that filled, share of postings that
+(hit rate, of the closed and the overdue trades), median days to exit, share of buys that filled, share of postings that
 expired, worst running loss. Also the calibration of predictions: predicted
 `days_to_sell` against realized, predicted `q` against realized sell rate (ten buckets),
 `exp_profit` and `cons_profit` against realized profit.
 
-As built: return is realized profit over the cost of the units sold; hit rate and days to
-exit are over closed trades, so the open ones are counted next to them (`open`), and
+**Overdue** (2026-12-24; the user left the rule to the session). A trade with units left at the end of the run
+is overdue, and counts as one that made no money, when it was for sale for more than
+`max(2 days, 2 * predicted days_to_sell)` and what sold has not paid for the whole purchase.
+The time runs from the purchase, or from the hour it waited for to sell. A craft that lacks
+a reagent (`unmade`) is not judged. Hit rate = hits / (closed + overdue). On the first VPS
+run 1 of 48 crafts of one item had sold and the hit rate was 100%. Examples
+(`test_a_plan_unsold_long_after_its_date_made_no_money`; the run ends on day 10): predicted
+0.75 days, bought on day 8: not overdue, on day 7.9: overdue; predicted 1.5 days, bought on
+day 7: not, on day 6.9: overdue; bought for 1,900 and half sold for 2,000 less 5%: not. One
+winner and 3 overdue trades: 25%. A little too kind: of the trades of the last two days
+the fast ones are counted and the slow ones not yet.
+
+As built: return is realized profit over the cost of the units sold; days to exit are over
+closed trades, so the open ones are counted next to them (`open`, of these `overdue`), and
 their days are unknown and long. The fill share is the mean over orders of units filled
 over units planned. Predictions are scaled to the quantity bought. Predicted `q` is
 compared with the share of the first posting that sold. Every number is given for the
@@ -190,7 +203,8 @@ changes nothing. A change is made by hand, in the code and in specs 05 and 07.
 
 ## 5. Track-record factor
 
-For each (strategy, tier): `hit` = hit rate on the test part, with at least 30 trades;
+For each (strategy, tier): `hit` = hit rate on the test part, with at least 30 trades
+(closed or overdue, section 3);
 factor = `clip(hit / 0.6, 0.5, 1.2)`; 1.0 when there are fewer than 30 trades. Stored as
 a setting and used in spec 07 section 3. A strategy and tier whose realized return on the
 test part is negative is switched off in the default settings, and the Model page says so.
@@ -200,8 +214,8 @@ As built:
 - The factors are kept **per home house and risk profile** as well: a run stands for one
   of each, and the same strategy trades different items at a different minimum return in
   another profile. Setting `track_record`: home house, profile, then `run_id`, `days`,
-  `applied_at` and `factors` with key `strategy:tier` (`closed`, `hits`, `roi`, `factor`,
-  `off`). No entry: 1.0.
+  `applied_at` and `factors` with key `strategy:tier` (`closed`, `overdue`, `hits`, `roi`,
+  `factor`, `off`). No entry: 1.0.
 - `fah track-record [--home]` prints what the newest standard run of each profile would
   set; `--apply` stores it, `--clear` removes everything. Storing is a decision of the
   admin, never automatic. `--blackwater` takes the runs that trade there instead; the plans
@@ -209,14 +223,16 @@ As built:
   trades there: only those runs have a record for routes. A run is **standard** when it has all five strategies, no changed
   setting, every inferred sale and the current simulator version. A preliminary run (under
   21 days) sets nothing.
-- Switched off needs the same 30 closed trades: a loss over three trades says nothing.
+- Switched off needs the same 30 trades: a loss over three trades says nothing.
 - Vendor flips have no tier and no selling risk: no factor.
 - `confidence` is at most 1.0 after the factor.
 - Crafts are stored once for all profiles (spec 08 section 4), so their factor is applied
   when they are read for a user, and the filters on confidence come after it.
 - Examples (`test_factors_from_the_test_part`): 30% of 40 trades made money and the return
   is negative: 0.5, off; 29 trades: 1.0, on; 75% made money: 0.75 / 0.6 = 1.25, cut to 1.2.
-- An opportunity and a plan row carry `track` (closed, hits, open, days, preliminary,
+  `test_unsold_plans_count_against_a_strategy`: 30 of 40 closed trades made money: 1.2; with
+  60 overdue ones beside them 30 of 100: 0.5; 1 of 1 closed and 47 overdue: 0.5.
+- An opportunity and a plan row carry `track` (closed, hits, open, overdue, days, preliminary,
   `enough`) from the newest standard run, also a preliminary one, as information. It is the
   run with or without Blackwater, as the user's setting says; the Model page chooses alike.
 

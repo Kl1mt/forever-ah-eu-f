@@ -30,6 +30,7 @@ export const FLAG_LABEL: Record<string, string> = {
   incomplete: 'Not every reagent can be bought: the books hold too few and no vendor or recipe supplies it.',
   cooldown: 'The recipe has a cooldown: one craft per cooldown, whatever the quantity says.',
   shared_cooldown: 'The big transmutes share one cooldown (Arcanite, Legionite and the essences): this one blocks the others until it is over.',
+  vendor_sold: 'Vendors sell the product without limit, so it is never recommended for sale.',
   zero_qty_reagent: 'The game lists a reagent with quantity 0; it is not counted as a cost.',
   cap_below_one_craft: 'One craft makes more units than the market takes in two days.',
 }
@@ -186,10 +187,12 @@ export function isNew(o: Pick<Opportunity, 'first_seen' | 'generated_at'>, befor
  * Under 30 finished trades their number only: a share of so few says nothing. */
 export function trackText(t: TrackRecord | null | undefined): string | null {
   if (!t) return null
+  const n = t.closed + t.overdue
   const early = t.preliminary ? ` (preliminary, ${Math.floor(t.days)} days)` : ''
   if (!t.enough) {
-    const few = t.closed === 0 ? 'no such trade finished yet' : `only ${formatInt(t.closed)} such ${t.closed === 1 ? 'trade' : 'trades'} finished, too few to judge`
+    const few = n === 0 ? 'no such trade finished yet' : `only ${formatInt(n)} such ${n === 1 ? 'trade' : 'trades'} finished, too few to judge`
     return `In the backtest: ${few}${early}`
   }
-  return `In the backtest: ${formatPct(t.hits / t.closed, 0)} of ${formatInt(t.closed)} such trades made money${early}`
+  const late = t.overdue > 0 ? `, ${formatInt(t.overdue)} never sold in time` : ''
+  return `In the backtest: ${formatPct(t.hits / n, 0)} of ${formatInt(n)} such trades made money${late}${early}`
 }

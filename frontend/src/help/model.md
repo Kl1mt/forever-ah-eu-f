@@ -18,8 +18,10 @@ changes a recommendation.
   their cost.
 - **Unsold at the end**: what the stock left would fetch if it were sold at once. Compare it
   with what it cost: a run can show a fine realized profit and sit on a pile nobody buys.
-- **Trades that made money**: of the finished trades. The ones still unsold are counted
-  beside it, because the bad trades are often among them.
+- **Trades that made money**: of the finished trades and the ones that never sold in time.
+  A trade counts as never sold when units are left after twice the planned time, and after
+  two days at least, unless what did sell has already paid for all of it. The tables call
+  these "late".
 - **Listings that expired**: each one cost its deposit.
 
 Most sales the tool counts are estimates. When a run exists that counts only the sales that
@@ -39,7 +41,7 @@ snapshots (for example the weekly maintenance), when the sales estimate is less 
 "Still there" is the share of a planned purchase that was still listed an hour later. It is
 low for vendor flips, because every player can see that profit.
 
-Rows with fewer than {{backtest_min_trades}} finished trades say "too few" in place of a
+Rows with fewer than {{backtest_min_trades}} finished or late trades say "too few" in place of a
 percentage.
 
 The simulated player trades on Blackwater only if you do, see
@@ -62,9 +64,9 @@ real numbers are longer than shown.
 ## The track record {#track-record}
 
 Once a backtest covers {{backtest_min_days}} days, the admin can let it count. Then every
-strategy and tier with at least {{backtest_min_trades}} finished trades gets a factor on its
+strategy and tier with at least {{backtest_min_trades}} finished or late trades gets a factor on its
 [confidence](/help/glossary#confidence): up to 1.2 when its trades often made money, down to
-0.5 when they rarely did. One that lost money in the reported part is switched off, and its
+0.5 when they rarely did or often never sold. One that lost money in the reported part is switched off, and its
 plans no longer appear.
 
 An opened plan on [Flips](/flips) shows the record of its strategy and tier among the

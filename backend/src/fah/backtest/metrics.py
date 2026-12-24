@@ -13,9 +13,10 @@ from fah.backtest.sim import OrderStat, SimState, Trade
 
 PRELIMINARY_DAYS = 21  # a shorter window is reported as preliminary and tunes nothing
 TUNE_SHARE = 0.6  # the first part of the days is for tuning, the rest for the result
-MIN_TRADES = 30  # closed trades for a track record
+MIN_TRADES = 30  # closed or overdue trades for a track record
 THOUSAND_GOLD = 10_000_000  # copper
 DAY = timedelta(days=1)
+LATE_DAYS = 2.0  # a plan is sized to sell within two days (spec 07 section 2)
 DAYS_EDGES = (0.25, 0.5, 1.0, 2.0, 4.0)  # buckets of the predicted days to sell
 
 GroupKey = tuple[str, str | None]
@@ -26,11 +27,24 @@ def split_time(start: datetime, end: datetime) -> datetime:
     return start + (end - start) * TUNE_SHARE
 
 
-def track_factor(hits: int, closed: int) -> float:
-    """The track-record factor of the confidence (section 5)."""
-    if closed < MIN_TRADES:
+def track_factor(hits: int, judged: int) -> float:
+    """The track-record factor of the confidence (section 5). `judged`: the closed and the
+    overdue trades."""
+    if judged < MIN_TRADES:
         return 1.0
-    return min(1.2, max(0.5, hits / closed / 0.6))
+    return min(1.2, max(0.5, hits / judged / 0.6))
+
+
+def overdue(t: Trade, end: datetime) -> bool:
+    """Units left at the end of the run although they were for sale for more than twice
+    the predicted days and more than two days, and what sold has not paid for the whole
+    purchase: it counts as a trade that made no money (section 3). A craft that was never
+    made is not judged."""
+    if t.closed is not None or t.unmade:
+        return False
+    since = max(t.opened, t.post_at or t.opened)
+    late = (end - since) / DAY > max(LATE_DAYS, 2 * t.predicted.days_to_sell)
+    return late and t.gross - t.fees < t.cost
 
 
 def worst_running_loss(trades: Iterable[Trade]) -> int:
@@ -46,15 +60,21 @@ def worst_running_loss(trades: Iterable[Trade]) -> int:
 
 
 def summary(
-    trades: Sequence[Trade], orders: Iterable[OrderStat], value: Callable[[Trade], int]
+    trades: Sequence[Trade],
+    orders: Iterable[OrderStat],
+    value: Callable[[Trade], int],
+    end: datetime,
 ) -> dict[str, Any]:
-    """The metrics of section 3. `value`: the liquidation value of a trade's units left."""
+    """The metrics of section 3. `value`: the liquidation value of a trade's units left;
+    `end`: the last snapshot of the run."""
     closed = [t for t in trades if t.closed is not None]
     left = [t for t in trades if t.closed is None]
     profit = sum(t.profit for t in trades)
     cost_sold = sum(t.cost - t.cost_left for t in trades)
     copper_days = sum(t.copper_days for t in trades)
     hits = sum(1 for t in closed if t.profit > 0)
+    late = sum(1 for t in left if overdue(t, end))
+    judged = len(closed) + late
     over = sum(t.n_postings - (t.posting is not None) for t in trades)
     stat = OrderStat()
     for o in orders:
@@ -69,6 +89,7 @@ def summary(
         "trades": len(trades),
         "closed": len(closed),
         "open": len(left),
+        "overdue": late,
         "capital": sum(t.cost for t in trades),
         "profit": profit,
         "roi": profit / cost_sold if cost_sold else None,
@@ -76,7 +97,7 @@ def summary(
         if copper_days
         else None,
         "hits": hits,
-        "hit_rate": hits / len(closed) if closed else None,
+        "hit_rate": hits / judged if judged else None,
         "median_days": statistics.median(
             [((t.closed or t.opened) - t.opened) / DAY for t in closed]
         )
@@ -219,9 +240,10 @@ def report(
                 [t for t in mine if (t.strategy, t.tier) == (s, tier)],
                 [v for k, v in orders.items() if (k[0], k[1]) == (s, tier)],
                 value,
+                end,
             )
             groups.append({"strategy": s, "tier": tier, **g})
-        out[name] = {"total": summary(mine, orders.values(), value), "groups": groups}
+        out[name] = {"total": summary(mine, orders.values(), value, end), "groups": groups}
     days = (end - start) / DAY
     return {
         "days": days,

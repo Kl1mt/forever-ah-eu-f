@@ -163,6 +163,9 @@ Example continued (taking `MIN_PROFIT` 5,000 so that the opportunity exists):
 
 ## 4. Strategies
 
+Nothing that vendors sell without limit is resold (spec 01 section 6): no `dip`, `route`,
+`cycle` or `craft`.
+
 **Dip buy** (`dip`). `plan_flip(home, home, sku)` for every eligible sku.
 
 **Cross-house** (`route`). `plan_flip(X, Y, sku)` for X, Y in {home house, Blackwater},

@@ -308,6 +308,13 @@ function Header({
             <Fact label="Vendor pays">
               {it.vendor_refuses ? 'not taken at the moment' : <GoldAmount copper={it.vendor_sell} />}
             </Fact>
+            {it.vendor_buy != null && (
+              <Fact label="Vendors sell it for">
+                <span title="Without limit, so the tool never recommends buying or crafting it to resell.">
+                  <GoldAmount copper={it.vendor_buy} />
+                </span>
+              </Fact>
+            )}
           </dl>
         </div>
       )}

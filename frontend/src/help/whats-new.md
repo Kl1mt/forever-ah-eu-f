@@ -2,12 +2,18 @@
 
 Changes you can see, newest first.
 
-## 2026-12-24 · One big transmute at a time
+## 2026-12-24 · One big transmute at a time, and stricter advice
 
 - **The daily plan names one big transmute, not several.** Arcanite, Legionite and the
   essence transmutes share one cooldown, so nobody can do them all. The plan takes the one
   that earns most per hour of cooldown. More under [Transmutes](/help/crafting#transmutes).
-- Backtests from before this change are hidden: they made transmutes side by side.
+- **Goods that vendors sell are no longer resold.** Flips, the daily plan and crafting leave
+  out what a vendor sells without limit, for example Mild Spices, Spinefin Halibut, Thunder
+  Ale and Cherry Grog. The Item page shows the vendor's price.
+- **Plans that never sold count against a strategy.** Before, the share of trades that made
+  money left them out, so a strategy whose goods nobody bought could still look good. See
+  [The result](/help/model#result).
+- Backtests from before these changes are hidden.
 
 ## 2026-12-24 · Blackwater is off, and Blinding Powder is no vendor flip
 

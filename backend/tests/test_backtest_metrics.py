@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
@@ -61,6 +63,31 @@ def test_track_factor() -> None:
     assert metrics.track_factor(27, 60) == pytest.approx(0.75)
     assert metrics.track_factor(3, 30) == 0.5
     assert metrics.track_factor(30, 30) == 1.2
+
+
+def test_a_plan_unsold_long_after_its_date_made_no_money() -> None:
+    """The examples of spec 11 section 3: predicted 0.75 days, so judged after two days;
+    predicted 1.5 days: after three. 2,000 less 5% came in for half of a purchase."""
+    end = T0 + timedelta(days=10)
+
+    def late(day: float, cost: int = 5_000, **kw: Any) -> bool:
+        t = trade(day, 10, cost, 2_000, None, left=5)
+        for k, v in kw.items():
+            setattr(t, k, v)
+        return metrics.overdue(t, end)
+
+    assert not late(8) and late(7.9)
+    slow = replace(trade(0, 1, 1, 1, 1).predicted, days_to_sell=1.5)
+    assert not late(7, predicted=slow) and late(6.9, predicted=slow)
+    assert not late(5, post_at=T0 + timedelta(days=9))  # waited for its hour to sell
+    assert not late(5, cost=1_900)  # what sold has paid for all of it
+    assert not late(5, unmade=True) and not late(5, closed=end)
+
+    trades = [trade(0, 10, 1_000, 2_000, 1), trade(9, 10, 5_000, 0, None, left=10)]
+    trades += [trade(d, 10, 5_000, 0, None, left=10) for d in (1, 2, 3)]
+    m = metrics.summary(trades, [], lambda _t: 0, end)
+    assert (m["closed"], m["open"], m["overdue"], m["hits"]) == (1, 4, 3, 1)
+    assert m["hit_rate"] == pytest.approx(0.25)
 
 
 def _state() -> SimState:
