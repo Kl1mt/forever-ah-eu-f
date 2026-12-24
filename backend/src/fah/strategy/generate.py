@@ -60,7 +60,7 @@ class ItemInfo:
     bonus_key: str
     class_id: int | None
     vendor_buys: bool = True  # False: `vendor_sell` counts for the deposit only
-    vendor_sold: bool = False  # vendors sell it without limit: nothing to resell
+    vendor_price: int | None = None  # vendors sell it without limit at this price
 
 
 @dataclass(slots=True)
@@ -71,6 +71,14 @@ class Result:
 
 def reachable(home: int, bw: int | None) -> tuple[int, ...]:
     return (home,) if bw is None or bw == home else (home, bw)
+
+
+def vendor_undersells(o: st.Opportunity, info: ItemInfo | None) -> bool:
+    """The plan wants to sell to players what a vendor sells for as much or less
+    (spec 01 section 6)."""
+    if o.strategy == "vendor" or info is None or info.vendor_price is None:
+        return False
+    return o.sell_price >= info.vendor_price
 
 
 def generate(
@@ -88,6 +96,8 @@ def generate(
     rej: Counter[str] = Counter()
 
     def keep(strategy: str, r: st.Opportunity | Reject) -> None:
+        if not isinstance(r, Reject) and vendor_undersells(r, items.get(r.sku_id)):
+            r = Reject(st.VENDOR_SOLD)
         if isinstance(r, Reject):
             rej[f"{strategy}: {r.reason}"] += 1
         else:
@@ -108,9 +118,6 @@ def generate(
                 rej[f"dip: {why}"] += 1
                 continue
             info = items.get(sku)
-            if info is not None and info.vendor_sold:
-                rej[f"dip: {st.VENDOR_SOLD}"] += 1
-                continue
             vs = info.vendor_sell if info else None
             cyc = hd.cycles.get(sku)
             r = st.dip(sku, book, stats, hd.house, vs, settings)
@@ -164,9 +171,6 @@ def generate(
                 if eligible(stats, settings) is not None:
                     continue
                 info = items.get(sku)
-                if info is not None and info.vendor_sold:
-                    rej[f"route: {st.VENDOR_SOLD}"] += 1
-                    continue
                 r = st.route(
                     sku,
                     book,
@@ -335,12 +339,12 @@ def load_items(conn: psycopg.Connection, skus: set[int]) -> dict[int, ItemInfo]:
         return {}
     return {
         int(s): ItemInfo(
-            None if v is None else int(v), str(b or ""), c, i not in VENDOR_REFUSES, sold
+            None if v is None else int(v), str(b or ""), c, i not in VENDOR_REFUSES, price
         )
-        for s, v, b, c, i, sold in conn.execute(
+        for s, v, b, c, i, price in conn.execute(
             "SELECT s.sku_id, i.vendor_sell, s.bonus_key, i.class_id, i.item_id,"
-            " EXISTS (SELECT FROM vendor_item v WHERE v.item_id = i.item_id)"
-            " FROM sku s JOIN item i USING (item_id) WHERE s.sku_id = ANY(%s)",
+            " v.price::int FROM sku s JOIN item i USING (item_id)"
+            " LEFT JOIN vendor_item v USING (item_id) WHERE s.sku_id = ANY(%s)",
             (sorted(skus),),
         ).fetchall()
     }
@@ -726,8 +730,6 @@ def replan_with(
         return None if isinstance(r, Reject) else r
     if stats is None or eligible(stats, settings) is not None:
         return None
-    if info is not None and info.vendor_sold:
-        return None
     if o.strategy == "dip":
         r = st.dip(sku, buy_book, stats, buy_house, vs, settings, **kw)
     elif o.strategy == "route":
@@ -751,7 +753,7 @@ def replan_with(
         )
     else:
         return None
-    if isinstance(r, Reject):
+    if isinstance(r, Reject) or vendor_undersells(r, info):
         return None
     if "sell_window" in o.details and "sell_window" not in r.details:
         r.details["sell_window"] = o.details["sell_window"]

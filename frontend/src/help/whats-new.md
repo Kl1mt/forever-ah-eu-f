@@ -7,9 +7,9 @@ Changes you can see, newest first.
 - **The daily plan names one big transmute, not several.** Arcanite, Legionite and the
   essence transmutes share one cooldown, so nobody can do them all. The plan takes the one
   that earns most per hour of cooldown. More under [Transmutes](/help/crafting#transmutes).
-- **Goods that vendors sell are no longer resold.** Flips, the daily plan and crafting leave
-  out what a vendor sells without limit, for example Mild Spices, Spinefin Halibut, Thunder
-  Ale and Cherry Grog. The Item page shows the vendor's price.
+- **Nothing is resold for more than a vendor asks.** Flips, the daily plan and crafting drop
+  plans to sell goods such as Mild Spices, Spinefin Halibut, Thunder Ale or Cherry Grog
+  above the price of the vendors, who sell them without limit. The Item page shows that price.
 - **Plans that never sold count against a strategy.** Before, the share of trades that made
   money left them out, so a strategy whose goods nobody bought could still look good. See
   [The result](/help/model#result).

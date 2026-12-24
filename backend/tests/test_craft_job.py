@@ -182,12 +182,13 @@ def test_cooldown_recipes(db: psycopg.Connection) -> None:
 
 
 @pytest.mark.db
-def test_a_product_vendors_sell_is_calculated_and_not_recommended(
+def test_a_craft_is_not_sold_for_more_than_a_vendor_asks(
     db: psycopg.Connection,
 ) -> None:
     """Spec 01 section 6."""
     migrate(db)
     seed_example(db, NOW)
+    setting(db, "min_profit", 500)
 
     def run() -> tuple[int, list[str]]:
         craft_job.run_house(db, 111, NOW)
@@ -199,7 +200,9 @@ def test_a_product_vendors_sell_is_calculated_and_not_recommended(
         return n[0], d[0]["flags"]
 
     assert run() == (1, [])
-    db.execute("INSERT INTO vendor_item (item_id, price) VALUES (%s, 5000)", (PRODUCT,))
+    db.execute("INSERT INTO vendor_item (item_id, price) VALUES (%s, 600)", (PRODUCT,))
+    assert run() == (1, ["vendor_sold"])  # planned at 599
+    db.execute("UPDATE vendor_item SET price = 599 WHERE item_id = %s", (PRODUCT,))
     assert run() == (0, ["vendor_sold"])
 
 

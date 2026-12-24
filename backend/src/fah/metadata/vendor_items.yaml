@@ -42,7 +42,7 @@ items:
   - name: Ice Cold Milk
   - name: Refreshing Spring Water
   # Food and drink nobody needs to buy from players (FACTS.md section 1; not used as
-  # reagents: they are here because listed goods are never resold)
+  # reagents: they are here because listed goods are not resold over the vendor's price)
   - name: Spinefin Halibut
     note: "Fish vendors, by several databases for Forever (2026-12-24, not checked in game)"
   - name: Thunder Ale

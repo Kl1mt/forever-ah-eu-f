@@ -321,13 +321,16 @@ override. Loader rules:
   `purchase_quantity`, e.g. Empty Vial 20 for 5, so 4 each). P03 checked ten entries: the
   result is in STATUS.md (list prices are trustworthy; no override needed).
 - Limited-supply vendor items are not listed (their supply is not dependable).
-- **A listed item is never resold** (2026-12-24, left to the session by the user): no dip buy, cycle trade
-  or cross-house trade with it, and no craft of it for sale (reject reason `vendors sell it
-  without limit`; the calculated recipe carries the flag `vendor_sold`). A buyer can always
-  go to the vendor, so its estimated sales are not worth a plan. Vendor flips and the use as a
+- **A listed item is never resold for more than its vendor price** (2026-12-24, left to the
+  session by the user): no dip buy, cycle trade or cross-house trade with it, and no craft of
+  it, whose listing price is at or over the vendor's price (reject reason `vendors sell it for
+  less`; the calculated recipe carries the flag `vendor_sold`). A buyer can always go to the vendor, so estimated sales over that price
+  are not worth a plan. Below it the trade is real: Rune Thread, 50s at a vendor, was listed
+  at 43s 48c with an estimated 10,000 sold a day (dev dataset). Example: a plan to list at
+  599 is dropped with a vendor price of 599 and stays with 600. Vendor flips and the use as a
   reagent stay. Spinefin Halibut, Thunder Ale and Cherry Grog are listed for this reason
   alone, on the word of databases for Forever (FACTS.md section 1). Applies at the next
-  hourly run; `ItemInfo.vendor_sold`.
+  hourly run; `generate.vendor_undersells`.
 - The UI marks vendor-sourced costs so the user can report a wrong entry.
 
 **Items no vendor takes** (`metadata/vendor_refuses.py`, by item id). An item can have a sell

@@ -662,8 +662,9 @@ what the next session must know, open problems.
     track record counted finished trades only, so such a group kept a hit rate of 100%.
     Rule and examples: spec 11 section 3, "Overdue"; `metrics.overdue`. Chosen: after
     `max(2 days, 2 x predicted)`, and not when the units sold have paid for all.
-  - **What vendors sell is never resold or crafted for sale** (same decision; spec 01
-    section 6). Mild Spices had been a route. Spinefin Halibut, Thunder Ale and Cherry
+  - **Nothing is resold or crafted for sale at or over a vendor's price** (same decision;
+    spec 01 section 6; below it the trade is real, see Rune Thread there). Mild Spices had
+    been a route. Spinefin Halibut, Thunder Ale and Cherry
     Grog added to `vendor_items.yaml` on the word of web databases for Forever, not checked
     in game; Flash Powder left out, nothing found (`FACTS.md` section 1). The list loads
     when the worker starts. **Check after the deploy** that its log has "vendor list

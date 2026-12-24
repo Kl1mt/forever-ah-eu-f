@@ -316,7 +316,7 @@ def calculate(
             for f in opp.fail:
                 counts[f"reject: {f}"] += 1
             continue
-        if r.product in inp.vendor:
+        if opp.sell_price >= inp.vendor.get(r.product, opp.sell_price + 1):
             counts[f"reject: {VENDOR_SOLD}"] += 1
             continue
         if cs.professions and r.profession_id not in cs.professions:
