@@ -78,6 +78,7 @@ backend/src/fah/      blizzard/ collector/ pipeline/ metadata/ analytics/ strate
                       backtest/ ledger/ alerts/ api/ db/ worker.py cli.py config.py
 backend/tests/        unit tests, fixtures/ (recorded API samples)
 frontend/             React app
+addon/                in-game addon ForeverAHTrader (Lua); tests in backend/tests/addon/
 deploy/               docker-compose.yml, Dockerfiles, Caddyfile, env.example, scripts
 docs/plan/            README.md (master plan), STATUS.md, FACTS.md, phases/
 docs/spec/            numbered specs (the source of truth for behaviour)

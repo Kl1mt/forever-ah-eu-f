@@ -29,6 +29,7 @@ dev = [
     "types-pyyaml>=6.0.12.20261206",
     "httpx>=0.28",
     "httpx2>=2.0", # only for starlette.testclient; the app's own client is httpx
+    "lupa>=2.9", # Lua 5.1 for the tests of the in-game addon
 ]
 
 [build-system]
@@ -60,8 +61,12 @@ check_untyped_defs = true
 disallow_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["fah.strategy.*", "fah.pipeline.*", "fah.analytics.*"]
+module = ["fah.strategy.*", "fah.pipeline.*", "fah.analytics.*", "fah.addon.*"]
 strict = true
+
+[[tool.mypy.overrides]]
+module = ["lupa.*"]
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["tests.*"]

@@ -19,7 +19,7 @@ from fah.addon.report import describe
 NOW = 1_798_500_000  # 2026-12-28
 S = 1_798_400_000  # a session
 GUID = "Player-4811-0ABCDEF1"
-HEADER = {"guid": GUID, "name": "Testalda", "faction": "Alliance", "region": 3, "mode": 15}
+HEADER = {"guid": GUID, "name": "Testalda", "faction": "Alliance", "region": "EU", "mode": 15}
 
 
 def record(n: int, kind: str = "buy_ok", **fields: Any) -> dict[str, Any]:
@@ -151,6 +151,19 @@ def test_lists_and_rows() -> None:
     assert part.skipped == {"value out of range": 1}
     short = shop | {"rows": [[2589, "item:2589"]]}
     assert only(pack(body([short]))).skipped == {"value out of range": 1}
+
+
+def test_a_record_names_another_one() -> None:
+    taken = record(1, "taken", of=f"{S}-12")
+    part = only(pack(body([taken, *(taken | {"n": 2, "of": bad} for bad in (12, "12", "a-1"))])))
+    assert [r.data for r in part.records] == [{"of": f"{S}-12"}]
+
+
+def test_a_header_needs_only_its_character() -> None:
+    header = HEADER | {"region": 3, "pvp": True, "prev": S - 1}
+    part = only(pack(body([record(1)], s={str(S): header, str(S - 1): {"name": "Testalda"}})))
+    wanted = {k: v for k, v in header.items() if k not in ("region", "pvp")}
+    assert part.sessions == {S: wanted} and len(part.records) == 1
 
 
 def test_what_a_character_holds() -> None:

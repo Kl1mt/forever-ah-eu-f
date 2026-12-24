@@ -84,6 +84,10 @@ def _text(v: Any) -> bool:
     return True
 
 
+def _matches(pattern: re.Pattern[str]) -> Check:
+    return lambda v: type(v) is str and pattern.fullmatch(v) is not None
+
+
 def _days_left(v: Any) -> bool:
     return type(v) in (int, float) and 0 <= v <= 31
 
@@ -114,6 +118,7 @@ FLAG = _number(0, 1)
 GOODS = _row(WHOLE, _text, UNITS)
 GUID = re.compile(r"Player-\d{1,10}-[0-9A-Fa-f]{1,16}")
 FILE_ID = re.compile(r"[A-Za-z0-9]{8}")
+OTHER = re.compile(r"\d{1,10}-\d{1,10}")  # session and number of another record of the file
 
 _ITEM: dict[str, Check] = {"item": WHOLE, "link": _text, "name": _text}
 _POST: dict[str, Check] = _ITEM | {
@@ -170,7 +175,7 @@ KINDS: dict[str, dict[str, Check]] = {
         "att": _list(_row(WHOLE, _text, UNITS, _text)),
         "part": FLAG,
     },
-    "taken": {"of": _row(WHOLE, WHOLE)},
+    "taken": {"of": _matches(OTHER)},
     "shop": {
         "from": WHOLE,
         "npc": WHOLE,
@@ -219,10 +224,10 @@ NEEDED: dict[str, tuple[str, ...]] = {
 }
 
 HEADER: dict[str, Check] = {
-    "guid": lambda v: type(v) is str and GUID.fullmatch(v) is not None,
+    "guid": _matches(GUID),
     "name": _text,
     "faction": _text,
-    "region": WHOLE,
+    "region": _text,
     "mode": WHOLE,
     "pvp": FLAG,
     "rp": FLAG,
@@ -286,8 +291,11 @@ def _sessions(raw: Any) -> dict[int, dict[str, Any]]:
     for number, header in raw.items():
         if not (number.isascii() and number.isdigit() and len(number) <= 10):
             continue
-        fields = _fields(header, HEADER) if isinstance(header, dict) else None
-        if fields and "guid" in fields:
+        if not isinstance(header, dict):
+            continue
+        # a value we did not expect costs only itself here, never a whole evening
+        fields = {k: header[k] for k, check in HEADER.items() if k in header and check(header[k])}
+        if "guid" in fields:
             out[int(number)] = fields
     return out
 
