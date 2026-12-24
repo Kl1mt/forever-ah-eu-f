@@ -88,7 +88,7 @@ Each phase is one session. Kickoff prompt for every session:
 | P15 | Complete code and logic review (on Claude Fable) | P14 | start the sessions on Fable; read the summary; agree a replay if one is needed |
 | P16 | Backtest and calibration | P15, three weeks of data | deploy |
 | P17 | Closing pass (capacity, backtest review, open checks, clean-up) | P16, two months of data for the retention check | open checks on the VPS |
-| P18 | In-game companion addon and trade import (four sessions; can run next to P16) | P10 | agree the scope; one evening of checks in the game; install the addon |
+| P18 | In-game companion addon and trade import (six sessions; all but the last can run next to P16) | P10; the last session also P16 | agree the scope; install the addon; one evening of play with it; deploy three times |
 
 **Renumbered on 2026-12-17.** P12, P14, P15 and P17 are new. The backtest was P12 and is
 now P16; the addon was P14 and is now P18; hardening keeps P13 but moved in front of the
@@ -190,4 +190,4 @@ with "Continue phase PNN" (the rule is in CLAUDE.md). Nothing is lost by splitti
 | `docs/plan/STATUS.md` | progress, hand-off notes, how to run |
 | `docs/plan/FACTS.md` | game and API facts with certainty |
 | `docs/plan/phases/PNN-*.md` | the work order of each session |
-| `docs/spec/01` to `11` | behaviour specifications with worked examples |
+| `docs/spec/01` to `13` | behaviour specifications with worked examples |

@@ -66,8 +66,9 @@ Updated by every session. Newest notes at the top of each section.
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
   backtest or older data, a review of the backtest, the open real-data checks)
 - [ ] P18 In-game companion addon and trade import (was P14). Task 1, the research, done
-  2026-12-24: viable. Draft `docs/spec/12-addon.md`, facts in `FACTS.md` section 4b, four
-  sessions A to D in the phase file. **Waits for the user's answers D1 to D4; no code yet**
+  2026-12-24: viable. Drafts `docs/spec/12-addon.md` (addon) and
+  `docs/spec/13-addon-import.md` (import), facts in `FACTS.md` section 4b, six sessions (A1,
+  A2, B1, B2, C, D) in the phase file. **Waits for the user's answers D1 to D4; no code yet**
 
 **Phase numbers changed on 2026-12-17.** Old P12 (backtest) is P16 and old P14 (addon) is
 P18; P13 is still hardening. Every reference in the code, specs, phase files and the
@@ -90,7 +91,8 @@ Finished phases kept their numbers, P09B included.
   `HOURLY_RETENTION_DAYS` stays 70 (first hourly drop 2027-03-12). The first archive day
   (2026-12-15) is deleted about 2027-01-14, so a replay reaches the whole history until
   about 2027-01-13, and P16 finds its 21 days on 2027-01-05. About 1.25 GB more disk
-  than option A below (69% at 3 months, 85% at 12). It can go back to 14 after P16.
+  than option A below (69% at 3 months, 85% at 12). It can go back to 14 after P16 and
+  after session D of P18, which follows the user's own auctions through the archive.
 - **Retention since P13 (user, 2026-12-17, option A): `HOURLY_RETENTION_DAYS=70`,
   `RAW_RETENTION_DAYS=14`, Docker build cache capped at 1 GB**, and `sku_hour` in week
   pieces (migration 0016), so the database holds at most 77 days of hourly rows. 70
@@ -612,6 +614,29 @@ CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQ
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-24, P18 planning: researched, designed and checked; no code.** Branch
+  `claude/tender-sagan-jwz8qq`. No migration, nothing to deploy.
+  - **Viable.** An addon can read every purchase, posting, sale, fee and expiry in the
+    running game. Facts and sources: `FACTS.md` section 4b (A1 to A27), checks C6 to C13 in
+    section 5. Specs 12 and 13 are drafts until the user has answered D1 to D4 (spec 12
+    section 1).
+  - **How it was checked.** Five readers looked for errors, two others tried to refute what
+    they found: 106 findings, all of them built in. Prototypes of the letter rule (98,097
+    simulated letters: 9 lost, 11 doubled) and of the import (simulated evenings with the
+    real ledger code) stand behind the rules. The merchant rule (spec 12 section 7, spec 13
+    section 3.7) replaced one that followed the buyback list and still lost 0.6 to 4% of
+    the sales.
+  - **Not checked:** anything in the game. No other addon for Forever joins purchase,
+    house, deposit and craft, so there is no example to compare with.
+  - **Found on the way, not part of P18: for some items merchants pay less than the item data
+    says** (`FACTS.md` A19, reported by three addon authors). Example: Blizzard's API said
+    15,495 copper for item 7734, merchants pay 12,002, and Wowhead shows 12,002. We take
+    Blizzard's price first (`metadata/parse.py`), and the vendor flip buys up to that price,
+    so a wrong one costs gold. How many items it concerns is unknown. To see what we store:
+    `SELECT item_id, name, source, vendor_sell, fetched_at FROM item WHERE item_id IN (2865,
+    4390, 7734);` (paid: 577, 125, 12,002). Once the addon runs, it shows the gold really paid
+    (spec 13 section 7). Open question for the user: should the lower of the two prices count
+    until then?
 - **2026-12-23, outside the phases: the backend suite has no warning and no expected
   failure any more.** Branch `claude/laughing-ptolemy-g9wwk1`. No migration, no page
   changed, `PIPELINE_VERSION` stays 4: no replay.
@@ -693,7 +718,8 @@ what the next session must know, open problems.
        user's call); an age limit for `job_failed`; the tick on craft and sell rows (the
        user's call); four wording points on the pages; `schema: behind` in `/api/health`;
        a deadline for the icon download.
-    8. Close the phase: tick it, run date for the next backtest, retention back to 14.
+    8. Close the phase: tick it, run date for the next backtest. Retention back to 14 only
+       when session D of P18 is done too.
   - **Built.** `fah tune` (`backtest/tune.py`), `fah track-record` (`backtest/track.py`),
     the sales check (`backtest/truth.py`), `GET /api/backtests`, `/api/backtests/{id}`,
     `/api/model-quality` (`api/backtests.py`), the Model page, the record of its strategy
