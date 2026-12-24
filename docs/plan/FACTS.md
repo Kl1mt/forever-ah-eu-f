@@ -123,7 +123,9 @@ mostly <https://github.com/matejkadlec/forever-addons> (`docs/forever-api-notes.
 <https://github.com/jlnunezfv/auction-forever>, <https://github.com/velibkolay/CraftWise>,
 <https://github.com/jkc-be/goldbook>, <https://github.com/mooreatv/AuctionDB>,
 <https://github.com/dookers-code/midas> (A12), <https://github.com/ericosg/wow-forever-addons>
-(A7, A9, A20), <https://github.com/chsko/better-ah> (A22), <https://github.com/Tuhis/scry> (A18).
+(A7, A9, A20), <https://github.com/chsko/better-ah> (A22), <https://github.com/Tuhis/scry> (A18),
+<https://github.com/TylerHampton/aux-forever> (A12, A24; `docs/tsm-research-4.15.md`,
+`docs/forever-auction-house.md`).
 
 | # | Fact | Status |
 |---|---|---|
@@ -138,7 +140,7 @@ mostly <https://github.com/matejkadlec/forever-addons> (`docs/forever-api-notes.
 | A9 | The list of own auctions: a running commodity auction shows the price of one unit and the units left; a sold row shows the total of that sale, one row per sale with the same auction id, and `timeLeftSeconds` until its letter. No deposit in it. Blizzard's window asks for it only on its Auctions tab. Read while the window closes, it is empty: an empty list never means "nothing is up". | CLIENT; COMMUNITY |
 | A10 | **The auction id in the game is the API's `id`.** One project found 200 of 323 ids of own posts in the API with the same item, suffix, quantity, price and time; 6 differed in quantity only, 117 were never in an hourly snapshot, none was in two houses. | ASSUMED, strongly supported (check C6) |
 | A11 | Auction letters: `GetInboxInvoiceInfo(i)` gives type (`seller`, `buyer`, `seller_temp_invoice` = not paid out yet), item name, other player, `bid` (the **total**), `buyout` (on commodities the number of units), deposit returned, `consignment` (= the cut) and as 11th value the units (if that is 0 or missing, the units inside the letter count). Money received = bid + deposit - cut. It can be read without opening the letter. The other player's name comes late or never. | CLIENT; COMMUNITY |
-| A12 | A sale letter has no item id, link or auction id, only the item's name in the client's language, with the suffix. **Its sender is the auction house by name** ("Alliance Auction House" seen; neutral and German text unknown, checks C10 and C13). What `canReply` says for it: nobody has reported it. Letters of expired, cancelled and bought auctions carry the item itself; one stack can come in several slots (24 = 10 + 10 + 4). | CLIENT; COMMUNITY |
+| A12 | A sale letter has no item id, link or auction id, only the item's name in the client's language, with the suffix. **Its sender is the auction house by name** ("Alliance Auction House" seen; neutral and German text unknown, checks C10 and C13). What `canReply` says for it: nobody has reported it. Letters of expired, cancelled and bought auctions carry the item itself; one stack can come in several slots (24 = 10 + 10 + 4). **The subject of a returned stack ends with its units** ("Auction expired: Linen Cloth (20)"; the client's text is `AUCTION_MAIL_ITEM_STACK`). | CLIENT; COMMUNITY |
 | A13 | Times: a letter lives 30 days and tells the days left as a fraction. An expiry letter is dated at the auction's end (180 of 184 within a minute), a purchase letter in the minute of the purchase (1,416 of 1,441; 24 a minute later), a sale letter about an hour after the sale; 19 of 144 came 0.4 to 1.6 hours later than that. Some sale letters never come (Blizzard knows it). Open (check C7): whether the letter of a commodity is dated an hour after the sale or when the mailbox is opened, and whether a waiting letter grows when more units sell. | COMMUNITY |
 | A14 | Letters and auctions are many to many: one sale letter can hold several auctions, one auction can sell in several letters, and a purchase of more than 16 stacks comes in several letters of the same minute (480 = 320 + 160). | COMMUNITY |
 | A15 | Known bug: the letter of a returned auction can carry the text of another one ("Auction won: other item"). The item inside is right. | COMMUNITY (Blizzard forum threads 2415051, 2429779) |
@@ -147,13 +149,14 @@ mostly <https://github.com/matejkadlec/forever-addons> (`docs/forever-api-notes.
 | A18 | Crafting: `TRADE_SKILL_CRAFT_BEGIN(recipe spell id)`, `UNIT_SPELLCAST_SUCCEEDED` for each finished craft, `TRADE_SKILL_ITEM_CRAFTED_RESULT` with item, link and units (without the recipe). The recipe's schematic names the product and the reagents. That `GetRecipeInfo(spell).skillLineAbilityID` is Blizzard's API recipe id is ASSUMED (one recipe compared: spell 7421 = recipe 4291; check C11). | CLIENT; COMMUNITY |
 | A19 | **The sell price in the game's item data is wrong for some items**: 2865 says 962 copper, vendors pay 577; 4390 says 500, they pay 125. For 7734 Blizzard's item API says 15,495, they pay 12,002. Wowhead's Forever tooltip has the paid price in all three cases (looked up 2026-12-24). Which price the deposit follows: unknown. | COMMUNITY |
 | A20 | When the player quits, bags can read empty and gold 0 at the last event (`PLAYER_LOGOUT`); after /reload they are right. | COMMUNITY |
-| A21 | Saved variables: `World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/<Addon>.lua`, one file per game account, written at /reload, logout and exit, not in a crash. A file with 262,143 or more different values cannot be loaded and is then lost. An addon cannot write to the clipboard; the player can copy from a text box (16,384 characters tried). | COMMUNITY |
-| A22 | The realm name is empty since 2026-11-20. The ruleset shows in `C_GameRules.IsGameRuleActive` (PvP, RP, Hardcore; none = Normal) and `GetCurrentGameModeRecordID()` (15 Normal, 14 PvP; the client's own numbers, not the ruleset ids of the API in section 2). A character's GUID is stable and readable. | COMMUNITY |
+| A21 | Saved variables: `World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/<Addon>.lua`, one file per game account, written at /reload, logout and exit, not in a crash. A file with 262,143 or more different values cannot be loaded and is then lost. Numbers are written with 16 digits, so a fraction can come back changed in the last one. An addon cannot write to the clipboard; the player can copy from a text box (16,384 characters tried). | COMMUNITY |
+| A22 | The realm name is empty since 2026-11-20. The ruleset shows in `C_GameRules.IsGameRuleActive` (`Enum.GameRule.PvPRuleset`, `RPRuleset`, `HardcoreRuleset`; none on = Normal) and `GetCurrentGameModeRecordID()` (15 Normal, 14 PvP; the client's own numbers, not the ruleset ids of the API in section 2). A character's GUID is stable and readable. | COMMUNITY |
 | A23 | The client can hide values from addons ("secret" values, for example a unit's GUID). A hidden value must not be compared or stored; `issecretvalue` tells. | CLIENT |
 | A24 | TradeSkillMaster 4.15 runs on Forever and keeps sales and purchases in `TradeSkillMasterDB` (`r@Normal@internalData@csvSales`, `csvBuys`): item, units, price per unit (**sales: after the cut**), time (Unix, arrival of the letter), kind. No house, cut, deposit or craft; postings only as hints for 33 days (`auctionSaleHints`). Rows exist only for letters TSM saw being taken; equal rows within five minutes are merged. Columns: `itemString,stackSize,quantity,price,otherPlayer,player,time,source`; `quantity` is the total; items read `i:2589`, with a suffix `i:15110::1:12718`. | COMMUNITY |
-| A25 | Blizzard's mailbox shows up to 100 letters and asks for a new list while more are waiting; some addon authors saw lists of 50. So a letter can be hidden behind newer ones. Whether the list survives a /reload, and whether its texts then load again: unknown (check C12). | CLIENT; COMMUNITY |
+| A25 | Blizzard's mailbox shows up to 100 letters and asks for a new list while more are waiting; some addon authors saw lists of 50. So a letter can be hidden behind newer ones. Whether the days left stand still while the client keeps a list or go on is open: one source saw the first, another the second (check C12; the addon's rules are right in both cases). Whether the list survives a /reload, and whether its texts then load again: unknown (check C12). | CLIENT; COMMUNITY |
 | A26 | The buyback list of a merchant holds the last 12 sales, the newest last, with item, units and the gold really paid, and stays from merchant to merchant; any place can be bought back. "Sell all junk" does not enter it. Right after the window opens it can read short, empty, or without link and price. | CLIENT; COMMUNITY |
 | A27 | TSM's Shopping box takes `i:<item>/<limit>/x<units>`, entries joined with `;`. One price is the highest price of one unit, inclusive. An empty or unreadable entry refuses the whole text. Read in version 4.14.68; Forever runs 4.15. | ASSUMED (check C8) |
+| A28 | `C_EncodingUtil.CompressString(text, Enum.CompressionMethod.Zlib)` compresses with zlib; without the second value it is raw Deflate. `C_EncodingUtil.EncodeBase64(text)` writes standard Base64. Both may return nothing. | CLIENT |
 
 ## 5. In-game checks for the user (about ten minutes, once)
 
@@ -183,8 +186,9 @@ if somebody plays with a German client.
 - **C7 A sale while away.** Units of one stack sell in several steps, some while you stand far
   from the auction house, some while you are logged out (a friend can buy them). Open the
   mailbox for the first time some hours after the first sale and leave that letter in it while
-  the rest sells: does a second letter come, or does the first hold more units? Settles A8,
-  A13, A14.
+  the rest sells: does a second letter come, or does the first hold more units? If it holds
+  more, the larger letter must take the place of the smaller one (spec 12 section 6, spec 13
+  section 3.4): as written, 8 and later 12 units would be booked as 20. Settles A8, A13, A14.
 - **C8 Other addons.** Buy, post and take letters with TSM (and Auctionator, if used). Do the
   last entries of `/fah` show them? Paste `i:2589/12s50c/x200;i:4306/1g20s/x100` into TSM's
   Shopping box: does it search for two items and show nothing above the limits? (This line can
@@ -196,9 +200,11 @@ if somebody plays with a German client.
   of A12 and the Blackwater deposit.
 - **C11 Crafting.** Craft three of a cheap recipe in one go, and one recipe that makes
   several pieces. Settles A18.
-- **C12 Merchant and mailbox.** Sell three equal things and one grey thing one by one, repair,
-  buy the second one back, close, open again. With sale letters lying in the box: open it, wait
-  three minutes, /reload, open it and take one at once. The records show what is missing or
+- **C12 Merchant and mailbox.** With a letter in the box type `/dump (select(7,
+  GetInboxHeaderInfo(1)))` twice, ten seconds apart: the same number, or a smaller one? (This can
+  be tried before the addon exists.) Sell three equal things and one grey thing one by one,
+  repair, buy the second one back, close, open again. With sale letters lying in the box: open it,
+  wait three minutes, /reload, open it and take one at once. The records show what is missing or
   double. Settles A25 and A26.
 - **C13 German client, only if somebody uses one.** Open the mailbox with one sold and one
   expired letter. Settles the sender's text (A12).
