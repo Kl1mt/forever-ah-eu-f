@@ -107,7 +107,7 @@ def test_letters_without_an_invoice(locale: str, what: str) -> None:
     """)
     name = "Deutsch: Silk Cloth" if locale == "deDE" else "Silk Cloth"
     assert len(letters(game)) == 2
-    assert [r.get("count") for r in letters(game)] == [None, 5]
+    assert [r.get("count") for r in letters(game)] == [5, None]  # the older one first
     for letter in letters(game):
         assert (letter["what"], letter["name"], letter["gold"]) == (what, name, 0)
         assert letter["att"] == [[4306, SILK_LINK, letter.get("count", 1), name]]
@@ -265,6 +265,12 @@ def test_a_letter_taken_on_another_computer_stays_remembered(game: Game) -> None
     assert len(letters(game)) == len(char[b"letters"]) == 4 and taken(game) == []
 
 
+def test_a_third_equal_letter_after_the_first_was_taken_on_another_computer(game: Game) -> None:
+    game.do("mail.show({ expired(at(0, 9)), expired(at(0)) }) game.run(300)")
+    game.do("mail.show({ expired(at(0, 17.5)), expired(at(0, 9)) })")
+    assert len(letters(game)) == 3 and taken(game) == []
+
+
 def test_a_letter_hidden_before_it_has_loaded_is_not_lost(game: Game) -> None:
     game.do(f"""
         slow = expired(at(0))
@@ -279,9 +285,14 @@ def test_a_letter_hidden_before_it_has_loaded_is_not_lost(game: Game) -> None:
     assert len(letters(game)) == 6 and not any("part" in r for r in letters(game))
 
 
-def test_letters_of_one_moment_with_other_numbers_are_other_letters(game: Game) -> None:
+def test_letters_of_one_moment_that_say_something_else_are_other_letters(game: Game) -> None:
     game.do("mail.show({ sold(at(0), 8) }) game.run(300) mail.show({ sold(at(0, 2), 5) })")
-    assert [r["count"] for r in letters(game)] == [8, 5]
+    game.do("cloak = sold(at(0), 5) cloak[1].item = 9809 game.run(300) mail.show({ cloak })")
+    assert [(r["count"], r["name"]) for r in letters(game)] == [
+        (8, "Silk Cloth"),
+        (5, "Silk Cloth"),
+        (5, "Old Cloak"),
+    ]
 
 
 def test_an_equal_letter_forty_seconds_later_is_another_one(game: Game) -> None:
@@ -299,15 +310,49 @@ def test_a_change_without_an_event_is_seen_a_second_later(game: Game) -> None:
         game.fire = fire
         game.run(1.1)
     """)
-    assert taken(game) == [0]
+    assert taken(game) == [1]
 
 
 def test_a_letter_that_was_taken_is_not_known_again(game: Game) -> None:
     game.do("other = expired(at(-5), 3) mail.show({ expired(at(0, 10)), other })")
     game.do("mail.show({ other })")
-    assert taken(game) == [0]
+    assert taken(game) == [1]
     game.do("game.run(300) mail.show({ expired(at(0, 12)), expired(at(-5), 3) })")
-    assert len(letters(game)) == 3 and taken(game) == [0]
+    assert len(letters(game)) == 3 and taken(game) == [1]
+
+
+def test_equal_letters_of_one_moment_at_the_end_of_the_list(game: Game) -> None:
+    """640 bought are two letters of 320. The hidden one must not stand for the shown one."""
+    game.do("""
+        first, second = won(at(0), { { 4306, 320 } }), won(at(0), { { 4306, 320 } })
+        other, newest = expired(at(5), 2), expired(at(9), 3)
+        mail.show({ other, second, first }) game.run(75)
+        mail.show({ newest, other, second }, 4) game.run(2) -- the first one is hidden now
+        mail.show({ other, second }, 3) game.run(75) -- the player has taken the newest
+        mail.show({ other, second, first })
+    """)
+    assert len(letters(game)) == 4 and [letters(game)[i]["count"] for i in taken(game)] == [3]
+
+
+def test_equal_letters_of_one_moment_one_still_loading(game: Game) -> None:
+    game.do("""
+        local one, slow = won(at(0), { { 4306, 320 } }), won(at(0), { { 4306, 320 } })
+        slow[1].late = 0.5
+        mail.show({ slow, one }) game.run(0.1)
+        mail.show({ slow }) game.run(3)
+    """)
+    assert len(letters(game)) == 2 and taken(game) == [0]
+
+
+def test_letters_a_second_apart_one_taken_on_another_computer(game: Game) -> None:
+    """The second one alone could be the first one of a list that is a second apart."""
+    game.do("""
+        game.run(0.05)
+        first, second = expired(at(-20), 1), expired(at(-20, 1), 2)
+        mail.show({ second, first }) game.run(3) mail.close() game.run(3600.7)
+        mail.open() mail.show({ second }) game.run(3)
+    """)
+    assert len(letters(game)) == 2
 
 
 def test_all_letters_of_a_new_list_are_shifted_by_the_same_time(game: Game) -> None:
@@ -351,6 +396,17 @@ def test_days_left_that_count_down(game: Game) -> None:
     assert len(letters(game)) == 5 and len(taken(game)) == 1
 
 
+def test_days_left_that_count_down_while_letters_are_taken_one_by_one(game: Game) -> None:
+    game.do("""
+        mail.settings.countsDown = true
+        local one, two, three = expired(at(-5), 1), expired(at(-5, 0.5), 2), expired(at(-5, 1), 3)
+        mail.show({ three, two, one }) game.run(1.6)
+        mail.show({ two, one }) game.run(1.4)
+        mail.show({ one }) game.run(3)
+    """)
+    assert len(letters(game)) == 3
+
+
 # --- empty lists, /reload, another language --------------------------------------------------
 
 
@@ -366,8 +422,9 @@ def test_an_empty_list_means_nothing_until_this_visit_has_shown_letters(game: Ga
 
 def test_a_list_that_came_while_the_closed_mailbox_read_empty(game: Game) -> None:
     """Its days left count from the moment it came, not from the opening."""
-    game.do(f"mail.settings.readsEmpty = true list = {FIVE} mail.show(list) mail.close()")
-    game.do("game.run(60) table.insert(list, 1, expired(at(1))) mail.show(list) game.run(900)")
+    game.do(f"mail.settings.readsEmpty = true list = {FIVE} mail.show(list) game.run(3)")
+    game.do("mail.close() mail.open() mail.close() game.run(57)")
+    game.do("table.insert(list, 1, expired(at(1))) mail.show(list) game.run(900)")
     assert len(letters(game)) == 5
     game.do("mail.open() game.run(5)")
     assert len(letters(game)) == 6 and taken(game) == []
@@ -376,10 +433,40 @@ def test_a_list_that_came_while_the_closed_mailbox_read_empty(game: Game) -> Non
 
 def test_an_update_of_the_closed_mailbox_that_brought_no_list(game: Game) -> None:
     """The days left went on all the time, so here the current time is the right one."""
-    game.do("mail.settings.readsEmpty, mail.settings.countsDown = true, true")
-    game.do(f"mail.show({FIVE}) mail.close() game.run(60) game.fire('MAIL_INBOX_UPDATE')")
+    game.do("mail.settings.readsEmpty, mail.settings.countsDown = true, true game.run(0.98)")
+    # they move in steps, so two looks within a sixth of a second can show the same number
+    game.do("mail.show({ expired(at(0)) }) game.run(0.04) game.fire('MAIL_INBOX_UPDATE')")
+    game.do("mail.close() game.run(60) game.fire('MAIL_INBOX_UPDATE')")
     game.do("game.run(900) mail.open() game.run(5)")
-    assert len(letters(game)) == 5 and taken(game) == []
+    assert len(letters(game)) == 1 and taken(game) == []
+
+
+def test_a_letter_that_shows_the_days_left_of_a_taken_neighbour(game: Game) -> None:
+    """Which does not mean that they stand still, so here too the current time is the right one."""
+    game.do("""
+        mail.settings.readsEmpty, mail.settings.countsDown = true, true
+        local first, second = expired(at(0), 1), expired(at(0, 4), 2)
+        mail.show({ second, first }) game.run(5) -- the last look was a second after the first
+        mail.show({ second }) mail.close()
+        game.run(60) game.fire("MAIL_INBOX_UPDATE")
+        game.run(900) mail.open() game.run(5)
+    """)
+    assert len(letters(game)) == 2
+
+
+def test_a_new_list_whose_update_was_missed(game: Game) -> None:
+    """The time of an older update says nothing about it."""
+    game.do(f"list = {FIVE} mail.show(list) game.run(3) mail.close() mail.open()")
+    game.do("""
+        game.fire('MAIL_INBOX_UPDATE') mail.close() game.run(900)
+        local fire = game.fire
+        game.fire = function() end
+        table.insert(list, 1, expired(at(1)))
+        mail.show(list)
+        game.fire = fire
+        mail.open()
+    """)
+    assert len(letters(game)) == 6 and taken(game) == []
 
 
 @pytest.mark.parametrize("keeps", ["true", "false"])
@@ -391,6 +478,18 @@ def test_letters_are_known_after_a_reload(game: Game, keeps: str) -> None:
     assert len(letters(game)) == 5 and taken(game) == []
     game.do("table.remove(list) mail.show(list) game.run(5)")
     assert len(letters(game)) == 5 and taken(game) == [0]
+
+
+def test_a_known_letter_taken_while_its_texts_load_again(game: Game) -> None:
+    game.do("""
+        mail.settings.loadsAgain = true
+        first, second = expired(at(0), 3), expired(at(-5))
+        mail.show({ first, second }) game.run(5) game.reload()
+        mail.settings.lateGoods, mail.settings.latest = 1, 1000
+        mail.open() game.run(2)
+        mail.show({ second }) game.run(5)
+    """)
+    assert [r["count"] for r in letters(game)] == [12, 3] and taken(game) == [1]
 
 
 def test_letters_are_known_in_another_language(game: Game) -> None:

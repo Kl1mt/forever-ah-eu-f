@@ -7,20 +7,24 @@ local DAY, HOUR = 86400, 3600
 math.randomseed(options.seed)
 for i = 1, 40 do game.item(5000 + i, "Item " .. i, 10 + i) end
 
+-- The time between two letters of a group; with `apart` 0 they are all of one moment.
+local function wait(least, more) return options.apart * (least + more * random()) end
+
 local function sendGroup(time)
   local item, kind, size = 5000 + random(40), random(), 1
   if kind < 0.36 then -- auctions that end within seconds of each other
     local units, what = random() < 0.5 and 1 or random(2, 20), random() < 0.8 and "expired" or "cancelled"
     size = random(options.group)
     for i = 1, size do
-      time = time + 0.3 + 0.7 * random()
+      time = time + wait(0.3, 0.7)
+      if options.mixed then item = 5000 + random(40) end
       mail.send({ what = what, item = item, count = units, goods = { { item, units } } }, time)
     end
   elseif kind < 0.70 then
     local price = 1000 * random(3)
     size = random(math.max(2, math.floor(options.group / 2)))
     for i = 1, size do
-      time = time + 1 + 3 * random()
+      time = time + wait(1, 3)
       mail.send({ type = "seller", what = "sold", item = item, count = 1, bid = price, buyout = price, dep = 20,
         cut = price / 20, gold = price + 20 - price / 20, player = "Fremder Spieler" }, time)
     end
@@ -28,7 +32,7 @@ local function sendGroup(time)
     local price = 200 * random(5)
     size = random(4)
     for i = 1, size do
-      time = time + 2 + 4 * random()
+      time = time + wait(2, 4)
       mail.send({ type = "buyer", what = "won", item = item, count = 20, bid = price, buyout = 20, dep = 0, cut = 0,
         player = "Fremder Spieler", goods = { { item, 20 } } }, time)
     end

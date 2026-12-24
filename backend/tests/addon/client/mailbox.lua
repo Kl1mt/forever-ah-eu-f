@@ -142,6 +142,7 @@ end
 function CheckInbox()
   client.askedAt, client.waits = game.now, true
   toServer(function()
+    while #mail.box > 0 and mail.box[#mail.box].ends <= game.now do table.remove(mail.box) end
     local list, total = {}, #mail.box
     for i = 1, math.min(mail.settings.listed, total) do
       local letter = mail.box[i]

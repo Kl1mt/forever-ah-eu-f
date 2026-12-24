@@ -7,6 +7,7 @@
 --            (the list that showed it last), `key` and `short` (its content, with and without
 --            texts), `lang`, `rec` (the record's id)
 --   box      the last look: `time` and number `list` of the list, `lefts` (its days left)
+--   still    that the days left stand still while the client keeps a list, once this was seen
 --   updated  the time of the last update, when the list could not be read then
 local _, ns = ...
 local known, allKnown, record = ns.known, ns.allKnown, ns.record
@@ -147,21 +148,19 @@ end
 
 local function byEnd(a, b) return a.ends < b.ends end
 
--- Gives each letter without a partner the next free one of `others` that ends at most `gap`
--- seconds before or after it, but none of the list `except`. Both are in the order of their end.
-local function pairUp(letters, others, taken, gap, except)
-  local at = 1
+-- Gives each letter without an entry the next free one that ends at most `gap` seconds before or
+-- after it, and that `fits`. Both lists are in the order of their end.
+local function pairUp(letters, entries, shown, gap, fits)
+  local from = 1
   for _, letter in ipairs(letters) do
-    if not letter.known then
-      local old = others[at]
-      while old and (taken[old] or except and old.list == except or old.ends < letter.ends - gap) do
-        at = at + 1
-        old = others[at]
+    while entries[from] and entries[from].ends < letter.ends - gap do from = from + 1 end
+    local at = from
+    while not letter.entry and entries[at] and entries[at].ends <= letter.ends + gap do
+      local entry = entries[at]
+      if not shown[entry] and (not fits or fits(entry, letter)) then
+        letter.entry, shown[entry] = entry, true
       end
-      if old and old.ends <= letter.ends + gap then
-        letter.known, taken[old] = old, true
-        at = at + 1
-      end
+      at = at + 1
     end
   end
 end
@@ -175,7 +174,8 @@ local function endsOf(look, shift)
 end
 
 -- Each list counts the days left from its own moment, so in a new list all letters seem to end
--- earlier or later than before, all by the same time: the gap most of them agree on.
+-- earlier or later than before, all by the same time: the gap most of them agree on, and of two
+-- equally good ones the smaller.
 local function shiftBetween(before, now)
   local votes, sums = {}, {}
   for _, old in ipairs(before) do
@@ -216,104 +216,94 @@ local function isUnchanged(before, lefts)
   return true
 end
 
--- The shift from the look `before`, and how many of the letters it showed too.
-local function compare(before, look)
-  local new, found = endsOf(look), 0
-  local shift = shiftBetween(endsOf(before), new)
-  pairUp(new, endsOf(before, shift), {}, SAME)
-  for _, letter in ipairs(new) do found = found + (letter.known and 1 or 0) end
-  return shift, found
-end
+local loading = {} -- the letters of this list that the last look could not read completely
 
-local loading = {} -- the letters the last look could not read completely
-
--- The client may keep its list for minutes. We do not know whether the days left stand still
--- then or go on, so both are recognised: standing still means that the time of the list stays
--- that of the first look at it. Returns the look, and whether it shows no letter that the last
--- one did not show; then what is missing was taken.
+-- The time and the number of the list. A list that shows no letter the last one did not show
+-- keeps its number; then what is missing was taken. The client may keep a list for minutes, and
+-- nobody could tell us whether the days left stand still then or go on.
 local function lookAtList(lefts)
   local before, now = ns.char.box, GetServerTime()
   local look = { time = now, list = before and before.list + 1 or 1, lefts = lefts }
   ns.char.box = look
-  if not before then return look, false end
-  if isUnchanged(before.lefts, lefts) then
+  if before and isUnchanged(before.lefts, lefts) then
+    -- no update since the last look, and a whole second later at least: they stand still
+    if #lefts > 0 and not ns.char.updated and now > before.time + 1 then ns.char.still = true end
     look.time, look.list = before.time, before.list
-    return look, true
+    return look
   end
+  -- the list may have come while the mailbox was closed and read empty
+  if ns.char.still and ns.char.updated then look.time = ns.char.updated end
+  if not before then return look end
 
-  local shift, found = compare(before, look)
-  if ns.char.updated and ns.char.updated < now then
-    -- the list may have come then, while the closed mailbox read empty
-    look.time = ns.char.updated
-    local otherShift, otherFound = compare(before, look)
-    if otherFound > found then
-      shift, found = otherShift, otherFound
-    else
-      look.time = now
-    end
-  end
-  for _, letter in ipairs(ns.char.letters) do letter.ends = letter.ends + shift end
+  local new, found = endsOf(look), 0
+  local shift = shiftBetween(endsOf(before), new)
+  pairUp(new, endsOf(before, shift), {}, SAME)
+  for _, letter in ipairs(new) do found = found + (letter.entry and 1 or 0) end
+  for _, entry in ipairs(ns.char.letters) do entry.ends = entry.ends + shift end
   for _, letter in ipairs(loading) do letter.ends = letter.ends + shift end
-  if found == #lefts then look.list = before.list end
-  return look, found == #lefts
+  if found == #new then look.list = before.list else loading = {} end
+  return look
 end
 
 -- Knowing a letter again ------------------------------------------------------------------------
 
-local function addTo(groups, content, letter)
-  groups[content] = groups[content] or {}
-  table.insert(groups[content], letter)
-  return #groups[content] == 1
-end
+-- Finds each letter among those we know, writes the others and notes which ones were taken.
+local function remember(letters, box)
+  local entries, language, shown = ns.char.letters, GetLocale(), {}
+  local function inList(entry) return entry.list == box.list end
+  local function isEqual(entry, letter)
+    if not letter.complete then return false end
+    if entry.lang == language then return entry.key == letter.key end
+    return entry.short == letter.short -- in another language the same letter has other texts
+  end
+  table.sort(letters, byEnd)
+  table.sort(entries, byEnd)
 
-local function writeNew(letters, box, shown)
-  local language, before = GetLocale(), {}
-  for _, old in ipairs(ns.char.letters) do
-    -- in another language the same letter has other texts
-    addTo(before, old.lang == language and old.key or old.short, old)
-  end
-  local groups, order = {}, {}
+  -- A list that is still the same shows only letters of the last look. These come first, because
+  -- an equal letter of the same moment may be hidden.
+  pairUp(letters, entries, shown, SAME, function(entry, letter) return inList(entry) and isEqual(entry, letter) end)
+  pairUp(letters, loading, shown, SAME)
+  -- after a /reload the client may load the texts of known letters again
+  pairUp(letters, entries, shown, SAME, function(_, letter) return not letter.complete end)
+
+  -- A letter read completely for the first time may be known from an earlier list.
   for _, letter in ipairs(letters) do
-    if addTo(groups, letter.key, letter) then order[#order + 1] = letter end
+    if letter.complete and letter.entry and not letter.entry.rec then
+      letter.entry, letter.wasLoading = nil, true
+    end
   end
-  for _, first in ipairs(order) do
-    local group, remembered = groups[first.key], before[first.key] or {}
-    for _, old in ipairs(before[first.short] or {}) do remembered[#remembered + 1] = old end
-    table.sort(group, byEnd)
-    table.sort(remembered, byEnd)
-    pairUp(group, remembered, shown, SAME)
-    -- the shift can be wrong when two lists have few letters in common
-    pairUp(group, remembered, shown, NEAR, box.list)
-    for _, letter in ipairs(group) do
-      local entry = letter.known
+  local function fits(entry, letter) return isEqual(entry, letter) and not (letter.wasLoading and inList(entry)) end
+  pairUp(letters, entries, shown, SAME, fits)
+  pairUp(letters, entries, shown, NEAR, fits) -- the shift can be wrong when the lists have little in common
+
+  local open = {}
+  for _, letter in ipairs(letters) do
+    local entry = letter.entry
+    if letter.complete then
       if not entry then
         entry = { rec = write(letter, box.time) }
-        shown[entry] = true
-        table.insert(ns.char.letters, entry)
+        entries[#entries + 1], shown[entry] = entry, true
       end
-      entry.ends, entry.list = letter.ends, box.list
       entry.key, entry.short, entry.lang = letter.key, letter.short, language
+    elseif not (entry and entry.rec) then
+      open[#open + 1] = letter
+      entry = nil
     end
+    if entry then entry.ends, entry.list = letter.ends, box.list end
   end
-end
 
--- A letter this same list has shown and shows no more was taken or deleted. It is forgotten, so
--- it can never stand for a later equal letter. One missing from a new list may only be hidden
--- behind newer letters.
-local function forgetTaken(box, shown)
+  -- What this very list has shown and shows no more was taken or deleted. It is forgotten, so it
+  -- can never stand for a later equal letter. Others may only be hidden behind newer letters.
+  for _, letter in ipairs(loading) do
+    if not shown[letter] and not letter.unsure then write(letter, box.time, 1) end -- as far as read
+  end
+  loading = open
   local now, kept = GetServerTime(), {}
-  for _, old in ipairs(ns.char.letters) do
-    local gone = old.list == box.list and not shown[old]
-    if gone then
-      -- it may be a letter whose texts the client is loading again
-      for _, letter in ipairs(loading) do
-        if math.abs(letter.ends - old.ends) <= SAME then gone = false end
-      end
-    end
-    if gone then
-      record("taken", "of", old.rec)
-    elseif old.ends + 2 * DAY > now then
-      kept[#kept + 1] = old
+  for _, entry in ipairs(entries) do
+    if inList(entry) and not shown[entry] then
+      record("taken", "of", entry.rec)
+    elseif entry.ends + 2 * DAY > now then
+      kept[#kept + 1] = entry
     end
   end
   ns.char.letters = kept
@@ -322,16 +312,6 @@ end
 -- Looking ---------------------------------------------------------------------------------------
 
 local looksLeft, timer = 0, false
-
--- A letter that was taken before it had loaded is written as far as it was read.
-local function writeLost(box)
-  table.sort(loading, byEnd)
-  pairUp(loading, endsOf(box), {}, SAME)
-  for _, letter in ipairs(loading) do
-    if not letter.known and not letter.unsure then write(letter, box.time, 1) end
-  end
-end
-
 local look
 
 local function lookLater()
@@ -357,24 +337,19 @@ function look()
     headers[i] = readHeader(i)
     lefts[i] = headers[i].left
   end
-  local box, nothingNew = lookAtList(lefts)
+  local box = lookAtList(lefts)
   ns.char.updated = nil
-  local whole, open = {}, {}
+  local letters = {}
   for i, header in ipairs(headers) do
     local letter = readLetter(i, header)
     if letter then
       letter.ends = box.time + letter.left * DAY
-      table.insert(letter.complete and whole or open, letter)
+      letters[#letters + 1] = letter
     end
   end
+  remember(letters, box)
 
-  if nothingNew then writeLost(box) end
-  loading = open
-  local shown = {}
-  writeNew(whole, box, shown)
-  forgetTaken(box, shown)
-
-  if #open > 0 and looksLeft > 0 then
+  if #loading > 0 and looksLeft > 0 then
     looksLeft = looksLeft - 1
     lookLater()
   end
