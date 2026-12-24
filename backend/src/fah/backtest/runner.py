@@ -37,7 +37,7 @@ from fah.strategy.settings import PROFILES, StrategySettings
 log = logging.getLogger(__name__)
 
 LOCK = 0x62746573  # advisory lock: one backtest at a time
-STATE_VERSION = 3  # raise when the saved state's classes change
+STATE_VERSION = 4  # raise when the saved state's classes change
 DEFAULT_BUDGET = 1_000_000  # 100 g
 # The worker's jobs a backtest makes room for; an older 'running' row is a crashed job.
 BUSY_JOBS = (

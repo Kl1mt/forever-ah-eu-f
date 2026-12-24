@@ -23,6 +23,7 @@ from psycopg.types.json import Jsonb
 from fah.api.usersettings import professions_of
 from fah.db import users
 from fah.db.jobs import job
+from fah.metadata.recipes import cooldown_groups
 from fah.strategy import crafting as cr
 from fah.strategy.generate import (
     carry_first_seen,
@@ -130,6 +131,7 @@ def owners_of_house(conn: psycopg.Connection, house_id: int) -> dict[int, CraftS
 
 
 def load_recipes(conn: psycopg.Connection) -> list[cr.RecipeDef]:
+    groups = cooldown_groups()
     reagents: dict[int, list[tuple[int, int]]] = {}
     for rid, item, qty in conn.execute(
         "SELECT recipe_id, item_id, qty FROM recipe_reagent ORDER BY recipe_id, item_id"
@@ -145,6 +147,7 @@ def load_recipes(conn: psycopg.Connection) -> list[cr.RecipeDef]:
             yield_max=float(hi),
             reagents=tuple(reagents.get(int(rid), ())),
             cooldown_s=cd,
+            cooldown_group=groups.get(int(rid)) if cd else None,
             flags=tuple(flags or ()),
             required_skill=req,
         )
@@ -241,6 +244,7 @@ def calc_details(calc: cr.CraftCalc, r: cr.RecipeDef, inp: HouseInputs) -> dict[
         "flags": list(calc.flags),
         "yield": [r.yield_min, r.yield_max],
         "cooldown_s": r.cooldown_s,
+        "cooldown_group": r.cooldown_group,
         **calc.details,
     }
 
@@ -412,6 +416,9 @@ def write(
                             "sold_per_day": d["product"]["sold_per_day"],
                             "shopping": d["shopping"],
                             "flags": d["flags"],
+                            "recipe_id": r.recipe_id,
+                            "cooldown_s": r.cooldown_s,
+                            "cooldown_group": r.cooldown_group,
                         }
                     ),
                 )

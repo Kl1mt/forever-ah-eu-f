@@ -648,8 +648,13 @@ what the next session must know, open problems.
     Prices hold: Mooncloth +35.2 g on one craft (38.8 g against two Felcloth at 0.74 g, 798
     sold a day). Doubtful: Greater Spellblasting Potion +42.4 g with 1% of the first
     listing sold (promised 24%).
-  - **To ask: do transmutes share one cooldown?** (the open check of review P15, area F).
-    The simulator and the tool take them as separate (specs 08 and 11).
+  - **The big transmutes share one cooldown** (the user's answer; FACTS.md section 1,
+    COMMUNITY: guides contradict each other, an in-game look would settle it). Built:
+    `cooldown_group` in `recipe_overrides.yaml`, one craft per group in the daily plan
+    (`allocator.by_score`, spec 07 section 6), shared in the simulator, flag
+    `shared_cooldown`. `SIM_VERSION` 4 hides every run before, `STATE_VERSION` 4. No
+    migration, no replay, no recipe load. Chosen without asking: the plan prefers profit
+    per hour of cooldown over the score between them.
   - **Tier B and C crafts are not to be trusted.** Balanced: 122 of 138 never sold.
     Spinefin Halibut +72.9 g with 1 of 48 finished; gear with a random suffix is promised a
     sale chance of 25% per listing and got 0 to 7%.

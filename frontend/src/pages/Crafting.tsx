@@ -18,7 +18,7 @@ import { Badge } from '@/components/ui/badge'
 import { Checkbox, Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import type { CraftingRow } from '@/lib/api'
-import { formatCooldown, skillText } from '@/lib/crafting'
+import { cooldownTitle, skillText } from '@/lib/crafting'
 import { formatRate } from '@/lib/format'
 import { useDebounced } from '@/lib/hooks'
 import { flagLabel, houseName } from '@/lib/opportunities'
@@ -165,7 +165,7 @@ function columns(house: string): ColumnDef<CraftingRow, unknown>[] {
           {(r.flags ?? [])
             .filter((f) => TABLE_FLAGS.has(f))
             .map((f) => (
-              <Badge key={f} variant="outline" title={f === 'cooldown' ? `Cooldown ${formatCooldown(r.cooldown_s)}` : flagLabel(f)}>
+              <Badge key={f} variant="outline" title={f === 'cooldown' ? cooldownTitle(r) : flagLabel(f)}>
                 {f === 'cooldown' && <Clock className="size-3" />}
                 {FLAG_SHORT[f] ?? f}
               </Badge>

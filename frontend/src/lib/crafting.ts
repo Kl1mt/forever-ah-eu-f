@@ -1,5 +1,6 @@
 // Pure helpers for the Crafting pages (P09, spec 08 section 5).
-import type { CraftPart, CraftStop } from '@/lib/api'
+import type { CraftingRow, CraftPart, CraftStop } from '@/lib/api'
+import { flagLabel } from '@/lib/opportunities'
 
 export const STOP_LABEL: Record<CraftStop, string> = {
   incomplete: 'the reagents on sale run out',
@@ -60,4 +61,10 @@ export function skillText(required: number | null, able: boolean | null): string
   if (required == null) return null
   if (able === false) return `needs ${required}, yours is lower`
   return `skill ${required}`
+}
+
+/** The length of a cooldown, and that the big transmutes share theirs. */
+export function cooldownTitle(r: Pick<CraftingRow, 'cooldown_s' | 'flags'>): string {
+  const own = `Cooldown ${formatCooldown(r.cooldown_s)}`
+  return r.flags?.includes('shared_cooldown') ? `${own}. ${flagLabel('shared_cooldown')}` : own
 }

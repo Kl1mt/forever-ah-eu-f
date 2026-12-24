@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CraftPart } from '@/lib/api'
-import { formatCooldown, formatYield, makeOrBuy, paybackText, skillText } from '@/lib/crafting'
+import { cooldownTitle, formatCooldown, formatYield, makeOrBuy, paybackText, skillText } from '@/lib/crafting'
 import { shoppingText } from '@/lib/opportunities'
 
 const part = (options: CraftPart['options']): CraftPart => ({
@@ -66,5 +66,12 @@ describe('skillText', () => {
     expect(skillText(230, true)).toBe('skill 230')
     expect(skillText(230, null)).toBe('skill 230')
     expect(skillText(230, false)).toBe('needs 230, yours is lower')
+  })
+})
+
+describe('a shared cooldown', () => {
+  it('is said beside its length', () => {
+    expect(cooldownTitle({ cooldown_s: 342_000, flags: ['cooldown'] })).toBe('Cooldown 3 d 23 h')
+    expect(cooldownTitle({ cooldown_s: 169_200, flags: ['cooldown', 'shared_cooldown'] })).toMatch(/^Cooldown 1 d 23 h\. The big transmutes share one cooldown/)
   })
 })

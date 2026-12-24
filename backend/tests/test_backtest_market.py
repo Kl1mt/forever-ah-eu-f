@@ -24,7 +24,7 @@ from fah.collector import archive
 from fah.db.migrate import migrate
 from fah.db.users import write_characters
 from fah.pipeline.normalize import NORM_SCHEMA
-from fah.strategy import generate
+from fah.strategy import craft_job, generate
 from fah.strategy.craft_job import CraftSettings
 from fah.strategy.settings import StrategySettings
 from tests.synth_house import SkuSpec, seed
@@ -314,7 +314,7 @@ def test_a_craft_is_bought_made_and_sold(synth: tuple[psycopg.Connection, Path])
 
 
 def test_a_cooldown_recipe_is_made_once_per_cooldown_by_ones_own_characters(
-    synth: tuple[psycopg.Connection, Path],
+    synth: tuple[psycopg.Connection, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Asked every hour, the plan would make it every hour (found on the first VPS run)."""
     conn, data = synth
@@ -360,3 +360,16 @@ def test_a_cooldown_recipe_is_made_once_per_cooldown_by_ones_own_characters(
     mine = runner.user_crafting(conn, None)
     assert mine == runner.user_crafting(conn, "TESS") and mine.skills == {197: [300]}
     assert made(mine) == times
+
+    # a second way to the same cloth: with a cooldown of its own it is made in between,
+    # sharing the first one's (the transmutes, spec 08 section 2) it is not
+    conn.execute(
+        "INSERT INTO recipe (recipe_id, profession_id, name, crafted_item_id, yield_min,"
+        " yield_max, cooldown_s, source, status)"
+        " VALUES (10, 197, 'Cloth again', %s, 4, 4, 82800, 'blizzard', 'ok')",
+        (CYCLE,),
+    )
+    conn.execute("INSERT INTO recipe_reagent (recipe_id, item_id, qty) VALUES (10, %s, 1)", (FLAT,))
+    assert len(made(None)) > len(times)
+    monkeypatch.setattr(craft_job, "cooldown_groups", lambda: {9: "cloth", 10: "cloth"})
+    assert made(None) == times

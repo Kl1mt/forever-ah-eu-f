@@ -142,6 +142,33 @@ def test_plan_lists_crafts(ctx: tuple[TestClient, psycopg.Connection]) -> None:
     assert d["crafts"][0]["details"]["shopping"][0]["name"] is not None
 
 
+def test_the_plan_uses_a_shared_cooldown_once(
+    ctx: tuple[TestClient, psycopg.Connection], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """From the recipe to the plan: the group is on the recipe page and in the stored row,
+    and a second craft of the same group is left out of the plan, not out of Flips."""
+    c, db = ctx
+    monkeypatch.setattr(craft_job, "cooldown_groups", lambda: {RECIPE: "transmute"})
+    db.execute("UPDATE recipe SET cooldown_s = 82800 WHERE recipe_id = %s", (RECIPE,))
+    craft_job.run_house(db, 111, NOW)
+    assert "shared_cooldown" in _get(c, f"/api/recipes/{RECIPE}")["calc"]["details"]["flags"]
+    db.execute(
+        "INSERT INTO opportunity (generated_at, snapshot_ts, strategy, buy_house, sell_house,"
+        " sku_id, recipe_id, qty, max_buy_price, buy_cost, sell_price, exp_profit, cons_profit,"
+        " roi, days_to_sell, confidence, score, details, user_id)"
+        " SELECT generated_at, snapshot_ts, strategy, buy_house, sell_house,"
+        " (SELECT sku_id FROM sku WHERE item_id = %s), recipe_id + 1000, qty, max_buy_price,"
+        " buy_cost, sell_price, exp_profit, cons_profit / 2, roi, days_to_sell, confidence,"
+        " score * 2, details, user_id FROM opportunity WHERE active AND strategy = 'craft'",
+        (SUB,),
+    )
+    setting(db, "budget", 1_000_000)
+    assert _get(c, "/api/opportunities?strategy=craft")["counts"] == {"craft": 2}
+    d = _get(c, "/api/plan")
+    assert [r["recipe_id"] for r in d["crafts"]] == [RECIPE]  # half the score, twice the profit
+    assert d["skipped"] == {"share a cooldown with a craft in the plan": 1}
+
+
 def test_settings_save_recalculates(ctx: tuple[TestClient, psycopg.Connection]) -> None:
     """Saving characters or allow_subcraft recalculates at once, not at the next snapshot."""
     c, _ = ctx

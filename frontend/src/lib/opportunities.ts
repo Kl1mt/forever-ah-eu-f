@@ -29,6 +29,7 @@ export const FLAG_LABEL: Record<string, string> = {
   no_market: 'No market for the product (no fair value or under one sold a day): cost only.',
   incomplete: 'Not every reagent can be bought: the books hold too few and no vendor or recipe supplies it.',
   cooldown: 'The recipe has a cooldown: one craft per cooldown, whatever the quantity says.',
+  shared_cooldown: 'The big transmutes share one cooldown (Arcanite, Legionite and the essences): this one blocks the others until it is over.',
   zero_qty_reagent: 'The game lists a reagent with quantity 0; it is not counted as a cost.',
   cap_below_one_craft: 'One craft makes more units than the market takes in two days.',
 }

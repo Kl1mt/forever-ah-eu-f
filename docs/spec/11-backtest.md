@@ -62,7 +62,7 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` 
   the table and are neither shown, listed nor used (the API counts them as `outdated`).
   Runs without the key are version 1 (cooldowns ignored, stock valued at the lowest
   listing however dear); 2 has both fixed; 3 no longer sells Blinding Powder to a vendor
-  (spec 01 section 6).
+  (spec 01 section 6); 4 lets the big transmutes share one cooldown.
 
 - Order at a snapshot: sales and expiries, buy fills, postings, new decisions. A flip
   bought at `t` is posted at `t`; its first sales are those of `(t, t_next]`.
@@ -92,7 +92,8 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` 
   the crafts of the recipe made within the last `cooldown_s`; quantities in proportion.
   Example (`test_a_craft_is_cut_to_the_cooldowns_that_are_up`): 23 hours, 2 characters, a
   plan of 4 crafts: 2; with one made 20 hours ago: 1; with another an hour ago: none.
-  Recipes do not share a cooldown, as in spec 08. A cooldown reagent is never made as a
+  The transmutes of one group share a cooldown (spec 08 section 2): each made holds one
+  character for all of them, for its own length. A cooldown reagent is never made as a
   sub-craft (`cooldowns_ready` is off).
 - The streams of one hour are seconds apart; a step holds every snapshot up to 10 minutes
   after the clock, as the live jobs do.

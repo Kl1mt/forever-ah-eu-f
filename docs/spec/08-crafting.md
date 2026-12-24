@@ -97,6 +97,14 @@ tailor: 1 Mooncloth is crafted for 6 (options ah 100, craft 6); 2 Mooncloth need
 above the cap of 1, so both are bought for 200. With the worked example of section 3 and a
 cap of 2, the walk stops at `best_qty` 2, `profit_total` 418, stop `cooldown`.
 
+**Shared cooldown** (2026-12-24). Arcanite, Legionite and the eight essence transmutes share
+one cooldown (FACTS.md, section 1, reported by players): `cooldown_group: transmute` in
+`recipe_overrides.yaml`, read at run time (`recipes.cooldown_groups`), not stored in
+`recipe`. Each recipe is still calculated alone, with the cooldown ready now, and carries the
+flag `shared_cooldown`; the daily plan takes one craft of a group (spec 07 section 6), and
+the backtest counts a craft of one against all (spec 11). Not handled: two transmutes of the
+group as sub-crafts of one recipe (`cooldowns_ready` on).
+
 The item's own vendor list price is never used unless the item is in `vendor_item`
 (spec 01 section 6).
 
@@ -297,6 +305,6 @@ k = 1 up to the first failing step, at most 100 points), `stop` (why the walk en
 `incomplete`, `market_share`, `unprofitable`, `no_added_profit`, `no_market`, `cooldown`,
 `max_crafts`: the walk's safety bound of 1,000 crafts was reached with every craft still
 adding profit), `flags`
-(`no_market`, `incomplete`, `deposit_unknown`, `cooldown`, `zero_qty_reagent`,
-`cap_below_one_craft`), `today` (section 3a). With `best_qty` 0 the reagents and shopping list are those of one
+(`no_market`, `incomplete`, `deposit_unknown`, `cooldown`, `shared_cooldown`,
+`zero_qty_reagent`, `cap_below_one_craft`), `today` (section 3a). With `best_qty` 0 the reagents and shopping list are those of one
 craft.

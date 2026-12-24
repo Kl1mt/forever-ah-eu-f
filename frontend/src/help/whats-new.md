@@ -2,6 +2,13 @@
 
 Changes you can see, newest first.
 
+## 2026-12-24 · One big transmute at a time
+
+- **The daily plan names one big transmute, not several.** Arcanite, Legionite and the
+  essence transmutes share one cooldown, so nobody can do them all. The plan takes the one
+  that earns most per hour of cooldown. More under [Transmutes](/help/crafting#transmutes).
+- Backtests from before this change are hidden: they made transmutes side by side.
+
 ## 2026-12-24 · Blackwater is off, and Blinding Powder is no vendor flip
 
 - **Trades on Blackwater are a switch, off at first.** Flips, the daily plan, alerts and the

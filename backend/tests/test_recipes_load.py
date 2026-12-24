@@ -133,7 +133,18 @@ def test_overrides() -> None:
         rl.parse_overrides("recipes:\n  1: {yield: [1]}\n")
     shipped = rl.parse_overrides(rl.OVERRIDES_PATH.read_text())
     assert shipped[6020]["cooldown_s"] == 3600 and shipped[10487]["cooldown_s"] == 95 * 3600
-    assert all(set(o) == {"cooldown_s", "note"} for o in shipped.values())
+    assert all(set(o) - {"cooldown_group"} == {"cooldown_s", "note"} for o in shipped.values())
+    for text in ("{cooldown_group: transmute}", "{cooldown_s: 60, cooldown_group: 3}"):
+        with pytest.raises(rl.RecipeLoadError, match="cooldown_group"):
+            rl.parse_overrides(f"recipes:\n  1: {text}\n")
+
+
+def test_the_big_transmutes_share_one_cooldown() -> None:
+    """FACTS section 5: Arcanite, Legionite and the eight essence transmutes. The hourly
+    ones, Elemental Fire and Mooncloth each have their own."""
+    groups = rl.cooldown_groups()
+    assert set(groups.values()) == {"transmute"}
+    assert set(groups) == {9840, 59405, *range(9943, 9951)}
 
 
 def fake_api() -> dict[str, Any]:

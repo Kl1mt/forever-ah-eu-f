@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -155,13 +156,13 @@ def parse_recipe(
 
 def parse_overrides(text: str) -> dict[int, dict[str, Any]]:
     """`recipe_overrides.yaml`: `{recipes: {id: {crafted_item_id, yield, cooldown_s,
-    exclude, note}}}`. `yield` is a number or `[min, max]`."""
+    cooldown_group, exclude, note}}}`. `yield` is a number or `[min, max]`."""
     doc = yaml.safe_load(text) or {}
     entries = doc.get("recipes") or {}
     if not isinstance(entries, dict):
         raise RecipeLoadError("recipes: must be a mapping of recipe id to fields")
     out: dict[int, dict[str, Any]] = {}
-    allowed = {"crafted_item_id", "yield", "cooldown_s", "exclude", "note"}
+    allowed = {"crafted_item_id", "yield", "cooldown_s", "cooldown_group", "exclude", "note"}
     for key, fields_ in entries.items():
         if not isinstance(key, int) or not isinstance(fields_, dict):
             raise RecipeLoadError(f"override {key!r}: recipe id must map to fields")
@@ -176,13 +177,25 @@ def parse_overrides(text: str) -> dict[int, dict[str, Any]]:
             raise RecipeLoadError(f"override {key}: yield must be a number or [min, max]")
         if y is not None and not usable_yield(*(y if isinstance(y, list) else (y, y))):
             raise RecipeLoadError(f"override {key}: yield must be above 0")
+        if "cooldown_group" in fields_ and not (
+            isinstance(fields_["cooldown_group"], str) and fields_.get("cooldown_s")
+        ):
+            raise RecipeLoadError(f"override {key}: cooldown_group is a name beside cooldown_s")
         out[key] = dict(fields_)
     return out
 
 
+@cache
+def cooldown_groups() -> dict[int, str]:
+    """Recipe id -> the group whose one cooldown it shares (spec 08 section 2). Read from
+    the overrides at run time, not stored: a change needs no recipe load."""
+    overrides = parse_overrides(OVERRIDES_PATH.read_text())
+    return {rid: o["cooldown_group"] for rid, o in overrides.items() if "cooldown_group" in o}
+
+
 def apply_override(r: Recipe, o: Mapping[str, Any] | None) -> Recipe:
     """Overrides win; the row is then marked `source='override'`."""
-    if not o or set(o) <= {"note"}:
+    if not o or set(o) <= {"note", "cooldown_group"}:
         return r
     changes: dict[str, Any] = {"source": "override"}
     if "crafted_item_id" in o:

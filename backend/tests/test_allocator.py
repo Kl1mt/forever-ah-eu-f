@@ -45,6 +45,31 @@ def test_per_sku_cap_best_score_kept() -> None:
     assert plan.skipped == {"sku already in the plan": 1}
 
 
+def craft(sku: int, cost: int, cons: int, qty: int, hours: int, score: float) -> Opportunity:
+    details = {"recipe_id": sku, "cooldown_s": hours * 3600, "cooldown_group": "transmute"}
+    return replace(
+        opp(sku, cost, score, strategy="craft"), qty=qty, cons_profit=cons, details=details
+    )
+
+
+def test_one_craft_per_shared_cooldown() -> None:
+    """The example of spec 07 section 6: of the transmutes the one that earns most per hour
+    of cooldown is taken, at the place of the group's best score."""
+    arcanite = replace(craft(1, 240_000, 200_000, 2, 47, 0.3), confidence=0.8)
+    water = replace(craft(2, 9_300, 90_000, 3, 23, 3.0), confidence=0.9)
+    mooncloth = craft(3, 15_000, 300_000, 1, 95, 1.0)
+    mooncloth.details["cooldown_group"] = None
+    opps = [arcanite, water, mooncloth, opp(4, 1_000, 2.0)]
+
+    plan = allocate(opps, 1_000_000, lambda s: s)
+    assert [p.opp.sku_id for p in plan.buys] == [1, 4, 3]
+    assert plan.skipped == {"share a cooldown with a craft in the plan": 1}
+    # 40 g of budget: Arcanite's 24 g are over the half an item class may hold
+    plan = allocate(opps, 400_000, lambda s: s)
+    assert [p.opp.sku_id for p in plan.buys] == [2, 4, 3]
+    assert plan.skipped == {"does not fit": 1}
+
+
 def test_class_cap() -> None:
     opps = [opp(1, 300, 0.9), opp(2, 300, 0.8), opp(3, 300, 0.7)]
     plan = allocate(opps, 1_000, {1: 7, 2: 7, 3: 2}.get)

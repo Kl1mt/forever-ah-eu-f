@@ -14,7 +14,7 @@ from fah.backtest.sim import Leg, Order, Prediction, Relist, SimState, StepView,
 from fah.strategy import personal
 from fah.strategy import strategies as st
 from fah.strategy.advisor import advise
-from fah.strategy.allocator import allocate
+from fah.strategy.allocator import allocate, cooldown_key
 from fah.strategy.generate import HouseData, ItemInfo, generate, reachable, replan_with
 from fah.strategy.planner import EPS
 from fah.strategy.settings import StrategySettings
@@ -119,15 +119,15 @@ class Advisor:
     @staticmethod
     def ready(opps: list[st.Opportunity], now: datetime, state: SimState) -> list[st.Opportunity]:
         """Crafts cut to the cooldowns that are up at `now`: one craft per character, less
-        what was made within the last cooldown. The plan itself counts the crafts of the
-        whole horizon, so asked every hour it would make them every hour."""
+        the characters still waiting for it (another transmute counts: they share one). The
+        plan itself counts the crafts of the whole horizon, so asked every hour it would
+        make them every hour."""
         out: list[st.Opportunity] = []
         for o in opps:
-            cooldown = o.details.get("cooldown_s") if o.strategy == "craft" else None
-            if cooldown:
-                since = now - timedelta(seconds=cooldown)
-                made = state.crafts_since(o.details["recipe_id"], since)
-                r = cap_crafts(o, max(1, o.details["characters"]) - made)
+            cooldown = cooldown_key(o)
+            if cooldown is not None:
+                waiting = state.on_cooldown(cooldown, now)
+                r = cap_crafts(o, max(1, o.details["characters"]) - waiting)
                 if r is not None:
                     out.append(r)
             else:
@@ -211,8 +211,9 @@ class Advisor:
                 duration=d["duration"] or 1440,
                 legs=legs,
                 craft=True,
-                recipe=d["recipe_id"],
                 crafts=o.qty,
+                cooldown=cooldown_key(o),
+                cooldown_s=d.get("cooldown_s") or 0,
                 fixed_cost=sum(s["cost"] for s in d["shopping"] if s["source"] != "ah"),
             )
         vendor = o.strategy == "vendor"
