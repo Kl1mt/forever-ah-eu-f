@@ -14,7 +14,7 @@ import { InfoPopover } from '@/components/ui/popover'
 import { Checkbox, Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, HOUSE_NAMES, type RiskProfile, type SettingsResponse, type UserSettings } from '@/lib/api'
+import { api, BLACKWATER, HOUSE_NAMES, type RiskProfile, type SettingsResponse, type UserSettings } from '@/lib/api'
 import { formatGold, goldError, parseGold } from '@/lib/format'
 import { settingsSaved, useSettings } from '@/lib/queries'
 
@@ -183,7 +183,7 @@ function AlertSettings({
  * have changed since this page was opened; sending the copy of that moment back would
  * undo the change (a saved view deleted, the dismissed card back).
  */
-const EDITED = ['home_house', 'risk_profile', 'time_zone', 'characters', 'quiet_hours', 'briefing_times', 'digest', 'digest_min_confidence', 'discord'] as const
+const EDITED = ['home_house', 'risk_profile', 'trade_blackwater', 'time_zone', 'characters', 'quiet_hours', 'briefing_times', 'digest', 'digest_min_confidence', 'discord'] as const
 
 /** The keys of `EDITED` whose value in `form` differs from the stored one. */
 export function changedSettings(saved: UserSettings, form: UserSettings): Partial<UserSettings> {
@@ -279,6 +279,19 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
             </Select>
             <span className="text-xs text-muted">{RISK_TEXT[form.risk_profile]}</span>
           </div>
+          {/* At home on Blackwater there is nothing to switch on. */}
+          {form.home_house !== BLACKWATER && (
+            <label className="flex items-start gap-2 text-sm sm:col-span-2">
+              <Checkbox className="mt-1" checked={form.trade_blackwater} onChange={(e) => setForm({ ...form, trade_blackwater: e.target.checked })} />
+              <span>
+                Trade on Blackwater
+                <span className="block text-xs text-muted">
+                  Off: no plan buys or sells on the neutral house. On: cross-house trades and vendor flips there too; you need a character on both
+                  houses.
+                </span>
+              </span>
+            </label>
+          )}
         </CardContent>
       </Card>
       <Card>

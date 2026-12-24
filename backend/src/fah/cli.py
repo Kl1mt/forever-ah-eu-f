@@ -588,6 +588,9 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
         except ValueError:
             print(f"--set takes NAME=NUMBER, not {item!r}", file=sys.stderr)
             return 2
+    if "route" in (args.strategies or ()) and not args.blackwater:
+        print("cross-house trades go over Blackwater: add --blackwater", file=sys.stderr)
+        return 2
     profiles = args.profile or ["conservative", "balanced", "aggressive"]
 
     def moment(d: date | None, days: int) -> datetime | None:
@@ -602,6 +605,7 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
         start=moment(getattr(args, "from"), 0),
         end=moment(args.to, 1),
         certain_only=args.certain,
+        blackwater=args.blackwater,
     )
     with connect(settings) as conn:
         try:
@@ -636,6 +640,7 @@ def _cmd_tune(args: argparse.Namespace) -> int:
                     profile,
                     home=args.home,
                     budget=round(args.budget * 10000),
+                    blackwater=args.blackwater,
                     say=lambda m: print(m, flush=True),
                 )
             except (ValueError, RuntimeError) as exc:
@@ -653,7 +658,7 @@ def _cmd_track_record(args: argparse.Namespace) -> int:
         if args.clear:
             print("cleared" if track.clear(conn) else "nothing was stored")
             return 0
-        found = track.propose(conn, args.home)
+        found = track.propose(conn, args.home, args.blackwater)
         if not found:
             print(f"no finished standard backtest for home house {args.home}")
         for profile, p in found.items():
@@ -667,7 +672,7 @@ def _cmd_track_record(args: argparse.Namespace) -> int:
                     f" return {roi:>4}: factor {f['factor']:.2f}{', OFF' if f['off'] else ''}"
                 )
         if args.apply:
-            done = track.apply(conn, args.home)
+            done = track.apply(conn, args.home, args.blackwater)
             print(f"stored for {', '.join(done)}" if done else "nothing stored")
     return 0
 
@@ -929,6 +934,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--certain", action="store_true", help="sell only from certain sales")
     p.add_argument("--parts", action="store_true", help="also print the tuning and test parts")
     p.add_argument("--fresh", action="store_true", help="do not continue an interrupted run")
+    p.add_argument("--blackwater", action="store_true", help="with trades on Blackwater")
     p.set_defaults(func=_cmd_backtest)
 
     p = sub.add_parser("tune", help="compare settings on the recorded market; changes nothing")
@@ -938,6 +944,7 @@ def build_parser() -> argparse.ArgumentParser:
     )  # fmt: skip
     p.add_argument("--home", type=int, default=111, help="home house")
     p.add_argument("--budget", type=float, default=100.0, help="gold (default 100)")
+    p.add_argument("--blackwater", action="store_true", help="with trades on Blackwater")
     p.set_defaults(func=_cmd_tune)
 
     p = sub.add_parser(
@@ -946,6 +953,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--home", type=int, default=111, help="home house")
     p.add_argument("--apply", action="store_true", help="store it for the recommendations")
     p.add_argument("--clear", action="store_true", help="remove the stored track record")
+    p.add_argument("--blackwater", action="store_true", help="from the runs that trade there")
     p.set_defaults(func=_cmd_track_record)
 
     p = sub.add_parser("export-dev", help="write the dev dataset to data/export/dev")

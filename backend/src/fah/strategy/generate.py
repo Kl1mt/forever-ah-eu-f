@@ -187,7 +187,10 @@ def load_settings(conn: psycopg.Connection, user_id: int | None = None) -> Strat
                 "SELECT key, value FROM user_setting WHERE user_id = %s", (user_id,)
             ).fetchall()
         )
-    return StrategySettings.from_rows(rows)
+    s = StrategySettings.from_rows(rows)
+    if s.trade_blackwater and s.home_house == blackwater(load_houses(conn)):
+        return replace(s, trade_blackwater=False)  # at home there: nothing to switch on
+    return s
 
 
 def profile_settings(conn: psycopg.Connection, home: int) -> dict[str, StrategySettings]:
@@ -224,6 +227,13 @@ def load_houses(conn: psycopg.Connection) -> dict[int, tuple[House, str]]:
 
 def blackwater(houses: dict[int, tuple[House, str]]) -> int | None:
     return next((h for h, (_, f) in houses.items() if f == "blackwater"), None)
+
+
+def trade_houses(s: StrategySettings, houses: dict[int, tuple[House, str]]) -> tuple[int, ...]:
+    """The houses one user's plans may use: the home house, and Blackwater when the user
+    trades there (setting `trade_blackwater`, off by default). Generation makes the plans of
+    both for every home house, so the switch works at once."""
+    return reachable(s.home_house, blackwater(houses) if s.trade_blackwater else None)
 
 
 def load_books(

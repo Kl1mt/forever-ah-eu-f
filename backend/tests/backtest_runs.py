@@ -32,7 +32,7 @@ def store_run(
     p = {
         "profile": "balanced", "changed": {}, "strategies": list(STRATEGIES), "home": 111,
         "budget": 1_000_000, "certain_only": False, "own_recipes": False,
-        "simulator": track.SIM_VERSION, **params,
+        "blackwater": False, "simulator": track.SIM_VERSION, **params,
     }  # fmt: skip
     p = {k: v for k, v in p.items() if v is not None}
     span = Range(datetime(2026, 12, 15, tzinfo=UTC), datetime(2027, 1, 6, tzinfo=UTC), "[]")

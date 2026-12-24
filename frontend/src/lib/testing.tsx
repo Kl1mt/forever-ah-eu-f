@@ -73,6 +73,7 @@ export const SETTINGS = {
     home_house: 111,
     budget: 5_000_000,
     risk_profile: 'balanced',
+    trade_blackwater: false,
     time_zone: 'Europe/Berlin',
     characters: [],
     allow_subcraft: true,

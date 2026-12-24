@@ -2,8 +2,13 @@
 
 Changes you can see, newest first.
 
-## 2026-12-24 · Blinding Powder is no vendor flip
+## 2026-12-24 · Blackwater is off, and Blinding Powder is no vendor flip
 
+- **Trades on Blackwater are a switch, off at first.** Flips, the daily plan, alerts and the
+  digest no longer send you to the neutral house, so expect fewer plans. In the backtest,
+  nearly all the profit of those trades rested on estimated sales. To get them back, switch
+  on "Trade on Blackwater" in [Settings](/settings); an alert for cross-house trades stays
+  silent until then. More under [Trades on Blackwater](/help/flips#blackwater).
 - **No more vendor flips with Blinding Powder.** The game data still lists a vendor price,
   but no vendor takes it at the moment. Flips, the daily plan and the sell advice no
   longer count on it, and the Item page says so. Backtests from before this change are

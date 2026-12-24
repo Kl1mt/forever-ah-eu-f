@@ -18,7 +18,7 @@ and `craft`; `VENDOR_MIN_PROFIT` 2,000 for `vendor` (no selling risk, so a lower
 `MARKET_SHARE` 0.2; `HORIZON_DAYS` 2; `STALE_FILL` 0.6; `MAX_DAYS_TO_SELL` 7;
 `FALLING_KNIFE` -0.06 per day; `UNDERCUT` 1 copper; `HOLD_RATE` 0.005 per day (spec 05);
 `budget` in copper; `home_house` (default 111). All are rows in `setting`; since P09B the
-user keys (`home_house`, `risk_profile`, `budget`) are per user (section 6b).
+user keys (`home_house`, `risk_profile`, `budget`, `trade_blackwater`) are per user (section 6b).
 
 Arithmetic conventions for this spec and spec 08:
 
@@ -208,6 +208,16 @@ This rule decides what a user is offered (P15, h2-8; the user's decision of 2026
 a dip or cycle trade on Blackwater is offered to the users whose home house is Blackwater
 and to nobody else, although every character can use that house. There is no setting
 for it. Section 6b step 2 applies the rule.
+**Trades on Blackwater are a choice of the user** (setting `trade_blackwater`, off by
+default; the user's decision of 2026-12-24). Off: no route and no vendor flip on
+Blackwater is in the user's list, plan, alerts or daily plan message
+(`generate.trade_houses`, applied in section 6b step 2). Generation still stores these rows
+for every home house, so switching it on shows them at once, and Blackwater's prices are
+collected and shown as before. Stock already held there keeps its sell advice. For a user
+whose home house is Blackwater the setting means nothing and reads as off. Example
+(`test_blackwater_is_left_out_until_the_user_trades_there`): home 111, off: the dip and the
+vendor flip on 111; on: also the route 111 to 117 and the vendor flip on 117; home 117: the
+vendor flip on 117 either way.
 Routes run home -> Blackwater and Blackwater -> home. Nothing is generated on the other
 faction's house. A plan that is not emitted is returned as a reason (`Reject`), counted
 in the job's detail.
@@ -318,15 +328,14 @@ shared, so generation runs once per house, not once per user:
    depend on the profile and is stored once with `profile` NULL.
 2. **Selection** (the API, per request): the user's rows are the active flips of the
    user's profile (and the vendor flips) whose buy and sell houses are both reachable
-   from the user's home house (home and Blackwater), plus the user's crafts (spec 08
-   section 4). Of these, a dip or cycle row is the user's only when it is on the user's
+   from the user's home house (home, and Blackwater when the user trades there, section 4),
+   plus the user's crafts (spec 08 section 4). Of these, a dip or cycle row is the user's only when it is on the user's
    home house (section 4). Dips and cycle trades on Blackwater are stored when some
    user's home is Blackwater (step 1); selecting by reachable houses alone showed them to
    every user, so what one user was offered depended on another account's home house
-   (P15, h2-8). Routes and vendor flips on the reachable houses are every user's, as
-   before. Example (`test_a_dip_on_blackwater_is_for_users_whose_home_it_is`): the
-   admin's home is 111, bob's is 117; the dip on 117 is in bob's list and not in the
-   admin's, and the route 111 to 117 is in the admin's.
+   (P15, h2-8). Routes and vendor flips on the reachable houses are the user's. Example (`test_a_dip_on_blackwater_is_for_users_whose_home_it_is`): the
+   admin's home is 111, bob's is 117, both trade on Blackwater; the dip on 117 is in bob's
+   list and not in the admin's, and the route 111 to 117 is in the admin's.
 3. **Sizing**: a dip, route or cycle row whose `buy_cost` exceeds the user's room
    `floor(MAX_POSITION_PCT * budget)` minus the cost basis of the user's open positions in
    the sku on every house (P10; section 2 step 4) is re-planned with the user's settings

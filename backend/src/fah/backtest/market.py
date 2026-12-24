@@ -277,13 +277,15 @@ class RecordedMarket:
         universe_tiers: tuple[str, ...] = UNIVERSE_TIERS,
         certain_only: bool = False,
         craft_settings: craft_job.CraftSettings | None = None,
+        trade_blackwater: bool = False,
     ) -> None:
         """`certain_only`: our postings sell only from the sales the lifecycle calls certain
-        (spec 04), the lower bound of what the market bought; the advice is unchanged."""
+        (spec 04), the lower bound of what the market bought; the advice is unchanged.
+        `trade_blackwater`: as the user's setting, whether plans may use that house."""
         self.conn = conn
         houses = generate.load_houses(conn)
         self.home = home
-        self.bw = generate.blackwater(houses)
+        self.bw = generate.blackwater(houses) if trade_blackwater else None
         self.houses = {h: houses[h][0] for h in generate.reachable(home, self.bw)}
         self.root = archive.archive_root(data_dir)
         self.clock = [

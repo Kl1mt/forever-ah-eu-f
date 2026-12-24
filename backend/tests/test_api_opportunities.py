@@ -52,8 +52,52 @@ def _get(c: TestClient, url: str, status: int = 200) -> Any:
     return r.json()
 
 
+def _trade_blackwater(c: TestClient, on: bool = True) -> None:
+    assert c.put("/api/settings", json={"trade_blackwater": on}).status_code == 200
+
+
+def test_blackwater_is_left_out_until_the_user_trades_there(
+    ctx: tuple[TestClient, psycopg.Connection],
+) -> None:
+    """Setting `trade_blackwater` (spec 07 section 4), off by default: no route, no vendor
+    flip on 117, in the list, the plan and the Item page's rows; no new run is needed."""
+    c, db = ctx
+    db.execute("INSERT INTO book_level VALUES (117, 'auctions', 5, 100, 40, 1)")
+    generate.run_house(db, 117, NOW)
+    c.put("/api/settings", json={"budget": 10_000_000})
+
+    def houses(url: str, key: str) -> set[tuple[str, int, int]]:
+        return {(r["strategy"], r["buy_house"], r["sell_house"]) for r in _get(c, url)[key]}
+
+    home = {("dip", 111, 111), ("vendor", 111, 111)}
+    away = {("route", 111, 117), ("vendor", 117, 117)}
+    d = _get(c, "/api/opportunities")
+    assert d["settings"]["trade_blackwater"] is False and d["houses"] == [111]
+    assert d["counts"] == {"dip": 1, "vendor": 1}
+    assert houses("/api/opportunities", "rows") == home
+    assert houses("/api/plan", "buys") <= home
+    assert _get(c, "/api/opportunities?sku=6")["rows"] == []
+    assert _get(c, "/api/opportunities?house=117")["rows"] == []
+    _trade_blackwater(c)
+    d = _get(c, "/api/opportunities")
+    assert d["settings"]["trade_blackwater"] is True and d["houses"] == [111, 117]
+    assert houses("/api/opportunities", "rows") == home | away
+    assert ("route", 111, 117) in houses("/api/plan", "buys")
+    _trade_blackwater(c, False)
+    assert houses("/api/opportunities", "rows") == home
+    # Blackwater as the home house needs no switch
+    c.put("/api/settings", json={"home_house": 117})
+    assert _get(c, "/api/opportunities")["houses"] == [117]
+    _trade_blackwater(c)  # and means nothing there
+    d = _get(c, "/api/opportunities")
+    assert d["houses"] == [117] and d["settings"]["trade_blackwater"] is False
+    assert houses("/api/opportunities", "rows") == {("vendor", 117, 117)}
+    assert c.put("/api/settings", json={"trade_blackwater": 1}).status_code == 422
+
+
 def test_opportunities_list_and_filters(ctx: tuple[TestClient, psycopg.Connection]) -> None:
     c, _ = ctx
+    _trade_blackwater(c)
     d = _get(c, "/api/opportunities")
     assert d["counts"] == {"dip": 1, "route": 1, "vendor": 1}
     assert [r["strategy"] for r in d["rows"]] == sorted(
@@ -109,8 +153,13 @@ def test_rows_carry_the_track_record_of_the_users_profile(
     ctx: tuple[TestClient, psycopg.Connection],
 ) -> None:
     c, db = ctx
+    _trade_blackwater(c)
     assert all(r["track"] is None for r in _get(c, "/api/opportunities")["rows"])
-    store_run(db, [group("dip", "A", 60, 45, 0.3), group("route", "A", 9, 9, 0.5)], prelim=True)
+    store_run(
+        db, [group("dip", "A", 60, 45, 0.3), group("route", "A", 9, 9, 0.5)], prelim=True,
+        blackwater=True,
+    )  # fmt: skip
+    store_run(db, [group("dip", "A", 1, 1, 0.3)])  # a run without Blackwater is not theirs
     store_run(db, [group("dip", "A", 99, 0, 0.1)], profile="aggressive")
     rows = {r["strategy"]: r for r in _get(c, "/api/opportunities")["rows"]}
     tier = rows["dip"]["details"]["tier"]
@@ -129,9 +178,11 @@ def test_a_strategy_switched_off_is_not_generated(
     ctx: tuple[TestClient, psycopg.Connection],
 ) -> None:
     c, db = ctx
+    _trade_blackwater(c)
     before = {r["strategy"]: r["confidence"] for r in _get(c, "/api/opportunities")["rows"]}
-    store_run(db, [group("dip", "A", 40, 12, -0.02), group("route", "A", 60, 27, 0.3)])
-    assert track.apply(db, 111) == ["balanced"]
+    groups = [group("dip", "A", 40, 12, -0.02), group("route", "A", 60, 27, 0.3)]
+    store_run(db, groups, blackwater=True)
+    assert track.apply(db, 111) == [] and track.apply(db, 111, True) == ["balanced"]
     generate.run_house(db, 111, NOW)
     after = {r["strategy"]: r["confidence"] for r in _get(c, "/api/opportunities")["rows"]}
     assert set(before) == {"dip", "route", "vendor"} and set(after) == {"route", "vendor"}

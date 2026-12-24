@@ -200,7 +200,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P06 | `GET/PUT/DELETE /api/watchlist` | watchlist |
 | P07 | `GET /api/sku/{id}/seasonality?house=` | 168 effects, windows, kind, consistency |
 | P07 | `GET /api/sku/{id}/forecast?house=` | quantiles per horizon, skill flags |
-| P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, and per house (`snapshots`) the snapshot time its data is complete to (the older of its two streams' newest processed snapshots, spec 07 section 7) with age and `stale` (75 minutes or more). P09B: the session user's rows, selected and sized as in spec 07 section 6b (`sized` true on a row re-planned to the position cap), each with `others` (the counter of other plans). P15: selection and sizing run on all the user's stored rows, and so does the plan; `counts` are of all the user's rows, whatever the filters; `rows` holds the 1,000 best scores at most and `truncated` is true when more matched (before, the stored rows were cut to 1,000 ahead of the per-user selection) |
+| P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, the houses the user trades on (`houses`), and per house (`snapshots`) the snapshot time its data is complete to (the older of its two streams' newest processed snapshots, spec 07 section 7) with age and `stale` (75 minutes or more). P09B: the session user's rows, selected and sized as in spec 07 section 6b (`sized` true on a row re-planned to the position cap), each with `others` (the counter of other plans). P15: selection and sizing run on all the user's stored rows, and so does the plan; `counts` are of all the user's rows, whatever the filters; `rows` holds the 1,000 best scores at most and `truncated` is true when more matched (before, the stored rows were cut to 1,000 ahead of the per-user selection) |
 | P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag; P09B: the user's sized rows, each with `others`), `crafts` (P09: craft opportunities share the budget with the buys) and `sells` (P10: the open positions with their sell advice, best expected profit first), `totals` (budget; `held`, the cost of the stock held; `used`, `held` plus what the rows take from the budget, P15; `capital`, the cost of the rows; expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0 |
 | P09 | `GET /api/crafting?house=&profession=&mine=&profitable=&min_sold=&q=&basis=` | recipe table (`craft_calc` rows with recipe, profession and product, and `today_price`, `today_revenue`, `today_profit` from spec 08 section 3a, `required_skill` and `able` from spec 08 section 2b; `mine=true` keeps rows with `able`), professions with recipe counts, the user's professions; `basis=today` makes `profitable` mean a positive today profit and sorts by it (default `fair`) |
 | P09 | `GET /api/recipes/{id}?house=` | recipe detail: recipe, reagents with item, lowest price, vendor price and the recipes that make them, product, `craft_calc` row, active craft opportunity, recipe-item payback, `recipe.required_skill` and `able` (spec 08 section 2b) |
@@ -253,7 +253,8 @@ sales-derived number, "not enough history" placeholder.
 Settings keys (P05; later phases add theirs): `home_house` (one of `FAH_HOUSES`, default
 111), `budget` (integer copper 0 to 10^15, default 0), `risk_profile` (`conservative`,
 `balanced`, `aggressive`; default `balanced`), `time_zone` (IANA name, default
-`Europe/Berlin`). A stored value that stops validating reads as its default. P09 adds
+`Europe/Berlin`), `trade_blackwater` (boolean, default false; spec 07 section 4; added
+2026-12-24). A stored value that stops validating reads as its default. P09 adds
 `characters` (list of at most 50 `{name, house_id, professions}`: name 1 to 40 characters
 after trimming, unique ignoring case; `house_id` one of `FAH_HOUSES`; `professions` at most
 20 `{id, skill}` with id 1 to 2^31-1 and skill 1 to 300 or null, merged per id; default
@@ -326,6 +327,11 @@ expected and conservative profit, days to sell, sale chance, deposit, the conser
 case, reasons, flags in words, a travel note for routes); "I bought this" is disabled
 until P10. "Copy shopping list" copies `Item name; quantity; max price` lines for the rows
 shown; when they buy on more than one house, each house's lines follow a `# House` line.
+`trade_blackwater` off (the answer's `houses` is the home house alone): Flips has no
+Cross-house chip, no house filter and no age of the other houses, except while an address
+or saved view still filters by one of them; an empty list says that these trades are
+switched off, with a link to Settings. Settings shows the switch under the risk profile,
+and not when the home house is Blackwater.
 Snapshot ages per house head the Flips page, the plan card and the Item card; a warning
 shows when a house the listed plans use is stale. Since 2026-12-21 a row carries a "New"
 chip when its `first_seen` (spec 02) is later than the user's visit before this one. A visit
@@ -471,8 +477,8 @@ stays; opening another page leaves the message). Settings: the form holds only t
 user's unsaved changes, laid over the stored settings, so a field the user did not touch
 follows a change made in another tab and does not make the form "changed"; Save sends
 only the changed keys of the ones the page edits (`home_house`, `budget`, `risk_profile`,
-`time_zone`, `characters`, `quiet_hours`, `briefing_times`, `digest`, `digest_min_profit`,
-`digest_min_confidence`, `discord`), never `views`, `onboarding`, `allow_subcraft` or
+`trade_blackwater`, `time_zone`, `characters`, `quiet_hours`, `briefing_times`, `digest`,
+`digest_min_profit`, `digest_min_confidence`, `discord`), never `views`, `onboarding`, `allow_subcraft` or
 `cooldowns_ready` (before, it sent its copy of all keys from the moment the page was
 opened, which deleted a view saved meanwhile and recalculated the recipes on every save).
 A settings save, on Settings and in the wizard, marks every cached answer but the
@@ -541,7 +547,8 @@ cannot be decoded opens the article at its top (decoding threw).
 
 As built in P16: **Model** (`/model`, `pages/Model.tsx`, every user). Buttons choose the
 profile (the user's own first), a list any other stored run. Cards, top to bottom: the
-result of the newest standard run for the user's home house (realized profit, unsold stock
+result of the newest standard run for the user's home house, with or without trades on
+Blackwater as the user's setting says (`blackwater` on a run; realized profit, unsold stock
 at what it would fetch against its cost, share of trades that made money, share of listings
 that expired, the curve of gold and of gold with stock against the budget; the realized
 profit of the certain-sales run of the same window when there is one, as the floor); per

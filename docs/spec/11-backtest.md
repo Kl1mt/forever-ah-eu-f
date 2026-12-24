@@ -106,6 +106,10 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` 
   minutes is marked (`after_pause`): the sales inferred there are doubtful (`FACTS.md`).
 - `--certain`: our postings sell only from the sales the lifecycle calls certain. The
   advice is unchanged. It is a lower bound for how much of a result rests on estimates.
+- **Without trades on Blackwater unless `--blackwater` is given** (also on `fah tune`), as
+  the setting `trade_blackwater` (spec 07 section 4) is off by default. The run stores it as
+  `params.blackwater`; a run without that key had them. `--strategies route` alone needs the
+  flag, since every route goes over Blackwater.
 - The backtest never uses the stored track record (section 5): every factor is 1.0 and
   nothing is switched off. Otherwise a strategy switched off once would have no trades to
   come back with.
@@ -199,7 +203,9 @@ As built:
   `off`). No entry: 1.0.
 - `fah track-record [--home]` prints what the newest standard run of each profile would
   set; `--apply` stores it, `--clear` removes everything. Storing is a decision of the
-  admin, never automatic. A run is **standard** when it has all five strategies, no changed
+  admin, never automatic. `--blackwater` takes the runs that trade there instead; the plans
+  of a home house are shared by its users, and so is this record, so use it when somebody
+  trades there: only those runs have a record for routes. A run is **standard** when it has all five strategies, no changed
   setting, every inferred sale and the current simulator version. A preliminary run (under
   21 days) sets nothing.
 - Switched off needs the same 30 closed trades: a loss over three trades says nothing.
@@ -210,7 +216,8 @@ As built:
 - Examples (`test_factors_from_the_test_part`): 30% of 40 trades made money and the return
   is negative: 0.5, off; 29 trades: 1.0, on; 75% made money: 0.75 / 0.6 = 1.25, cut to 1.2.
 - An opportunity and a plan row carry `track` (closed, hits, open, days, preliminary,
-  `enough`) from the newest standard run, also a preliminary one, as information.
+  `enough`) from the newest standard run, also a preliminary one, as information. It is the
+  run with or without Blackwater, as the user's setting says; the Model page chooses alike.
 
 ## 6. Checking the sales estimate against reality
 

@@ -238,6 +238,19 @@ describe('a page that throws while it renders', () => {
 })
 
 describe('saving Settings', () => {
+  it('Blackwater is off, is switched on with one key, and is not offered at home there', async () => {
+    const { state, writes } = server()
+    const { qc } = show(<SettingsPage />)
+    const box = (await screen.findByLabelText(/^Trade on Blackwater/)) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    fireEvent.click(box)
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(writes().map((c) => c.body)).toEqual([{ trade_blackwater: true }]))
+    state.now = { ...SETTINGS, settings: { ...SETTINGS.settings, home_house: 117 } }
+    await qc.invalidateQueries({ queryKey: ['settings'] })
+    await waitFor(() => expect(screen.queryByLabelText(/^Trade on Blackwater/)).toBeNull())
+  })
+
   // i-5: only the crafting queries were refreshed, so the Dashboard kept the plan sized
   // for the old budget and Flips the old profile's list.
   it('marks what depends on the settings as out of date', async () => {
@@ -384,21 +397,46 @@ describe('the ticks of the daily plan', () => {
 // A follow-up of h2-7: the API answers with the 1,000 best rows at most and says
 // `truncated` when more matched; the page did not show it.
 describe('the Flips page', () => {
-  const answer = (truncated: boolean) => ({
+  const answer = (truncated: boolean, over: object = {}) => ({
+    houses: [111],
     settings: { profile: 'balanced', budget: 1_000_000, home_house: 111, tiers: ['A', 'B'], min_roi: 0.1, min_profit: 5_000, vendor_min_profit: 100, max_position_pct: 0.2 },
     snapshots: [],
     counts: { dip: 1_500 },
     rows: [1, 2, 3].map((id) => buy('2026-12-16T05:02:32Z', 20, id)),
     truncated,
+    ...over,
   })
-  const open = (truncated: boolean) => {
+  const open = (truncated: boolean, over: object = {}, path = '/flips') => {
     mockApi((url) => {
-      if (url.startsWith('/api/opportunities')) return answer(truncated)
+      if (url.startsWith('/api/opportunities')) return answer(truncated, over)
       if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
       return url === '/api/settings' ? SETTINGS : {}
     })
-    show(<FlipsPage />, { path: '/flips' })
+    show(<FlipsPage />, { path })
   }
+  const chips = () => screen.getAllByRole('tab').map((t) => t.textContent?.replace(/[\d,\s]+$/, ''))
+
+  it('offers no cross-house trades and no second house while Blackwater is switched off', async () => {
+    open(false)
+    await screen.findByText(/balanced profile/)
+    expect(chips()).toEqual(['All', 'Dip buy', 'Vendor flip', 'Cycle trade', 'Crafting'])
+    expect(screen.queryByLabelText('House')).toBeNull()
+    expect(screen.queryByTestId('blackwater-off')).toBeNull() // the list has rows
+  })
+
+  it('offers both once it is switched on', async () => {
+    open(false, { houses: [111, 117] })
+    await screen.findByText(/balanced profile/)
+    expect(chips()).toContain('Cross-house')
+    expect(screen.getByLabelText('House').textContent).toBe('All')
+  })
+
+  it('an empty list names the switch, and a saved view can still be cleared', async () => {
+    open(false, { rows: [], counts: {} }, '/flips?strategy=route&house=117')
+    expect((await screen.findByTestId('blackwater-off')).querySelector('a')?.getAttribute('href')).toBe('/settings')
+    expect(chips()).toContain('Cross-house')
+    expect(screen.getByLabelText('House').textContent).toBe('Blackwater')
+  })
 
   it('says that only the best rows are shown when the answer was cut', async () => {
     open(true)

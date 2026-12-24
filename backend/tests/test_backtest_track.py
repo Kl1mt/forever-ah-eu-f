@@ -101,6 +101,8 @@ def test_only_standard_runs_of_the_current_simulator_count(db: psycopg.Connectio
     store_run(db, [], simulator=1)
     store_run(db, [], simulator=None)  # from before the version was stored
     store_run(db, [], home=114)
+    bw = store_run(db, [], blackwater=True)
+    assert track.latest(db, 111, True)["balanced"]["run_id"] == bw
     found = track.latest(db, 111)
     assert {p: r["run_id"] for p, r in found.items()} == {"balanced": good}
     rows = track.of_rows(found["balanced"])

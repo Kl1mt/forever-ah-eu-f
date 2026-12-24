@@ -130,6 +130,8 @@ export interface UserSettings {
   home_house: number
   budget: number
   risk_profile: RiskProfile
+  /** Plans may buy and sell on Blackwater, the neutral house. Off by default. */
+  trade_blackwater: boolean
   time_zone: string
   characters: Character[]
   allow_subcraft: boolean
@@ -319,6 +321,8 @@ export interface SystemInfo {
 }
 
 export const HOUSE_NAMES: Record<number, string> = { 111: 'Alliance', 114: 'Horde', 117: 'Blackwater' }
+/** The neutral house. */
+export const BLACKWATER = 117
 
 export function streamName(house: number, kind: Kind): string {
   return `${HOUSE_NAMES[house] ?? house} ${kind}`
@@ -693,6 +697,8 @@ export interface StrategySettingsView {
   min_profit: number
   vendor_min_profit: number
   home_house: number
+  /** False too when Blackwater is the home house. */
+  trade_blackwater: boolean
 }
 
 export interface HouseSnapshot {
@@ -704,6 +710,8 @@ export interface HouseSnapshot {
 
 export interface OpportunitiesResponse {
   settings: StrategySettingsView
+  /** Where the user's plans buy and sell: the home house, and Blackwater if switched on. */
+  houses: number[]
   snapshots: HouseSnapshot[]
   /** Of all the user's rows, whatever the filters. */
   counts: Partial<Record<Strategy, number>>
@@ -1155,6 +1163,8 @@ export interface BacktestRow {
   /** Postings sold only from the sales that are certain. */
   certain_only: boolean
   own_recipes: boolean
+  /** With trades on Blackwater, as the setting `trade_blackwater`. */
+  blackwater: boolean
   /** Every strategy, no setting changed: what the tool advises. */
   standard: boolean
 }
@@ -1231,6 +1241,7 @@ export interface TrackFactor {
 export interface ModelQuality {
   home_house: number
   profile: Profile
+  trade_blackwater: boolean
   forecast: {
     houses: { house_id: number; run_at: string; ok: boolean | null; tiers: Record<string, Record<string, ForecastCheck>> }[]
     min_n: number

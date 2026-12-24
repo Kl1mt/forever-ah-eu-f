@@ -147,6 +147,7 @@ def tune(
     *,
     home: int = 111,
     budget: int = runner.DEFAULT_BUDGET,
+    blackwater: bool = False,
     say: Callable[[str], None] = lambda _m: None,
 ) -> list[Choice]:
     """Run both passes for one profile and print the tables; returns the choices."""
@@ -157,13 +158,16 @@ def tune(
         grid += [(name, v, default) for v in sorted({*values, default})]
     specs = [runner.RunSpec(profile)]
     specs += [runner.RunSpec(profile, {n: v}) for n, v, d in grid if v != d]
-    req = runner.Request(specs=tuple(specs), strategies=STRATEGIES, home=home, budget=budget)
+    req = runner.Request(
+        specs=tuple(specs), strategies=STRATEGIES, home=home, budget=budget, blackwater=blackwater
+    )
     ids = runner.run(conn, data_dir, req, say=say)
     by_change = {next(iter(s.changed.items()), None): i for s, i in zip(specs, ids, strict=True)}
     before, start, end = _load(conn, by_change[None])
     prelim = bool(before["preliminary"])
     say(
-        f"\n{profile}, home {home}, budget {_g(budget)} g, {start:%Y-%m-%d %H:%M} to"
+        f"\n{profile}{', with Blackwater' if blackwater else ''}, home {home}, budget"
+        f" {_g(budget)} g, {start:%Y-%m-%d %H:%M} to"
         f" {end:%Y-%m-%d %H:%M} UTC ({before['days']:.1f} days, tuning part up to"
         f" {before['split'][:10]}){', PRELIMINARY' if prelim else ''}\n"
         "gain: realized profit and the stock left at what it would fetch\n\n" + HEAD

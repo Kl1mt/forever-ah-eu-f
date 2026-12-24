@@ -329,7 +329,9 @@ of `setting` (`home_house`, `budget`, `risk_profile`, `time_zone`, `allow_subcra
 `cooldowns_ready`) to `user_setting` of user 1, the P09 `characters` JSON list to
 `character` and `character_profession` (skills merged per profession by the highest),
 and gives every watchlist row to user 1. Strategy overrides stay in `setting`; the
-strategy settings of a user are `setting` overlaid by that user's `user_setting`.
+strategy settings of a user are `setting` overlaid by that user's `user_setting`. The user
+key `trade_blackwater` (boolean, no row: false) came later (spec 07 section 4), without a
+migration.
 P10 and P11 tables (`trade`, `alert_rule`, `alert_event`) carry `user_id` too.
 Migration 0013 (P10) creates `trade`, `wallet_log`, `trade_advice` and the sequence
 `trade_batch_seq`, and adds `sku_day.close_min` (NULL on older days until

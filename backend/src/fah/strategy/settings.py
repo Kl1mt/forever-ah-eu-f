@@ -54,6 +54,7 @@ class StrategySettings:
     competition: float = fees.COMPETITION
     budget: int | None = None  # copper; None = no budget limit
     home_house: int = 111
+    trade_blackwater: bool = False  # routes over, and vendor flips on, the neutral house
     track: tuple[tuple[str, float], ...] = ()  # track record per `strategy:tier` (`track_of`)
 
     def track_factor(self, strategy: str, tier: str) -> float:
@@ -91,6 +92,8 @@ class StrategySettings:
                 value = tuple(str(t) for t in value)
             elif k in {"min_profit", "vendor_min_profit", "undercut", "home_house"}:
                 value = int(value)
+            elif k == "trade_blackwater":
+                value = value is True
             elif k == "budget":
                 value = None if value is None else int(value)
             else:

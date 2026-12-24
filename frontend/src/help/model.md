@@ -42,6 +42,10 @@ low for vendor flips, because every player can see that profit.
 Rows with fewer than {{backtest_min_trades}} finished trades say "too few" in place of a
 percentage.
 
+The simulated player trades on Blackwater only if you do, see
+[Trades on Blackwater](/help/flips#blackwater); the list of backtests also has the other
+kind once the admin has run it.
+
 Cross-house trades go through Blackwater. The simulation sells from the tool's own estimate
 of what sells there, so it cannot show whether items really sell on Blackwater at these
 prices. List a few to find out.

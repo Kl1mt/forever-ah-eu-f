@@ -71,7 +71,8 @@ def test_upgrade_from_p09_keeps_everything(db: psycopg.Connection, tmp_path: Pat
 
     houses = (111, 114, 117)
     got = users.read_settings(db, 1, houses)
-    for key in (*usersettings.ALERT_KEYS, "onboarding", "views"):  # later keys: defaults
+    later = (*usersettings.ALERT_KEYS, "onboarding", "views", "trade_blackwater")
+    for key in later:  # defaults
         assert got.pop(key) == usersettings.DEFAULTS[key]
     assert got == {k: v for k, v in values.items() if k != "min_profit"}
     assert usersettings.validate_value("characters", got["characters"], houses) == CHARS
@@ -306,6 +307,8 @@ def test_two_users_get_their_own_plans(
     """Same market data, different budgets and profiles: different plans. The counter
     shows how many other active users have a row in their plan."""
     a, b, db = two
+    for c in (a, b):
+        assert c.put("/api/settings", json={"trade_blackwater": True}).status_code == 200
     assert (
         a.put("/api/settings", json={"budget": 1_000_000, "risk_profile": "aggressive"}).status_code
         == 200

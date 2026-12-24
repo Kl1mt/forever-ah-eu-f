@@ -429,6 +429,7 @@ uv run fah backtest --profile balanced --budget 500 --parts     # tuning and tes
 uv run fah backtest --profile balanced --set competition=2.0    # one setting changed
 uv run fah backtest --profile balanced --certain                # sell only from certain sales
 uv run fah backtest --user                                      # craft only with the user's professions
+uv run fah backtest --all --blackwater                          # with trades on Blackwater (off otherwise)
 uv run fah tune --profile balanced              # tuning tables (6 runs); changes nothing
 uv run fah track-record                         # what the newest runs would set; --apply stores it, --clear removes it
 ```
@@ -648,8 +649,18 @@ what the next session must know, open problems.
     days, 400 skus a house, no recipes): all stored opportunities are routes over
     Blackwater. The backtest without routes (`--strategies dip vendor cycle craft`):
     conservative and balanced 1 finished trade, +0.36 g; aggressive 4 trades, +10 g.
-    Crafting is not in these numbers. **Waiting for the user's decision.** One place would
-    do it: `generate.reachable` with no Blackwater house.
+    Crafting is not in these numbers.
+  - **Trades on Blackwater are a switch per user, off by default** (the user's decision;
+    deviation from spec 07 section 4, which gave them to everybody; specs 02, 07, 09 and 11
+    changed). Setting `trade_blackwater`, read in one place: `generate.trade_houses` in
+    `api/opportunities.user_advice`, which Flips, the daily plan, alerts, the digest and "I
+    bought this" all use. Generation and the collector are unchanged, so it can be switched
+    on again at any time without a gap. The backtest leaves Blackwater out too, unless
+    `--blackwater` is given (`fah backtest`, `fah tune`, `fah track-record`), and the Model
+    page and the track record take the runs that match the user's setting. After the deploy
+    every user, the ones who traded there included, starts with it off.
+  - **Fewer plans for a while, as expected:** without Blackwater the lists rest on dips,
+    cycle trades, vendor flips and crafting on the home house.
 - **2026-12-23, P16 session 2: tasks 5 to 9 and 11 are built; the real runs, the tuning
   and the findings (task 10) wait for 21 days of data.** Branch
   `claude/lucid-knuth-adjsob`. No migration, `PIPELINE_VERSION` stays 4: no replay.
