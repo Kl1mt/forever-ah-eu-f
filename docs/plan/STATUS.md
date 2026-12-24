@@ -638,6 +638,27 @@ what the next session must know, open problems.
   usual command, no migration. After the merge (PR 59) the browser tab kept the old icon
   until a reload, because the address was the same; the links now carry `?v=2`.
 
+- **2026-12-24, the first VPS backtest read item by item** (runs 7 to 9, simulator version
+  2, so with Blackwater and Blinding Powder; 8.9 days, 4,323 items, 34 minutes for the
+  three profiles; every recipe known). PR 64 (the two entries below) was merged after it.
+  - Conservative, realized: crafts +152.8 g, routes +134.7 g, vendor flips +94.2 g, of
+    which Blinding Powder 92.5 g. No dip trade in any profile.
+  - **72 of the 78 conservative crafts are transmutes** (+54.3 g: Water 8, Life 4, Earth 4,
+    Arcanite 1, Iron to Gold 31, Mithril to Truesilver 24; the costs match the reagents).
+    Prices hold: Mooncloth +35.2 g on one craft (38.8 g against two Felcloth at 0.74 g, 798
+    sold a day). Doubtful: Greater Spellblasting Potion +42.4 g with 1% of the first
+    listing sold (promised 24%).
+  - **To ask: do transmutes share one cooldown?** (the open check of review P15, area F).
+    The simulator and the tool take them as separate (specs 08 and 11).
+  - **Tier B and C crafts are not to be trusted.** Balanced: 122 of 138 never sold.
+    Spinefin Halibut +72.9 g with 1 of 48 finished; gear with a random suffix is promised a
+    sale chance of 25% per listing and got 0 to 7%.
+  - **The track record counts finished trades only** (spec 11 section 5), so such a group
+    can earn the factor 1.2. Proposed to the user, not decided: a plan still unsold long
+    after its predicted days counts as a miss.
+  - **To check: goods vendors sell in unlimited supply on the sell side.** Mild Spices is in
+    `vendor_items.yaml` and was still a route; Spinefin Halibut, Thunder Ale, Cherry Grog
+    and Flash Powder may be such goods too (not known, ask the user).
 - **2026-12-24, P16 session 2, after the merge of PR 63: Blinding Powder is not
   vendorable.** The user knows it from the game (`FACTS.md`). Nearly all vendor-flip profit
   of the first VPS run (+75 to +84 g) was this item. New list
