@@ -66,7 +66,10 @@ Confidence runs from 0 to 1 and multiplies these factors:
   inferred;
 - price stability: lower for items whose price jumps around;
 - an unknown deposit: {{unknown_deposit}};
-- later, once enough history exists, the measured hit rate of the strategy on past data.
+- the [track record](/help/model#track-record) of the strategy and tier in the backtest:
+  1 until a backtest over {{backtest_min_days}} days counts, then 0.5 to 1.2.
+
+The result never exceeds 1.
 
 The **score** that sorts the lists is the conservative profit per gold invested per day,
 times confidence. Your risk profile sets which [tiers](/help/glossary#tier) are allowed:
@@ -85,10 +88,10 @@ Conservative trades tier {{tiers_conservative}}, balanced {{tiers_balanced}}, ag
   game. The edge here is statistical: dips that recover, price cycles, crafting spreads and
   sizing, not sniping.
 - Sales are estimates made from listings that disappear between snapshots. Expected profit
-  is a model output; a test on past prices (once enough history exists) and your own trade
+  is a model output; the backtest on the [Model page](/model) and your own trade
   ledger measure how right it is.
 - It assumes your trades are small against the market, which is why a plan never buys
   more than {{market_share}} of {{horizon_days}} days of sales.
 - It only reads and advises. It never does anything in the game for you. Start with the
-  conservative profile and small amounts until the test on past prices has measured the
-  advice.
+  conservative profile and small amounts until the [backtest](/help/model) covers
+  {{backtest_min_days}} days.

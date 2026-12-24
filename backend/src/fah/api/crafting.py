@@ -222,12 +222,13 @@ def recipe_detail(
         ).fetchall()
     # The job emits with the most permissive profile; the page keeps the opportunity by
     # the rule of the feed and the plan (spec 08 section 4).
-    if opp is not None and not personal.craft_fits(
-        _to_opp(opp),
-        (opp["details"] or {}).get("tier"),
-        generate.load_settings(conn, _uid(request)),
-    ):
-        opp = None
+    if opp is not None:
+        fits = personal.craft_for(
+            _to_opp(opp),
+            (opp["details"] or {}).get("tier"),
+            generate.load_settings(conn, _uid(request)),
+        )
+        opp = fits and {**opp, "confidence": fits.confidence, "score": fits.score}
     ids = {int(g["item_id"]) for g in reagents}
     if r["crafted_item_id"] is not None:
         ids.add(int(r["crafted_item_id"]))

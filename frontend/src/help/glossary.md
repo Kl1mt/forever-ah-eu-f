@@ -11,8 +11,9 @@ deposit is not included.
 
 A number from 0 to 1 that says how far a plan can be trusted, shown as five bars and a
 percentage. It multiplies the item's history (full after {{history_full_days}} days),
-its [tier](#tier), how certain its sales are, how stable its price is, and whether the
-deposit is known. Details in
+its [tier](#tier), how certain its sales are, how stable its price is, whether the
+deposit is known, and the strategy's [track record](/help/model#track-record) once there is
+one. Details in
 [how recommendations work](/help/how-recommendations-work#confidence).
 
 ## Conservative profit {#conservative-profit}

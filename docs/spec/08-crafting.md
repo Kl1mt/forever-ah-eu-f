@@ -250,7 +250,8 @@ most permissive profile (tiers A to C, `MIN_ROI` 0.08); `details.tier` holds the
 product's tier. The API keeps a craft opportunity for a user when the tier is allowed by
 the user's profile, `exp_profit >= MIN_PROFIT` and `exp_profit / buy_cost >= MIN_ROI`
 (from the integers): the same rule as above, so the result equals a calculation with the
-user's profile. Saving characters, sourcing switches or the home house recalculates that
+user's profile. The track-record factor of that profile (spec 07 section 3) is applied
+there too, and a tier it switched off is dropped (P16). Saving characters, sourcing switches or the home house recalculates that
 user's owner at once; the next full run of the house drops rows of owners no longer
 calculated there. Only one run at a time writes a house's rows, and it reads the owners
 and their settings again when it writes: an owner whose settings changed while the run

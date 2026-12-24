@@ -1,6 +1,6 @@
 // Pure helpers for the Flips page, the dashboard plan and the Item page (P08, spec 07).
-import { HOUSE_NAMES, type Opportunity, type ShoppingLine, type Strategy } from '@/lib/api'
-import { formatGold } from '@/lib/format'
+import { HOUSE_NAMES, type Opportunity, type ShoppingLine, type Strategy, type TrackRecord } from '@/lib/api'
+import { formatGold, formatInt, formatPct } from '@/lib/format'
 
 export const STRATEGY_LABEL: Record<Strategy, string> = {
   dip: 'Dip buy',
@@ -179,4 +179,16 @@ export function firstSeen(o: Pick<Opportunity, 'first_seen' | 'generated_at'>): 
 export function isNew(o: Pick<Opportunity, 'first_seen' | 'generated_at'>, before: number | null): boolean {
   const t = firstSeen(o)
   return before != null ? t > before : t >= Date.parse(o.generated_at)
+}
+
+/** The backtest's record of a plan's strategy and tier in one sentence, null without one.
+ * Under 30 finished trades their number only: a share of so few says nothing. */
+export function trackText(t: TrackRecord | null | undefined): string | null {
+  if (!t) return null
+  const early = t.preliminary ? ` (preliminary, ${Math.floor(t.days)} days)` : ''
+  if (!t.enough) {
+    const few = t.closed === 0 ? 'no such trade finished yet' : `only ${formatInt(t.closed)} such ${t.closed === 1 ? 'trade' : 'trades'} finished, too few to judge`
+    return `In the backtest: ${few}${early}`
+  }
+  return `In the backtest: ${formatPct(t.hits / t.closed, 0)} of ${formatInt(t.closed)} such trades made money${early}`
 }

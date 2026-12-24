@@ -24,6 +24,7 @@ def trade(
     first: int | None = None,
     pause: bool = False,
     tier: str = "A",
+    duration: int = 1440,
 ) -> Trade:
     """Decided on day `day`, sold for `gross` less 5%, closed `days` later (None: open)."""
     opened = T0 + timedelta(days=day)
@@ -38,7 +39,7 @@ def trade(
         planned_qty=2 * qty,
         qty=qty,
         cost=cost,
-        predicted=Prediction(2 * cost, 2_000, 1_000, 0.75, q),
+        predicted=Prediction(2 * cost, 2_000, 1_000, 0.75, q, duration),
         price=1,
         duration=1440,
         left=left,
@@ -111,8 +112,30 @@ def test_calibration_by_hand() -> None:
     [d] = c["days"]
     assert (d["from"], d["to"], d["n"], d["open"]) == (0.5, 1.0, 4, 1)
     assert d["realized"] == pytest.approx(1.25)
+    [per] = c["duration"]  # the same figures for the one planned length, 24 hours
+    assert (per["minutes"], per["n"], per["closed"], per["open"]) == (1440, 4, 4, 1)
+    assert per["realized_q"] == pytest.approx((0.0 + 1 + 0.5 + 1) / 4)
+    assert per["realized_days"] == pytest.approx(1.25)
     # half of the planned units were bought: half of each prediction
     assert c["profit"] == {"n": 4, "expected": 4_000, "conservative": 2_000, "realized": 1_865}
+
+
+def test_calibration_splits_by_the_planned_length() -> None:
+    short = trade(0, 10, 1_000, 2_000, 0.5, first=10, q=0.4, duration=720)
+    long = trade(0, 10, 1_000, 2_000, 3.0, first=0, q=0.8, duration=2880)
+    a, b = metrics.calibration([long, short])["duration"]
+    assert (a["minutes"], a["predicted_q"], a["realized_q"], a["realized_days"]) == (
+        720,
+        0.4,
+        1.0,
+        0.5,
+    )
+    assert (b["minutes"], b["predicted_q"], b["realized_q"], b["realized_days"]) == (
+        2880,
+        0.8,
+        0.0,
+        3.0,
+    )
 
 
 def test_an_empty_run_has_a_report() -> None:

@@ -13,7 +13,7 @@ import type { HouseSnapshot, Opportunity, ShoppingLine } from '@/lib/api'
 import { zWord } from '@/lib/analytics'
 import { formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, isNew, lastVisit, shoppingList } from '@/lib/opportunities'
+import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, isNew, lastVisit, shoppingList, trackText } from '@/lib/opportunities'
 
 /** The strategy as a small badge; a route also names its houses. */
 export function StrategyBadge({ o }: { o: Opportunity }) {
@@ -137,6 +137,7 @@ export function OpportunityPlan({
   const [form, setForm] = useState<'buy' | 'craft' | null>(null)
   const flags = d.flags ?? []
   const vendor = o.strategy === 'vendor'
+  const track = trackText(o.track)
   return (
     <div className="flex flex-col gap-4 p-3 md:p-4" data-testid="opportunity-plan">
       <PlanSentence o={o} className={hero ? 'max-w-3xl text-[16px] md:text-say' : 'text-sm'} />
@@ -213,6 +214,11 @@ export function OpportunityPlan({
         {!vendor && d.n_cons != null && (
           <Why title="The most expensive units of the plan, sold at the conservative price">
             Conservative case: {formatInt(d.n_cons)} for <GoldAmount copper={d.cost_cons} />, sold at <GoldAmount copper={d.s_cons} />
+          </Why>
+        )}
+        {track && (
+          <Why title={`The same strategy and tier for your risk profile, replayed on the recorded market. ${formatInt(o.track?.open)} more were still unsold at the end. See the Model page.`}>
+            {track}
           </Why>
         )}
         <Why title="The number the plans are ranked by, best first">Score {o.score.toFixed(4)}</Why>

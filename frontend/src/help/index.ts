@@ -12,6 +12,7 @@ import glossary from './glossary.md?raw'
 import howRecommendationsWork from './how-recommendations-work.md?raw'
 import inventory from './inventory.md?raw'
 import market from './market.md?raw'
+import model from './model.md?raw'
 import whatsNew from './whats-new.md?raw'
 import { articleTitle, newsDates, type HelpDoc } from '@/lib/help'
 
@@ -28,6 +29,7 @@ export const ARTICLES: HelpDoc[] = [
   doc('crafting', crafting, 'Which recipes make money, and where reagents come from'),
   doc('inventory', inventory, 'Logging trades, positions, profit and sell advice'),
   doc('alerts', alerts, 'Alert rules, the daily plan message and Discord'),
+  doc('model', model, 'How the advice did on past prices, and how good the estimates are'),
   doc('glossary', glossary, 'Tier, confidence, fair value, break-even and the other words'),
   doc('faq', faq, 'Empty lists, other prices in game, not enough history'),
   doc('whats-new', whatsNew, 'Changes you can see, newest first'),
@@ -52,6 +54,7 @@ export const PAGE_HELP: [prefix: string, target: string][] = [
   ['/flips', 'flips'],
   ['/crafting', 'crafting'],
   ['/inventory', 'inventory'],
+  ['/model', 'model'],
   ['/alerts', 'alerts'],
   ['/settings', 'getting-started#settings'],
   ['/welcome', 'getting-started#steps'],

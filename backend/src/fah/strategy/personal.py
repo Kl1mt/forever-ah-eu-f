@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable, Set
+from dataclasses import replace
 
 from fah.strategy.planner import EPS, Book
 from fah.strategy.settings import StrategySettings
@@ -30,13 +31,24 @@ def position_cap(settings: StrategySettings) -> int | None:
     return math.floor(settings.max_position_pct * settings.budget + EPS)
 
 
-def craft_fits(o: Opportunity, tier: str | None, settings: StrategySettings) -> bool:
-    """A craft opportunity stored with the most permissive profile passes the user's
-    profile: the product's tier allowed, `MIN_ROI` and `MIN_PROFIT` (spec 08 section 4).
-    The return is recomputed from the integers, not read from the stored REAL."""
+def craft_for(o: Opportunity, tier: str | None, settings: StrategySettings) -> Opportunity | None:
+    """A craft opportunity stored with the most permissive profile as the user's profile
+    has it, None when it does not pass: the product's tier allowed, `MIN_ROI` and
+    `MIN_PROFIT` (spec 08 section 4), and not switched off by the backtest. The return is
+    recomputed from the integers, not read from the stored REAL. The profile's track
+    record goes into the confidence and the score here, since the stored row serves every
+    profile."""
     if tier is None or tier not in settings.tiers or o.buy_cost <= 0:
-        return False
-    return o.exp_profit >= settings.min_profit and o.exp_profit / o.buy_cost >= settings.min_roi
+        return None
+    if o.exp_profit < settings.min_profit or o.exp_profit / o.buy_cost < settings.min_roi:
+        return None
+    track = settings.track_factor("craft", tier)
+    if track <= 0:
+        return None
+    if track == 1.0 or o.confidence <= 0:
+        return o
+    conf = min(1.0, o.confidence * track)
+    return replace(o, confidence=conf, score=o.score * conf / o.confidence)
 
 
 def size(

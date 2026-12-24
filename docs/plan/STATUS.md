@@ -59,7 +59,10 @@ Updated by every session. Newest notes at the top of each section.
   Reports `docs/plan/review-P15.md`, `docs/plan/review-P15-session3.md` and
   `docs/plan/review-P15-session4/`
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05).
-  Session 1 (2026-12-23): tasks 1 to 4 and the metrics of task 5; **see the Resume note**
+  Session 1 (2026-12-23): tasks 1 to 4 and the metrics of task 5. Session 2 (2026-12-23):
+  everything that can be built before the data is there (tuning command, track record,
+  sales check, endpoints, Model page, help). **Left: the runs on the VPS from 2027-01-05,
+  tuning, factors, findings; see the Resume note of session 2**
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
   backtest or older data, a review of the backtest, the open real-data checks)
 - [ ] P18 Optional: in-game companion addon (was P14)
@@ -426,7 +429,12 @@ uv run fah backtest --profile balanced --budget 500 --parts     # tuning and tes
 uv run fah backtest --profile balanced --set competition=2.0    # one setting changed
 uv run fah backtest --profile balanced --certain                # sell only from certain sales
 uv run fah backtest --user                                      # craft only with the user's professions
+uv run fah tune --profile balanced              # tuning tables (6 runs); changes nothing
+uv run fah track-record                         # what the newest runs would set; --apply stores it, --clear removes it
 ```
+
+Only one backtest runs at a time (`fah tune` counts as one). In a cloud session export
+`DATA_DIR` as an absolute path, otherwise the runner finds no archived snapshots.
 
 Statistics (P07):
 
@@ -629,8 +637,63 @@ what the next session must know, open problems.
   usual command, no migration. After the merge (PR 59) the browser tab kept the old icon
   until a reload, because the address was the same; the links now carry `?v=2`.
 
-- **2026-12-23, P16 session 1. RESUME: tasks 1 to 4 and the metrics half of task 5 are
-  done; the rest is left.** Branch `claude/p16-backtest`; PR 57 (the dev export, merged)
+- **2026-12-23, P16 session 2: tasks 5 to 9 and 11 are built; the real runs, the tuning
+  and the findings (task 10) wait for 21 days of data.** Branch
+  `claude/lucid-knuth-adjsob`. No migration, `PIPELINE_VERSION` stays 4: no replay.
+  - **RESUME ("Continue phase P16") between 2027-01-05 and 2027-01-13.** Before 01-05
+    there are under 21 days, after 01-13 the first archive day is deleted. In order:
+    1. The user runs on the VPS, one after another (about 27 minutes each for 8 days of
+       data and all items, so expect 1 to 2 hours each), and pastes the output:
+       `fah backtest --all`, `fah backtest --profile balanced --certain`,
+       `fah tune --profile <each of the three>`, then `fah track-record` (no `--apply`).
+       Also a new dev export (`fah export-dev --days 30 --raw-days 22`; 14 raw days were
+       80 MB for 8 days of data, so check the 200 MB limit first).
+    2. Task 5: apply a change only when `fah tune` proposes it for the setting; one table
+       per change here, tuning and test part, before and after.
+    3. Task 6: look at the proposed factors with the user, then `--apply`.
+    4. Task 7: the check fills itself once all users together have logged 30 auction
+       sales. Read it on the Model page.
+    5. Task 10: the findings in plain words, from the reported part.
+    6. **S1 and S2** (sale chance and days per listing length): decide with the table
+       "Listing length" on the Model page (`calibration.duration`). First sight on 8.1 days,
+       balanced: 2-hour listings predicted 83%, realized 43% (31 trades); 8-hour listings
+       97% and 59% (18). Both sell only half to two thirds as often as predicted, so
+       `COMPETITION` or the sale-chance formula is off, not one length. **S6** (the
+       tier's gold threshold): untouched, needs the same runs.
+    7. The other points the review left for this phase, none started: a plan used up in a
+       craft stays "open" in "Advice against outcome"; a cap on logins in progress (the
+       user's call); an age limit for `job_failed`; the tick on craft and sell rows (the
+       user's call); four wording points on the pages; `schema: behind` in `/api/health`;
+       a deadline for the icon download.
+    8. Close the phase: tick it, run date for the next backtest, retention back to 14.
+  - **Built.** `fah tune` (`backtest/tune.py`), `fah track-record` (`backtest/track.py`),
+    the sales check (`backtest/truth.py`), `GET /api/backtests`, `/api/backtests/{id}`,
+    `/api/model-quality` (`api/backtests.py`), the Model page, the record of its strategy
+    and tier in every opened plan, help article "Model". Spec 11 "As built" has the rules,
+    spec 09 "As built in P16" the page.
+  - **A defect of session 1 found by looking at the page.** The simulated account doubled
+    for one hour on 12-23 (250 g to 570 g and back): unsold stock was valued at the lowest
+    listing, and after a buy-out the lowest one left asks ten times the price. It is now
+    valued at the fair value at most (spec 11 section 2). Realized profits did not
+    change. **Runs made before this are hidden**: they carry simulator version 1, the
+    Model page and the track record ignore them. Until a new run finishes on the VPS, the
+    Model page there says that no backtest exists. **The same weakness is in the live app
+    (for P17):** Inventory's liquidation value and the net worth use the lowest listing
+    alone (spec 09 section 3). Not changed: it is a number the user sees every day.
+  - **Preliminary numbers after the fix** (dev dataset, 8.1 days, 100 g, home 111; no
+    conclusion): realized as in session 1's table (+154, +145, +94 g; certain sales only
+    -2 g); the unsold stock against its cost is now +24, +50 and +61 g, +47 g with
+    certain sales only. `fah tune` on these data proposes nothing, as it must: the tuning
+    part has no trades (the first plans need five covered days).
+  - **How the track record works.** It is stored only by hand (`--apply`) and only from
+    runs over 21 days or more, per home house and profile. In the balanced profile a
+    route of tier A shows "In the backtest: 92% of 37 such trades made money
+    (preliminary, 8 days)" already; that is information and changes no number.
+  - **Not verified here:** the VPS with every item (run time of `fah tune`: six runs over
+    one reading of the archive, 22 s for 521 items here), crafts on real data (the dev
+    dataset has no recipes), the sales check on real logged sales (none exist).
+- **2026-12-23, P16 session 1 (its Resume list is replaced by session 2's above). Tasks 1
+  to 4 and the metrics half of task 5.** Branch `claude/p16-backtest`; PR 57 (the dev export, merged)
   and the pull request of this note. Migration **0022**. No page changed, so no "what's
   new" entry.
   - **Built.** `fah export-dev --raw-days`, limit 200 MB. The new dev dataset (2026-12-23
@@ -682,13 +745,6 @@ what the next session must know, open problems.
   - **Run it on the VPS with `run --rm`, not `exec`** (deviation from the phase file):
     `exec` shares the worker container's 1.5 GB limit, so a large run could get the
     worker killed. A separate container has its own limit.
-  - **Left:** task 5 the tuning script and its before and after tables; task 6 (the
-    factor `metrics.track_factor` exists; storing it, passing it to `plan_flip` and the
-    crafting confidence, and switching strategies off do not); task 7 (30 timed sales);
-    task 8 endpoints and the Model page with forecast calibration; task 9; task 10; task 11
-    with screenshots; the P15 points "For P16", S1, S2 and S6. The build tasks 8, 9 and
-    11 can go ahead now on preliminary data; the VPS run, tuning, factors and findings
-    wait for 2027-01-05 to 2027-01-13 (then the first archive day is deleted).
   - `test_the_timer_and_the_worker_use_the_channels_they_are_given` failed on `main` too
     when run between 17:00 and 19:00 UTC (a briefing was due); it uses a fixed hour now.
 - **2026-12-21, outside the phases (the user: "too many flips, false positives, since
@@ -2755,6 +2811,16 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P16 (session 2), each written into its spec: unsold stock of a backtest is worth at most
+  its fair value, not the lowest listing (spec 11 section 2 said "liquidation, spec 09");
+  runs carry a simulator version and older ones are hidden; the track record is kept per
+  home house and profile, not only per strategy and tier, is stored by an admin's command
+  and never by itself, and switches a strategy off only with 30 finished trades; vendor
+  flips get no factor; confidence is cut to 1.0; crafts get the factor when they are read
+  (specs 07 and 08); tuning compares realized plus unrealized gain, leaves crafts out and
+  measures `STALE_FILL` without vendor flips; the sales check uses the 24 hours before the
+  logged time instead of the same interval, a price within 10%, and all users' sales of 60
+  days together (spec 11 section 6 said "the user's own").
 - P16 (session 1): units the backtest bought are taken off the recorded book, the price
   now and the 24-hour level are computed at every snapshot and not once a day, the column
   `window` is `span`, `--certain` is new (specs 11 and 02 corrected). The run on the VPS

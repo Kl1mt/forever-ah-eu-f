@@ -14,6 +14,27 @@ PROFILES: dict[str, dict[str, Any]] = {
     "aggressive": {"min_roi": 0.08, "tiers": ("A", "B", "C"), "max_position_pct": 0.35},
 }
 
+TRACK_SETTING = "track_record"  # the `setting` row `fah track-record --apply` writes
+
+
+def track_key(strategy: str, tier: str | None) -> str:
+    return f"{strategy}:{tier or '-'}"
+
+
+def track_of(value: Any, home: int, profile: str) -> tuple[tuple[str, float], ...]:
+    """The factors of one home house and profile in the setting `track_record`: a factor
+    per `strategy:tier`, 0 where the backtest switched it off. Anything unreadable counts
+    as absent."""
+    for name in (str(home), profile, "factors"):
+        value = value.get(name) if isinstance(value, dict) else None
+    if not isinstance(value, dict):
+        return ()
+    out = []
+    for key, v in value.items():
+        if isinstance(v, dict) and isinstance(v.get("factor"), int | float):
+            out.append((str(key), 0.0 if v.get("off") else float(v["factor"])))
+    return tuple(sorted(out))
+
 
 @dataclass(frozen=True, slots=True)
 class StrategySettings:
@@ -33,6 +54,12 @@ class StrategySettings:
     competition: float = fees.COMPETITION
     budget: int | None = None  # copper; None = no budget limit
     home_house: int = 111
+    track: tuple[tuple[str, float], ...] = ()  # track record per `strategy:tier` (`track_of`)
+
+    def track_factor(self, strategy: str, tier: str) -> float:
+        """The track-record factor of the confidence (spec 11 section 5); 0: the backtest
+        switched this strategy and tier off."""
+        return dict(self.track).get(track_key(strategy, tier), 1.0)
 
     @property
     def roi_bps(self) -> int:
@@ -54,7 +81,7 @@ class StrategySettings:
         profile = str(rows.get("profile", "balanced"))
         if profile not in PROFILES:
             profile = "balanced"
-        names = {f.name for f in fields(cls)} - {"profile"}
+        names = {f.name for f in fields(cls)} - {"profile", "track"}
         over: dict[str, Any] = {}
         for key, value in rows.items():
             k = key.lower()
@@ -69,4 +96,6 @@ class StrategySettings:
             else:
                 value = float(value)
             over[k] = value
-        return cls.for_profile(profile, **over)
+        home = over.get("home_house", cls().home_house)
+        track = track_of(rows.get(TRACK_SETTING), home, profile)
+        return cls.for_profile(profile, track=track, **over)

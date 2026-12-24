@@ -122,15 +122,15 @@ def test_position_cap_and_unsized_strategies() -> None:
 def test_craft_filter_per_profile() -> None:
     o = Opportunity("craft", 111, 111, 5, 5, 120, 10_000, 599, 2_000, 1_500, 0.2, 1, 1, 1)
     con, bal, agg = (StrategySettings.for_profile(p) for p in PROFILES)
-    assert personal.craft_fits(o, "A", replace(bal, min_profit=2_000))
-    assert not personal.craft_fits(o, "A", bal)  # 2,000 under MIN_PROFIT 10,000
-    assert not personal.craft_fits(o, "A", replace(con, min_profit=2_000))  # 0.20 < 0.25
-    assert not personal.craft_fits(o, "C", replace(bal, min_profit=2_000))  # tier C
-    assert personal.craft_fits(o, "C", replace(agg, min_profit=2_000))
-    assert not personal.craft_fits(o, None, replace(agg, min_profit=2_000))
+    assert personal.craft_for(o, "A", replace(bal, min_profit=2_000)) is not None
+    assert personal.craft_for(o, "A", bal) is None  # 2,000 under MIN_PROFIT 10,000
+    assert personal.craft_for(o, "A", replace(con, min_profit=2_000)) is None  # 0.20 < 0.25
+    assert personal.craft_for(o, "C", replace(bal, min_profit=2_000)) is None  # tier C
+    assert personal.craft_for(o, "C", replace(agg, min_profit=2_000)) is not None
+    assert personal.craft_for(o, None, replace(agg, min_profit=2_000)) is None
     # exactly at MIN_ROI from the integers (the stored REAL could round either way)
     edge = replace(o, exp_profit=2_500, roi=0.2499999)
-    assert personal.craft_fits(edge, "A", replace(con, min_profit=2_000))
+    assert personal.craft_for(edge, "A", replace(con, min_profit=2_000)) is not None
 
 
 def test_count_others() -> None:

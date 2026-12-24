@@ -27,6 +27,8 @@ from fah.strategy.settings import StrategySettings
 REALM_TZ = ZoneInfo("Europe/Paris")
 WINDOW = 3  # hours in a seasonal window (spec 06 section 4)
 
+SWITCHED_OFF = "switched off by the backtest"  # a loss on the test part (spec 11 section 5)
+
 
 @dataclass(frozen=True, slots=True)
 class Opportunity:
@@ -79,6 +81,9 @@ def dip(
     **kw: Any,
 ) -> Opportunity | Reject:
     """Buy cheap and resell on the same house."""
+    track = settings.track_factor("dip", stats.tier)
+    if track <= 0:
+        return Reject(SWITCHED_OFF)
     p = plan_flip(
         book,
         book,
@@ -87,6 +92,7 @@ def dip(
         same_house=True,
         vendor_sell=vendor_sell,
         settings=settings,
+        track_record=track,
         **kw,
     )
     if isinstance(p, Reject):
@@ -108,6 +114,9 @@ def route(
     **kw: Any,
 ) -> Opportunity | Reject:
     """Buy on one house, carry the goods, resell on the other (home house and Blackwater)."""
+    track = settings.track_factor("route", sell_stats.tier)
+    if track <= 0:
+        return Reject(SWITCHED_OFF)
     p = plan_flip(
         buy_book,
         sell_book,
@@ -116,6 +125,7 @@ def route(
         same_house=False,
         vendor_sell=vendor_sell,
         settings=settings,
+        track_record=track,
         **kw,
     )
     if isinstance(p, Reject):
@@ -257,6 +267,9 @@ def cycle(
         return Reject("no fair value")
     w_sell = sell_effect(effect, kind, sell_start)
     prices = cycle_prices(level, w_sell, stats.vol)
+    track = settings.track_factor("cycle", stats.tier)
+    if track <= 0:
+        return Reject(SWITCHED_OFF)
     p = plan_flip(
         book,
         book,
@@ -266,6 +279,7 @@ def cycle(
         vendor_sell=vendor_sell,
         settings=settings,
         prices=prices,
+        track_record=track,
         **kw,
     )
     if isinstance(p, Reject):

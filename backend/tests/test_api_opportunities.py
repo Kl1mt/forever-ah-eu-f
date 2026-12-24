@@ -13,8 +13,10 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from fah.api.app import create_app, make_pool
+from fah.backtest import track
 from fah.strategy import generate
 from tests import conftest
+from tests.backtest_runs import group, store_run
 from tests.test_api import BASE, CSRF, PASSWORD, _settings
 from tests.test_generate import NOW, _seed
 
@@ -98,3 +100,64 @@ def test_plan_fits_budget_and_class_cap(ctx: tuple[TestClient, psycopg.Connectio
     # the best-scoring opportunity is taken first, re-planned when it does not fit
     first = d["buys"][0]
     assert first["replanned"] or first["buy_cost"] <= 50_000
+
+
+# -- P16: the track record on the rows, the Model page's endpoints --------------------------
+
+
+def test_rows_carry_the_track_record_of_the_users_profile(
+    ctx: tuple[TestClient, psycopg.Connection],
+) -> None:
+    c, db = ctx
+    assert all(r["track"] is None for r in _get(c, "/api/opportunities")["rows"])
+    store_run(db, [group("dip", "A", 60, 45, 0.3), group("route", "A", 9, 9, 0.5)], prelim=True)
+    store_run(db, [group("dip", "A", 99, 0, 0.1)], profile="aggressive")
+    rows = {r["strategy"]: r for r in _get(c, "/api/opportunities")["rows"]}
+    tier = rows["dip"]["details"]["tier"]
+    assert tier == "A"
+    assert rows["dip"]["track"] == {
+        "closed": 60, "hits": 45, "open": 2, "enough": True, "days": 8.0, "preliminary": True,
+    }  # fmt: skip
+    assert rows["route"]["track"]["enough"] is False
+    assert rows["vendor"]["track"] is None  # no vendor group in that run
+    c.put("/api/settings", json={"budget": 10_000_000})
+    plan = _get(c, "/api/plan")
+    assert {r["strategy"]: r["track"] and r["track"]["closed"] for r in plan["buys"]}["dip"] == 60
+
+
+def test_a_strategy_switched_off_is_not_generated(
+    ctx: tuple[TestClient, psycopg.Connection],
+) -> None:
+    c, db = ctx
+    before = {r["strategy"]: r["confidence"] for r in _get(c, "/api/opportunities")["rows"]}
+    store_run(db, [group("dip", "A", 40, 12, -0.02), group("route", "A", 60, 27, 0.3)])
+    assert track.apply(db, 111) == ["balanced"]
+    generate.run_house(db, 111, NOW)
+    after = {r["strategy"]: r["confidence"] for r in _get(c, "/api/opportunities")["rows"]}
+    assert set(before) == {"dip", "route", "vendor"} and set(after) == {"route", "vendor"}
+    assert after["route"] == pytest.approx(before["route"] * 0.75)  # 27 of 60: 0.45 / 0.6
+    q = _get(c, "/api/model-quality")
+    assert q["track"]["applied"]["balanced"]["factors"]["dip:A"]["off"] is True
+    assert q["track"]["newest"]["balanced"]["preliminary"] is False
+
+
+def test_backtests_are_listed_and_served(ctx: tuple[TestClient, psycopg.Connection]) -> None:
+    c, db = ctx
+    assert _get(c, "/api/backtests") == {"rows": [], "outdated": 0}
+    q = _get(c, "/api/model-quality")
+    assert q["forecast"]["houses"] == [] and q["sales_check"]["enough"] is False
+    assert q["parameters"]["min_roi"]["conservative"] == 0.25
+    total = {"trades": 4, "closed": 3, "profit": 5}
+    a = store_run(db, [], total=total, equity=[[str(i), i, 0] for i in range(1300)])
+    old = store_run(db, [], simulator=1)
+    b = store_run(db, [], changed={"competition": 2.0})
+    d = _get(c, "/api/backtests")
+    assert [(r["run_id"], r["standard"]) for r in d["rows"]] == [(b, False), (a, True)]
+    assert d["outdated"] == 1 and d["rows"][1]["total"] == total
+    r = _get(c, f"/api/backtests/{a}")
+    equity = r["metrics"]["equity"]
+    assert equity[0][1] == 0 and equity[-1][1] == 1299 and len(equity) == 434
+    assert r["min_trades"] == 30 and r["metrics"]["calibration"]["duration"] == []
+    _get(c, f"/api/backtests/{old}", 404)
+    _get(c, "/api/backtests/999", 404)
+    _get(c, "/api/backtests/0", 422)

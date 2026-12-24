@@ -49,6 +49,7 @@ class Prediction:
     cons_profit: int
     days_to_sell: float
     q: float | None
+    duration: int | None = None  # minutes of the first posting
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +152,7 @@ class StepView:
     books: Mapping[int, Mapping[int, Book]]  # house -> sku -> book
     sold: Mapping[Key, int]  # units the market sold since the view before
     stale: frozenset[Key] | Callable[[int, int], bool] = frozenset()  # no newer book than before
+    fair: Callable[[int, int], int | None] = lambda _house, _sku: None  # the day's fair value
 
     def is_stale(self, house: int, sku: int) -> bool:
         return self.stale(house, sku) if callable(self.stale) else (house, sku) in self.stale
@@ -292,7 +294,7 @@ class Simulator:
                 continue
             taken[(house, sku)] = left
             books[house][sku] = _less(book, left)
-        return StepView(raw.ts, books, raw.sold, raw.stale)
+        return StepView(raw.ts, books, raw.sold, raw.stale, raw.fair)
 
     # -- 1. sales and expiries ---------------------------------------------------------
 
@@ -491,10 +493,15 @@ class Simulator:
         return self.liquidation(self.last_view, t) if t.left else 0
 
     def liquidation(self, view: StepView, t: Trade) -> int:
-        """Spec 09: `proceeds(n * (min_price - 1))`; at cost when the item is not listed
-        or the units are reagents of a craft that was not made."""
+        """`proceeds(n * p)` with `p` the lower of the lowest listing less 1 copper and the
+        fair value (spec 11 section 2): when the normal listings are bought out, the lowest
+        one left can ask ten times the price. At cost when the item is not listed or the
+        units are reagents of a craft that was not made."""
         book = self._book(view, t.sell_house, t.sku)
         if t.unmade or not book:
             return t.cost_left
         price = max(1, book[0][0] - 1)
+        fair = view.fair(t.sell_house, t.sku)
+        if fair is not None:
+            price = max(1, min(price, fair))
         return fees.proceeds(t.left * price, self.config.houses[t.sell_house].cut_bps)

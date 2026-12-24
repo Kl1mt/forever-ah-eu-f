@@ -105,7 +105,8 @@ def calibration(trades: Sequence[Trade]) -> dict[str, Any]:
     sells, against the share of the first posting that sold (postings still up at the end
     of the window are left out). `days`: buckets of the predicted days to sell, against the
     median of the closed trades; `open` counts the ones that had not sold at the end, whose
-    days are unknown and long. `profit`: sums over the closed trades."""
+    days are unknown and long. `duration`: both again per planned duration of the first
+    posting. `profit`: sums over the closed trades."""
     made = [t for t in trades if not t.unmade and t.n_postings > 0]
     q: list[dict[str, Any]] = []
     for b in range(10):
@@ -146,10 +147,36 @@ def calibration(trades: Sequence[Trade]) -> dict[str, Any]:
                     else None,
                 }
             )
+    duration: list[dict[str, Any]] = []
+    for minutes in sorted({t.predicted.duration for t in made if t.predicted.duration}):
+        mine = [t for t in made if t.predicted.duration == minutes]
+        first = [
+            (t.predicted.q, t.first_sold / t.first_qty)
+            for t in mine
+            if t.predicted.q is not None and t.first_sold is not None and t.first_qty
+        ]
+        over = [t for t in mine if t.closed is not None]
+        duration.append(
+            {
+                "minutes": minutes,
+                "n": len(first),
+                "predicted_q": sum(r[0] for r in first) / len(first) if first else None,
+                "realized_q": sum(r[1] for r in first) / len(first) if first else None,
+                "closed": len(over),
+                "open": len(mine) - len(over),
+                "predicted_days": statistics.median(t.predicted.days_to_sell for t in mine),
+                "realized_days": statistics.median(
+                    [((t.closed or t.opened) - t.opened) / DAY for t in over]
+                )
+                if over
+                else None,
+            }
+        )
     closed = [t for t in trades if t.closed is not None]
     return {
         "q": q,
         "days": days,
+        "duration": duration,
         "profit": {
             "n": len(closed),
             "expected": round(sum(_pred(t, t.predicted.exp_profit) for t in closed)),

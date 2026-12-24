@@ -141,12 +141,13 @@ def confidence(
     vendor_sell_known: bool,
     track_record: float = 1.0,
 ) -> float:
-    """Spec 07 section 3."""
+    """Spec 07 section 3; at most 1 (a track record above 0.6 raises the product)."""
     history = min(1.0, days_seen / HISTORY_FULL_DAYS)
     certainty = 0.5 + 0.5 * sold_certain_qty_7d / sold_qty_7d if sold_qty_7d > 0 else 0.5
     stability = 1.0 if vol <= 0.10 else 0.8 if vol <= 0.20 else 0.6
     deposit = 1.0 if vendor_sell_known else UNKNOWN_DEPOSIT
-    return history * TIER_FACTOR.get(tier, 0.0) * certainty * stability * deposit * track_record
+    product = history * TIER_FACTOR.get(tier, 0.0) * certainty * stability * deposit
+    return min(1.0, product * track_record)
 
 
 def score(cons_profit: int, buy_cost_: int, days_to_sell: float, conf: float) -> float:
@@ -306,6 +307,7 @@ def plan_flip(
             "recent": recent,
             "now": now,
             "regime": stats.regime,
+            "tier": stats.tier,
             "ahead": ahead,
             "units": units,
             "sold_per_day": stats.sold_per_day,

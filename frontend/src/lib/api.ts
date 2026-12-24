@@ -614,6 +614,8 @@ export interface OpportunityDetails {
   flags?: string[]
   travel?: boolean
   vendor_sell?: number
+  /** The liquidity tier on the selling house. */
+  tier?: string | null
   sell_window?: string
   cycle?: 'daily' | 'weekly'
   /** Craft opportunities (P09): the recipe name and the leaf purchases. */
@@ -664,6 +666,21 @@ export interface Opportunity extends ItemCols {
   sized?: boolean
   /** Other active users whose current plan has this row (P09B). */
   others?: number
+  /** The backtest's record of this strategy and tier for the user's profile (P16). */
+  track?: TrackRecord | null
+}
+
+/** Closed trades of a strategy and tier in the reported part of the newest backtest. */
+export interface TrackRecord {
+  closed: number
+  /** How many of the closed trades made money. */
+  hits: number
+  /** Trades with units left at the end of the window. */
+  open: number
+  /** 30 or more closed trades; else no share may be shown. */
+  enough: boolean
+  days: number
+  preliminary: boolean
 }
 
 export interface StrategySettingsView {
@@ -1092,6 +1109,148 @@ export interface AdviceScoresResponse {
   user_id: number
   items: AdviceScore[]
   totals: { pred_profit: number; realized: number }
+}
+
+// ------------------------------------------------------------------ P16 backtest
+
+export type Profile = 'conservative' | 'balanced' | 'aggressive'
+export type BacktestPart = 'all' | 'tune' | 'test' | 'pause' | 'steady'
+
+/** The metrics of a group of simulated trades (spec 11 section 3); money in copper. */
+export interface BacktestTotals {
+  trades: number
+  closed: number
+  open: number
+  capital: number
+  profit: number
+  roi: number | null
+  hits: number
+  hit_rate: number | null
+  median_days: number | null
+  orders: number
+  fill_share: number | null
+  postings: number
+  expired: number | null
+  worst_loss: number
+  open_cost: number
+  open_value: number
+  unrealized: number
+}
+export interface BacktestGroup extends BacktestTotals {
+  strategy: Strategy
+  /** Null: vendor flips. */
+  tier: string | null
+}
+export interface BacktestRow {
+  run_id: number
+  finished_at: string
+  start: string
+  until: string
+  profile: Profile
+  changed: Record<string, number>
+  strategies: Strategy[]
+  home: number
+  budget: number
+  /** Postings sold only from the sales that are certain. */
+  certain_only: boolean
+  own_recipes: boolean
+  /** Every strategy, no setting changed: what the tool advises. */
+  standard: boolean
+}
+export interface BacktestListRow extends BacktestRow {
+  days: number
+  preliminary: boolean
+  items: number | null
+  seconds: number | null
+  total: BacktestTotals
+}
+export interface BacktestList {
+  rows: BacktestListRow[]
+  outdated: number
+}
+export interface QBucket {
+  bucket: number
+  n: number
+  predicted: number
+  realized: number
+}
+export interface DaysBucket {
+  from: number
+  to: number | null
+  n: number
+  open: number
+  predicted: number
+  realized: number | null
+}
+export interface DurationBucket {
+  minutes: number
+  n: number
+  predicted_q: number | null
+  realized_q: number | null
+  closed: number
+  open: number
+  predicted_days: number
+  realized_days: number | null
+}
+export interface Backtest extends BacktestRow {
+  min_trades: number
+  tune_share: number
+  metrics: {
+    days: number
+    preliminary: boolean
+    split: string
+    budget: number
+    cash: number
+    stock: number
+    items?: number
+    parts: Record<BacktestPart, { total: BacktestTotals; groups: BacktestGroup[] }>
+    calibration: {
+      q: QBucket[]
+      days: DaysBucket[]
+      duration: DurationBucket[]
+      profit: { n: number; expected: number; conservative: number; realized: number }
+    }
+    /** Time, cash, liquidation value of the stock. */
+    equity: [string, number, number][]
+  }
+}
+export interface ForecastCheck {
+  n: number
+  coverage: number
+  skill: boolean
+  factor: number
+}
+export interface TrackFactor {
+  closed: number
+  hits: number
+  roi: number | null
+  factor: number
+  off: boolean
+}
+export interface ModelQuality {
+  home_house: number
+  profile: Profile
+  forecast: {
+    houses: { house_id: number; run_at: string; ok: boolean | null; tiers: Record<string, Record<string, ForecastCheck>> }[]
+    min_n: number
+    target: number
+    low: number
+    high: number
+  }
+  sales_check: {
+    n: number
+    needed: number
+    enough: boolean
+    matched?: number
+    verdicts?: Record<'match' | 'too_dear' | 'too_cheap' | 'not_sold' | 'nothing', number>
+    low?: number
+  }
+  track: {
+    applied: Partial<Record<Profile, { run_id: number; days: number; applied_at: string; factors: Record<string, TrackFactor> }>>
+    min_trades: number
+    min_days: number
+  }
+  parameters: { competition: number; stale_fill: number; market_share: number; hold_rate: number; min_roi: Record<Profile, number> }
 }
 
 // ------------------------------------------------------------------ P11 alerts

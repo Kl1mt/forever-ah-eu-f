@@ -184,7 +184,8 @@ backtest_trade(run_id INT, trade_no INT, strategy TEXT, tier CHAR(1) NULL, sku_i
 ```
 
 - `backtest_run` (migration 0022): `status` running, ok or failed; `params` holds the
-  profile, changed settings, strategies, home house, budget and `certain_only`; `span` is
+  profile, changed settings, strategies, home house, budget, `certain_only`, `own_recipes`
+  and `simulator` (the version of the simulator, spec 11 section 2; absent is 1); `span` is
   the replayed window (named so because `window` is reserved in PostgreSQL); `metrics` is
   `fah.backtest.metrics.report`. `backtest_trade.house_id` is the sell house, `proceeds`
   the sale totals before the cut, `fees` the cut and the lost deposits, `profit` the
@@ -256,7 +257,8 @@ the crafting job only (flip generation leaves them alone).
 
 ```sql
 setting(key TEXT PK, value JSONB, updated_at timestamptz)  -- installation-wide: strategy
-                                     -- overrides (spec 07 section 1), collector state
+                                     -- overrides (spec 07 section 1), collector state,
+                                     -- `track_record` (P16, spec 11 section 5)
 app_user(user_id SERIAL PK, username TEXT CHECK (~ '^[A-Za-z0-9_.-]{1,32}$'),
          password_hash TEXT DEFAULT '', is_admin BOOL, disabled BOOL,
          created_at timestamptz, last_login_at timestamptz,

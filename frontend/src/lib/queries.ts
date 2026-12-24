@@ -1,5 +1,8 @@
 import { keepPreviousData, type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  type Backtest,
+  type BacktestList,
+  type ModelQuality,
   type FeedbackResponse,
   type OnboardingResponse,
   type ReadinessResponse,
@@ -231,6 +234,13 @@ export const usePnl = (group: PnlGroup, from: string | null, user?: number) =>
 
 export const useNetworth = (user?: number) =>
   useQuery({ queryKey: ['ledger', 'networth', user], queryFn: () => api<NetworthResponse>(`/networth?${asUser(user)}`) })
+
+export const useBacktests = () => useQuery({ queryKey: ['backtests'], queryFn: () => api<BacktestList>('/backtests') })
+
+export const useBacktest = (id: number | undefined) =>
+  useQuery({ queryKey: ['backtests', id], queryFn: () => api<Backtest>(`/backtests/${id}`), enabled: id != null, placeholderData: keepPreviousData })
+
+export const useModelQuality = () => useQuery({ queryKey: ['model-quality'], queryFn: () => api<ModelQuality>('/model-quality') })
 
 export const useAdviceScores = (user?: number) =>
   useQuery({ queryKey: ['ledger', 'scores', user], queryFn: () => api<AdviceScoresResponse>(`/advice-scores?${asUser(user)}`) })

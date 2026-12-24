@@ -147,7 +147,11 @@ The same book and statistics, with the level `l` of the sell house (`z` NULL unl
 | sales certainty | `0.5 + 0.5 * sold_certain_qty / sold_qty` over 7 days (0.5 when no sales) |
 | stability | 1.0 if `vol <= 0.10`, 0.8 if `vol <= 0.20`, else 0.6 |
 | deposit unknown | 0.9 if `vendor_sell` is NULL, else 1 |
-| track record | hit-rate factor for (strategy, tier) from the backtest (spec 11); 1.0 until P16 |
+| track record | hit-rate factor for (strategy, tier) of the user's home house and profile (spec 11 section 5), 0.5 to 1.2; 1.0 when nothing is stored |
+
+The product is cut to 1.0. A strategy and tier that the track record switched off gives no
+opportunity at all. Craft opportunities are shared by all profiles, so their factor is
+applied to `confidence` and `score` when they are read for a user (P16).
 
 `score = cons_profit / (buy_cost * max(days_to_sell, 0.25)) * confidence` — conservative
 profit per copper invested per day, weighted by confidence. Lists sort by score.

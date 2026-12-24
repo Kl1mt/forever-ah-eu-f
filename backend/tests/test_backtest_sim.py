@@ -6,6 +6,7 @@ import pickle
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 import pytest
 
@@ -79,6 +80,10 @@ def sim(
         lambda v, _s: script.get(v.ts, []),
         lambda _v, _t: relist,
     )
+
+
+def _fair(value: int | None, _house: int, _sku: int) -> int | None:
+    return value
 
 
 def only(s: Simulator) -> Trade:
@@ -206,6 +211,24 @@ def test_a_craft_made_is_remembered_for_its_cooldown() -> None:
     assert s.state.crafts_since(9, at(0)) == 1  # made at hour 1
     assert s.state.crafts_since(9, at(1)) == 0  # a full cooldown later
     assert s.state.crafts_since(8, at(0)) == 0
+
+
+def test_unsold_stock_is_worth_at_most_its_fair_value() -> None:
+    """100 units bought at 500, posted at 5,000 and unsold. Sold at once they would fetch
+    the lowest listing less a copper, 5% cut; but not 9,999 each because everything
+    cheaper was just bought out: the fair value is 700."""
+    s = sim({at(0): [order(1, 100, 500, 5_000)]})
+    s.step(view(0, {A: {1: [(500, 100), (800, 10)]}}, {}))
+    s.step(view(1, {A: {1: [(500, 100), (800, 10)]}}, {}))
+    t = only(s)
+    for book, fair, worth in (
+        ([(501, 5)], 700, 47_500),  # 100 x 500
+        ([(10_000, 5)], 700, 66_500),  # 100 x 700
+        ([(10_000, 5)], None, 949_905),  # no fair value known: 100 x 9,999
+        ([], 700, 50_000),  # not listed: at cost
+    ):
+        v = replace(view(2, {A: {1: book}}, {}), fair=partial(_fair, fair))
+        assert s.liquidation(v, t) == worth
 
 
 def test_a_craft_is_cut_to_the_cooldowns_that_are_up() -> None:

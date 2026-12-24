@@ -41,12 +41,27 @@ copper and no positions. At each snapshot `t`:
 5. Crafting opportunities: reagents fill as in step 3; if every reagent filled, the
    product is posted as in step 4; partial reagent fills are held and valued at cost.
 
-End of window: open positions are valued at liquidation (spec 09) and reported
-separately from realized profit.
+End of window: open positions are valued at what they would fetch if sold at once and
+reported separately from realized profit: `proceeds(units * p)`, `p` the lower of the
+lowest listing less 1 copper and the fair value, both on the sell house. At cost when the
+item is not listed. The lowest listing alone (the liquidation value of spec 09) is wrong
+when the normal listings have just been bought out: on 2026-12-23 the lowest listing of
+Crystal Vial went from 689 to 10,000 copper for an hour and doubled the value of the whole
+simulated account. Example (`test_unsold_stock_is_worth_at_most_its_fair_value`): 100 units
+bought at 500, cut 5%, fair value 700: listed at 501: 100 x 500 less 5% = 47,500; listed at
+10,000: 100 x 700 less 5% = 66,500; no fair value and listed at 10,000: 949,905; not listed:
+50,000, the cost.
 
 **As built (P16, 2026-12-23)**, `fah.backtest`: `sim` (this section, pure), `decide` (the
 production generator, sizing, allocator and sell advisor), `market` (the recorded books,
-sales and statistics), `metrics` (section 3), `runner` (`fah backtest`).
+sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` (section 4,
+`fah tune`), `track` (section 5, `fah track-record`), `truth` (section 6).
+
+- **Simulator version.** A run stores `params.simulator`. When a defect of the simulator
+  made its numbers wrong, `track.SIM_VERSION` goes up: runs of an older version stay in
+  the table and are neither shown, listed nor used (the API counts them as `outdated`).
+  Runs without the key are version 1 (cooldowns ignored, stock valued at the lowest
+  listing however dear); 2 has both fixed.
 
 - Order at a snapshot: sales and expiries, buy fills, postings, new decisions. A flip
   bought at `t` is posted at `t`; its first sales are those of `(t, t_next]`.
@@ -90,6 +105,9 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`).
   minutes is marked (`after_pause`): the sales inferred there are doubtful (`FACTS.md`).
 - `--certain`: our postings sell only from the sales the lifecycle calls certain. The
   advice is unchanged. It is a lower bound for how much of a result rests on estimates.
+- The backtest never uses the stored track record (section 5): every factor is 1.0 and
+  nothing is switched off. Otherwise a strategy switched off once would have no trades to
+  come back with.
 
 Hand-computed run: `test_five_trades_end_with_the_cash_computed_by_hand` (budget 1,000,000;
 +6,450, +5,880, +1,000, +5,200, -1,450; cash at the end 1,017,080).
@@ -115,6 +133,11 @@ parts `all`, `tune`, `test`, `pause` (`after_pause`) and `steady` (the others). 
 falls on midnight UTC. Liquidation values use the last book; the deposit of a posting
 still up is not in them.
 
+`calibration.duration` gives both predictions once more per planned length of the first
+listing (2, 8, 24, 48 hours): first listings, mean predicted `q` and mean share sold,
+trades closed and open, median days predicted and realized. It is the measurement the
+sale-chance and competition questions of the P15 review wait for (STATUS.md, S1).
+
 The universe follows section 1, so tier C results come only from items that were tier A
 or B at some time in the window; read them with that in mind.
 
@@ -132,6 +155,33 @@ really sell there at the planned prices. Every place that shows Blackwater resul
 - A parameter changes only when the improvement holds on the test part too. Record every
   change in STATUS.md with the before and after numbers.
 
+As built: `fah tune [--profile] [--home] [--budget]` prints the tables and the choice; it
+changes nothing. A change is made by hand, in the code and in specs 05 and 07.
+
+- What is compared is the **gain** of a part: realized profit plus what the unsold stock
+  would fetch less its cost. Realized profit alone would favour a setting that leaves the
+  bad trades unsold.
+- First pass: the default and every grid value, one setting changed at a time. The value
+  with the largest gain on the tuning part is the candidate; it is kept only when it beats
+  the default on the test part too, with at least 30 closed trades in both parts of both
+  runs. The default wins a tie. The best value of the test part is never looked at.
+  Examples (gain on tuning and test part, default 1.5 at 100 and 100;
+  `test_a_setting_changes_only_when_better_on_both_parts`): 2.0 at 120 and 110: change;
+  2.0 at 120 and 100: no change; 1.0 at 90 and 300: not a candidate; 120 and 110 with 29
+  closed trades: no change.
+- `STALE_FILL` is the mean share of an order that filled on the tuning part, over at least
+  30 orders of dip, route and cycle trades, rounded to 0.01. Vendor flips are left out and
+  printed apart: every player can see that profit, and far fewer units are left. Example
+  (`test_the_measured_fill_share`): 30 route orders at 0.9, 10 dip orders at 0.5, 500
+  vendor orders at 0.04: 0.80.
+- Second pass: all candidates together, against the default on both parts.
+- Grid of `MIN_ROI`: conservative 0.20, 0.25, 0.30; balanced 0.10, 0.15, 0.20; aggressive
+  0.05, 0.08, 0.12.
+- Crafts are left out: they are planned once for all runs with the default settings, so a
+  changed value would not reach them.
+- Limit of the method: the test part starts with the gold and stock the same setting left
+  at the end of the tuning part, so the two parts are not independent.
+
 ## 5. Track-record factor
 
 For each (strategy, tier): `hit` = hit rate on the test part, with at least 30 trades;
@@ -139,12 +189,50 @@ factor = `clip(hit / 0.6, 0.5, 1.2)`; 1.0 when there are fewer than 30 trades. S
 a setting and used in spec 07 section 3. A strategy and tier whose realized return on the
 test part is negative is switched off in the default settings, and the Model page says so.
 
+As built:
+
+- The factors are kept **per home house and risk profile** as well: a run stands for one
+  of each, and the same strategy trades different items at a different minimum return in
+  another profile. Setting `track_record`: home house, profile, then `run_id`, `days`,
+  `applied_at` and `factors` with key `strategy:tier` (`closed`, `hits`, `roi`, `factor`,
+  `off`). No entry: 1.0.
+- `fah track-record [--home]` prints what the newest standard run of each profile would
+  set; `--apply` stores it, `--clear` removes everything. Storing is a decision of the
+  admin, never automatic. A run is **standard** when it has all five strategies, no changed
+  setting, every inferred sale and the current simulator version. A preliminary run (under
+  21 days) sets nothing.
+- Switched off needs the same 30 closed trades: a loss over three trades says nothing.
+- Vendor flips have no tier and no selling risk: no factor.
+- `confidence` is at most 1.0 after the factor.
+- Crafts are stored once for all profiles (spec 08 section 4), so their factor is applied
+  when they are read for a user, and the filters on confidence come after it.
+- Examples (`test_factors_from_the_test_part`): 30% of 40 trades made money and the return
+  is negative: 0.5, off; 29 trades: 1.0, on; 75% made money: 0.75 / 0.6 = 1.25, cut to 1.2.
+- An opportunity and a plan row carry `track` (closed, hits, open, days, preliminary,
+  `enough`) from the newest standard run, also a preliminary one, as information.
+
 ## 6. Checking the sales estimate against reality
 
 When the ledger holds at least 30 of the user's own sales with times: for each, look up
 whether the tool's flows show a sale of that sku in the same interval at a compatible
 price. Report the share matched and the direction of the miss. This is the only ground
 truth available; show it on the Model page with the sample size.
+
+As built (`truth.check`, computed at every request):
+
+- All users' auction sales of the last 60 days count together; 30 of one user would take
+  months. Only the number is shown until there are 30.
+- **The window is the 24 hours before the logged time, not one interval.** A sale is logged
+  when the mail is opened: about an hour after it (`FACTS.md`, sale proceeds) or much
+  later. A sale whose window has fewer than 12 processed
+  snapshots is left out.
+- Compatible price: an interval whose mean inferred sale price is within 10% of the user's.
+- Per sale one verdict: `match`; `too_dear` or `too_cheap` (sales were inferred, the
+  nearest price is above or below); `not_sold` (units left the house, none counted as
+  sold); `nothing` (none left). `low`: the share of sales where the tool saw fewer units
+  sold in the whole window than the user alone sold.
+- Examples (`test_verdicts`; 10 units sold at 1,000): inferred 3 at 1,100: match; at 1,101:
+  too dear; at 899: too cheap; 3 at 500 and 3 at 1,300: too dear, the nearer one.
 
 ## 7. Tests
 
@@ -157,3 +245,8 @@ on which the expected fills and profit of a scripted strategy can be computed by
 - an expired posting loses its deposit and is re-posted;
 - an `as_of` leak test: appending future rows to the input must not change any decision
   made before them.
+
+## 8. The Model page
+
+Content and endpoints: spec 09, "As built in P16". It shows the newest standard run of the
+chosen profile for the user's home house; any other stored run can be picked.
