@@ -4,15 +4,15 @@ The game gives letters no number, so the addon can lose one or record it twice. 
 measure how often: what the client listed is compared with what was recorded, per content.
 
 The numbers in the spec come from long runs: `uv run python -m tests.addon.test_mailbox 1 6`
-plays every setting with the seeds 1 to 5, 16 days each. LuaJIT is twice as fast as the game's
-Lua 5.1, and its random numbers are the same on every machine."""
+plays every setting with the seeds 1 to 5, 16 days each (a third argument picks settings by a
+part of their name). LuaJIT is twice as fast as the game's Lua 5.1, and its random numbers are
+the same on every machine."""
 
 from __future__ import annotations
 
 import sys
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
-from itertools import repeat
 from typing import Any
 
 import pytest
@@ -31,6 +31,7 @@ BASE = {
 }
 LYING = {"collects": 0.6, "leaves": 0.3}
 SLOW = {"fastest": 0.5, "slowest": 3, "latest": 3}
+SLOW |= {"lateInvoice": 0.1, "lateSubject": 0.05, "lateGoods": 0.1}
 # What the player does, and how the client behaves. Which of these is right, nobody knows [A25].
 SETTINGS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     "heavy days": ({}, {}),
@@ -38,14 +39,14 @@ SETTINGS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     "light days": ({"letters": 30, "group": 5}, {}),
     "lists of 50 letters": ({}, {"listed": 50}),
     "a new list every 15 seconds": ({}, {"pause": 15}),
-    "a closed mailbox reads empty": (LYING, {"readsEmpty": True}),
+    "a closed mailbox reads empty": (LYING, SLOW | {"readsEmpty": True}),
     "many a /reload": (LYING | {"reloads": 0.6, "soon": 40}, {}),
     "the list is gone after a /reload": (LYING | {"reloads": 0.6}, {"keepsList": False}),
     "the texts load again after a /reload": (
         LYING | {"reloads": 0.8, "soon": 40},
         SLOW | {"loadsAgain": True, "lateInvoice": 0.4, "lateSubject": 0.1, "lateGoods": 0.4},
     ),
-    "a slow server": ({}, SLOW | {"lateInvoice": 0.1, "lateSubject": 0.05, "lateGoods": 0.1}),
+    "a slow server": ({}, SLOW),
     "another language after a day": (LYING | {"germanAfter": 1}, {}),
     "the days left count down": (LYING | {"reloads": 0.6, "soon": 40}, {"countsDown": True}),
     "days left in whole seconds": (LYING | {"reloads": 0.6}, {"wholeSeconds": True}),
@@ -99,15 +100,18 @@ def test_letters_are_neither_lost_nor_counted_twice(setting: str) -> None:
     assert result["twice"] <= 0.003 * result["listed"], result
 
 
-def main(first: int, last: int) -> None:
+def main(first: int, last: int, only: str = "") -> None:
+    settings = [name for name in SETTINGS if only in name]
     with ProcessPoolExecutor() as pool:
-        for setting in SETTINGS:
-            total: Counter[str] = Counter()
-            for result in pool.map(simulate, repeat(setting), range(first, last), repeat(16)):
-                total.update(result)
+        runs = {
+            name: [pool.submit(simulate, name, seed, 16) for seed in range(first, last)]
+            for name in settings
+        }
+        for name, results in runs.items():
+            total = sum((r.result() for r in results), Counter[str]())
             share = {k: f"{100 * total[k] / total['listed']:.3f}%" for k in ("lost", "twice")}
-            print(f"{setting:40}", dict(total), share, flush=True)
+            print(f"{name:40}", dict(total), share, flush=True)
 
 
 if __name__ == "__main__":
-    main(*map(int, sys.argv[1:]))
+    main(int(sys.argv[1]), int(sys.argv[2]), *sys.argv[3:])

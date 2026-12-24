@@ -9,12 +9,11 @@
 --   box      the last look: `time` and number `list` of the list, `lefts` (its days left)
 --   updated  the time of the last update, when the list could not be read then
 local _, ns = ...
-local allKnown, record = ns.allKnown, ns.record
+local known, allKnown, record = ns.known, ns.allKnown, ns.record
 
 local DAY = 86400
 local SAME = 0.25 -- seconds: the same end of life; the client's numbers move in steps of 0.16
 local NEAR = 10 -- seconds: how far two lists can be apart
-local FULL = 50 -- letters: a shorter list hides nothing
 local LOOKS = 10 -- how often to look again while a letter is still loading
 
 -- Reading one letter ------------------------------------------------------------------------
@@ -201,22 +200,20 @@ local function shiftBetween(before, now)
   return shift
 end
 
--- How many letters show the same days left as before. The numbers come back from the saved file
--- with 16 digits, so they are compared with seven decimals (0.01 seconds).
-local function countUnchanged(before, lefts)
-  local have, unchanged = {}, 0
+-- Whether every letter shows the days left that one of the last look showed. The numbers come
+-- back from the saved file with 16 digits, so they are compared with seven decimals (0.01 s).
+local function isUnchanged(before, lefts)
+  local have = {}
   for _, left in ipairs(before) do
     local key = ("%.7f"):format(left)
     have[key] = (have[key] or 0) + 1
   end
   for _, left in ipairs(lefts) do
     local key = ("%.7f"):format(left)
-    if (have[key] or 0) > 0 then
-      have[key] = have[key] - 1
-      unchanged = unchanged + 1
-    end
+    if (have[key] or 0) == 0 then return false end
+    have[key] = have[key] - 1
   end
-  return unchanged
+  return true
 end
 
 -- The shift from the look `before`, and how many of the letters it showed too.
@@ -231,23 +228,22 @@ end
 local loading = {} -- the letters the last look could not read completely
 
 -- The client may keep its list for minutes. We do not know whether the days left stand still
--- then or go on, so what explains more letters counts: standing still means that the time of the
--- list stays that of the first look at it. Returns the look, and whether it shows no letter that
--- the last one did not show; then what is missing was taken.
+-- then or go on, so both are recognised: standing still means that the time of the list stays
+-- that of the first look at it. Returns the look, and whether it shows no letter that the last
+-- one did not show; then what is missing was taken.
 local function lookAtList(lefts)
   local before, now = ns.char.box, GetServerTime()
   local look = { time = now, list = before and before.list + 1 or 1, lefts = lefts }
   ns.char.box = look
   if not before then return look, false end
-
-  local unchanged = countUnchanged(before.lefts, lefts)
-  if unchanged == #lefts then
+  if isUnchanged(before.lefts, lefts) then
     look.time, look.list = before.time, before.list
     return look, true
   end
+
   local shift, found = compare(before, look)
-  if ns.char.updated and found * 2 <= #lefts then
-    -- the list may have come while the mailbox was closed and read empty
+  if ns.char.updated and ns.char.updated < now then
+    -- the list may have come then, while the closed mailbox read empty
     look.time = ns.char.updated
     local otherShift, otherFound = compare(before, look)
     if otherFound > found then
@@ -255,10 +251,6 @@ local function lookAtList(lefts)
     else
       look.time = now
     end
-  end
-  if unchanged >= found and unchanged * 2 > #lefts then
-    look.time = before.time
-    return look, false
   end
   for _, letter in ipairs(ns.char.letters) do letter.ends = letter.ends + shift end
   for _, letter in ipairs(loading) do letter.ends = letter.ends + shift end
@@ -275,18 +267,18 @@ local function addTo(groups, content, letter)
 end
 
 local function writeNew(letters, box, shown)
-  local language, known = GetLocale(), {}
+  local language, before = GetLocale(), {}
   for _, old in ipairs(ns.char.letters) do
     -- in another language the same letter has other texts
-    addTo(known, old.lang == language and old.key or old.short, old)
+    addTo(before, old.lang == language and old.key or old.short, old)
   end
   local groups, order = {}, {}
   for _, letter in ipairs(letters) do
     if addTo(groups, letter.key, letter) then order[#order + 1] = letter end
   end
   for _, first in ipairs(order) do
-    local group, remembered = groups[first.key], known[first.key] or {}
-    for _, old in ipairs(known[first.short] or {}) do remembered[#remembered + 1] = old end
+    local group, remembered = groups[first.key], before[first.key] or {}
+    for _, old in ipairs(before[first.short] or {}) do remembered[#remembered + 1] = old end
     table.sort(group, byEnd)
     table.sort(remembered, byEnd)
     pairUp(group, remembered, shown, SAME)
@@ -305,14 +297,13 @@ local function writeNew(letters, box, shown)
   end
 end
 
--- A letter this same list has shown and shows no more was taken or deleted, and so was one that
--- is missing from a list too short to hide any. It is forgotten, so it can never stand for a
--- later equal letter.
-local function forgetTaken(box, shown, hidden)
+-- A letter this same list has shown and shows no more was taken or deleted. It is forgotten, so
+-- it can never stand for a later equal letter. One missing from a new list may only be hidden
+-- behind newer letters.
+local function forgetTaken(box, shown)
   local now, kept = GetServerTime(), {}
-  local short = hidden == 0 and #box.lefts < FULL
   for _, old in ipairs(ns.char.letters) do
-    local gone = not shown[old] and (short or old.list == box.list)
+    local gone = old.list == box.list and not shown[old]
     if gone then
       -- it may be a letter whose texts the client is loading again
       for _, letter in ipairs(loading) do
@@ -332,21 +323,12 @@ end
 
 local looksLeft, timer = 0, false
 
--- After a /reload the client may load the texts of a letter again that we have written before.
-local function isRemembered(letter)
-  for _, old in ipairs(ns.char.letters) do
-    if math.abs(old.ends - letter.ends) <= SAME then return true end
-  end
-end
-
 -- A letter that was taken before it had loaded is written as far as it was read.
 local function writeLost(box)
   table.sort(loading, byEnd)
   pairUp(loading, endsOf(box), {}, SAME)
   for _, letter in ipairs(loading) do
-    if not letter.known and not letter.unsure and not isRemembered(letter) then
-      write(letter, box.time, 1)
-    end
+    if not letter.known and not letter.unsure then write(letter, box.time, 1) end
   end
 end
 
@@ -363,9 +345,7 @@ end
 
 function look()
   ns.char.letters = ns.char.letters or {}
-  local visit = ns.visit.mail
-  local count, total = allKnown(GetInboxNumItems())
-  count, total = count or 0, total or 0
+  local visit, count = ns.visit.mail, known((GetInboxNumItems())) or 0
   if count > 0 then
     if visit then visit.shown = true end
   elseif not (visit and visit.shown) then
@@ -392,7 +372,7 @@ function look()
   loading = open
   local shown = {}
   writeNew(whole, box, shown)
-  forgetTaken(box, shown, total - count)
+  forgetTaken(box, shown)
 
   if #open > 0 and looksLeft > 0 then
     looksLeft = looksLeft - 1

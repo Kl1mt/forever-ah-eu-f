@@ -136,31 +136,26 @@ local function ruleset(name)
   if rule then return C_GameRules.IsGameRuleActive(rule) and 1 or 0 end
 end
 
-local function header(guid, before, beforeN)
-  local version, build = GetBuildInfo()
-  return {
-    guid = guid,
-    name = known((UnitName("player"))),
-    faction = known((UnitFactionGroup("player"))), -- the English word in every language
-    region = GetCurrentRegionName(),
-    mode = C_GameRules.GetCurrentGameModeRecordID(),
-    pvp = ruleset("PvPRuleset"),
-    rp = ruleset("RPRuleset"),
-    hc = ruleset("HardcoreRuleset"),
-    locale = GetLocale(),
-    build = version .. "." .. build,
-    addon = ns.version,
-    prev = before,
-    prev_n = beforeN,
-  }
-end
+-- What describes a session. Each is asked on its own: a function that a patch has dropped costs
+-- its field and leaves an `error` record, not the whole session.
+local HEADER = {
+  name = function() return NameUtil.GetUnmodifiedUnitFullName("player") end, -- with the surname
+  faction = function() return UnitFactionGroup("player") end, -- the English word everywhere
+  region = function() return GetCurrentRegionName() end,
+  mode = function() return C_GameRules.GetCurrentGameModeRecordID() end,
+  pvp = function() return ruleset("PvPRuleset") end,
+  rp = function() return ruleset("RPRuleset") end,
+  hc = function() return ruleset("HardcoreRuleset") end,
+  locale = function() return GetLocale() end,
+  build = function() return ("%s.%s"):format(GetBuildInfo()) end,
+  addon = function() return C_AddOns.GetAddOnMetadata(addonName, "Version") end,
+}
 
 ns.on("PLAYER_LOGIN", function()
   local guid = known(UnitGUID("player"))
   if not guid then return end -- without its character a record is worth nothing
   if type(ForeverAHTraderDB) ~= "table" then ForeverAHTraderDB = {} end
   db = ForeverAHTraderDB
-  ns.version = C_AddOns.GetAddOnMetadata(addonName, "Version")
   db.db = db.db or newFileId(guid)
   db.open, db.heads = db.open or {}, db.heads or {}
   db.parts, db.chars = db.parts or {}, db.chars or {}
@@ -170,7 +165,12 @@ ns.on("PLAYER_LOGIN", function()
   -- larger than the one before even within one second, or after an older file was put back
   local before, beforeN = db.session, db.n
   db.session, db.n = math.max(GetServerTime(), (before or 0) + 1), 0
-  db.heads[db.session] = encode(header(guid, before, beforeN))
+  local header = { guid = guid, prev = before, prev_n = beforeN }
+  for field, ask in pairs(HEADER) do
+    ns.guard("header", function() header[field] = known(ask()) end)
+  end
+  ns.version = header.addon
+  db.heads[db.session] = encode(header)
   ns.started = true
 end)
 

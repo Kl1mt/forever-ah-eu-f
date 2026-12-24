@@ -170,11 +170,12 @@ end
 function GetInboxHeaderInfo(i)
   local entry = visible()[i]
   if not entry then return end
-  local letter, left = entry.letter, entry.left
+  local letter, left, filled = entry.letter, entry.left, nil -- not 0 for a letter without goods
+  for _ in pairs(letter.goods) do filled = (filled or 0) + 1 end
   if mail.settings.countsDown then left = daysLeft(entry.ends, game.now) end
   local subject = hasLoaded(letter, "subject") and subjectOf(letter) or RETRIEVING_DATA
   return nil, nil, letter.sender or "Alliance Auction House", subject, letter.gold, letter.payment or 0, left,
-    #letter.goods, false, letter.returned == true, false, letter.canReply == true
+    filled, false, letter.returned == true, false, letter.canReply == true
 end
 function GetInboxInvoiceInfo(i)
   local entry = visible()[i]
@@ -211,7 +212,7 @@ local function take(i, action)
   toServer(function()
     if letter.gone then return end
     action(letter)
-    if letter.gold == 0 and #letter.goods == 0 then
+    if letter.gold == 0 and next(letter.goods) == nil then
       letter.gone = true
       for at, other in ipairs(mail.box) do
         if other == letter then table.remove(mail.box, at) break end
@@ -235,7 +236,7 @@ function TakeInboxMoney(i)
   take(i, function(letter) letter.gold = 0 end)
 end
 function TakeInboxItem(i, slot)
-  take(i, function(letter) table.remove(letter.goods, slot) end)
+  take(i, function(letter) letter.goods[slot] = nil end)
 end
 function DeleteInboxItem(i)
   take(i, function(letter) letter.gold, letter.goods = 0, {} end)

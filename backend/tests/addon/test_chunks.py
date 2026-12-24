@@ -166,6 +166,19 @@ def test_a_header_needs_only_its_character() -> None:
     assert part.sessions == {S: wanted} and len(part.records) == 1
 
 
+@pytest.mark.parametrize("time", [1, 1_793_750_399, 4_102_444_801, 10**15])
+def test_a_time_that_is_no_date(time: int) -> None:
+    """Whoever makes a date of it later may rely on it."""
+    letter = record(1, "letter", seen=time, left=29.5)
+    shop = record(2, "shop", rows=[], **{"from": time})
+    state = {GUID: {"gold": {"t": time, "gold": 5}, "mail": {"t": S, "more": 0}}}
+    header = HEADER | {"prev": time if time < 10**10 else 10**10}
+    part = only(pack(body([letter, shop, record(3)], s={str(S): header}, st=state)))
+    assert [r.n for r in part.records] == [3] and part.skipped == {"value out of range": 2}
+    assert part.sessions[S].get("prev") == (time if time < 10**10 else None)
+    assert part.states == {GUID: {"mail": {"t": S, "more": 0}}}
+
+
 def test_what_a_character_holds() -> None:
     goods = [[2589, "item:2589", 20]]
     state = {

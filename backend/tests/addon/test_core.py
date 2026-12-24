@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import json
-import zlib
 
 import pytest
 
-from fah.addon.chunks import Part, Record, read_parts
+from fah.addon.chunks import MAX_FILE, Part, Record, read_parts
 from tests.addon.game import Game
 
 
@@ -43,7 +42,7 @@ def test_the_header_of_a_session(game: Game) -> None:
     [first, second] = upload(game)[-1].sessions.values()
     assert first == {
         "guid": "Player-4711-0ABCDEF1",
-        "name": "Testalda",
+        "name": "Testalda Beispiel",
         "faction": "Alliance",
         "region": "EU",
         "mode": 15,
@@ -55,6 +54,35 @@ def test_the_header_of_a_session(game: Game) -> None:
         "addon": game.version,
     }
     assert second == first | {"hc": 1, "prev": 1798300000, "prev_n": 1}
+
+
+@pytest.mark.parametrize(
+    ("dropped", "field"),
+    [
+        ("NameUtil", "name"),
+        ("UnitFactionGroup", "faction"),
+        ("GetCurrentRegionName", "region"),
+        ("C_GameRules.GetCurrentGameModeRecordID", "mode"),
+        ("C_GameRules", "pvp"),
+        ("GetLocale", "locale"),
+        ("GetBuildInfo", "build"),
+        ("C_AddOns.GetAddOnMetadata", "addon"),
+    ],
+)
+def test_a_function_a_patch_has_dropped_costs_only_its_own_answer(dropped: str, field: str) -> None:
+    game = Game(f"{dropped} = nil")
+    game.do("game.fire('COMMODITY_PURCHASE_SUCCEEDED') game.reload()")
+    [part] = upload(game)
+    [header] = part.sessions.values()
+    assert field not in header and header["guid"] == "Player-4711-0ABCDEF1"
+    assert [r.kind for r in part.records if r.kind != "error"] == ["buy_ok", "end"]
+    assert {r.data["where"] for r in part.records if r.kind == "error"} == {"header"}
+
+
+def test_a_function_a_patch_has_dropped_costs_only_its_own_records() -> None:
+    game = Game("C_AuctionHouse.PlaceBid = nil")
+    game.do("game.click(function() C_AuctionHouse.CancelAuction(5) end)")
+    assert game.fields() == [{"k": "cancel", "id": 5}]
 
 
 @pytest.mark.parametrize(
@@ -140,8 +168,16 @@ def test_a_decimal_comma_does_no_harm(game: Game) -> None:
 def test_a_hidden_value_counts_as_missing(game: Game) -> None:
     game.do("game.npc.guid, game.npc.faction = game.secret, game.secret")
     game.do("game.open('auction') game.run(3)")
+    game.do("game.player.faction = game.secret game.reload()")
+    assert [b'"faction"' in header for header in game.db[b"heads"].values()] in ([1, 0], [0, 1])
     first = game.fields("open")[0]
     assert "npc" not in first and "fac" not in first and first["maps"] == [1453, 1415, 947, 946]
+    game.do("game.fire('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION', 4, 'x', game.secret)")
+    game.do("game.click(function() C_AuctionHouse.StartCommoditiesPurchase(5, game.secret) end)")
+    assert game.fields("notice") + game.fields("buy") == [
+        {"k": "notice", "what": 4},
+        {"k": "buy", "item": 5},
+    ]
 
 
 # --- handlers and visits ---------------------------------------------------------------------
@@ -155,6 +191,16 @@ def test_an_error_stops_only_its_own_handler() -> None:
     assert len(errors) == 20
     assert errors[0]["where"] == "auction begins" and "broken" in errors[0]["text"]
     assert len(game.fields("close")) == 30
+    assert game.errors == []
+
+
+def test_an_error_in_a_hook_or_a_timer_becomes_a_record() -> None:
+    game = Game()
+    game.do("C_AuctionHouse.IsThrottledMessageSystemReady = function() error('broken') end")
+    game.do("C_AuctionHouse.GetAuctionInfoByID = function() error('broken') end")
+    game.do("game.open('auction') game.run(3)")
+    game.do("game.click(function() C_AuctionHouse.PlaceBid(5, 100) end)")
+    assert [e["where"] for e in game.fields("error")] == ["own auctions", "PlaceBid"]
     assert game.errors == []
 
 
@@ -176,9 +222,19 @@ def test_a_visit_begins_and_ends_once(game: Game, tells: str) -> None:
     assert [r["k"] for r in game.fields()] == ["open", "close"]
 
 
+@pytest.mark.parametrize("tells", ["interaction", "own"])
+def test_the_mailbox_opens_and_closes_either_way(tells: str) -> None:
+    """One addon waited for MAIL_SHOW alone and never saw it."""
+    game = Game(f"game.tells = '{tells}'")
+    open_now = "return game.addon.visit.mail ~= nil"
+    assert [game.do(f"mail.{call}() {open_now}") for call in ("open", "close")] == [True, False]
+
+
 def test_leaving_the_world_ends_every_visit(game: Game) -> None:
     game.do("game.item(2589, 'Linen Cloth', 13) game.open('auction') game.run(5)")
-    game.do("game.fire('PLAYER_LEAVING_WORLD') game.close('auction')")
+    game.do("game.fire('PLAYER_LEAVING_WORLD')")
+    assert [r["k"] for r in game.fields()] == ["open", "close"]
+    game.do("game.close('auction')")
     assert [r["k"] for r in game.fields()] == ["open", "close"]
     game.do("game.open('auction') game.run(5) game.logout()")
     assert [r.kind for r in uploaded(game)] == ["open", "close", "open", "close", "end"]
@@ -199,6 +255,17 @@ def test_nothing_is_lost_without_an_upload(game: Game) -> None:
     [last, part] = sorted(upload(game), key=lambda p: len(p.records))
     assert len(part.records) == 500 and len(part.sessions) == 5
     assert len(last.records) == 100 and set(last.sessions) == {max(part.sessions)}
+
+
+def test_what_a_character_holds_is_in_the_last_part_only() -> None:
+    game = Game()
+    game.do("for i = 1, 500 do game.fire('COMMODITY_PURCHASE_SUCCEEDED') end")
+    game.do("game.addon.setState('gold', { t = game.now - 0.25, gold = 7 }) game.logout()")
+    game.do("game.player.guid = 'Player-4711-0B' game.start()")
+    game.do("for i = 1, 500 do game.fire('COMMODITY_PURCHASE_SUCCEEDED') end game.logout()")
+    states = [part.states for part in upload(game)]
+    gold = {"gold": {"t": 1798300000, "gold": 7}}
+    assert sorted(states, key=len) == [{}, {}, {"Player-4711-0ABCDEF1": gold, "Player-4711-0B": {}}]
 
 
 def test_the_newest_parts_are_kept() -> None:
@@ -233,15 +300,24 @@ def test_a_client_that_never_compresses_does_not_fill_the_file(game: Game) -> No
     assert game.records()[-1]["n"] == 12000
 
 
-def test_parts_are_small(game: Game) -> None:
-    game.do("game.item(4306, 'Silk Cloth', 150)")
-    game.do(
-        "for i = 1, 500 do game.run(7) game.click(function()"
-        " C_AuctionHouse.StartCommoditiesPurchase(4306, i) end) end"
-    )
+def test_a_full_file_of_a_gear_trader_can_be_uploaded(game: Game) -> None:
+    """Gear needs the most room: every record has another link, price and auction."""
+    game.do("""
+        for i = 1, 250 do
+          local id, price = math.random(1000, 30000), math.random(1, 3000) * 100
+          game.item(id, "Cloak " .. id, 413)
+          game.bags[1][1] = { id, 1, math.random(10000, 13000), " of the Bear" }
+          game.run(math.random(3, 9))
+          game.click(function()
+            C_AuctionHouse.PostItem({ bagID = 1, slotIndex = 1 }, 2, 1, nil, price)
+          end)
+          game.fire("AUCTION_HOUSE_AUCTION_CREATED", 1.6e9 + math.random(1, 1e6))
+        end
+    """)
     data = game.db[b"parts"][1][b"data"]
-    assert data.startswith(b"FAHT1!") and len(data) < 12_000
-    assert zlib.crc32(data)  # one string, not a table: the file stays loadable [A21]
+    assert data.startswith(b"FAHT1!")  # one string, not a table: the file stays loadable [A21]
+    # half the room for 300 parts: real links are longer, and letters and stock come on top
+    assert len(data) > 10_000 and 300 * len(data) < MAX_FILE / 2
 
 
 def test_a_broken_saved_file_does_not_stop_the_addon() -> None:

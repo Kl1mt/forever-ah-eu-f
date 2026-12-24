@@ -123,7 +123,7 @@ def test_the_tool_reads_all_the_addon_saved(evening: Game) -> None:
             assert r.db == evening.db[b"db"].decode()
             read[r.session, r.n] = {"s": r.session, "n": r.n, "t": r.ts, "k": r.kind, **r.data}
     assert [read[key] for key in sorted(read)] == written
-    assert len(sessions) == 2 and all(h["name"] == "Testalda" for h in sessions.values())
+    assert len(sessions) == 2 and all(h["name"] == "Testalda Beispiel" for h in sessions.values())
     numbers = {s: [n for session, n in read if session == s] for s in sessions}
     assert missing_numbers(sessions, numbers) == {}
 

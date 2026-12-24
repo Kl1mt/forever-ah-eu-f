@@ -48,6 +48,7 @@ class Game:
             self._lua.table_from({b"name": name.encode(), b"code": (ADDON / name).read_bytes()})
             for name in files
         )
+        self.do("math.randomseed(1)")  # Lua 5.1 shares its random numbers between clients
         self.do(setup)
         self.do("game.start()")
 

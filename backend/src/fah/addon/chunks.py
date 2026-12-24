@@ -21,7 +21,7 @@ from typing import Any
 FORMAT = 1  # the newest format this server reads
 MARK = re.compile(rb"FAHT1!([A-Za-z0-9+/]+={0,2})")
 
-MAX_FILE = 5_000_000
+MAX_FILE = 8_000_000  # 300 parts of a gear trader are about 5 million bytes
 MAX_PARTS = 400
 MAX_PART = 2_000_000  # unpacked
 MAX_TOTAL = 60_000_000  # all parts of a file, unpacked
@@ -115,6 +115,8 @@ UNITS = _number(1, MAX_UNITS)
 CHANGE = _number(-MAX_UNITS, MAX_UNITS)
 RUNNING = _number(1, 1_000_000_000)
 FLAG = _number(0, 1)
+TIME = _number(EARLIEST, 4_102_444_800)  # until the year 2100: such a number is a date
+SESSION = _number(1, 9_999_999_999)
 GOODS = _row(WHOLE, _text, UNITS)
 GUID = re.compile(r"Player-\d{1,10}-[0-9A-Fa-f]{1,16}")
 FILE_ID = re.compile(r"[A-Za-z0-9]{8}")
@@ -154,6 +156,7 @@ KINDS: dict[str, dict[str, Check]] = {
     "post_yes": _POST,
     "post_ok": _ITEM | {"id": WHOLE, "unit": WHOLE},
     "post_no": {},
+    "refused": {"code": WHOLE},
     "cancel": {"id": WHOLE},
     "gone": {"id": WHOLE},
     "notice": {"what": WHOLE, "id": WHOLE},
@@ -170,14 +173,14 @@ KINDS: dict[str, dict[str, Check]] = {
         "dep": WHOLE,
         "cut": WHOLE,
         "gold": WHOLE,
-        "seen": WHOLE,
+        "seen": TIME,
         "left": _days_left,
         "att": _list(_row(WHOLE, _text, UNITS, _text)),
         "part": FLAG,
     },
     "taken": {"of": _matches(OTHER)},
     "shop": {
-        "from": WHOLE,
+        "from": TIME,
         "npc": WHOLE,
         "rows": _list(_row(WHOLE, _text, CHANGE, WHOLE, WHOLE, COUNT)),
         "rise": WHOLE,
@@ -235,15 +238,15 @@ HEADER: dict[str, Check] = {
     "locale": _text,
     "build": _text,
     "addon": _text,
-    "prev": WHOLE,
+    "prev": SESSION,
     "prev_n": WHOLE,
 }
 
 STATE: dict[str, dict[str, Check]] = {
-    "gold": {"t": WHOLE, "gold": WHOLE},
-    "bags": {"t": WHOLE, "rows": _list(GOODS, MAX_STATE_LIST)},
-    "bank": {"t": WHOLE, "rows": _list(GOODS, MAX_STATE_LIST)},
-    "mail": {"t": WHOLE, "rows": _list(GOODS, MAX_STATE_LIST), "gold": WHOLE, "more": COUNT},
+    "gold": {"t": TIME, "gold": WHOLE},
+    "bags": {"t": TIME, "rows": _list(GOODS, MAX_STATE_LIST)},
+    "bank": {"t": TIME, "rows": _list(GOODS, MAX_STATE_LIST)},
+    "mail": {"t": TIME, "rows": _list(GOODS, MAX_STATE_LIST), "gold": WHOLE, "more": COUNT},
 }
 
 

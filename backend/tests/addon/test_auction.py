@@ -58,6 +58,12 @@ def test_the_opening_tells_which_house_it_is(game: Game) -> None:
     ]
 
 
+def test_at_most_three_parents_of_a_map() -> None:
+    game = Game(SETUP + "for i = 1, 8 do game.maps[i] = i + 1 end game.map = 1")
+    game.do("game.open('auction')")
+    assert game.fields("open")[0]["maps"] == [1, 2, 3, 4]
+
+
 def test_the_opening_is_recorded_again_when_something_was_missing() -> None:
     game = Game(SETUP + "game.items[2589] = nil")
     game.do("game.open('auction') game.item(2589, 'Linen Cloth', 13) game.run(5)")
@@ -180,8 +186,32 @@ def test_an_older_question_for_a_deposit_names_no_other_post(game: Game) -> None
         game.click(function() AH.PostCommodity({SILK}, 3, 7, 2000) end)
         game.click(function() AH.PostCommodity({SILK}, 2, 18, 2000) end)
         game.click(function() AH.PostItem({SILK}, 2, 3, nil, 90000) end)
+        game.click(function() AH.PostItem({{ bagID = 2, slotIndex = 4 }}, 2, 3, nil, 90000) end)
+        game.close("auction") game.run(3600) game.open("auction")
+        game.click(function() AH.PostItem({CLOAK}, 2, 3, nil, 90000) end)
+        AH.CalculateCommodityDeposit(4306, 3, 18)
+        game.run(1) -- 18 of something else, posted without a question
+        game.click(function() AH.PostCommodity({SILK}, 3, 18, 2000) end)
     """)
-    assert [r.get("item") for r in seen(game)] == [None, None, None]
+    assert [r.get("item") for r in game.fields("post")] == [None] * 6
+
+
+def test_the_deposit_is_that_of_the_posted_duration(game: Game) -> None:
+    """An addon may show those of all three and then post for any of them."""
+    game.do(f"""
+        AH.CalculateItemDeposit({CLOAK}, 3, 1)
+        game.bags[1] = {{}}
+        for length = 1, 3 do
+          game.click(function() AH.PostItem({CLOAK}, length, 1, nil, 90000) end)
+        end
+    """)
+    assert [(r["item"], r["dep"]) for r in seen(game)] == [(9809, 20), (9809, 82), (9809, 247)]
+
+
+def test_a_deposit_the_game_refuses_to_name_costs_no_post(game: Game) -> None:
+    game.do("AH.CalculateCommodityDeposit = function() error('bad argument #1') end")
+    game.do(f"game.click(function() AH.PostCommodity({SILK}, 3, 18, 2000) end)")
+    assert seen(game) == [{k: v for k, v in SILK_POST.items() if k != "dep"}]
 
 
 def test_a_post_that_asks_first(game: Game) -> None:
@@ -207,6 +237,7 @@ def test_the_auctions_of_a_post(game: Game) -> None:
         for id = 7, 9 do game.fire("AUCTION_HOUSE_AUCTION_CREATED", id) end
         game.fire("AUCTION_HOUSE_POST_ERROR")
         game.fire("AUCTION_MULTISELL_FAILURE")
+        game.fire("AUCTION_HOUSE_SHOW_ERROR", 10)
     """)
     assert seen(game) == [
         {
@@ -221,6 +252,7 @@ def test_the_auctions_of_a_post(game: Game) -> None:
         {"k": "post_ok", "id": 9},
         {"k": "post_no"},
         {"k": "post_no"},
+        {"k": "refused", "code": 10},
     ]
 
 
@@ -257,9 +289,15 @@ SOLD = "row(7, 5, 10000, true, 3600)"  # the letter comes in an hour
         (None, 0, RUNNING, 1),
         (RUNNING, 0, RUNNING, 0),
         (RUNNING, 0, f"row(7, 15, 2000, false, 80000), {SOLD}", 2),
+        (RUNNING, 0, "row(7, 20, 2000, true, 3600)", 1),  # all of them sold
+        (RUNNING, 0, "row(7, 20, 2100, false, 80000)", 1),  # another bid
         (SOLD, 0, f"{SOLD}, {SOLD}", 1),
         (SOLD, 90 * 60, SOLD, 1),  # the same sale 90 minutes later: another letter
         (SOLD, 30 * 60, "row(7, 5, 10000, true, 1800)", 0),
+        (SOLD, 30 * 60, "row(7, 5, 10000, true, 1855)", 0),  # the same letter within 60 seconds
+        (SOLD, 30 * 60, "row(7, 5, 10000, true, 1745)", 0),
+        (SOLD, 30 * 60, "row(7, 5, 10000, true, 1865)", 1),
+        (SOLD, 30 * 60, "row(7, 5, 10000, true, 1735)", 1),
         (RUNNING, 47 * HOUR, RUNNING, 0),
         (RUNNING, 48 * HOUR, RUNNING, 1),  # forgotten after two days
     ],
@@ -281,6 +319,11 @@ def test_the_fields_of_a_row(game: Game) -> None:
     assert seen(game) == [first, first | {"sold": 1, "qty": 5, "price": 10000, "left": 3600}]
 
 
+def test_an_auction_with_a_bid_only_has_its_price(game: Game) -> None:
+    game.do("local r = row(7, 1, nil, false, 80000) r.bidAmount = 500 show(r)")
+    assert [r["price"] for r in seen(game)] == [500]
+
+
 def test_a_row_waits_for_its_name(game: Game) -> None:
     game.do(f"game.items[4306].loading = true show({RUNNING}) game.run(1.2)")
     assert game.records("own") == []
@@ -290,17 +333,25 @@ def test_a_row_waits_for_its_name(game: Game) -> None:
 
 
 def test_a_row_without_a_name_is_recorded_after_ten_looks(game: Game) -> None:
-    game.do(f"game.items[4306].loading = true show({RUNNING}) game.run(4.9)")
-    assert game.records("own") == []
+    game.do(f"game.items[4306].loading = true show({RUNNING}) game.run(0.1)")
+    game.do("for i = 1, 5 do game.fire('OWNED_AUCTIONS_UPDATED') end game.run(4.8)")
+    assert game.records("own") == []  # five seconds, however often the client tells of the list
     game.do("game.run(60)")
     [row] = game.fields("own")
     assert row["id"] == 7 and "name" not in row
+    # a later list gets ten looks of its own
+    game.do("show(row(8, 20, 2000, false, 80000)) game.run(2)")
+    game.do("game.items[4306].loading = nil game.run(1)")
+    assert [r.get("name") for r in game.fields("own")] == [None, "Silk Cloth"]
 
 
 def test_the_list_is_read_only_while_the_window_is_open(game: Game) -> None:
     game.do(f"game.auction.own = {{ {RUNNING} }} game.close('auction') game.window.auction = true")
     game.do("game.fire('OWNED_AUCTIONS_UPDATED')")
     assert game.records("own") == []
+
+
+BID = "game.click(function() AH.PlaceBid(5, 100) end)"
 
 
 def questions(code: str) -> list[float]:
@@ -315,7 +366,7 @@ def questions(code: str) -> list[float]:
         end)
         game.open("auction")
         {code}
-        game.runTo(start + 60)
+        game.runTo(start + 90)
     """)
     assert game.errors == [] and game.fields("error") == []
     asked = game.do("return asked")
@@ -336,11 +387,18 @@ def questions(code: str) -> list[float]:
             "game.after(1.4, function() game.fire('AUCTION_HOUSE_THROTTLED_MESSAGE_SENT') end)",
             [3.5],
         ),
-        (f"game.after(1, function() {START} end) game.after(6.1, function() {QUOTE} end)", [6.5]),
-        (f"game.after(1, function() {START} end)", [11]),  # no answer for ten seconds
-        (
-            f"game.after(1, function() {CONFIRM} end) game.after(4.2, function() {BOUGHT} end)",
-            [4.5],
+        # not while the player reads the price
+        (f"{START} {QUOTE} game.after(9, function() {CONFIRM} {BOUGHT} end)", [9]),
+        (f"game.run(1) {START} {QUOTE}", [31]),  # they closed the dialog, nobody tells us
+        (BID, [30]),  # some get no answer
+        *(
+            (f"game.after(1, function() {asked} end) game.after(4.2, function() {told} end)", [4.5])
+            for asked, told in [
+                (CONFIRM, BOUGHT),
+                (CONFIRM, "game.fire('COMMODITY_PURCHASE_FAILED')"),
+                (START, "game.fire('COMMODITY_PRICE_UNAVAILABLE')"),
+                (BID, "game.fire('AUCTION_HOUSE_PURCHASE_COMPLETED', 5)"),
+            ]
         ),
         ("game.run(1) game.close('auction')", []),
         ("game.run(1) game.close('auction') game.open('auction')", [3]),

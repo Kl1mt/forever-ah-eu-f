@@ -48,14 +48,13 @@ end
 -- Purchases -------------------------------------------------------------------------------
 
 local quoted -- unit price and total of the last quote for the order that waits
-local waitingSince -- when the player asked for something the server has not answered yet
+local waitingSince -- when the player began a purchase or a bid that is not settled yet
 
 ns.hook(AH, "StartCommoditiesPurchase", function(item, quantity)
   quoted, waitingSince = nil, GetTime()
   record("buy", "item", item, "qty", quantity)
 end)
 ns.on("COMMODITY_PRICE_UPDATED", function(unit, total)
-  waitingSince = nil
   unit, total = known(unit), known(total)
   local quote = tostring(unit) .. "/" .. tostring(total)
   if quote == quoted then return end
@@ -115,20 +114,18 @@ local function itemInSlot(place)
   return { id = item, link = link, name = name }
 end
 
-ns.hook(AH, "CalculateItemDeposit", function(place, duration)
+ns.hook(AH, "CalculateItemDeposit", function(place)
   if asking then return end
   local item = itemInSlot(place)
   if not item then return end
-  lastPiece = {
-    bag = place.bagID,
-    slot = place.slotIndex,
-    item = item,
-    deposit = askDeposit(AH.CalculateItemDeposit, place, duration, 1),
-  }
+  lastPiece = { bag = place.bagID, slot = place.slotIndex, item = item, deposits = {} }
+  for duration = 1, 3 do -- some windows show all three
+    lastPiece.deposits[duration] = askDeposit(AH.CalculateItemDeposit, place, duration, 1)
+  end
 end)
 ns.hook(AH, "CalculateCommodityDeposit", function(item, duration, quantity)
   if asking then return end
-  lastCommodity = { id = known(item), duration = duration, quantity = quantity }
+  lastCommodity = { id = known(item), duration = duration, quantity = quantity, at = GetTime() }
 end)
 
 -- `deposit` is that of the whole post for a commodity, for other goods that of one piece: they
@@ -137,14 +134,16 @@ local function recordPost(kind, commodity, place, duration, quantity, unit, bid)
   local item, deposit = itemInSlot(place), nil
   if commodity then
     local last = lastCommodity
-    if not item and last and last.id and last.duration == duration and last.quantity == quantity then
+    -- the question names no slot, so it counts only in the moment of the post
+    local same = last and last.duration == duration and last.quantity == quantity and GetTime() - last.at < 1
+    if not item and same and last.id then
       item = { id = last.id, name = known(C_Item.GetItemNameByID(last.id)) }
     end
     if item then deposit = askDeposit(AH.CalculateCommodityDeposit, item.id, duration, quantity) end
   elseif item then
     deposit = askDeposit(AH.CalculateItemDeposit, place, duration, 1)
   elseif lastPiece and lastPiece.bag == place.bagID and lastPiece.slot == place.slotIndex then
-    item, deposit = lastPiece.item, lastPiece.deposit
+    item, deposit = lastPiece.item, lastPiece.deposits[duration]
   end
   item = item or {}
   record(
@@ -179,6 +178,8 @@ end)
 for _, event in ipairs({ "AUCTION_HOUSE_POST_ERROR", "AUCTION_MULTISELL_FAILURE" }) do
   ns.on(event, function() record("post_no") end)
 end
+-- A refused post comes this way too, but so do refused bids and searches: the tool tells them apart.
+ns.on("AUCTION_HOUSE_SHOW_ERROR", function(code) record("refused", "code", code) end)
 
 -- Cancellations, notices, gold ------------------------------------------------------------
 
@@ -197,12 +198,14 @@ end)
 -- Own auctions ----------------------------------------------------------------------------
 
 local DAY = 86400
-local ANSWER_TIME = 10 -- seconds after which we no longer wait for an answer to a purchase
+-- Seconds after which a purchase counts as settled: some bids get no answer, and nobody tells us
+-- that the player has closed the dialog with the price.
+local ANSWER_TIME = 30
 local LOOKS_FOR_NAMES = 10
 
-local listed, asked -- in this visit: the list has come, we have asked for it
+local listed -- whether the list has come in this visit
 local sentAt -- when anybody last sent a message to the auction house
-local looks = 0
+local looks, looking = 0, false -- how often we looked again for names, and whether we will
 
 ns.on("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT", function() sentAt = GetTime() end)
 
@@ -217,11 +220,13 @@ end
 -- remembered row stands for one row of the list.
 local function readOwnAuctions()
   if not ns.visit.auction then return end
-  local now, remembered, free = GetServerTime(), {}, {}
+  local now, remembered, free = GetServerTime(), {}, {} -- `free`: the rows of each auction id
   for _, row in ipairs(ns.char.own or {}) do
     if now - row.t < 2 * DAY then
       remembered[#remembered + 1] = row
-      free[row] = true
+      local id = row.id or 0
+      free[id] = free[id] or {}
+      table.insert(free[id], row)
     end
   end
   ns.char.own = remembered
@@ -239,15 +244,14 @@ local function readOwnAuctions()
         letter = left and now + left,
       }
       local old
-      for _, candidate in ipairs(remembered) do
-        if free[candidate] and sameRow(candidate, row) then
-          old = candidate
+      local candidates = free[row.id or 0] or {}
+      for at, candidate in ipairs(candidates) do
+        if sameRow(candidate, row) then
+          old = table.remove(candidates, at)
           break
         end
       end
-      if old then
-        free[old] = nil
-      else
+      if not old then
         local item = info.itemKey and known(info.itemKey.itemID)
         local link, name = ns.describe(info.itemLink, item)
         if name or looks >= LOOKS_FOR_NAMES then
@@ -269,9 +273,12 @@ local function readOwnAuctions()
       end
     end
   end
-  if nameless then
-    looks = looks + 1
-    ns.after(0.5, "own auctions", readOwnAuctions)
+  if nameless and not looking then -- the client may tell of one list several times
+    looks, looking = looks + 1, true
+    ns.after(0.5, "own auctions", function()
+      looking = false
+      readOwnAuctions()
+    end)
   end
 end
 
@@ -282,12 +289,11 @@ end)
 
 -- Asks for the list once in a visit, when nobody has asked yet and nobody is in the way.
 local function askForList(visit)
-  if ns.visit.auction ~= visit or listed or asked then return end
+  if ns.visit.auction ~= visit or listed then return end
   local now = GetTime()
   local quiet = not sentAt or now - sentAt >= 2
   local answered = not waitingSince or now - waitingSince >= ANSWER_TIME
   if quiet and answered and AH.IsThrottledMessageSystemReady() then
-    asked = true
     AH.QueryOwnedAuctions({})
   else
     ns.after(0.5, "own auctions", function() askForList(visit) end)
@@ -295,7 +301,8 @@ local function askForList(visit)
 end
 
 ns.onVisit("auction", function(visit)
-  listed, asked, waitingSince = false, false, nil
+  listed, waitingSince = false, nil
+  lastPiece = nil -- since the last visit another item may have come into that slot
   if not recordOpen() then
     ns.after(0.5, "auction house", function()
       if ns.visit.auction == visit then recordOpen() end

@@ -58,7 +58,7 @@ local EVENTS = {}
 for event in ([[
   ADDON_LOADED AUCTION_CANCELED AUCTION_HOUSE_AUCTION_CREATED AUCTION_HOUSE_CLOSED
   AUCTION_HOUSE_POST_ERROR AUCTION_HOUSE_POST_WARNING AUCTION_HOUSE_PURCHASE_COMPLETED
-  AUCTION_HOUSE_SHOW AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION
+  AUCTION_HOUSE_SHOW AUCTION_HOUSE_SHOW_ERROR AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION
   AUCTION_HOUSE_THROTTLED_MESSAGE_SENT AUCTION_MULTISELL_FAILURE BANKFRAME_CLOSED
   BANKFRAME_OPENED COMMODITY_PRICE_UNAVAILABLE COMMODITY_PRICE_UPDATED COMMODITY_PURCHASE_FAILED
   COMMODITY_PURCHASE_SUCCEEDED MAIL_CLOSED MAIL_INBOX_UPDATE MAIL_SHOW MERCHANT_CLOSED
@@ -137,7 +137,13 @@ end
 
 -- The world and the character -------------------------------------------------------------------
 
-game.player = { guid = "Player-4711-0ABCDEF1", name = "Testalda", faction = "Alliance", gold = 1000000 }
+game.player = {
+  guid = "Player-4711-0ABCDEF1",
+  name = "Testalda",
+  surname = "Beispiel",
+  faction = "Alliance",
+  gold = 1000000,
+}
 game.npc = { guid = "Creature-0-4711-0-1-8670-000012AB", faction = "Alliance" }
 game.map, game.maps = 1453, { [1453] = 1415, [1434] = 1415, [1415] = 947, [947] = 946, [946] = 0 }
 game.locale, game.rules = "enUS", {}
@@ -151,8 +157,12 @@ function issecretvalue(value) return rawequal(value, game.secret) end
 
 local function unit(who) return who == "player" and game.player or who == "npc" and game.npc or {} end
 function UnitGUID(who) return unit(who).guid end
-function UnitName(who) return unit(who).name end
-function UnitFactionGroup(who) return unit(who).faction, unit(who).faction end
+NameUtil = {
+  GetUnmodifiedUnitFullName = function(who)
+    return unit(who).surname and unit(who).name .. " " .. unit(who).surname or unit(who).name
+  end,
+}
+function UnitFactionGroup(who) return unit(who).faction, "in the client's language" end
 function GetMoney() return game.quitting and 0 or game.player.gold end
 function GetLocale() return game.locale end
 function GetBuildInfo() return "1.60.1", "71619", "Dec 10 2026", 16001 end
@@ -322,11 +332,12 @@ end
 function game.start()
   ForeverAHTraderDB, game.quitting = nil, false
   game.setTexts() -- mailbox.lua
-  if game.saved ~= "" then assert(loadstring(game.saved))() end
   game.addon = {} -- the table the addon's files share
   for _, file in ipairs(game.files) do
     assert(loadstring(file.code, "@" .. file.name))("ForeverAHTrader", game.addon)
   end
+  -- the saved file is read after the addon's own files
+  if game.saved ~= "" then assert(loadstring(game.saved))() end
   game.fire("ADDON_LOADED", "ForeverAHTrader")
   game.fire("PLAYER_LOGIN")
   game.fire("PLAYER_ENTERING_WORLD", true, false)
