@@ -22,7 +22,7 @@ const totals = (over: Partial<BacktestTotals> = {}): BacktestTotals => ({
 
 const row = (over: Partial<BacktestListRow> = {}): BacktestListRow => ({
   run_id: 2, finished_at: '2026-12-23T18:00:00Z', start: '2026-12-15T13:03:00Z', until: '2026-12-23T16:14:00Z', profile: 'balanced', changed: {},
-  strategies: ['dip', 'route', 'vendor', 'cycle', 'craft'], home: 111, budget: 1_000_000, certain_only: false, own_recipes: false, standard: true,
+  strategies: ['dip', 'route', 'vendor', 'cycle', 'craft'], home: 111, budget: 1_000_000, certain_only: false, own_recipes: false, blackwater: false, standard: true,
   days: 8.1, preliminary: true, items: 521, seconds: 16, total: totals(), ...over,
 })
 
@@ -50,7 +50,7 @@ const run = (over: Partial<BacktestListRow> = {}): Backtest => {
 }
 
 const quality = (over: Partial<ModelQuality> = {}): ModelQuality => ({
-  home_house: 111, profile: 'balanced', forecast: { houses: [], min_n: 100, target: 0.8, low: 0.7, high: 0.9 },
+  home_house: 111, profile: 'balanced', trade_blackwater: false, forecast: { houses: [], min_n: 100, target: 0.8, low: 0.7, high: 0.9 },
   sales_check: { n: 3, needed: 30, enough: false }, track: { applied: {}, min_trades: 30, min_days: 21 },
   parameters: { competition: 1.5, stale_fill: 0.6, market_share: 0.2, hold_rate: 0.005, min_roi: { conservative: 0.25, balanced: 0.15, aggressive: 0.08 } }, ...over,
 })
@@ -58,23 +58,26 @@ const quality = (over: Partial<ModelQuality> = {}): ModelQuality => ({
 describe('picking runs', () => {
   const tuned = row({ run_id: 9, standard: false, changed: { competition: 2 } })
   const certain = row({ run_id: 8, standard: false, certain_only: true })
-  const rows = [tuned, certain, row({ run_id: 7, profile: 'aggressive' }), row({ run_id: 6, home: 114 }), row({ run_id: 5 }), row({ run_id: 2 })]
+  const rows = [tuned, certain, row({ run_id: 7, profile: 'aggressive' }), row({ run_id: 6, home: 114 }), row({ run_id: 4, blackwater: true }), row({ run_id: 5 }), row({ run_id: 2 })]
 
   it('takes the newest run that stands for the advice', () => {
-    expect(newestStandard(rows, 'balanced', 111)?.run_id).toBe(5)
-    expect(newestStandard(rows, 'conservative', 111)).toBeUndefined()
+    expect(newestStandard(rows, 'balanced', 111, false)?.run_id).toBe(5)
+    expect(newestStandard(rows, 'balanced', 111, true)?.run_id).toBe(4)
+    expect(newestStandard(rows, 'conservative', 111, false)).toBeUndefined()
   })
 
   it('finds the certain-sales run of the same window only', () => {
     expect(certainOnly(rows, run())?.run_id).toBe(8)
     expect(certainOnly(rows, { ...run(), until: '2027-01-06T00:00:00Z' })).toBeUndefined()
     expect(certainOnly(rows, { ...run(), budget: 5 })).toBeUndefined()
+    expect(certainOnly(rows, { ...run(), blackwater: true })).toBeUndefined()
   })
 
   it('names what is special about a run', () => {
     expect(runLabel(row())).toBe('#2 · Balanced · 100g')
     expect(runLabel(tuned)).toContain('competition 2')
     expect(runLabel(certain)).toContain('certain sales only')
+    expect(runLabel(row({ blackwater: true }))).toBe('#2 · Balanced · 100g · with Blackwater')
     expect(runLabel(row({ standard: false, strategies: ['dip', 'route'] }))).toContain('Dip buy, Cross-house')
   })
 

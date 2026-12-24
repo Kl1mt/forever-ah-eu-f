@@ -262,6 +262,8 @@ def test_a_dip_on_blackwater_is_for_users_whose_home_it_is(two: Two) -> None:  #
         return {(r["strategy"], r["buy_house"], r["sell_house"], r["sku_id"]) for r in rows}
 
     generate.run_house(db, 117, NOW)
+    for c in (a, b):
+        assert c.put("/api/settings", json={"trade_blackwater": True}).status_code == 200
     before = deals(a)
     assert ("route", 111, 117, 6) in before  # the routes between the houses stay
     assert not {d for d in before if d[0] == "dip" and d[1] == 117}  # every home is 111

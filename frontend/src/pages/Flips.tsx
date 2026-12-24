@@ -18,7 +18,7 @@ import { Sparkline } from '@/components/Sparkline'
 import { Card } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
-import { HOUSE_NAMES, type Opportunity, type Strategy } from '@/lib/api'
+import { BLACKWATER, HOUSE_NAMES, type Opportunity, type Strategy } from '@/lib/api'
 import { ageMinutes, formatDuration, formatGold, formatInt, formatPct, formatTime } from '@/lib/format'
 import { STRATEGY_HELP, STRATEGY_LABEL, STRATEGY_TABS, firstSeen, formatDaysToSell, itemLabel } from '@/lib/opportunities'
 import { useOpportunities, useSparks } from '@/lib/queries'
@@ -185,6 +185,9 @@ export function FlipsPage() {
   const total = Object.values(counts).reduce((s, n) => s + (n ?? 0), 0)
   const s = data.data?.settings
   // Warn when a house the listed plans buy or sell on has a snapshot 75 minutes old or more.
+  // Without trades on Blackwater there is one house and no cross-house trade: neither is offered.
+  const houses = data.data?.houses ?? []
+  const tabs = STRATEGY_TABS.filter((t) => t !== 'route' || houses.length > 1 || strategy === t)
   const used = new Set(rows.flatMap((o) => [o.buy_house, o.sell_house]))
   const stale = data.data?.snapshots.some((x) => x.stale && used.has(x.house_id))
 
@@ -222,7 +225,7 @@ export function FlipsPage() {
           ) : undefined
         }
       >
-        <SnapshotAges snapshots={data.data?.snapshots} />
+        <SnapshotAges snapshots={data.data?.snapshots} houses={houses} />
         <SavedViews
           page="flips"
           params={params}
@@ -239,7 +242,7 @@ export function FlipsPage() {
         </p>
       )}
       <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Strategy">
-        {(['', ...STRATEGY_TABS] as const).map((t) => (
+        {(['', ...tabs] as const).map((t) => (
           <button
             key={t || 'all'}
             role="tab"
@@ -256,17 +259,19 @@ export function FlipsPage() {
         ))}
       </div>
       <FilterSheet active={[house, minConf, q].filter(Boolean).length} className="mb-3 flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="flips-house">House</Label>
-          <Select id="flips-house" value={house} onChange={(e) => update({ house: e.target.value })}>
-            <option value="">All</option>
-            {Object.entries(HOUSE_NAMES).map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </Select>
-        </div>
+        {(houses.length > 1 || house) && (
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="flips-house">House</Label>
+            <Select id="flips-house" value={house} onChange={(e) => update({ house: e.target.value })}>
+              <option value="">All</option>
+              {[...new Set([...houses, ...(house ? [Number(house)] : [])])].map((id) => (
+                <option key={id} value={String(id)}>
+                  {HOUSE_NAMES[id] ?? id}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
         <div className="flex flex-col gap-1">
           <Label htmlFor="flips-conf">Confidence</Label>
           <Select id="flips-conf" value={minConf} onChange={(e) => update({ min_conf: e.target.value })}>
@@ -300,6 +305,14 @@ export function FlipsPage() {
             />
           </Card>
         </SparkContext.Provider>
+      )}
+      {data.data && total === 0 && !s?.trade_blackwater && s?.home_house !== BLACKWATER && (
+        <p className="mt-2 text-sm text-muted" data-testid="blackwater-off">
+          Trades on Blackwater are switched off.{' '}
+          <Link to="/settings" className="font-medium text-accent-ink hover:underline">
+            Switch them on in Settings
+          </Link>
+        </p>
       )}
       {!data.isPending && rows.length === 0 && <ReadinessNote house={house ? Number(house) : undefined} className="mt-2" />}
     </div>

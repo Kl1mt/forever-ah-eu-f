@@ -45,7 +45,8 @@ change every value later in [Settings](/settings).
    prices. The [tier](/help/glossary#tier) says how often an item sells.
 3. **Characters and professions.** Each character with its house and professions. The
    Crafting page and the daily plan use the best skill you have in each profession, and
-   cross-house trades need a character on both houses.
+   trades on [Blackwater](/help/flips#blackwater), which are off at first, need a character on
+   both houses.
 4. **Gold and messages** (optional). The gold you have now, the time the daily plan
    message arrives, and whether your alerts go to your Discord channel (the admin sets
    one up for each user).

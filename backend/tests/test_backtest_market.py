@@ -257,10 +257,14 @@ def test_certain_only_sells_from_the_certain_sales(
     start = END - timedelta(hours=4)
     for certain, sold in ((False, {CYCLE: 20, FLAT: 30}), (True, {CYCLE: 7, FLAT: 7})):
         m = bm.RecordedMarket(
-            conn, data, home=111, start=start, end=END, certain_only=certain
+            conn, data, home=111, start=start, end=END, certain_only=certain,
+            trade_blackwater=True,
         )  # fmt: skip
         last = list(m.steps())[-1]
         assert last.view.sold == {(h, k): n for h in (111, 117) for k, n in sold.items()}
+    home = bm.RecordedMarket(conn, data, home=111, start=start, end=END)  # the default
+    assert home.bw is None and set(home.houses) == {111}
+    assert {h for h, _ in list(home.steps())[-1].view.sold} == {111}
 
 
 def test_the_backtest_waits_for_the_worker(db: psycopg.Connection) -> None:

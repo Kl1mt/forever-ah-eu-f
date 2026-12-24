@@ -18,6 +18,7 @@ DEFAULTS: dict[str, Any] = {
     "home_house": 111,
     "budget": 0,
     "risk_profile": "balanced",
+    "trade_blackwater": False,  # plans that buy or sell on Blackwater (spec 07 section 4)
     "time_zone": "Europe/Berlin",
     # [{"name", "house_id", "professions": [{"id": profession_id, "skill": 1..300 or null}]}]
     # (P09); the crafting job uses the union of their professions (`professions_of`)
@@ -88,7 +89,7 @@ def validate_value(key: str, value: Any, houses: tuple[int, ...]) -> Any:
         return _onboarding(value)
     if key == "views":
         return _views(value)
-    if key in ("allow_subcraft", "cooldowns_ready"):
+    if key in ("allow_subcraft", "cooldowns_ready", "trade_blackwater"):
         if not isinstance(value, bool):
             raise SettingError(f"{key} must be true or false")
         return value

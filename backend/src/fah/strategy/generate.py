@@ -24,6 +24,7 @@ from psycopg.types.json import Jsonb
 from fah.analytics import seasonality as seas
 from fah.analytics import stats as astats
 from fah.db.jobs import job
+from fah.metadata.vendor_refuses import VENDOR_REFUSES
 from fah.strategy import personal
 from fah.strategy import strategies as st
 from fah.strategy.planner import Book, House, Reject, SellStats, eligible
@@ -58,6 +59,7 @@ class ItemInfo:
     vendor_sell: int | None
     bonus_key: str
     class_id: int | None
+    vendor_buys: bool = True  # False: `vendor_sell` counts for the deposit only
 
 
 @dataclass(slots=True)
@@ -140,6 +142,8 @@ def generate(
             info = items.get(sku)
             if info is None or not info.vendor_sell or not book or book[0][0] >= info.vendor_sell:
                 continue
+            if not info.vendor_buys:
+                continue
             keep(
                 "vendor",
                 st.vendor(sku, book, hd.house, info.vendor_sell, info.bonus_key or None, settings),
@@ -183,7 +187,10 @@ def load_settings(conn: psycopg.Connection, user_id: int | None = None) -> Strat
                 "SELECT key, value FROM user_setting WHERE user_id = %s", (user_id,)
             ).fetchall()
         )
-    return StrategySettings.from_rows(rows)
+    s = StrategySettings.from_rows(rows)
+    if s.trade_blackwater and s.home_house == blackwater(load_houses(conn)):
+        return replace(s, trade_blackwater=False)  # at home there: nothing to switch on
+    return s
 
 
 def profile_settings(conn: psycopg.Connection, home: int) -> dict[str, StrategySettings]:
@@ -220,6 +227,13 @@ def load_houses(conn: psycopg.Connection) -> dict[int, tuple[House, str]]:
 
 def blackwater(houses: dict[int, tuple[House, str]]) -> int | None:
     return next((h for h, (_, f) in houses.items() if f == "blackwater"), None)
+
+
+def trade_houses(s: StrategySettings, houses: dict[int, tuple[House, str]]) -> tuple[int, ...]:
+    """The houses one user's plans may use: the home house, and Blackwater when the user
+    trades there (setting `trade_blackwater`, off by default). Generation makes the plans of
+    both for every home house, so the switch works at once."""
+    return reachable(s.home_house, blackwater(houses) if s.trade_blackwater else None)
 
 
 def load_books(
@@ -313,9 +327,9 @@ def load_items(conn: psycopg.Connection, skus: set[int]) -> dict[int, ItemInfo]:
     if not skus:
         return {}
     return {
-        int(s): ItemInfo(None if v is None else int(v), str(b or ""), c)
-        for s, v, b, c in conn.execute(
-            "SELECT s.sku_id, i.vendor_sell, s.bonus_key, i.class_id"
+        int(s): ItemInfo(None if v is None else int(v), str(b or ""), c, i not in VENDOR_REFUSES)
+        for s, v, b, c, i in conn.execute(
+            "SELECT s.sku_id, i.vendor_sell, s.bonus_key, i.class_id, i.item_id"
             " FROM sku s JOIN item i USING (item_id) WHERE s.sku_id = ANY(%s)",
             (sorted(skus),),
         ).fetchall()

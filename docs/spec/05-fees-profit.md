@@ -132,7 +132,8 @@ Buy `n` units for `buy_cost` (book walk, spec 03 section 4), sell as in section 
 
 ## 7. Vendor flip
 
-When `vendor_sell` is known and a listing's unit price is below it:
+When `vendor_sell` is known, vendors take the item (spec 01 section 6) and a listing's unit
+price is below it:
 `profit = vendor_sell - unit_price` per unit. No cut, no deposit, no selling risk.
 
 ## 8. Cross-house transfer

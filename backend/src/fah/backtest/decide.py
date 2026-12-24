@@ -244,6 +244,7 @@ class Advisor:
             stats=hd.stats.get(t.sku),
             vendor_sell=info.vendor_sell if info else None,
             settings=self.settings,
+            vendor_buys=info.vendor_buys if info else True,
         )
         o = a.option
         if o is None:

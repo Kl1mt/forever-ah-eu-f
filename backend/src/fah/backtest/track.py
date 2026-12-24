@@ -19,8 +19,9 @@ from fah.strategy.settings import PROFILES, TRACK_SETTING, track_key
 
 # Raised when a defect of the simulator made its numbers wrong: older runs are kept, and
 # neither shown nor used. 1: runs from before the version was stored (craft cooldowns
-# ignored, unsold stock valued at the lowest listing however dear); 2: both fixed.
-SIM_VERSION = 2
+# ignored, unsold stock valued at the lowest listing however dear); 2: both fixed; 3:
+# Blinding Powder is no longer sold to a vendor who does not take it.
+SIM_VERSION = 3
 VERSION_SQL = "coalesce((params->>'simulator')::int, 1)"
 STANDARD_SQL = (
     f"status = 'ok' AND {VERSION_SQL} >= {SIM_VERSION} AND params->'changed' = '{{}}'::jsonb"
@@ -49,9 +50,11 @@ def factors(groups: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return out
 
 
-def latest(conn: psycopg.Connection, home: int) -> dict[str, dict[str, Any]]:
-    """Per profile the newest standard run for a home house: what it covered and the
-    groups of its test part."""
+def latest(
+    conn: psycopg.Connection, home: int, blackwater: bool = False
+) -> dict[str, dict[str, Any]]:
+    """Per profile the newest standard run for a home house, with or without trades on
+    Blackwater: what it covered and the groups of its test part."""
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             "SELECT DISTINCT ON (params->>'profile') run_id, params->>'profile' AS profile,"  # noqa: S608
@@ -59,8 +62,9 @@ def latest(conn: psycopg.Connection, home: int) -> dict[str, dict[str, Any]]:
             " (metrics->>'days')::float8 AS days, (metrics->>'preliminary')::bool AS preliminary,"
             " metrics->'parts'->%s->'groups' AS groups"
             f" FROM backtest_run WHERE {STANDARD_SQL} AND (params->>'home')::int = %s"
+            " AND coalesce((params->>'blackwater')::bool, true) = %s"
             " ORDER BY params->>'profile', run_id DESC",
-            (PART, home),
+            (PART, home, blackwater),
         ).fetchall()
     return {r["profile"]: r for r in rows if r["profile"] in PROFILES}
 
@@ -84,7 +88,9 @@ def of_rows(run: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     }
 
 
-def propose(conn: psycopg.Connection, home: int) -> dict[str, dict[str, Any]]:
+def propose(
+    conn: psycopg.Connection, home: int, blackwater: bool = False
+) -> dict[str, dict[str, Any]]:
     """Per profile what the newest standard run would set. A preliminary run sets
     nothing (spec 11 section 4)."""
     return {
@@ -94,7 +100,7 @@ def propose(conn: psycopg.Connection, home: int) -> dict[str, dict[str, Any]]:
             "preliminary": r["preliminary"],
             "factors": factors(r["groups"]),
         }
-        for p, r in latest(conn, home).items()
+        for p, r in latest(conn, home, blackwater).items()
     }
 
 
@@ -103,11 +109,15 @@ def stored(conn: psycopg.Connection) -> dict[str, Any]:
     return dict(row[0]) if row and isinstance(row[0], dict) else {}
 
 
-def apply(conn: psycopg.Connection, home: int, now: datetime | None = None) -> list[str]:
+def apply(
+    conn: psycopg.Connection, home: int, blackwater: bool = False, now: datetime | None = None
+) -> list[str]:
     """Store the factors of the newest runs for a home house; the profiles written.
-    Preliminary runs are left out, and so are the profiles' stored values with them."""
+    Preliminary runs are left out, and so are the profiles' stored values with them. All
+    users of a home house share its plans and so this record: with a user who trades on
+    Blackwater, take the runs that do (`blackwater`), which cover the routes as well."""
     now = now or datetime.now(UTC)
-    good = {p: v for p, v in propose(conn, home).items() if not v["preliminary"]}
+    good = {p: v for p, v in propose(conn, home, blackwater).items() if not v["preliminary"]}
     if not good:
         return []
     value = stored(conn)
@@ -116,6 +126,7 @@ def apply(conn: psycopg.Connection, home: int, now: datetime | None = None) -> l
         of_home[p] = {
             "run_id": v["run_id"],
             "days": v["days"],
+            "blackwater": blackwater,
             "applied_at": now.isoformat(),
             "factors": v["factors"],
         }

@@ -189,6 +189,7 @@ def test_settings_validation() -> None:
         "home_house": 111,
         "budget": 0,
         "risk_profile": "balanced",
+        "trade_blackwater": False,
         "time_zone": "Europe/Berlin",
         "characters": [],
         "allow_subcraft": True,

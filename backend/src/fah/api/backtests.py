@@ -28,6 +28,7 @@ _RUN_COLS = (
     f" (params->>'budget')::bigint AS budget,"
     f" coalesce((params->>'certain_only')::bool, false) AS certain_only,"
     f" coalesce((params->>'own_recipes')::bool, false) AS own_recipes,"
+    f" coalesce((params->>'blackwater')::bool, true) AS blackwater,"
     f" ({track.STANDARD_SQL}) AS standard, pipeline_version"
 )
 # runs of a simulator with a known defect are neither listed nor served
@@ -91,6 +92,7 @@ def model_quality(request: Request, conn: Conn) -> Response:
         {
             "home_house": s.home_house,
             "profile": s.profile,
+            "trade_blackwater": s.trade_blackwater,
             "forecast": {
                 "houses": forecast_checks(conn, houses),
                 "min_n": quality.MIN_EVAL,
@@ -101,7 +103,7 @@ def model_quality(request: Request, conn: Conn) -> Response:
             "sales_check": truth.check(conn),
             "track": {
                 "applied": stored,
-                "newest": track.propose(conn, s.home_house),
+                "newest": track.propose(conn, s.home_house, s.trade_blackwater),
                 "min_trades": MIN_TRADES,
                 "min_days": PRELIMINARY_DAYS,
             },

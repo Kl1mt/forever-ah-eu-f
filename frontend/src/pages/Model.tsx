@@ -538,7 +538,7 @@ export function ModelPage() {
   const q = quality.data
   const rows = list.data?.rows ?? []
   const profile = picked ?? q?.profile ?? 'balanced'
-  const newest = q ? newestStandard(rows, profile, q.home_house) : undefined
+  const newest = q ? newestStandard(rows, profile, q.home_house, q.trade_blackwater) : undefined
   const shown = runId ?? newest?.run_id
   const run = useBacktest(shown)
   const loading = list.isPending || quality.isPending
@@ -578,7 +578,7 @@ export function ModelPage() {
         ) : (
           <Card data-testid="model-empty">
             <CardContent className="pt-6 text-sm text-muted">
-              No backtest for the {PROFILE_LABEL[profile].toLowerCase()} profile{q ? ` on ${houseName(q.home_house)}` : ''} yet. The admin starts one on the server.
+              No backtest for the {PROFILE_LABEL[profile].toLowerCase()} profile{q ? ` on ${houseName(q.home_house)}${q.trade_blackwater ? ' with trades on Blackwater' : ''}` : ''} yet. The admin starts one on the server.
             </CardContent>
           </Card>
         )}

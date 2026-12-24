@@ -323,6 +323,14 @@ override. Loader rules:
 - Limited-supply vendor items are not listed (their supply is not dependable).
 - The UI marks vendor-sourced costs so the user can report a wrong entry.
 
+**Items no vendor takes** (`metadata/vendor_refuses.py`, by item id). An item can have a sell
+price in Blizzard's data and on Wowhead and still not be accepted by any vendor; only a
+player sees that. For a listed item there is no vendor flip and no vendor option in the sell
+advice, and the Item page says so. The price stays in `item.vendor_sell`, because the deposit
+is computed from it (whether the game still does so for such an item is not measured). First
+entry: Blinding Powder (5530, listed at 1s 25c), switched off after a bug (the user,
+2026-12-24). Remove an entry when the game takes the item again.
+
 Starting content is written in P03 from known Classic vendor goods (vials, thread, flux,
 dyes, coal, salt, spices, fishing and cooking supplies) and corrected in P09 against the
 reagents that recipes actually use.

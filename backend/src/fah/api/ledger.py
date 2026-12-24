@@ -32,6 +32,7 @@ from fah.api.common import (
 from fah.api.market import _st, _uid
 from fah.api.routes import Conn, private
 from fah.ledger import core, csvio, store
+from fah.metadata.vendor_refuses import VENDOR_REFUSES
 from fah.strategy import advisor, generate
 from fah.strategy import strategies as st
 
@@ -717,7 +718,10 @@ def _price_then(conn: psycopg.Connection, house: int, p: core.Position) -> int |
 
 
 def advise_positions(
-    conn: psycopg.Connection, uid: int, opens: list[core.Position], vendor: dict[int, int | None]
+    conn: psycopg.Connection,
+    uid: int,
+    opens: list[core.Position],
+    items: dict[int, dict[str, Any]],
 ) -> dict[tuple[int, int], advisor.Advice]:
     """Sell advice per open position, from the current book, statistics and forecast."""
     settings = generate.load_settings(conn, uid)
@@ -756,12 +760,13 @@ def advise_positions(
                 house=houses[h][0],
                 book=books.get(p.sku_id, []),
                 stats=stats.get(p.sku_id),
-                vendor_sell=vendor.get(p.sku_id),
+                vendor_sell=(items.get(p.sku_id) or {}).get("vendor_sell"),
                 settings=settings,
                 forecast=fc,
                 skill=skill,
                 window_hours=window,
                 fv_then=_price_then(conn, h, p),
+                vendor_buys=(items.get(p.sku_id) or {}).get("item_id") not in VENDOR_REFUSES,
             )
     return out
 
@@ -773,9 +778,7 @@ def positions_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
     keys = [(p.house_id, p.sku_id) for p in opens]
     prices = store.latest_prices(conn, keys)
     items = store.item_fields(conn, sorted({s for _, s in keys}))
-    advice = advise_positions(
-        conn, uid, opens, {s: (items.get(s) or {}).get("vendor_sell") for _, s in keys}
-    )
+    advice = advise_positions(conn, uid, opens, items)
     rows = []
     liq_total = fair_total = cost_total = 0
     liq_at_cost = fair_at_cost = 0  # the part of each total that is a cost, not a price

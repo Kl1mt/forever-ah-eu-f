@@ -281,6 +281,10 @@ export function AdminUserPage() {
                 {v.settings.risk_profile}
               </div>
               <div>
+                <div className="text-xs text-muted">Trades on Blackwater</div>
+                {v.settings.trade_blackwater ? 'yes' : 'no'}
+              </div>
+              <div>
                 <div className="text-xs text-muted">Time zone</div>
                 {v.settings.time_zone}
               </div>

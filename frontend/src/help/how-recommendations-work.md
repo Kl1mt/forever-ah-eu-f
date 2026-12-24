@@ -48,7 +48,8 @@ price, and fewer units if fewer are there.
   {{min_profit}} ({{vendor_min_profit}} for vendor flips) and the return meets the
   minimum.
 - **Strategies.** A *dip buy* buys below fair value on your house. A *cross-house* trade
-  buys on one house and sells on another (you need a character on both sides). A *vendor
+  buys on one house and sells on another (only if you [trade on
+  Blackwater](/help/flips#blackwater); you need a character on both sides). A *vendor
   flip* buys below what a vendor pays. A *cycle trade* buys in the cheap hours of a daily
   or weekly price pattern and sells in the dear hours.
 - **Daily plan.** On the Dashboard the best plans by score are taken until the budget is

@@ -68,6 +68,7 @@ class Request:
     end: datetime | None = None
     certain_only: bool = False  # postings sell only from certain sales
     crafting: CraftSettings | None = None  # a user's professions; None: every recipe
+    blackwater: bool = False  # as the setting `trade_blackwater`
 
     def key(self) -> dict[str, Any]:
         return {**asdict(self), "pipeline": PIPELINE_VERSION, "state": STATE_VERSION}
@@ -153,7 +154,7 @@ def run_settings(
     # no track record: a run measures every strategy, the ones switched off included, and
     # its result must not depend on the results of runs before it
     s = replace(profile_settings(conn, home)[spec.profile], budget=budget, track=())
-    unknown = [k for k in spec.changed if not isinstance(getattr(s, k, None), int | float)]
+    unknown = [k for k in spec.changed if type(getattr(s, k, None)) not in (int, float)]
     if unknown:
         raise ValueError(f"unknown setting {', '.join(unknown)}")
     return replace(s, **spec.changed)  # type: ignore[arg-type]
@@ -222,6 +223,7 @@ def _run(
         crafting="craft" in req.strategies,
         certain_only=req.certain_only,
         craft_settings=req.crafting,
+        trade_blackwater=req.blackwater,
     )
     say(
         f"{len(market.clock)} snapshots, {market.clock[0]:%Y-%m-%d %H:%M} to"
@@ -283,6 +285,7 @@ def _start_runs(
             "budget": req.budget,
             "certain_only": req.certain_only,
             "own_recipes": req.crafting is not None,
+            "blackwater": req.blackwater,
             "simulator": SIM_VERSION,
         }
         row = conn.execute(
@@ -384,6 +387,7 @@ def table(conn: psycopg.Connection, run_id: int, part: str = "all") -> str:
         return f"run {run_id}: not finished"
     params, m, lo, hi = row
     changed = "".join(f", {k} {v}" for k, v in params["changed"].items())
+    changed += ", with Blackwater" if params.get("blackwater", True) else ""
     changed += ", certain sales only" if params["certain_only"] else ""
     head = (
         f"run {run_id}: {params['profile']}{changed}, {lo:%Y-%m-%d %H:%M} to {hi:%Y-%m-%d %H:%M}"

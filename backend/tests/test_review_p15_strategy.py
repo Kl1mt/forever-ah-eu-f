@@ -66,6 +66,8 @@ def two(tmp_path: Path) -> Iterator[Two]:
                 for c, name, pw in ((a, "admin", PASSWORD), (b, "bob", BOB_PW)):
                     r = c.post("/api/login", json={"username": name, "password": pw})
                     assert r.status_code == 200, r.text
+                    r = c.put("/api/settings", json={"trade_blackwater": True})
+                    assert r.status_code == 200, r.text
                 yield a, b, db
         finally:
             pool.close()

@@ -143,10 +143,12 @@ def advise(
     skill: Mapping[str, bool] | None = None,
     window_hours: float | None = None,
     fv_then: int | None = None,
+    vendor_buys: bool = True,
 ) -> Advice:
     """Advice for `qty` units held on `house` (spec 07 section 5). `window_hours`: hours
     until the sell window of a tradable cycle (None: no tradable cycle). `fv_then`: the
-    market price when the position was bought, for the `below_cost` line."""
+    market price when the position was bought, for the `below_cost` line. `vendor_buys`
+    false: no vendor takes the item, its price counts for the deposit only."""
     n = qty
     lowest = book[0][0] if book else None
     flags: list[str] = []
@@ -185,7 +187,7 @@ def advise(
                 best_peak = o
         if best_peak is not None:
             options.append(best_peak)
-    if vendor_sell is not None and vendor_sell > 0:
+    if vendor_buys and vendor_sell is not None and vendor_sell > 0:
         options.append(Option("vendor", vendor_sell, n * vendor_sell, float(n * vendor_sell)))
 
     if not options:

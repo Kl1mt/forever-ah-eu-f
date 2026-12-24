@@ -17,14 +17,25 @@ On a phone the table is a list of cards, one per row. "Filters" opens the filter
   says "Last 24 hours" or "Market now" among its reasons. Cross-house trades follow the
   same rule on the house they sell on.
 - **Cross-house**: bought on one house and resold on another; you need a character on both.
-- **Vendor flip**: bought below what a vendor pays, and sold to the vendor at once.
+  Listed only when you trade on Blackwater, see below.
+- **Vendor flip**: bought below what a vendor pays, and sold to the vendor at once. A few
+  items have a vendor price in the game data and are still refused by every vendor; report
+  one you meet and it leaves the list.
 - **Cycle trade**: bought in the cheap hours of a daily or weekly price pattern and sold in
   the dear hours. It is listed only while the cheap hours last, and leaves the list for
   everyone when they are over.
-- Dip buys and cycle trades are for your home house; cross-house trades and vendor flips
-  also use the neutral house.
+- Dip buys and cycle trades are for your home house.
 - **Crafting**: recipes whose product sells for more than the reagents cost. See
   [Crafting](/help/crafting).
+
+### Trades on Blackwater {#blackwater}
+
+Blackwater is the neutral house. It takes a larger cut and a higher deposit, and the tool
+can only estimate what sells there at the planned prices. "Trade on Blackwater" in
+[Settings](/settings) is off at first: Flips, the daily plan, your alerts and the digest
+then leave out every plan that buys or sells there. Switched on, cross-house trades between
+your house and Blackwater appear, and vendor flips from Blackwater. The Market and Item
+pages show its prices either way, and stock you hold there keeps its sell advice.
 
 Dip buys, cross-house trades and the crafting plans that price at fair value need
 {{fv_min_days}} days of history on the item; cycle trades {{min_daily_days}} days or more.

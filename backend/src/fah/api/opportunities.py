@@ -60,11 +60,14 @@ def snapshots(conn: psycopg.Connection, houses: tuple[int, ...]) -> list[dict[st
 
 
 def add_track(
-    conn: psycopg.Connection, home: int, profile: str, rows: list[dict[str, Any]]
+    conn: psycopg.Connection, settings: dict[str, Any], rows: list[dict[str, Any]]
 ) -> None:
     """On each row the backtest's record of its strategy and tier (spec 11 section 5), or
-    None when no run covers it."""
-    record = track.of_rows(track.latest(conn, home).get(profile)) if rows else {}
+    None when no run covers it. `settings`: a `settings_view`."""
+    if not rows:
+        return
+    runs = track.latest(conn, settings["home_house"], settings["trade_blackwater"])
+    record = track.of_rows(runs.get(settings["profile"]))
     for r in rows:
         tier = (r["details"] or {}).get("tier")
         r["track"] = record.get(track_key(r["strategy"], tier))
@@ -80,6 +83,7 @@ def settings_view(s: StrategySettings) -> dict[str, Any]:
         "min_profit": s.min_profit,
         "vendor_min_profit": s.vendor_min_profit,
         "home_house": s.home_house,
+        "trade_blackwater": s.trade_blackwater,
     }
 
 
@@ -95,12 +99,12 @@ def _rows(
     sku: int | None = None,
 ) -> list[dict[str, Any]]:
     """Stored candidates for one user: flips of the user's profile (vendor flips fit
-    every profile) and the crafts of the user's crafting owner, on houses the user's home
-    house reaches (P09B). All of them: a cut here would be made before the user's craft
-    filter and sizing, and the plan would depend on it (P15, h2-7). Dip and cycle trades
-    are the home house's only (spec 07 section 4): those on Blackwater exist when another
-    user's home is Blackwater, and one user's list must not follow another's setting (P15,
-    h2-8)."""
+    every profile) and the crafts of the user's crafting owner, on the houses the user
+    trades on (`reach`, from `generate.trade_houses`). All of them: a cut here would be
+    made before the user's craft filter and sizing, and the plan would depend on it (P15,
+    h2-7). Dip and cycle trades are the home house's only (spec 07 section 4): those on
+    Blackwater exist when another user's home is Blackwater, and one user's list must not
+    follow another's setting (P15, h2-8)."""
     where = [
         "o.active",
         "o.buy_house = ANY(%s)",
@@ -138,6 +142,7 @@ class Advice:
     opps: list[Opportunity]  # the sized plans, in the order of `rows`
     replanner: generate.Replanner
     held: dict[int, int]  # cost basis of open positions per sku (P10)
+    houses: tuple[int, ...]  # where this user trades
 
 
 def user_settings(conn: psycopg.Connection, uid: int) -> tuple[StrategySettings, int]:
@@ -152,8 +157,7 @@ def user_advice(
     """`min_conf` is compared with the user's own confidence (a craft's track record
     depends on the profile), so it is not part of the query."""
     settings, owner = user_settings(conn, uid)
-    houses = generate.load_houses(conn)
-    reach = generate.reachable(settings.home_house, generate.blackwater(houses))
+    reach = generate.trade_houses(settings, generate.load_houses(conn))
     rows = _rows(
         conn,
         profile=settings.profile,
@@ -209,7 +213,7 @@ def user_advice(
             picked.append((r, sized))
     picked.sort(key=lambda p: (-p[1].score, p[0]["opp_id"]))
     _name_shopping(conn, [r for r, _ in picked])
-    return Advice(settings, [r for r, _ in picked], [o for _, o in picked], rp, held)
+    return Advice(settings, [r for r, _ in picked], [o for _, o in picked], rp, held, reach)
 
 
 def taken_by_others(
@@ -339,7 +343,7 @@ def opportunities(
     uid = _uid(request)
     adv = user_advice(conn, uid, strategy=strategy, house=house, min_conf=min_conf, sku=sku)
     rows = adv.rows[:MAX_ROWS]
-    add_track(conn, adv.settings.home_house, adv.settings.profile, rows)
+    add_track(conn, settings_view(adv.settings), rows)
     others = other_plans(conn, houses, uid)
     for r in rows:
         r["others"] = others.get(row_key(r), 0)
@@ -350,6 +354,7 @@ def opportunities(
     return JSON(
         {
             "settings": settings_view(adv.settings),
+            "houses": adv.houses,
             "snapshots": snapshots(conn, houses),
             "counts": counts,
             "rows": rows,
@@ -391,8 +396,7 @@ def plan_with_others(conn: psycopg.Connection, houses: tuple[int, ...], uid: int
     """The user's plan with the counter of other plans on each row (also the admin's
     read-only view of it)."""
     body = build_plan(conn, houses, uid)
-    s = body["settings"]
-    add_track(conn, s["home_house"], s["profile"], body["buys"] + body["crafts"])
+    add_track(conn, body["settings"], body["buys"] + body["crafts"])
     others = other_plans(conn, houses, uid)
     for r in body["buys"] + body["crafts"]:
         r["others"] = others.get(row_key(r), 0)
