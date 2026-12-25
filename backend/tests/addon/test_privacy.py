@@ -36,7 +36,7 @@ NO_TEXT = {".png", ".pyc", ".woff2"}
 GUID = re.compile(r"Player-\d+-[0-9A-Fa-f]+(?![0-9A-Fa-f{])")  # `{`: the test makes the rest
 ACCOUNT = re.compile(r"Account[\\/]+([^\\/\n]+)[\\/]")
 TABLE = re.compile(r"\{[^{}]*\}")  # one without tables in it, in Python, Lua, JSON and TypeScript
-NAME = re.compile(r"""\bname["'\]]*\s*[:=]\s*(["'])(.*?)\1""")
+NAME = re.compile(r"""\bname["'\]]*\s*[:=]\s*(["'])(?!\1)(.*?)\1""")  # "" is no name
 OF_A_CHARACTER = re.compile(r"\b(faction|region|build)\b")
 
 

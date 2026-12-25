@@ -34,7 +34,8 @@ into your ledger until you press "Book" there.
 
 1. Press "Get the addon" on [Inventory](/inventory). You get a zip file that holds one
    folder, `ForeverAHTrader`.
-2. Unpack that folder into `World of Warcraft/_forever_/Interface/AddOns`.
+2. Unpack that folder into `World of Warcraft/_forever_/Interface/AddOns`. If there is no
+   such folder yet, make it.
 3. Close the game and start it again.
 4. Open the list of addons from the game menu. "Forever AH Trader" must be in it, with a
    tick.
