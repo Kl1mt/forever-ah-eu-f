@@ -26,7 +26,7 @@ CRAFT = timedelta(hours=24)
 # only the second one can use the index on `generated_at`. Units and money are NUMERIC: those of
 # many letters can be one purchase.
 _PURCHASES = """
-SELECT DISTINCT ON (k.key) k.key, o.opp_id, o.strategy
+SELECT DISTINCT ON (k.key) k.key, o.opp_id, o.strategy, nullif(o.sell_house, o.buy_house)
 FROM unnest(%(key)s::text[], %(ts)s::timestamptz[], %(house)s::int[], %(sku)s::int[],
             %(qty)s::numeric[], %(total)s::numeric[]) AS k(key, ts, house, sku, qty, total)
 JOIN opportunity o ON o.sku_id = k.sku AND o.buy_house = k.house
@@ -78,7 +78,7 @@ def fitting(conn: psycopg.Connection, uid: int, opened: Opened) -> dict[str, Pla
             "total": [r.total for r in rows],
         }
         found = conn.execute(_PURCHASES, user | _when(group, PURCHASE) | goods)
-        out |= {key: Plan(opp_id, strategy) for key, opp_id, strategy in found}
+        out |= {key: Plan(*plan) for key, *plan in found}
     for group in _together(crafts, CRAFT):
         recipes = {"recipe": [p.ability for p in group]}
         found = conn.execute(_CRAFTS, user | _when(group, CRAFT) | recipes)

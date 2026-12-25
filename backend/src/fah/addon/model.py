@@ -628,6 +628,7 @@ class Plan:
 
     opp_id: int
     strategy: str
+    to_house: int | None = None  # where a purchase is sold, if that is another house
 
 
 @dataclass(frozen=True, slots=True)

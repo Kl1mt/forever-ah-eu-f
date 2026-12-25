@@ -83,7 +83,8 @@ def plan(db: psycopg.Connection, before: int = HOUR, **columns: Any) -> Plan:
         list(row.values()),
     ).fetchone()
     assert got is not None
-    return Plan(got[0], row["strategy"])
+    away = row["strategy"] != "craft" and row["sell_house"] != row["buy_house"]
+    return Plan(got[0], row["strategy"], row["sell_house"] if away else None)
 
 
 def craft_plan(

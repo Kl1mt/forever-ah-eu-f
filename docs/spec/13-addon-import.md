@@ -565,7 +565,10 @@ advice. (A link that was sent along stays when the user has typed a cost for tho
 It is never linked by itself, because the link feeds the score of the advice. Above the
 purchases stands one line: '5 purchases fit a plan that was active then: link all / none'; each
 row can be changed. A ticked link writes `opp_id`, the plan's `strategy` and the `trade_advice`
-row, as `POST /api/trades` does.
+row, as `POST /api/trades` does. If the plan sells in another house, the purchase is followed by
+the `move` there, in the same second and at cost, as with the Dashboard's tick: the advice on
+what is held is then that of the house where the goods are to be sold. News that changes the
+units of the purchase (3.2) changes its move too. Sold at home after all, 3.8 brings them back.
 
 ### 3.11 What is not booked
 

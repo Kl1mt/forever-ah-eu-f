@@ -301,13 +301,17 @@ class _Change:
             if c.trade_id in self.again:  # its units and links follow from what was bought back
                 self.skus.add(self.source.trades[c.trade_id].sku_id)
                 continue
-            self._link(c.trade_id, p.home, records)
             t = self._now(c.trade_id)
             qty = t.qty + c.qty
-            if qty > 0:
-                self.out.update[c.trade_id] = _worth(t, qty, max(0, t.total + c.total))
-            else:
-                self.out.delete.add(c.trade_id)
+            after = [(t, max(0, t.total + c.total))]
+            if c.qty and (move := self._moves.get(c.trade_id)):
+                after.append((move, 0))  # it takes all units of the purchase
+            for each, total in after:
+                self._link(each.trade_id, p.home, records)
+                if qty > 0:
+                    self.out.update[each.trade_id] = _worth(each, qty, total)
+                else:
+                    self.out.delete.add(each.trade_id)
         if any(c.trade_id in self.again for c in p.changes):
             self.later.update(records)
 
@@ -323,8 +327,7 @@ class _Change:
             self.out.update[i] = _worth(t, n, money, cut=fee, ts=ts)
             self._link(i, p.home, records)
             done += n
-            if t.side == "buy" and (moves := self._moves.get(_moment(t))):
-                move = moves.pop(0)
+            if move := self._moves.get(i):
                 self.out.update[move.trade_id] = _worth(move, n, move.total, ts=ts)
                 self._link(move.trade_id, p.home, records)
 
@@ -338,6 +341,9 @@ class _Change:
             elif plan and row.side == "craft_out":
                 row = replace(row, opp_id=plan.opp_id)
             self.drafts.append(Draft(row, said.entry.key, ties, p.home))
+            if plan and plan.to_house and row.side == "buy":
+                away = replace(row, side="move", total=0, to_house=plan.to_house, opp_id=None)
+                self.drafts.append(Draft(away, said.entry.key, ties, p.home))
 
     def conclude(self) -> None:
         """What follows from all answers together."""
@@ -560,14 +566,17 @@ class _Change:
                 self._decide([r], None)
 
     @cached_property
-    def _moves(self) -> dict[object, list[Trade]]:
-        """The moves logged by hand, by what they have in common with their purchase."""
-        out: dict[object, list[Trade]] = {}
-        for i in sorted(self.source.by_hand):
-            t = self.source.trades[i]
-            if t.side == "move":
-                out.setdefault(_moment(t), []).append(t)
-        return out
+    def _moves(self) -> dict[int, Trade]:
+        """Each purchase that was written with the move to the house where it is to be sold."""
+        moves: defaultdict[object, list[Trade]] = defaultdict(list)
+        for _, t in sorted(self.source.trades.items(), reverse=True):
+            if t.side == "move" and t.source != GUESS:
+                moves[_moment(t)].append(t)
+        return {
+            i: moves[_moment(t)].pop()
+            for i, t in sorted(self.source.trades.items())
+            if t.side == "buy" and moves.get(_moment(t))
+        }
 
     @cached_property
     def _batches(self) -> dict[int, list[int]]:
@@ -597,7 +606,7 @@ def _worth(t: Trade, qty: int, total: int, **other: Any) -> Trade:
 
 
 def _moment(t: Trade) -> tuple[int, int, int, int]:
-    """What the form writes alike into a purchase and the move that brings it home."""
+    """What a purchase and the move that was written with it have in common."""
     return int(t.ts.timestamp()), t.sku_id, t.qty, t.house_id
 
 

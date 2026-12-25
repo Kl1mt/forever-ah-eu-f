@@ -141,7 +141,7 @@ def _draft(n: int, draft: Draft) -> _Step:
     if row.house is None:
         return _Step(row.ts, SALE, n, 0, -row.qty, None, draft)
     units = row.qty if row.side in ("buy", "craft_out") else -row.qty
-    return _Step(row.ts, ROW, n, row.house, units, None, draft)
+    return _Step(row.ts, ROW, n, row.house, units, row.to_house, draft)
 
 
 @dataclass(slots=True)

@@ -1474,6 +1474,55 @@ def test_a_purchase_follows_its_plan() -> None:
     assert (t.opp_id, t.strategy) == (77, "dip")
 
 
+def across() -> Evening:
+    """Ten were bought on Alliance, after a plan that sells them on Blackwater."""
+    evening = Evening()
+    key = evening.purchase(100, 10, 9_590)
+    evening.book({key: Answer("book", plan=Plan(77, "route", 117))})
+    return evening
+
+
+def test_a_purchase_for_another_house_is_carried_there() -> None:
+    """Else the advice on what is held would be that of the house where nobody wants to sell."""
+    evening = across()
+    assert evening.ledger() == [(100, "buy", 111, 10, 9_590), (100, "move", 111, 10, 0)]
+    buy, move = evening.only("buy"), evening.only("move")
+    assert (buy.opp_id, buy.strategy, buy.to_house) == (77, "route", None)
+    assert (move.opp_id, move.strategy, move.to_house) == (None, "route", 117)
+    assert (move.source, evening.records(move)) == ("addon", evening.records(buy))
+    assert evening.world.held() == {(117, CLOTH): (10, 9_590)}
+
+
+@pytest.mark.parametrize(("house", "back"), [(117, []), (111, [(199, "move", 117, 4, 0)])])
+def test_what_was_carried_can_be_sold_in_either_house(house: int, back: list[object]) -> None:
+    evening = across()
+    evening.sale(200, 4, 6_000, house=house)
+    evening.book()
+    assert evening.ledger()[2:] == [*back, (200, "sell", house, 4, 6_000)]
+
+
+@pytest.mark.parametrize(("units", "money"), [(3, 3_000), (-4, -3_836), (0, 10)])
+def test_news_about_the_purchase_changes_the_move_too(units: int, money: int) -> None:
+    evening = across()
+    evening.corrects((evening.only("buy").trade_id, units, money))
+    evening.book()
+    assert evening.ledger() == [
+        (100, "buy", 111, 10 + units, 9_590 + money),
+        (100, "move", 111, 10 + units, 0),
+    ]
+    evening.undo(2)
+    assert evening.ledger() == across().ledger()
+    evening.undo(1)
+    assert evening.world.trades == {}
+
+
+def test_a_purchase_that_never_was_takes_its_move_along() -> None:
+    evening = across()
+    evening.corrects((evening.only("buy").trade_id, -10, -9_590))
+    evening.book()
+    assert evening.world.trades == {}
+
+
 @pytest.mark.parametrize(
     ("held", "costs", "opp_id"),
     [(5, {}, 77), (4, {}, None), (4, {(111, CLOTH): 9}, 77), (4, {(111, CLOTH): 0}, None)],
