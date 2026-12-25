@@ -50,6 +50,7 @@ PICKS = (np.arange(1 << MIXED)[:, None] >> np.arange(MIXED)[::-1]) & 1
 
 # What purchases and letters are matched by: the sku, for goods the tool has never seen the item.
 Goods = tuple[int | None, int | None]
+UNKNOWN: Goods = (None, None)  # of a bid on an auction that the client could not describe
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,13 +133,19 @@ def purchases(reading: Reading) -> tuple[Found, list[Unseen]]:
     """The entries, and the units that no letter has shown yet."""
     entries = _Entries(reading)
     lives: dict[Goods, list[_Live]] = defaultdict(list)
+    unsure: dict[Goods, list[_Live]] = defaultdict(list)  # what only a letter makes a purchase
     ordered, silent = _ordered(reading)
-    for p in (*ordered, *_bid(reading)):
+    for p in ordered:
         lives[p.goods].append(p)
+    for p, _ in silent:
+        unsure[p.goods].append(p)
+    for p, bought in _bid(reading):
+        (lives if bought else unsure)[p.goods].append(p)
     won = _won(reading, entries.found)
     alone: dict[tuple[Goods, int], list[int]] = defaultdict(list)
     for goods in dict.fromkeys((*lives, *won)):
-        groups = _match(lives.get(goods, ()), won.get(goods, ()))
+        others = unsure.get(goods, []) + unsure.get(UNKNOWN, [])
+        groups = _match(lives.get(goods, ()), won.get(goods, ()), others)
         for g in groups:
             if g.missing and goods[0] is not None:
                 entries.unseen.append(Unseen(reading.who.guid, goods[0], g.missing, g.ts))
@@ -146,8 +153,8 @@ def purchases(reading: Reading) -> tuple[Found, list[Unseen]]:
                 alone[goods, g.units].append(g.ts)
         for g in _by_trade(groups, reading.source):
             entries.add(goods[0], g)
-    for goods, note in silent:
-        times = alone.get((goods, note.qty), ())
+    for order, note in silent:
+        times = alone.get((order.goods, note.qty), ())
         first = bisect_left(times, note.ts - CHAIN)
         if first == len(times) or times[first] > note.ts + CHAIN:  # no letter answers it
             entries.found.notes.append(note)
@@ -182,28 +189,33 @@ class _Order:
 
     record: Stored  # its `buy`
     total: int | None = None  # of its last quote
-    confirmed: int | None = None  # time of `buy_yes`
+    confirmed: Stored | None = None  # its `buy_yes`
     ended: bool = False
 
     def waits(self, ts: int) -> bool:
         """For the player at first, then for the server."""
-        return not self.ended and (self.confirmed is None or ts - self.confirmed <= ANSWER)
+        return not self.ended and (self.confirmed is None or ts - self.confirmed.ts <= ANSWER)
 
 
-def _ordered(reading: Reading) -> tuple[list[_Live], list[tuple[Goods, Note]]]:
-    """The commodities that were bought, and a note for each order of which nobody can say
-    whether it became a purchase."""
+def _ordered(reading: Reading) -> tuple[list[_Live], list[tuple[_Live, Note]]]:
+    """The commodities that were bought, and the orders of which nobody can say whether they became
+    a purchase, each with its note."""
     lives: list[_Live] = []
-    silent: list[tuple[Goods, Note]] = []
+    silent: list[tuple[_Live, Note]] = []
     orders: list[_Order] = []  # the newest one last, also when it has ended
     session: tuple[str, int] | None = None
 
     def goods(o: _Order) -> Goods:
         return _goods(reading.source, o.record.data["item"], None)
 
-    def note(o: _Order, reason: Reason, record: str, ts: int) -> None:
-        sku, units = goods(o)[0], o.record.data["qty"]
-        silent.append((goods(o), _note(reading, reason, record, ts, sku, None, units, o.total)))
+    def purchase(o: _Order, r: Stored) -> _Live:
+        visit = reading.visits.during.get(o.record.id)
+        return _Live(r, visit, goods(o), None, o.record.data["qty"], o.total or 0)
+
+    def note(o: _Order, reason: Reason, record: str, r: Stored) -> None:
+        p = purchase(o, r)
+        text = _note(reading, reason, record, r.ts, p.goods[0], None, p.units, p.total)
+        silent.append((p, text))
 
     def unanswered(some: Iterable[_Order]) -> None:
         for o in some:
@@ -225,7 +237,7 @@ def _ordered(reading: Reading) -> tuple[list[_Live], list[tuple[Goods, Note]]]:
         elif r.kind == "buy_yes":
             for o in reversed(orders):
                 if o.waits(r.ts) and all(o.record.data[x] == r.data[x] for x in ("item", "qty")):
-                    o.confirmed = r.ts
+                    o.confirmed = r
                     break
         elif r.kind in ("buy_ok", "buy_no"):
             confirmed = (o for o in reversed(orders) if o.confirmed is not None)
@@ -236,17 +248,16 @@ def _ordered(reading: Reading) -> tuple[list[_Live], list[tuple[Goods, Note]]]:
             if r.kind == "buy_no":
                 continue
             if answered.total is None:
-                note(answered, "no_quote", r.id, r.ts)
+                note(answered, "no_quote", r.id, r)
                 continue
-            visit = reading.visits.during.get(answered.record.id)
-            units, total = answered.record.data["qty"], answered.total
-            lives.append(_Live(r, visit, goods(answered), None, units, total))
+            lives.append(purchase(answered, r))
     unanswered(orders)
     return lives, silent
 
 
-def _bid(reading: Reading) -> Iterator[_Live]:
-    """A bid at the buyout buys at once. Every other bid counts when its letter comes."""
+def _bid(reading: Reading) -> Iterator[tuple[_Live, bool]]:
+    """The bids that the server took, and whether they bought at once: one at the buyout does.
+    Every other one counts when its letter comes."""
     bids: dict[int, Stored] = {}
     for r in reading.records:
         if r.kind == "bid":
@@ -254,9 +265,9 @@ def _bid(reading: Reading) -> Iterator[_Live]:
         elif r.kind == "bid_ok" and (bid := bids.pop(r.data["id"], None)):
             amount, buyout = bid.data["amount"], bid.data.get("buyout")
             goods = _goods(reading.source, bid.data.get("item"), bid.data.get("link"))
-            if buyout and amount >= buyout and goods != (None, None):
-                visit = reading.visits.during.get(bid.id)
-                yield _Live(r, visit, goods, bid.data.get("name"), 1, amount)
+            bought = bool(buyout and amount >= buyout) and goods != UNKNOWN
+            visit = reading.visits.during.get(bid.id)
+            yield _Live(r, visit, goods, bid.data.get("name"), 1, amount), bought
 
 
 # --- letters that belong to them (3.2) -------------------------------------------------------
@@ -289,12 +300,24 @@ def _order_of(m: _Won) -> tuple[int, tuple[int, int, int, str]]:
     return m.ts, m.letter.first.place
 
 
-def _match(lives: Iterable[_Live], letters: Iterable[_Won]) -> list[_Group]:
-    """The purchases of one item, by the five rules."""
-    groups: list[_Group] = []
+def _match(
+    lives: Iterable[_Live], letters: Iterable[_Won], unsure: Iterable[_Live] = ()
+) -> list[_Group]:
+    """The purchases of one item, by the five rules. `unsure`: orders without an answer, and bids of
+    which nobody knows whether they bought. Their letters belong to no other purchase."""
     rest = sorted(letters, key=_order_of)
+    groups, left = _pairs(lives, rest)
+    answered, _ = _pairs(unsure, rest)
+    groups += [_Group([], g.letters, g.letters[0].ts, g.units, g.total) for g in answered]
+    return groups + _chains(left, rest)
+
+
+def _pairs(lives: Iterable[_Live], rest: list[_Won]) -> tuple[list[_Group], list[_Live]]:
+    """Rules 1 and 2. The letters that they take leave `rest`; the purchases without one come
+    beside the groups."""
+    groups: list[_Group] = []
     left = sorted(lives, key=lambda p: (p.ts, p.record.place))
-    for exact in (True, False):  # rule 1, then rule 2
+    for exact in (True, False):
         for pick in (_one, _in_a_row, _mixed):
             looking, left = left, []
             for p in looking:
@@ -305,7 +328,7 @@ def _match(lives: Iterable[_Live], letters: Iterable[_Won]) -> list[_Group]:
                 for m in hit:
                     del rest[bisect_left(rest, _order_of(m), key=_order_of)]
                 groups.append(_Group([p], hit, p.ts, p.units, sum(m.total for m in hit)))
-    return groups + _chains(left, rest)
+    return groups, left
 
 
 def _near(rest: Sequence[_Won], p: _Live) -> list[_Won]:

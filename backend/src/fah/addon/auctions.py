@@ -38,7 +38,7 @@ def auctions(reading: Reading) -> list[Auction]:
         ok, post = posts.created.get(number, (None, None))
         look = looks.get(number)
         if ok and post and look and not post.is_in(look):
-            post = posts.nearest(post.visit, look, ok.ts)
+            post = posts.nearest(look, ok.ts)
         if ok and post:
             out[number] = _of_post(number, ok, post, look)
         elif seen := look or (ok and _announced(reading.source, ok)):
@@ -253,22 +253,22 @@ class _Posts:
                 self._confirm(r)
             elif r.kind == "post_ok":
                 self._create(r)
-            elif r.kind == "post_no":
-                running = (p for p in self._ready(r.ts) if p.ended is None)
+            elif r.kind == "post_no":  # like an id it can come after the window has closed
+                running = (p for p in self._ready(r.ts) if p.ended is None or not p.refused)
                 if stopped := next(running, None):
-                    stopped.refused, stopped.ended = True, r.ts
+                    stopped.refused, stopped.ended = True, stopped.ended or r.ts
             elif r.kind == "refused":
                 self._refuse(r.ts)
         self.same: defaultdict[_Same, list[Post]] = defaultdict(list)
         for post in self.all:
             if post.meant:
-                self.same[_same(post.visit, post.goods, post.unit)].append(post)
+                self.same[post.goods.item, post.unit].append(post)
         for posts in self.same.values():
             posts.sort(key=attrgetter("last"))
 
-    def nearest(self, visit: Visit | None, look: _Look, ts: int) -> Post | None:
+    def nearest(self, look: _Look, ts: int) -> Post | None:
         """The post that really got the id at `ts`: those of two quick posts were mixed up."""
-        posts = self.same.get(_same(visit, look.goods, look.unit), [])
+        posts = self.same.get((look.goods.item, look.unit), [])
         at = bisect_left(posts, ts, key=attrgetter("last"))
         near = [p for p in posts[max(0, at - NEAR) : at + NEAR] if p.goods.same(look.goods)]
         best = min(near, key=lambda p: abs(p.last - ts), default=None)
@@ -331,12 +331,7 @@ class _Posts:
             post.refused = True
 
 
-type _Same = tuple[str | None, int | None, int | None]
-
-
-def _same(visit: Visit | None, goods: _Goods, unit: int | None) -> _Same:
-    """What the posts have in common among which an id can be mixed up."""
-    return visit.id if visit else None, goods.item, unit
+type _Same = tuple[int | None, int | None]  # item and price: such posts can be mixed up
 
 
 def _clicked(data: Mapping[str, Any]) -> tuple[Any, ...]:

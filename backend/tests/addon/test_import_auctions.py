@@ -788,7 +788,8 @@ def test_the_nearest_of_151_posts() -> None:
     assert short(play)[-1] == (3, 1, 9, 1)
 
 
-def test_a_mixed_up_id_stays_in_its_visit() -> None:
+def test_a_mixed_up_id_can_be_of_the_visit_before() -> None:
+    """The answer to the last click came after the next post."""
     play = Play()
     play.open(0)
     play.post(5, 10, 500, LEATHER, dep=7)
@@ -796,7 +797,46 @@ def test_a_mixed_up_id_stays_in_its_visit() -> None:
     play.open(20)
     play.post(21, 20, 2_000, ids=[8], dep=900, named=False)
     play.own(30, 8, 10, 500, DAY, LEATHER)
-    assert short(play) == [(8, 10, 500, None)]
+    assert short(play) == [(8, 10, 500, 7)]
+
+
+def at_the_door(*answers: str) -> Play:
+    """The last click of a visit is a post of 3 cloth, and the next visit posts a bag at once. The
+    client does not say what its auction is."""
+    play = Play()
+    play.open(0)
+    play.post(5, 3, 225, dep=36)
+    play.close(5)
+    for kind in answers:
+        play.add(6, kind)
+    play.open(6)
+    play.post(10, 1, 90_000, BAG, dep=900)
+    play.add(11, "post_ok", id=7)
+    return play
+
+
+def test_a_refusal_after_the_visit_is_about_its_last_click() -> None:
+    assert short(at_the_door("post_no")) == [(7, 1, 90_000, 900)]
+
+
+@pytest.mark.parametrize("answers", [("post_no",), ()], ids=["refused", "never answered"])
+def test_the_list_puts_right_what_the_visit_before_took(answers: tuple[str, ...]) -> None:
+    play = at_the_door(*answers)
+    play.own(12, 7, 1, 90_000, DAY - 1, BAG)
+    assert short(play) == [(7, 1, 90_000, 900)]
+
+
+def test_the_server_answers_in_the_order_of_the_clicks() -> None:
+    """Also when the refusal of the last click comes in the next visit, after its first post."""
+    play = Play()
+    play.open(0)
+    play.post(5, 3, 225, dep=36)
+    play.close(5)
+    play.open(6)
+    play.post(7, 1, 90_000, BAG, dep=900)
+    play.add(8, "post_no")
+    play.add(8, "post_ok", id=7)
+    assert short(play) == [(7, 1, 90_000, 900)]
 
 
 def test_a_mixed_up_id_does_not_go_to_a_post_that_was_not_confirmed() -> None:

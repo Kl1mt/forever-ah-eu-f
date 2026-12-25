@@ -1246,6 +1246,19 @@ def test_one_that_the_player_took_back_had_not_expired() -> None:
     assert lost(World(play)) == [(1, 60, ALLIANCE)]
 
 
+@pytest.mark.parametrize("sold", [0, 40])
+def test_more_than_16_stacks_come_back_in_several_letters(sold: int) -> None:
+    play = Play()
+    up(play, 5, 7, 400, 50, dep=4_000)
+    if sold:
+        play.sold(DAY - 100, DAY - 200, sold, 50 * sold)
+    rest = 400 - sold - 320
+    for came, stacks in ((DAY + 6, 16), (DAY + 7, rest // 20)):
+        goods = [(CLOTH, 20)] * stacks
+        play.letter(DAY + 60, came, what="expired", name="Cloth", goods=goods)
+    assert lost(World(play)) == [(320, 3_200, ALLIANCE), (rest, 10 * rest, ALLIANCE)]
+
+
 def test_a_letter_with_a_wrong_text_brings_back_what_lies_in_it() -> None:
     play = Play()
     up(play, 5, 7, 20, dep=900)

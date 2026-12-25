@@ -15,6 +15,7 @@ from math import inf
 from operator import attrgetter, itemgetter
 from typing import Literal
 
+from fah.addon.chunks import MAX_GOODS
 from fah.addon.letters import about, copies, name_inside
 from fah.addon.model import (
     BLACKWATER,
@@ -186,9 +187,10 @@ class _Own:
             ]
             if fits:
                 _, hit = min(fits, key=itemgetter(0))
-                hit.returned = True
                 lacking = m.inside - hit.left
                 _take(m.inside, [hit], at)
+                # More than 16 stacks come back in several letters, like those of a purchase [A14].
+                hit.returned = len(m.data["att"]) < MAX_GOODS or not hit.left
                 if lacking > 0:  # sales took them from it: they were sold from others of this price
                     others = self.alike[goods, hit.house, hit.unit, hit.bid].between(-inf, at)
                     _take(lacking, (a for _, a in others), at)

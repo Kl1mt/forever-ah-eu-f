@@ -727,6 +727,47 @@ def test_one_of_several_letters_tells_the_house() -> None:
     assert (entry.rows[0].house, entry.questions, entry.shown) == (BLACKWATER, [], None)
 
 
+# --- letters of an order without an answer, or of a bid -----------------------------------
+
+
+def unanswered(units: int, total: int) -> Play:
+    """The window closed before the server answered."""
+    play = Play()
+    play.open(0)
+    for t, (kind, fields) in enumerate((buy(units), quote(total), yes(units)), 5):
+        play.add(t, kind, **fields)
+    return play
+
+
+def test_the_letter_of_an_unanswered_order_joins_no_other_purchase() -> None:
+    """20 were ordered, their letter came at once, and three more were bought a minute later."""
+    play = unanswered(20, 400)
+    letter = play.won(80, 9, 20, 400)
+    play.buy(60, 3, 66)
+    assert bought(play) == [(20, 400), (3, 66)]
+    assert proposed(play)[0].records == [letter]
+    assert notes(play) == []
+
+
+def test_several_letters_answer_a_large_order() -> None:
+    play = unanswered(480, 9_600)
+    play.won(80, 9, 320, 6_400)
+    play.won(80, 10, 160, 3_200)
+    assert bought(play) == [(480, 9_600)]
+    assert notes(play) == []
+
+
+def test_the_letter_of_a_bid_without_a_name_joins_no_other_purchase() -> None:
+    """The client could not describe that auction. Another one was bought soon after it."""
+    play = Play()
+    play.open(0)
+    play.add(5, "bid", id=77, amount=9_441)
+    play.add(6, "bid_ok", id=77)
+    play.bid(200, 78, 6_508, 6_508, BAG)
+    play.won(210, 6, 1, 9_441, BAG, buyout=9_441)
+    assert bought(play) == [(1, 9_441), (1, 6_508)]
+
+
 # --- rules 4 and 5, houses ----------------------------------------------------------------
 
 
