@@ -19,6 +19,7 @@ from fah.ledger.core import LedgerError, Trade, replay
 from fah.pipeline.normalize import SchemaDriftError, bonus_key
 
 DAY = 86_400
+INT, BIGINT = 2**31 - 1, 2**63 - 1  # what the columns of the ledger hold
 ALLIANCE, HORDE, BLACKWATER = 111, 114, 117  # houses
 HOME = {"Alliance": ALLIANCE, "Horde": HORDE}  # faction, as the game names it -> home house
 PREVIEW = 3524  # a bonus id that marks the link and says nothing about the goods [A17]

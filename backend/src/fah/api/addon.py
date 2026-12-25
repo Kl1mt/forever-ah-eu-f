@@ -12,14 +12,14 @@ together get one such request at a time (`Turn`).
 from __future__ import annotations
 
 import io
-import itertools
 import logging
 import re
 import threading
 import time
 import zipfile
+from collections import defaultdict
 from collections.abc import AsyncIterator
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -97,42 +97,46 @@ def download(request: Request) -> Response:
 WAIT = 25  # seconds a request waits before it is told to come back
 _working = threading.Lock()  # upload, inbox, book, undo, characters and delete: one at a time
 _bodies = threading.BoundedSemaphore(2)  # uploads in memory, 8 MB each
-_newest: dict[tuple[int, str, str], int] = {}  # user, method, path -> their newest request
-_number = itertools.count(1)
+_own: defaultdict[int, threading.Lock] = defaultdict(threading.Lock)  # one upload of each user
+# Who waits for which of these, the oldest first: user and path -> their newest request.
+_queues: defaultdict[object, dict[tuple[int, str], Request]] = defaultdict(dict)
 
 
-async def _enter(gate: threading.Lock | threading.BoundedSemaphore, request: Request) -> None:
-    """Waits for the gate without a thread, so that the other pages go on. A newer request of
-    the same user for the same thing takes the place over: a page that was loaded anew has
-    given the older one up, and nobody would read its answer."""
-    key, me = (user_id(request), request.method, request.url.path), next(_number)
-    _newest[key] = me
+@asynccontextmanager
+async def _inside(
+    gate: threading.Lock | threading.BoundedSemaphore, request: Request
+) -> AsyncIterator[None]:
+    """Waits for the gate without a thread, so that the other pages go on. Who came first goes
+    first. A newer request of the same user for the same thing takes the place of the older one:
+    a page that was loaded anew has given that one up, and nobody would read its answer."""
+    queue, key = _queues[gate], (user_id(request), request.url.path)
+    queue[key] = request  # a dict keeps its order, also when a value is replaced
     end = time.monotonic() + WAIT
     try:
-        while not gate.acquire(blocking=False):
-            if _newest.get(key) != me or time.monotonic() > end:
+        while next(iter(queue.values())) is not request or not gate.acquire(blocking=False):
+            await anyio.sleep(0.05)
+            if queue.get(key) is not request or time.monotonic() > end:
                 message = "another import is running; try again in a moment"
                 raise ApiError(503, message, headers={"Retry-After": "10"})
-            await anyio.sleep(0.05)
     finally:
-        if _newest.get(key) == me:
-            del _newest[key]
+        if queue.get(key) is request:
+            del queue[key]
+    try:
+        yield
+    finally:
+        gate.release()
 
 
 async def body_place(request: Request) -> AsyncIterator[None]:
-    await _enter(_bodies, request)
-    try:
+    """One for each user, whose second file waits outside: two that never arrive would keep
+    everybody else out."""
+    async with _inside(_own[user_id(request)], request), _inside(_bodies, request):
         yield
-    finally:
-        _bodies.release()
 
 
 async def turn(request: Request) -> AsyncIterator[None]:
-    await _enter(_working, request)
-    try:
+    async with _inside(_working, request):
         yield
-    finally:
-        _working.release()
 
 
 # "function": all three end before the answer is sent, so a client that reads it slowly keeps
@@ -289,7 +293,7 @@ def _undo_request(body: dict[str, Any]) -> list[str] | tuple[int, datetime]:
             return keys
     elif body.keys() == {"booking", "at"}:
         number, at = body["booking"], body["at"]
-        if type(number) is int and 0 < number <= inbox.INT and isinstance(at, str):
+        if type(number) is int and 0 < number <= model.INT and isinstance(at, str):
             with suppress(ValueError):
                 return number, datetime.fromisoformat(at)
     raise ApiError(400, 'body must be {"booking": number, "at": its time} or {"keys": [...]}')

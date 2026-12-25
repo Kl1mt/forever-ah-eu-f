@@ -23,6 +23,7 @@ from typing import Any
 import psycopg
 import pytest
 import uvicorn
+from fastapi import Request
 from fastapi.testclient import TestClient
 from psycopg.pq import TransactionStatus
 
@@ -32,6 +33,7 @@ from fah.addon.model import DAY
 from fah.api import addon, auth
 from fah.api import ledger as ledger_api
 from fah.api.app import MAX_BODY_BYTES, create_app, make_pool
+from fah.api.routes import get_conn, user_id
 from fah.db import users
 from fah.db.migrate import migrate
 from fah.ledger import store as ledger
@@ -125,9 +127,10 @@ def write_items(conn: psycopg.Connection) -> None:
 
 @pytest.fixture(scope="module")
 def clients(app: Any) -> Iterator[tuple[TestClient, TestClient]]:
-    """The admin and bob, logged in. All threads that use one client share an event loop, as on
-    a server."""
-    with _client(app, "admin", PASSWORD) as me, _client(app, "bob", BOB_PW) as bob:
+    """The admin and bob, logged in. All their threads share one event loop, as on a server."""
+    with _client(app, "admin", PASSWORD) as me:
+        bob = _client(app, "bob", BOB_PW)
+        bob.portal = me.portal
         yield me, bob
 
 
@@ -176,11 +179,9 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 def nothing_is_held() -> Iterator[None]:
     """Whatever a test has asked, and however that ended, the next request gets its turn."""
     yield
-    until(lambda: not addon._newest and not addon._working.locked())
-    places = [addon._bodies.acquire(blocking=False) for _ in range(2)]
-    for _ in filter(None, places):
-        addon._bodies.release()
-    assert places == [True, True]
+    until(lambda: not any(addon._queues.values()))
+    until(lambda: not addon._working.locked() and addon._bodies._value == 2)
+    until(lambda: not any(own.locked() for own in addon._own.values()))
 
 
 def until(true: Callable[[], bool]) -> None:
@@ -857,7 +858,7 @@ def test_an_error_in_a_booking_leaves_nothing_behind(
 def test_more_than_the_ledger_can_hold(
     me: TestClient, db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only the database finds that, when it writes the row."""
+    """The database finds that too, when it writes the row."""
     play, cloth, leather = shopping()
     upload(me, play)
     body = request(inbox(me), {cloth: BOOKED, leather: BOOKED})
@@ -874,6 +875,19 @@ def test_more_than_the_ledger_can_hold(
     said = got(me.post(BOOK, json=body), "AddonRefusal", 400)
     assert said == {"error": why, "trade": None}
     assert tables(db) == before
+
+
+def test_the_check_says_so_too(me: TestClient, db: psycopg.Connection) -> None:
+    """The goods of 3,000 places of a bag at the highest cost are more than JSON can hold."""
+    play = Play()
+    play.open(0)
+    play.look(60, bags=[(CLOTH, 10_000_000)] * 3_000, bank=[], mail=[])
+    upload(me, play)
+    body = request(inbox(me), {}, stock={str(CLOTH): {"do": "add", "cost": 4_000_000_000}})
+    why = "an entry has more units or more gold than the ledger can hold"
+    assert preview(me, body)["refused"] == {"error": why, "trade": None}
+    assert got(me.post(BOOK, json=body), "AddonRefusal", 400) == {"error": why, "trade": None}
+    assert trades(db) == []
 
 
 def test_the_gold_alone(me: TestClient, db: psycopg.Connection) -> None:
@@ -1050,9 +1064,9 @@ def test_a_body_that_asks_for_nothing_we_know(me: TestClient, db: psycopg.Connec
 # --- one at a time -----------------------------------------------------------------------
 
 
-def waits(uid: int, method: str, path: str) -> None:
-    """Returns when such a request of this user waits."""
-    until(lambda: (uid, method, path) in addon._newest)
+def waits(uid: int, path: str, gate: object = addon._working) -> None:
+    """Returns when such a request of this user waits, for its turn if nothing else is said."""
+    until(lambda: (uid, path) in addon._queues[gate])
 
 
 def at_once(calls: list[Callable[[], Any]]) -> list[Any]:
@@ -1124,19 +1138,28 @@ def test_who_waits_too_long(
     assert tables(db) == before
 
 
-def test_a_newer_request_takes_the_place_of_the_older_one(me: TestClient, bob: TestClient) -> None:
-    """Of the same user for the same thing."""
-    with ThreadPoolExecutor(4) as pool:
-        with addon._working:
-            older = pool.submit(me.get, INBOX)
-            waits(ME, "GET", INBOX)
-            others = [pool.submit(bob.get, INBOX), pool.submit(me.post, UNDO, json={"keys": []})]
-            waits(BOB, "GET", INBOX)
-            waits(ME, "POST", UNDO)
-            newer = pool.submit(me.get, INBOX)
-            refused(older.result(10), 503, RUNNING)
-            assert [r.done() for r in (*others, newer)] == [False] * 3
-        assert [r.result().status_code for r in (*others, newer)] == [200] * 3
+def test_who_came_first_goes_first(
+    app: Any, me: TestClient, bob: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A newer request of the same user for the same thing has the place of the older one, which
+    gets no turn any more."""
+    calls = [(uid, *call) for call in CALLS for uid in (BOB, ME)]
+    came = []
+
+    def noted(request: Request) -> Iterator[Any]:
+        came.append((user_id(request), request.method, request.url.path))
+        yield from get_conn(request)
+
+    monkeypatch.setitem(app.dependency_overrides, get_conn, noted)
+    with ThreadPoolExecutor(len(calls) + 1) as pool, addon._working:
+        sent = []
+        for uid, method, path in calls:
+            sent.append(pool.submit((me if uid == ME else bob).request, method, path, json={}))
+            waits(uid, path)
+        newer, older = pool.submit(me.get, INBOX), sent.pop(calls.index((ME, "GET", INBOX)))
+        refused(older.result(10), 503, RUNNING)
+        assert not any(r.done() for r in (*sent, newer))
+    assert came == calls
 
 
 def test_other_pages_answer_meanwhile(
@@ -1159,7 +1182,7 @@ def test_other_pages_answer_meanwhile(
         assert began.wait(10)
         try:
             waiting = [pool.submit(c.request, *call, json={}) for c in (me, bob) for call in CALLS]
-            until(lambda: len(addon._newest) == len(waiting))
+            until(lambda: len(addon._queues[addon._working]) == len(waiting))
             until(lambda: connections_in_use(app) == 1)
             log_by_hand(me, trade(0, HOUR, "buy", 5, 400, sku=LEATHER))
             for c in (me, bob):
@@ -1215,10 +1238,7 @@ def answered(s: socket.socket) -> int:
 
 def full() -> bool:
     """Whether two uploads are in memory."""
-    if addon._bodies.acquire(blocking=False):
-        addon._bodies.release()
-        return False
-    return True
+    return addon._bodies._value == 0
 
 
 def test_clients_that_send_slowly_and_go_away(
@@ -1241,6 +1261,32 @@ def test_clients_that_send_slowly_and_go_away(
     until(lambda: not full())
     assert answered(connect(port, me, "POST", UPLOAD, file)) == 200
     assert len(inbox(me)["entries"]) == 2
+
+
+def test_an_upload_that_does_not_arrive_replaces_none(port: int, me: TestClient) -> None:
+    """The older one is here and waits for its turn. Otherwise the user would have neither."""
+    file = saved(shopping()[0])
+    with addon._working:
+        older = connect(port, me, "POST", UPLOAD, file)
+        waits(ME, UPLOAD)
+        newer = connect(port, me, "POST", UPLOAD, file, kept=1)
+        waits(ME, UPLOAD, addon._own[ME])
+        time.sleep(0.2)  # the older one looks around again
+    assert answered(older) == 200
+    newer.close()
+
+
+def test_a_user_has_one_place_for_uploads(port: int, me: TestClient, bob: TestClient) -> None:
+    """Two files that never arrive would keep everybody else out."""
+    file = saved(shopping()[0])
+    first = connect(port, bob, "POST", UPLOAD, file, kept=1)
+    until(lambda: addon._bodies._value == 1)
+    second = connect(port, bob, "POST", UPLOAD, file, kept=1)
+    waits(BOB, UPLOAD, addon._own[BOB])
+    assert answered(connect(port, me, "POST", UPLOAD, file)) == 200
+    for s in (first, second):
+        s.sendall(file[-1:])
+        assert answered(s) == 200
 
 
 def test_clients_that_do_not_read_their_answer(

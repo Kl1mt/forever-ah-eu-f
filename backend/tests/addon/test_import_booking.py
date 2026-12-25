@@ -11,6 +11,7 @@ import time
 import tracemalloc
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -20,8 +21,10 @@ import pytest
 from fah.addon import booking
 from fah.addon.interpret import interpret
 from fah.addon.model import (
+    BIGINT,
     DAY,
     GUESS,
+    INT,
     Answer,
     AnswerError,
     Closed,
@@ -2464,6 +2467,46 @@ def test_stock_answers_and_gold_survive_an_undo() -> None:
     evening.undo(1)
     assert evening.ledger() == [(900, "adjust", 111, 3, 15)]
     assert evening.world.wallet == (GOLD, T0 + 900)
+
+
+# --- what no column can hold ----------------------------------------------------------------
+
+
+def too_much() -> AbstractContextManager[object]:
+    why = "an entry has more units or more gold than the ledger can hold"
+    return pytest.raises(LedgerError, match=why)
+
+
+@pytest.mark.parametrize("over", [0, 1])
+@pytest.mark.parametrize(
+    ("what", "most"), [("craft", INT), ("add", INT), ("lost", INT), ("used", BIGINT)]
+)
+def test_a_row_that_the_ledger_cannot_hold(what: Any, most: int, over: int) -> None:
+    """Each number of a file is checked, but not their sum. The dry run has to say it too."""
+    n, evening, stock = most + over, Evening(), {CLOTH: StockAnswer(what, 1)}
+    if what == "craft":
+        evening.craft(100, {CLOTH: 1}, BAG, n)
+        stock = {}
+    elif what == "add":
+        places = [(CLOTH, 10_000_000)] * 214
+        counted(evening, 900, bags=[*places, (CLOTH, n - 2_140_000_000)])
+    else:
+        units, total = (n, 0) if what == "lost" else (5, n)
+        evening = counted(Evening(trade(1, 0, "buy", units, total)), 900, bags=[(LEATHER, 1)])
+    with too_much() if over else nullcontext():
+        evening.book(stock=stock)
+
+
+@pytest.mark.parametrize("over", [0, 1])
+def test_a_trade_that_grows_beyond_what_the_ledger_can_hold(over: int) -> None:
+    """The letter says that a purchase was dearer, and the user had raised it already."""
+    evening = Evening()
+    evening.purchase(100, 5, 450)
+    evening.book()
+    evening.edit(1, total=BIGINT - 100)
+    evening.corrects((1, 0, 100 + over))
+    with too_much() if over else nullcontext():
+        evening.book()
 
 
 # --- entries that the readers make of the records --------------------------------------------

@@ -368,12 +368,17 @@ values in its environment. Never ask the user to paste a secret into the chat.
 - The size of a request's body is limited by Caddy and again by the api, which reads a
   body whole (P13): 6 MB, and 8 MB for the saved file of the in-game addon
   (`POST /api/addon/upload`, P18). Caddy lets 16 KB through for a login.
-- The import of that file needs much of the api's 400 MB, so upload, inbox, booking and
-  undo work on one request at a time over all users (P18, spec 13 section 1, "Memory");
-  whoever has waited 25 seconds gets a 503. An upload over a slow line holds one of the
-  two places for files in memory as long as it takes: 8 MB at 100 kB a second came through
-  in 78 seconds. Caddy ends one of which nothing has come for 60 seconds (30 over HTTP/3;
-  measured with 2.11.9), so a browser that sleeps keeps nobody waiting for longer.
+- The import of that file needs much of the api's 400 MB, so upload, inbox, booking,
+  undo, the switch of a character and the deletion work on one request at a time over all
+  users, in the order in which they come (P18, spec 13 section 1, "Memory"); whoever has
+  waited 25 seconds gets a 503. An upload over a slow line holds one of the two places for
+  files in memory as long as it takes: 8 MB at 100 kB a second came through in 78 seconds.
+  A user has one of them at most, so one guest cannot keep the others out. Caddy ends an
+  upload of which nothing has come for 60 seconds (30 over HTTP/3; measured with 2.11.9),
+  so a browser that sleeps keeps nobody waiting for longer.
+- A known gap, older than P18: the bodies of all other routes have no such places. A user
+  who is logged in and leaves 58 requests of 5.9 MB each unfinished brings the api over its
+  400 MB (measured 2026-12-25). Docker then starts it again, and nothing is lost.
 - The login lock (spec 09 section 1) is kept in the api's memory: five wrong passwords
   in 15 minutes, or twenty in a day, per username and per address. A locked user is let
   in again with `fah users unlock <name>` (no restart, P15); a restart of the api

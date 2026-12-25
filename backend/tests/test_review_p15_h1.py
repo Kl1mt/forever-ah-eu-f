@@ -10,6 +10,7 @@ import json
 import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -183,6 +184,23 @@ def test_a_login_does_not_freeze_the_api_when_the_pool_is_busy(
     assert took["login"][0] == 200, took
     assert done < 3.0, f"answered {done:.1f} s after the slow queries ended"
     assert health.status_code == 200
+
+
+@pytest.mark.db
+def test_many_requests_at_once_do_not_wait_for_each_other(app_db: Any) -> None:
+    """P18: a request waits in a thread for its connection and needs a thread again to go on. With
+    anyio's 40 threads sixty requests stood still until the pool's timeout: four had a connection
+    and no thread, and forty of the others had a thread and no connection."""
+    app_db.state.pool.timeout = 4.0  # as above
+    start = threading.Barrier(60)
+
+    def call(_: int) -> int:
+        start.wait()
+        return c.get("/api/houses").status_code
+
+    with _client(app_db) as c, ThreadPoolExecutor(60) as pool:
+        assert _login(c, "bob", BOB_PW).status_code == 200
+        assert list(pool.map(call, range(60))) == [200] * 60
 
 
 def test_argon2_runs_two_at_a_time_at_most(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -14,7 +14,9 @@ from datetime import UTC, datetime
 from typing import Any, get_args
 
 from fah.addon.model import (
+    BIGINT,
     DAY,
+    INT,
     Answer,
     AnswerError,
     Character,
@@ -36,8 +38,6 @@ from fah.ledger.core import LedgerError, Trade, order
 
 NOT_BOOKED = 200  # lines of "Not booked" in one answer
 HAND = 5  # trades logged by hand that an entry names when their units do not fit
-
-INT, BIGINT = 2**31 - 1, 2**63 - 1  # what the columns hold
 MAX_COST = 4 * 10**9  # of one unit; times the units of any row (INT) it still is a BIGINT
 COST_KEY = re.compile(r"([1-9][0-9]{0,4}):([1-9][0-9]{0,9})")
 SKU_KEY = re.compile(r"[1-9][0-9]{0,9}")

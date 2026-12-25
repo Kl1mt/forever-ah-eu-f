@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import anyio.to_thread
 import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
@@ -45,6 +46,10 @@ SLOW_MS = 300.0
 # a Content-Length.
 MAX_BODY_BYTES = 6 * 1024 * 1024
 MAX_BODIES = {"/api/addon/upload": MAX_FILE}
+# Worker threads at most. A request waits in one for its connection and needs one again to go on,
+# so there must be more of them than requests that come at once: with anyio's 40, sixty requests
+# waited for each other until the pool's timeout (P18).
+THREADS = 400
 
 
 def _configure(conn: psycopg.Connection) -> None:
@@ -85,6 +90,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        anyio.to_thread.current_default_thread_limiter().total_tokens = THREADS
         if own_pool:
             the_pool.open()
         _bootstrap(settings, the_pool)

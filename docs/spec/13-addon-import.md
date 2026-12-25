@@ -759,7 +759,7 @@ section.
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /api/addon/upload` | body: the saved file; stores records and states; answers counts (new, known, changed, skipped, too old, damaged parts), characters, versions |
+| `POST /api/addon/upload` | body: the saved file; stores records and states; answers counts (new, known, changed, skipped, too old, left over, damaged parts), characters, versions |
 | `GET /api/addon/inbox` | `rev`, characters, missing records and the time since when they are complete (section 1), proposals, not booked, stock, gold, last bookings |
 | `GET /api/plan`, `GET /api/positions` | new field `addon_ts`: time of the user's newest record, for the line on Dashboard and Inventory; null without one and with `?user=` |
 | `POST /api/addon/book` | section 4; with `?dry_run=true` nothing is written |

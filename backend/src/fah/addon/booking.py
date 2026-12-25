@@ -21,8 +21,10 @@ from typing import Any, NamedTuple
 from fah.addon import stock
 from fah.addon.fill import Draft, Goods, fill, part
 from fah.addon.model import (
+    BIGINT,
     BLACKWATER,
     GUESS,
+    INT,
     Answer,
     AnswerError,
     Decision,
@@ -93,6 +95,10 @@ def book(opened: Opened, request: Request) -> LedgerChange:
         change.rows += [NewRow(row, "", "stock", ()) for row in rows]
     if request.wallet and purse is not None:
         change.wallet = purse.copper, purse.ts
+    # Each number of a file is checked, their sum is not.
+    written: list[Row | Trade] = [*(new.row for new in change.rows), *change.update.values()]
+    if any(abs(t.qty) > INT or t.total > BIGINT for t in written):
+        raise LedgerError(None, "an entry has more units or more gold than the ledger can hold")
     return change
 
 
