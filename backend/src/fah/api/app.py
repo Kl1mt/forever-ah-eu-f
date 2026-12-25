@@ -17,6 +17,7 @@ from psycopg_pool import ConnectionPool
 
 from fah.alerts import timer
 from fah.api import (
+    addon,
     admin,
     alerts,
     analytics,
@@ -158,6 +159,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     assert alerts.MAX_EVENTS  # and the P11 ones
     assert onboarding.STEPS  # and the P12 ones
     assert help.FEEDBACK_PER_HOUR
+    assert addon.NAME  # and the P18 ones
     app.include_router(routes.public)
     app.include_router(routes.private)
     app.include_router(routes.admin)

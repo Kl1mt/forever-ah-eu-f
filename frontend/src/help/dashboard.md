@@ -53,8 +53,9 @@ ticked once you save it, so your inventory follows. "To do" counts the rows not 
 Ticks are kept in this browser and start again each day. A tick on a buy is for that
 one offer: when a later snapshot makes the plan offer the same item again, the new row
 is open, and the buy you ticked still counts as done. "Copy shopping list" copies
-`item; quantity; max price` lines for everything to buy. Plans are refreshed after every
-hourly snapshot.
+`item; quantity; max price` lines for everything to buy, and "Copy for TSM" the same as a
+search for the addon TradeSkillMaster ([in trial](/help/flips#tsm), only the admin sees it).
+Plans are refreshed after every hourly snapshot.
 
 ## Reading a plan: an example {#reading-a-plan}
 

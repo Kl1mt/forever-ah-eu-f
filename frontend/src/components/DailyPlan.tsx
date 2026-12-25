@@ -7,7 +7,7 @@ import { GoldAmount } from '@/components/GoldAmount'
 import { ItemIcon, ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
 import { Tick } from '@/components/Motion'
-import { CopyShoppingList, OpportunityPlan, OthersBadge, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
+import { CopyForTsm, CopyShoppingList, OpportunityPlan, OthersBadge, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { ReadinessNote } from '@/components/Readiness'
 import { Sparkline } from '@/components/Sparkline'
 import { boughtInit, CraftDialog, TradeDialog } from '@/components/TradeForm'
@@ -131,7 +131,7 @@ function SectionHead({ title, count, info, children }: { title: string; count: s
       <h2 className="text-h2">{title}</h2>
       <span className="text-table font-medium text-muted">{count}</span>
       {info}
-      <div className="ml-auto flex items-center gap-2">{children}</div>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{children}</div>
     </div>
   )
 }
@@ -338,6 +338,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                   }
                 >
                   <CopyShoppingList rows={[...buys, ...crafts]} />
+                  <CopyForTsm rows={[...buys, ...crafts]} />
                 </SectionHead>
                 {buys.length > 0 && <ColumnHeads cost="Cost" profit="Expected" />}
                 <ul>

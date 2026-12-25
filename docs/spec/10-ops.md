@@ -14,7 +14,9 @@ PR description ends with those commands.
 | `caddy` | `caddy:2.11.9`, built with the rate-limit module `mholt/caddy-ratelimit` at `v0.1.0` (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve`, or by Caddy itself in public mode (section 3) | 100 MB |
 
 - One backend image (multi-stage Dockerfile, `python:3.13.18-slim-trixie`, `uv` 0.11.32, `uv sync --frozen`). The
-  frontend is built in a Node stage and copied into the Caddy image.
+  frontend is built in a Node stage and copied into the Caddy image. The backend image also holds the
+  repository's `addon/` (`/app/addon`, named by `ADDON_DIR` in the image), which the API offers
+  as a download (spec 12 section 11).
 - All services `restart: unless-stopped`, with health checks, and log rotation
   (`max-size: 10m`, `max-file: 3`).
 - Nothing is reachable from the internet: the VPS joins the user's Tailscale network and

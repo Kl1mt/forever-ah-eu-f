@@ -408,6 +408,7 @@ describe('the Flips page', () => {
   })
   const open = (truncated: boolean, over: object = {}, path = '/flips') => {
     mockApi((url) => {
+      if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
       if (url.startsWith('/api/opportunities')) return answer(truncated, over)
       if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
       return url === '/api/settings' ? SETTINGS : {}
@@ -602,6 +603,7 @@ describe('the positions table of Inventory', () => {
 
   it('keeps its buttons in place when the page draws again', async () => {
     mockApi((url) => {
+      if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
       if (url.startsWith('/api/positions')) {
         return { user_id: 1, items: [POSITION], totals: { cost_basis: 60_000, liquidation: 70_000, fair: 0, liquidation_at_cost: 0, fair_at_cost: 0 }, snapshots: [], wallet: { set: null, estimated: null }, net_worth: null }
       }

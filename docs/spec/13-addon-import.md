@@ -4,11 +4,11 @@ The user uploads the saved file of the addon (spec 12). The tool stores the reco
 ledger entries and books the ones the user confirms. `FACTS.md` section 4b is quoted as [A3], the
 four principles and the decisions of the user are in spec 12 section 1.
 
-**Status: agreed 2026-12-24.** Section 1 is built up to its limits (session A1:
-`fah.addon.chunks`, `fah addon-check --file`), the rest is not. The rules were run as a prototype
-with the real ledger code over simulated evenings (several characters, two computers, trades also
-logged by hand, uploads in the middle of a purchase); it lies in `docs/plan/p18-prototypes/` until
-session B2.
+**Status: agreed 2026-12-24.** Built so far: section 1 up to its limits (session A1:
+`fah.addon.chunks`, `fah addon-check --file`) and section 10 (session A2). The rules were run as a
+prototype with the real ledger code over simulated evenings (several characters, two computers,
+trades also logged by hand, uploads in the middle of a purchase); it lies in
+`docs/plan/p18-prototypes/` until session B2.
 
 Code: `fah.addon` (pure functions: `chunks` reads the upload, `interpret` turns records into
 proposals, `fill` finds missing units, `stock` compares; and `store` for the database);
@@ -630,7 +630,7 @@ section.
 **Page** `/inventory/import`, opened by "Import" on the Inventory page, with the tabs "Addon"
 and "CSV file" (the import that exists). The Addon tab, from top to bottom: how to get the addon
 (closed once data has arrived), drop the saved file (the page shows where it lies [A21]),
-characters, proposals in groups (questions first, then purchases, sales, crafts, merchant, lost
+characters, proposals in groups (questions first, then purchases, sales, crafts, vendor, lost
 deposits, no purchase known), stock, gold, not booked, last bookings ('42 entries, 24 Dec
 22:14', with "Undo").
 
@@ -739,6 +739,12 @@ limit, keys `sku:` (gear with a suffix) are left out and counted. One text per b
 text goes into the search box of TSM's Shopping tab [A27]: one entry per item, joined with `;`,
 each `i:<item>/<limit>/x<units>`. The limit is the price for one unit in whole gold, silver and
 copper, without the parts that are zero. It is a search and buys nothing.
+
+The clipboard holds one text, so rows that buy on several houses give a button for each,
+"Copy for TSM: Alliance" and so on, always in the order of the house ids. After the click a
+message says how many items were left out and why; if nothing but such gear is to be bought on
+that house, nothing is copied. Until check C8 has confirmed the format, only the admin sees the
+button (spec 09 section 2, "As built in P18").
 
 | To buy | Text |
 |---|---|

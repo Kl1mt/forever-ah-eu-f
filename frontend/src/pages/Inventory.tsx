@@ -1,6 +1,6 @@
 import { Table } from '@/components/ui/table'
 import type { ColumnDef, PaginationState } from '@tanstack/react-table'
-import { AlertTriangle, Bell, Download, Pencil, Trash2, Upload } from 'lucide-react'
+import { AlertTriangle, Bell, Download, Pencil, Puzzle, Trash2, Upload } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AlertRuleDialog, type AlertRuleInit } from '@/components/AlertRuleDialog'
@@ -33,7 +33,7 @@ import {
 import { formatGold, formatInt, formatTime, goldError, parseGold } from '@/lib/format'
 import { ADVICE_LABEL, adviceLabel, daysSince, editCut, importDuplicates, optionDays, rangeStart, toLocalInput, valuedPart } from '@/lib/ledger'
 import { durationLabel, FLAG_LABEL, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
-import { useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
+import { useAddonTrial, useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
 
 export const ADVICE_FLAG: Record<string, string> = {
   below_cost: 'below cost',
@@ -724,6 +724,7 @@ const SECTIONS = [
  * `user` it is the admin's read-only view of another user (P09B decision 2). */
 export function InventoryPage({ user, owner }: { user?: number; owner?: string } = {}) {
   const readOnly = user != null
+  const addonTrial = useAddonTrial()
   const pos = usePositions(user)
   const [form, setForm] = useState<TradeFormInit | null>(null)
   // One function for the life of the page: the positions table builds its columns from it,
@@ -753,6 +754,13 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
                 <Download className="size-4" /> Export
               </a>
             </Button>
+            {addonTrial && (
+              <Button size="sm" variant="outline" asChild>
+                <a href="/api/addon/download" download>
+                  <Puzzle className="size-4" /> Get the addon
+                </a>
+              </Button>
+            )}
           </div>
         )}
       </PageHeader>

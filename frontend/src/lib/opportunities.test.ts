@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Opportunity } from '@/lib/api'
-import { durationLabel, VISIT_GAP_MS, firstSeen, formatDaysToSell, isNew, nextVisit, shoppingList, sumCopper } from '@/lib/opportunities'
+import { durationLabel, VISIT_GAP_MS, firstSeen, formatDaysToSell, isNew, nextVisit, shoppingList, sumCopper, tsmLists } from '@/lib/opportunities'
 
 function opp(p: Partial<Opportunity>): Opportunity {
   return {
@@ -79,6 +79,68 @@ describe('shoppingList', () => {
   })
   it('is empty for no rows', () => {
     expect(shoppingList([])).toBe('')
+  })
+})
+
+// Spec 13 section 10. The format is ASSUMED until it was tried in the game (FACTS.md A27, C8).
+describe('tsmLists', () => {
+  const text = (rows: Opportunity[]) => tsmLists(rows).map((l) => l.text)
+  const one = (item_id: number, qty: number, max_buy_price: number) => opp({ sku_id: item_id, item_id, qty, max_buy_price })
+  const reagent = (item_id: number, qty: number, limit: number) => ({ item_id, source: 'ah' as const, qty, cost: qty * limit, limit, name: `item ${item_id}` })
+  const craft = (...shopping: NonNullable<Opportunity['details']['shopping']>) => opp({ strategy: 'craft', sku_id: 77, item_id: 2996, details: { shopping } })
+
+  it.each([
+    [[one(2589, 200, 1_250)], 'i:2589/12s50c/x200'],
+    [[one(4306, 100, 12_000)], 'i:4306/1g20s/x100'],
+    [[one(2589, 10, 45)], 'i:2589/45c/x10'],
+    [[one(2589, 200, 1_250), one(4306, 100, 12_000)], 'i:2589/12s50c/x200;i:4306/1g20s/x100'],
+  ])('writes the examples of the spec (%#)', (rows, expected) => {
+    expect(text(rows)).toEqual([expected])
+  })
+
+  it.each([
+    [1, '1c'],
+    [300, '3s'],
+    [50_000, '5g'],
+    [10_001, '1g1c'],
+    [12_345_678, '1234g56s78c'],
+  ])('leaves out the parts of a price that are zero: %i copper', (copper, price) => {
+    expect(text([one(2589, 1, copper)])).toEqual([`i:2589/${price}/x1`])
+  })
+
+  it('makes one entry of an item that is bought twice, under the higher limit', () => {
+    expect(text([one(2589, 25, 826), craft(reagent(2589, 10, 900), reagent(4306, 3, 500)), craft(reagent(4306, 4, 400))])).toEqual([
+      'i:2589/9s/x35;i:4306/5s/x7',
+    ])
+  })
+
+  it('leaves vendor goods out without a word: TSM searches the auction house only', () => {
+    const flux = { item_id: 3466, source: 'vendor' as const, qty: 5, cost: 250, limit: null, name: 'Synthetic Flux' }
+    expect(tsmLists([craft(reagent(2589, 10, 900), flux)])).toEqual([{ house: 111, text: 'i:2589/9s/x10', leftOut: 0 }])
+    expect(tsmLists([craft(flux)])).toEqual([])
+  })
+
+  it('counts the gear with a suffix that it leaves out, each roll once', () => {
+    const bear = { name: 'Bracers', suffix_name: 'of the Bear', item_id: 9801, qty: 1 }
+    const rolls = [opp({ ...bear, sku_id: 51, bonus_key: '1182' }), opp({ ...bear, sku_id: 52, bonus_key: '1185' }), opp({ ...bear, sku_id: 51, bonus_key: '1182', strategy: 'vendor' })]
+    expect(tsmLists([...rolls, one(4306, 1, 100)])).toEqual([{ house: 111, text: 'i:4306/1s/x1', leftOut: 2 }])
+    expect(tsmLists(rolls)).toEqual([{ house: 111, text: '', leftOut: 2 }])
+    // The same bracers without a suffix are an item like any other.
+    expect(tsmLists([opp({ ...bear, suffix_name: null, max_buy_price: 100 })])).toEqual([{ house: 111, text: 'i:9801/1s/x1', leftOut: 0 }])
+  })
+
+  it('gives each buying house a text of its own, always in the same order', () => {
+    const route = { ...one(2589, 3, 700), strategy: 'route' as const, buy_house: 117, sell_house: 111 }
+    const expected = [
+      { house: 111, text: 'i:2589/8s26c/x25;i:4306/1s/x2', leftOut: 0 },
+      { house: 117, text: 'i:2589/7s/x3', leftOut: 0 },
+    ]
+    expect(tsmLists([opp({}), route, one(4306, 2, 100)])).toEqual(expected)
+    expect(tsmLists([route, opp({}), one(4306, 2, 100)])).toEqual(expected)
+  })
+
+  it('has no text when there is nothing to buy', () => {
+    expect(tsmLists([])).toEqual([])
   })
 })
 

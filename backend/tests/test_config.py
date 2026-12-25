@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from fah.config import ConfigError, Secret, load_settings, parse_env_file
+from fah.config import ADDON_DIR, ConfigError, Secret, load_settings, parse_env_file
 
 
 def test_defaults(tmp_path: Path) -> None:
@@ -14,6 +14,7 @@ def test_defaults(tmp_path: Path) -> None:
     assert s.houses == (111, 114, 117)
     assert s.hourly_retention_days == 70
     assert s.raw_retention_days == 14
+    assert s.addon_dir == Path(__file__).resolve().parents[2] / "addon"
     with pytest.raises(ConfigError):
         s.require_blizzard()
 
@@ -33,6 +34,14 @@ def test_env_file_and_override(tmp_path: Path) -> None:
     assert s.houses == (111, 117)
     assert s.raw_retention_days == 45
     s.require_blizzard()
+
+
+def test_addon_dir(tmp_path: Path) -> None:
+    """An empty line in the .env must not offer the API's working directory."""
+    f = tmp_path / ".env"
+    f.write_text("ADDON_DIR=\n")
+    assert load_settings({}, env_file=f).addon_dir == ADDON_DIR
+    assert load_settings({"ADDON_DIR": "/app/addon"}, env_file=f).addon_dir == Path("/app/addon")
 
 
 def test_secret_never_printed(tmp_path: Path) -> None:

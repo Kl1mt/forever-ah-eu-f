@@ -223,6 +223,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P16 | `GET /api/backtests` | the 100 newest finished backtests: window, profile, changed settings, strategies, home house, budget, `certain_only`, `own_recipes`, `standard` (stands for the advice, spec 11 section 5), `preliminary`, totals of the whole window; `outdated`, the number of runs left out because their simulator had a defect |
 | P16 | `GET /api/backtests/{run_id}` | one run with its report (spec 11 section 3): the parts `all`, `tune`, `test`, `pause`, `steady` with total and groups per strategy and tier, calibration, equity curve (at most about 600 points), `min_trades`, `tune_share`; 404 for an unknown or outdated run |
 | P16 | `GET /api/model-quality` | the newest weekly forecast check per house (spec 06 section 5) with its limits, the sales estimate against logged sales (spec 11 section 6; counts and shares over all users, no sale of anybody), the track record stored and proposed for the user's home house, the settings in effect |
+| P18 | `GET /api/addon/download` | the in-game addon as `ForeverAHTrader-<version>.zip` (spec 12 section 11), made at each request from the files in `ADDON_DIR`: one folder, hidden files left out, the version from its `.toc`, the same bytes for the same files. It takes no parameter. 404 `the addon is not on this server` when the folder, the `.toc` or a usable version is missing or cannot be read |
 | P05 | `GET /api/diagnostics?name=&house=&latest=` (admin only from P09B) | diagnostics (spec 04 section 5); by default the newest row per name and house; sort `run_at`, `name`, `house_id` |
 
 ## 2. Web app (`frontend/`)
@@ -565,6 +566,13 @@ tier among the reasons ("In the backtest: 64% of 212 such trades made money", wi
 "(preliminary, 8 days)" when it is, or "only 4 such trades finished, too few to judge").
 Rows of `/api/opportunities` and `/api/plan` carry it as `track`; `min_conf` filters after
 the track-record factor.
+
+As built in P18: what has not been tried in the game yet is shown to the admin only. One
+hook decides it (`useAddonTrial` in `lib/queries.ts`) for two buttons. "Get the addon" on
+Inventory, beside "Export", is a plain link to the download; the admin's view of another
+user has none. "Copy for TSM" stands beside "Copy shopping list" on the daily plan and
+Flips (spec 13 section 10). The help article `addon` can be read by every user, like
+`admin`; its first lines say that the addon is in trial.
 
 Every page is checked in Playwright against seeded data before the phase ends, with a
 screenshot at 1440 px and at 390 px width.

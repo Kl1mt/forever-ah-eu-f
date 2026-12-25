@@ -383,6 +383,6 @@ textarea {
 .help-prose li + li { margin-top: 0.35rem; }
 .help-prose a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
 .help-prose a:hover { color: var(--text); }
-.help-prose code { font-family: var(--font-mono); font-size: 0.8rem; padding: 0.05rem 0.3rem; border-radius: 6px; background: var(--surface-3); }
+.help-prose code { font-family: var(--font-mono); font-size: 0.8rem; padding: 0.05rem 0.3rem; border-radius: 6px; background: var(--surface-3); overflow-wrap: anywhere; }
 .help-prose blockquote { border-left: 2px solid var(--surface-3); padding-left: 0.75rem; color: var(--muted); }
 .help-prose h2:target, .help-prose h3:target, .help-prose .help-target { color: var(--accent-ink); }

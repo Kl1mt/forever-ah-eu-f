@@ -17,6 +17,9 @@ plan the trade was logged from. Types:
 - **Craft** (the product of a craft), **Lost deposit** (a listing that expired);
 - **Move** (units carried to another house, at their cost), **Adjustment** (a correction).
 
+An [in-game addon](/help/addon) that writes your trades down for you is in trial; only the
+admin gets it for now.
+
 "I bought this" and "I crafted this" on a plan, and "Sold" on a sell advice, fill the form
 for you. "I bought this" starts with the plan's quantity and the plan's limit as the price
 each: change them to what you bought and what you paid. Trades can also be imported from a CSV file (checked first, then saved) and
