@@ -73,6 +73,7 @@ git pull && docker compose -f deploy/docker-compose.yml -f deploy/docker-compose
 docker compose -f deploy/docker-compose.yml exec worker fah diagnostics   # D1-D4, gate
 docker compose -f deploy/docker-compose.yml exec worker fah replay --all  # after a PIPELINE_VERSION bump
 bash deploy/publish-dev-data.sh                                         # dev dataset to branch dev-data
+docker compose -f deploy/docker-compose.yml exec worker fah addon-check      # what the addon's records say about the game (P18)
 docker compose -f deploy/docker-compose.yml exec worker fah users list       # accounts (P09B)
 docker compose -f deploy/docker-compose.yml exec worker fah users add <name> # new account; asks the first password
 docker compose -f deploy/docker-compose.yml exec worker fah users reset <name>   # new password, ends their sessions

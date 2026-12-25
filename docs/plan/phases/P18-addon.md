@@ -64,8 +64,9 @@ and "Get the addon" for every user.
 
 ## The evening of play
 
-The addon comes from the button "Get the addon" on the Inventory page. Before it, two lines (a
-minute each, no addon needed), with the answers in the first message of C2:
+The server has to run this version first. The addon comes from the button "Get the addon" on the
+Inventory page. Before the evening, two lines (a minute each, no addon needed), with the answers in
+the first message of C2:
 
 - TSM's Shopping box: `i:2589/12s50c/x200;i:4306/1g20s/x100`. Does it search for two items and
   show nothing above the two prices? (Check C8.)
@@ -73,10 +74,26 @@ minute each, no addon needed), with the answers in the first message of C2:
   apart. The same number, or a smaller one? Then once more after a click on the first letter,
   without taking anything: did the number drop? (Check C12.)
 
-Then one evening of normal trading with the addon and the checks C6, C8, C9, C11 and C12 of FACTS.md
-section 5. A letter that was taken is gone, so the user first writes down at least ten of them
-(sales, purchases, returned auctions): item, units, gold. A sale letter comes about an hour after
-the sale, so they open the mailbox once more the next day and type /reload.
+**The first ten minutes**, in this order, so that a fault does not cost the evening:
+
+1. `/console scriptErrors 1`, `/reload`, `/fah`. The answer begins with "Forever AH Trader 0.2.0", and
+   no error window opens. It says "records nothing": `/reload` once more. An error window: copy its
+   text and do not trade yet. At the end of the evening `/console scriptErrors 0`.
+2. Put one cheap thing up, cancel it and open its letter without taking anything: is "Reply" grey?
+   If it can be pressed, stop: the addon would leave out every letter of an expired, a cancelled
+   and an outbid auction, and `Mail.lua` needs another sign for them. (Check C6.)
+3. `/fah` after the first purchase, the first posting, the first craft and the first letter of a
+   sale. Its number behind "Today" goes up, and the last line of the list names the goods. If it
+   stays where it was, stop.
+4. Put one more thing up and press Escape at once, before the chat says that the auction is up.
+   Does `/fah` list it? (Check C6.)
+5. Only if `/fah` warns of errors: this line prints them.
+   `/run for _,r in ipairs(ForeverAHTraderDB.open)do if r:find('"k":"error"',1,true)then print(r)end end`
+
+**Then one evening of normal trading** with the addon and the rest of the checks C6, C8, C9, C11 and
+C12 of FACTS.md section 5. A letter that was taken is gone, so the user first writes down at least
+ten of them (sales, purchases, returned auctions): item, units, gold. A sale letter comes about an
+hour after the sale, so they open the mailbox once more the next day and type /reload.
 
 The saved file (`World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/ForeverAHTrader.lua`)
 goes two ways: onto the page Inventory, "Import", where the user compares the list with the notes
@@ -94,8 +111,10 @@ sections 3 to 8; FACTS.md section 4b and checks C6 to C12.
 2. The `ASSUMED` rows of FACTS.md that it settles. If one is wrong: STATUS.md first, then the user
    (CLAUDE.md), then the correction. A1 to A28 name what depends on each. The recorder writes down;
    the import decides: most corrections need no new version of the addon.
-   A10 and A17 need the API's side: give the user one command for the VPS that looks up the auction
-   ids of the evening's posts in the archive and prints item, bonus ids, units and price.
+   A10 and A17 need the API's side: once the file is uploaded, the user runs `docker compose -f
+   deploy/docker-compose.yml exec worker fah addon-check` on the VPS and sends what it prints. It
+   looks the auctions of the evening up in the archive (item, bonus ids, units, price) and compares
+   the deposits with the formula.
 3. Its cases become fixtures with invented names and GUIDs. `tests/addon/test_privacy.py` unpacks
    every one of them and fails on a name that is not on its list.
 4. Every question the page asked: could the records have answered it? Then the rule is missing.
