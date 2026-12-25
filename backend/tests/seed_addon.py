@@ -46,6 +46,7 @@ def write_files(folder: Path) -> None:
     example = evenings()
     first, _ = example.first_evening()
     second = example.second_evening(first)
+    folder.mkdir(parents=True, exist_ok=True)
     (folder / "evening-1.lua").write_bytes(records.saved(first))
     (folder / "evening-2.lua").write_bytes(records.saved(first, second))
     logged = [
