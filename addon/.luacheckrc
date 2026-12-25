@@ -26,8 +26,8 @@ std = "game"
 read_globals = {
   C_AddOns = fields("GetAddOnMetadata"),
   C_AuctionHouse = fields([[
-    CalculateCommodityDeposit CalculateItemDeposit GetAuctionInfoByID GetNumOwnedAuctions
-    GetOwnedAuctionInfo IsThrottledMessageSystemReady QueryOwnedAuctions
+    CalculateCommodityDeposit CalculateItemDeposit GetAuctionInfoByID GetCancelCost
+    GetNumOwnedAuctions GetOwnedAuctionInfo IsThrottledMessageSystemReady QueryOwnedAuctions
   ]]),
   C_Bank = fields("CanViewBank"),
   C_Container = fields("GetContainerItemInfo GetContainerNumSlots"),

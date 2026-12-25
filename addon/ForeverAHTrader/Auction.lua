@@ -183,7 +183,10 @@ ns.on("AUCTION_HOUSE_SHOW_ERROR", function(code) record("refused", "code", code)
 
 -- Cancellations, notices, gold ------------------------------------------------------------
 
-ns.hook(AH, "CancelAuction", function(id) record("cancel", "id", id) end)
+-- The game can take gold for it, as Blizzard's window says before the player agrees.
+ns.hook(AH, "CancelAuction", function(id)
+  record("cancel", "id", id, "cost", askDeposit(AH.GetCancelCost, id))
+end)
 ns.on("AUCTION_CANCELED", function(id)
   id = known(id)
   if id and id ~= 0 then record("gone", "id", id) end

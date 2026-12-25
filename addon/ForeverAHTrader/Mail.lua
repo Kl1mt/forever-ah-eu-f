@@ -355,8 +355,8 @@ function look(later)
       ours[#ours + 1] = letter.left or error("a letter without days left", 0)
     end
   end
-  -- An empty list may not have come yet, and a mailbox that closes or is closed reads empty. Each
-  -- letter that is taken brings an update of its own, so only the last one can leave it empty.
+  -- An empty list may not have come yet, and a mailbox that closes or is closed reads empty. Letters
+  -- are taken one by one, so only the last one can leave it empty.
   local emptied = count == 0 and visit and visit.shown and #ns.char.box.lefts <= 1
   -- That there was no letter at all is only sure when the client has told so in this visit and the
   -- mailbox is still open a second later.

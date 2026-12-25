@@ -288,16 +288,25 @@ def test_the_auctions_of_a_post(game: Game) -> None:
 
 def test_cancellations_and_notices(game: Game) -> None:
     game.do("""
+        game.auction.cancelCost[7] = 600
         game.click(function() AH.CancelAuction(7) end)
+        game.click(function() AH.CancelAuction(9) end)
         game.fire("AUCTION_CANCELED", 7)
         game.fire("AUCTION_CANCELED", 0)
         game.fire("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", 4, "Sold to somebody", 8)
     """)
     assert seen(game) == [
-        {"k": "cancel", "id": 7},
+        {"k": "cancel", "id": 7, "cost": 600},
+        {"k": "cancel", "id": 9, "cost": 0},
         {"k": "gone", "id": 7},
         {"k": "notice", "what": 4, "id": 8},
     ]
+
+
+@pytest.mark.parametrize("call", ["nil", "function() error('bad argument #1') end"])
+def test_a_cost_the_game_does_not_name_loses_no_cancellation(game: Game, call: str) -> None:
+    game.do(f"AH.GetCancelCost = {call} game.click(function() AH.CancelAuction(7) end)")
+    assert seen(game) == [{"k": "cancel", "id": 7}]
 
 
 def test_gold_is_recorded_only_at_the_auction_house(game: Game) -> None:

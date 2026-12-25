@@ -413,6 +413,8 @@ class _Entries:
     def _returned(self, m: Letter, what: str) -> None:
         """Goods that came back: what is lost is their share of the deposit."""
         name, units = name_inside(m) or m.data.get("name"), m.inside
+        if m.item is None and m.data.get("gold"):
+            return  # a bid that came back, because the seller has cancelled the auction
         if m.item is None or not units:
             self._note(m, "not_loaded", "lost", m.sku, name, units, 0)
             return
@@ -423,6 +425,8 @@ class _Entries:
             self._note(m, "item" if m.sku is None else "deposit", "lost", m.sku, name, units, 0)
             return
         lost = a.deposit - share(a.deposit, a.units - units, a.units)
+        if what == "cancelled":
+            lost += a.cost
         if not lost:
             return
         known = house or a.house

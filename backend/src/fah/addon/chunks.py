@@ -163,7 +163,7 @@ KINDS: dict[str, dict[str, Check]] = {
     "post_ok": _ITEM | {"id": WHOLE, "unit": WHOLE},
     "post_no": {},
     "refused": {"code": WHOLE},
-    "cancel": {"id": WHOLE},
+    "cancel": {"id": WHOLE, "cost": WHOLE},
     "gone": {"id": WHOLE},
     "notice": {"what": WHOLE, "id": WHOLE},
     "own": _ITEM

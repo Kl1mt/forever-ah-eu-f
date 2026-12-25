@@ -131,7 +131,7 @@ suffix.
 | `post_ok` | `AUCTION_HOUSE_AUCTION_CREATED` | `id`; from `GetAuctionInfoByID` when it answers: `item`, `link`, `name`, `unit` |
 | `post_no` | `AUCTION_HOUSE_POST_ERROR`, `AUCTION_MULTISELL_FAILURE` | |
 | `refused` | `AUCTION_HOUSE_SHOW_ERROR` | `code` (`Enum.AuctionHouseError`, 10 = internal error). Most refused posts end so, but the event also comes for bids, purchases and searches |
-| `cancel` | hook `CancelAuction` | `id` |
+| `cancel` | hook `CancelAuction` | `id`, `cost` (the gold the game takes for it, `GetCancelCost` [A29]) |
 | `gone` | `AUCTION_CANCELED`, id not 0 | `id` |
 | `notice` | `AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION` | `what` (4 sold, 5 expired, others as they come), `id` (if the game names it). The text is not stored |
 | `own` | section 5 | `id`, `sold` (0, 1), `item`, `link`, `name`, `qty`, `price` (the buyout as the game gives it [A9]; missing for an auction with a bid only), `bid` (as the game gives it; it can rise), `left` (seconds) |
@@ -271,10 +271,11 @@ last, and the last look: the time and the number of the list and all its days le
    letter missing from a list with something new stays remembered: it may be hidden behind newer
    ones [A25].
 7. *Empty.* An empty list counts only when this visit has shown letters and the last look showed a
-   single one: that one was taken. (Each letter that is taken brings an update of its own, so two
-   are never gone at once.) Otherwise the list has not come yet, or the mailbox reads empty because
-   it closes or is closed: nothing changes, and only the time of the update is kept for rule 3,
-   also over a /reload.
+   single one: that one was taken. (Letters are taken one by one. Only when two answers come in the
+   same moment can one update stand for both [A25]. If these were the last two, their `taken`
+   records are missing, and `mail` of section 8 is empty only a second later.) Otherwise the list
+   has not come yet, or the mailbox reads empty because it closes or is closed: nothing changes,
+   and only the time of the update is kept for rule 3, also over a /reload.
 8. A remembered letter is forgotten two days after its end.
 
 | Remembered, same content | In the list now | Result |

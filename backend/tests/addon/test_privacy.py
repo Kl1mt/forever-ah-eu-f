@@ -26,7 +26,7 @@ NAMES = {
     "Testork Beispiel",
     "Fremder Spieler",
 }
-GUIDS = re.compile(r"Player-(1-000000[0-9A-F]{2}|4711-0ABCDEF[0-9]|4711-0B|4811-0ABCDEF1)")
+GUIDS = re.compile(r"Player-(1-000000[0-9A-Fa-f]{2}|4711-0ABCDEF[0-9]|4711-0B|4811-0ABCDEF1)")
 ACCOUNTS = {"<account>"}
 
 REPO = Path(__file__).resolve().parents[3]

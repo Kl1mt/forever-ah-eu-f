@@ -322,13 +322,16 @@ is not known: no row, and the letter is tried again at the next upload. A house 
 letter nor the posting decides is asked (section 2).
 
 `lost = paid - share(paid, sold, posted)` with `sold = posted - returned` (`ledger.core.share`,
-rounded half up). A loss of 0 gives no row.
+rounded half up). A letter `cancelled` adds the `cost` that the game named at the `cancel`: it can
+take gold for that when somebody has bid. A loss of 0 gives no row. A letter with gold and without
+goods brings back a bid of the player, because the seller has cancelled the auction: nothing.
 
 | Paid | Posted | Returned | `deposit_lost` |
 |---|---|---|---|
 | 900 | 20 | 12 | 540 |
 | 17 | 7 | 3 | 7 |
 | 2,700 | 20 | 20 | 2,700 |
+| 50, then `cancel` with `cost` 600 | 1 | 1 | 650 |
 | unknown posting | | 5 | no row; listed as "deposit not known" |
 
 Further case: 20 units posted on Tuesday 19:00 for 24 h, deposit 900, come back on Wednesday

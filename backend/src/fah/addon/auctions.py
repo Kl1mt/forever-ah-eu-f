@@ -45,7 +45,8 @@ def auctions(reading: Reading) -> list[Auction]:
             out[number] = _without_post(number, ok, seen, reading.visits.during)
     for r in reading.records:
         if r.kind == "cancel" and r.data["id"] in out:
-            out[r.data["id"]].cancelled = r.ts
+            auction = out[r.data["id"]]
+            auction.cancelled, auction.cost = r.ts, r.data.get("cost", 0)
         elif r.kind == "gone" and r.data["id"] in out:
             out[r.data["id"]].gone.append(r.ts)
     return sorted(out.values(), key=lambda a: (a.posted, a.id))

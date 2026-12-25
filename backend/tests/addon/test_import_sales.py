@@ -1173,6 +1173,19 @@ def test_two_that_the_player_took_back() -> None:
     assert lost(World(play)) == [(1, 60, ALLIANCE), (1, 50, ALLIANCE)]
 
 
+def test_a_cancellation_can_cost_more_than_the_deposit() -> None:
+    """The game takes gold for it when somebody has bid."""
+    play = Play()
+    up(play, 0, 1, item=BAG, dep=50)
+    up(play, 0, 2, item=BAG, dep=50)
+    play.add(100, "cancel", id=1, cost=600)
+    play.add(101, "gone", id=1)
+    play.back(500, 101, 1, BAG, "cancelled")
+    play.add(600, "cancel", id=2, cost=600)  # the server refuses, and the auction runs on
+    play.back(LATE, DAY + 1, 1, BAG)
+    assert lost(World(play)) == [(1, 650, ALLIANCE), (1, 50, ALLIANCE)]
+
+
 @pytest.mark.parametrize(("gone", "loss"), [(-121, 50), (-120, 60), (60, 60), (61, 50)])
 def test_the_letter_of_a_cancelled_one_comes_when_it_is_gone(gone: int, loss: int) -> None:
     """Else it can be any that was still running, and the one that ends first is the nearest."""
@@ -1336,6 +1349,16 @@ def test_one_that_has_ended_was_not_cancelled(came: int, known: bool) -> None:
     up(play, 0, 7, 20, dep=900)
     play.back(LATE, came, 20, what="cancelled")
     assert lost(World(play)) == [(20, 900, ALLIANCE)] * known
+
+
+@pytest.mark.parametrize(("gold", "notes"), [(6_500, []), (0, ["not_loaded"])])
+def test_a_letter_that_only_brings_back_a_bid(gold: int, notes: list[str]) -> None:
+    """Somebody else cancelled an auction on which the player had bid."""
+    play = Play()
+    up(play, 0, 7, item=BAG, dep=50)
+    play.letter(5_000, 4_000, what="cancelled", name="Bag", gold=gold)
+    world = World(play)
+    assert (lost(world), reasons(world), units_left(world)) == ([], notes, {7: 1})
 
 
 def test_an_auction_that_was_seen_running_after_the_letter_did_not_come_back() -> None:

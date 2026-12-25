@@ -89,7 +89,7 @@ def alda() -> Play:
     p.own(150, 502, 3, 1_500, None, SCALE, sold=1)
     p.own(150, 503, 1, 8_000, 80_000, bid=6_500, item=BAG)
     p.add(160, "notice", what=4, id=501)
-    p.add(170, "cancel", id=502)
+    p.add(170, "cancel", id=502, cost=0)
     p.add(171, "gone", id=502)
     p.close(180)
     house: dict[str, Any] = {"from": "Alliance Auction House"}

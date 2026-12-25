@@ -75,7 +75,7 @@ def test_a_function_a_patch_has_dropped_costs_only_its_own_answer(dropped: str, 
 def test_a_function_a_patch_has_dropped_costs_only_its_own_records() -> None:
     game = Game("C_AuctionHouse.PlaceBid = nil")
     game.do("game.click(function() C_AuctionHouse.CancelAuction(5) end)")
-    assert game.fields() == [{"k": "cancel", "id": 5}]
+    assert game.fields() == [{"k": "cancel", "id": 5, "cost": 0}]
 
 
 @pytest.mark.parametrize(

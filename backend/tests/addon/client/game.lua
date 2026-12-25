@@ -293,6 +293,7 @@ end
 game.auction = {
   info = {}, -- auction id -> what GetAuctionInfoByID gives
   own = {}, -- the rows of the own auctions
+  cancelCost = {}, -- auction id -> the copper that cancelling it costs, 0 without an entry
   ready = true, -- the server takes another message
   answers = true, -- the server answers the question for the own auctions
   questions = 0,
@@ -307,6 +308,7 @@ end
 function C_AuctionHouse.ConfirmCommoditiesPurchase() end
 function C_AuctionHouse.CancelCommoditiesPurchase() end
 function C_AuctionHouse.GetAuctionInfoByID(id) return game.auction.info[id] end
+function C_AuctionHouse.GetCancelCost(id) return game.auction.cancelCost[id] or 0 end
 function C_AuctionHouse.GetNumOwnedAuctions() return game.window.auction and #game.auction.own or 0 end
 function C_AuctionHouse.GetOwnedAuctionInfo(i) return game.window.auction and game.auction.own[i] or nil end
 function C_AuctionHouse.IsThrottledMessageSystemReady() return game.auction.ready end
