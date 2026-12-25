@@ -249,6 +249,20 @@ def test_the_number_of_a_recipe_can_be_any_that_the_file_says(db: psycopg.Connec
     assert offered(db, crafted(ability=10**15), crafted(n=10)) == [None, there]
 
 
+def test_units_and_money_can_be_as_much_as_the_letters_of_a_purchase_add_up_to(
+    db: psycopg.Connection,
+) -> None:
+    """Many letters are one purchase, and then neither their money nor what the plan would have
+    paid for their units has to fit into the columns of a trade."""
+    there = plan(db, max_buy_price=10**9)
+    entries = [
+        bought(qty=10**10, total=10**19, n=1),
+        bought(qty=10**10, total=10**19 + 1, n=2),
+        bought(qty=1, total=10**20, n=3),
+    ]
+    assert offered(db, *entries) == [there, None, None]
+
+
 def test_the_crafts_of_a_user_with_professions_are_their_own(db: psycopg.Connection) -> None:
     mine = craft_plan(db, 3 * HOUR, owner=ME)
     craft_plan(db, 2 * HOUR, owner=BOB)

@@ -1,29 +1,54 @@
-"""P18: the in-game addon as a download (spec 12 section 11).
+"""P18: the in-game addon as a download (spec 12 section 11), and the import of what it recorded
+(spec 13 sections 4 and 6).
 
 The zip is made from the addon's folder at each request: no list of its files stands here,
 and nothing in a request can name another path.
+
+The import keeps nothing between two requests: each one makes the list again from the stored
+records. With many records that takes seconds and a good part of the API's memory, so all users
+together get one such request at a time (`Turn`).
 """
 
 from __future__ import annotations
 
 import io
+import itertools
 import logging
 import re
+import threading
+import time
 import zipfile
+from collections.abc import AsyncIterator
+from contextlib import suppress
+from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
+from typing import Annotated, Any
 
-from fastapi import Request
+import anyio
+import psycopg
+from fastapi import Depends, Request
 from fastapi.responses import Response
 
-from fah.api.common import ApiError
+from fah.addon import booking, inbox, model, plans, store
+from fah.addon.chunks import GUID, UploadError, read_parts
+from fah.addon.interpret import interpret
+from fah.addon.model import AnswerError, LedgerChange, Opened
+from fah.api.common import JSON, ApiError, RawBody, utc_now
+from fah.api.ledger import _body, advice_for
 from fah.api.market import _st
-from fah.api.routes import private
+from fah.api.routes import get_conn, private, user_id
+from fah.ledger.core import LedgerError
+from fah.ledger.store import item_fields
 
 log = logging.getLogger(__name__)
 
 NAME = "ForeverAHTrader"  # the addon's folder in the game; its `.toc` has the same name
 # The version becomes part of a file name, so nothing but these characters may be in it.
 VERSION = re.compile(r"^## Version:[ \t]*([0-9A-Za-z.-]+)[ \t]*$", re.MULTILINE)
+
+
+# -- the download ------------------------------------------------------------------------
 
 
 def version(folder: Path) -> str:
@@ -65,3 +90,236 @@ def download(request: Request) -> Response:
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# -- one import at a time (spec 13 section 1, "Memory") ----------------------------------
+
+WAIT = 25  # seconds a request waits before it is told to come back
+_working = threading.Lock()  # upload, inbox, book, undo, characters and delete: one at a time
+_bodies = threading.BoundedSemaphore(2)  # uploads in memory, 8 MB each
+_newest: dict[tuple[int, str, str], int] = {}  # user, method, path -> their newest request
+_number = itertools.count(1)
+
+
+async def _enter(gate: threading.Lock | threading.BoundedSemaphore, request: Request) -> None:
+    """Waits for the gate without a thread, so that the other pages go on. A newer request of
+    the same user for the same thing takes the place over: a page that was loaded anew has
+    given the older one up, and nobody would read its answer."""
+    key, me = (user_id(request), request.method, request.url.path), next(_number)
+    _newest[key] = me
+    end = time.monotonic() + WAIT
+    try:
+        while not gate.acquire(blocking=False):
+            if _newest.get(key) != me or time.monotonic() > end:
+                message = "another import is running; try again in a moment"
+                raise ApiError(503, message, headers={"Retry-After": "10"})
+            await anyio.sleep(0.05)
+    finally:
+        if _newest.get(key) == me:
+            del _newest[key]
+
+
+async def body_place(request: Request) -> AsyncIterator[None]:
+    await _enter(_bodies, request)
+    try:
+        yield
+    finally:
+        _bodies.release()
+
+
+async def turn(request: Request) -> AsyncIterator[None]:
+    await _enter(_working, request)
+    try:
+        yield
+    finally:
+        _working.release()
+
+
+# "function": all three end before the answer is sent, so a client that reads it slowly keeps
+# nobody waiting. A route names them in this order, `raw: RawBody` before its `Turn`.
+BodyPlace = Annotated[None, Depends(body_place, scope="function")]
+Turn = Annotated[None, Depends(turn, scope="function")]
+Conn = Annotated[Any, Depends(get_conn, scope="function")]
+
+
+# -- the import --------------------------------------------------------------------------
+
+CHANGED = "the list has changed; load it again"
+
+
+def _now() -> int:
+    return int(utc_now().timestamp())
+
+
+@private.post("/addon/upload")
+def upload(request: Request, _place: BodyPlace, raw: RawBody, _turn: Turn, conn: Conn) -> Response:
+    """Stores the addon's saved file, which is the body as it is (`AddonUpload`)."""
+    now = _now()
+    try:
+        with conn.transaction():
+            saved = store.save(conn, user_id(request), read_parts(raw, now), now)
+    except UploadError as exc:
+        raise ApiError(400, str(exc)) from exc
+    return JSON(asdict(saved))
+
+
+@private.get("/addon/inbox")
+def get_inbox(request: Request, _turn: Turn, conn: Conn) -> Response:
+    """What the user's records propose (`AddonInbox`)."""
+    uid, now = user_id(request), _now()
+    with conn.transaction():
+        source = store.load(conn, uid, now)
+    # The rules take their time without the ledger's lock: the user may be editing a trade.
+    opened = booking.review(source, interpret(source))
+    with conn.transaction():
+        body = inbox.page(
+            opened,
+            plans=plans.fitting(conn, uid, opened),
+            gaps=store.gaps(conn, uid, now),
+            bookings=store.bookings(conn, uid, source.since),
+            newest=store.newest(conn, uid),
+            offered=_offered(request),
+            items=item_fields(conn, sorted(inbox.skus(opened))),
+        )
+    return JSON(body)
+
+
+def _offered(request: Request) -> str | None:
+    """The version of the addon that this server hands out, None when it has none."""
+    try:
+        return version(_st(request).settings.addon_dir / NAME)
+    except (OSError, ValueError):
+        return None
+
+
+@private.post("/addon/book")
+def book(
+    request: Request, raw: RawBody, _turn: Turn, conn: Conn, dry_run: bool = False
+) -> Response:
+    """Books the answers to the list as one change of the ledger (`AddonBooked`). With `dry_run`
+    it writes nothing and says what that change would be (`AddonPreview`)."""
+    body, uid = _body(raw), user_id(request)
+    try:
+        with conn.transaction():
+            source = store.load(conn, uid, _now())
+            opened = booking.review(source, interpret(source))
+            # Before the answers are read: a browser may send a request a second time by itself,
+            # and only this keeps the second one from booking again. A body without `rev` is no
+            # request at all, which `_answers` says.
+            if body.get("rev", opened.rev) != opened.rev:
+                raise ApiError(409, CHANGED)
+            answers = _answers(conn, uid, opened, body)
+            if dry_run:
+                return JSON(_preview(conn, opened, answers))
+            change = booking.book(opened, answers)
+            followed = {new.row.opp_id for new in change.rows if new.row.opp_id is not None}
+            advice = advice_for(conn, uid, followed)
+            number = store.apply(conn, uid, source, change, advice=advice)
+            done = None if number is None else store.booking(conn, uid, number)
+    except AnswerError as exc:
+        return JSON({"error": str(exc), "key": exc.key}, status_code=400)
+    except LedgerError as exc:
+        return JSON(inbox.refusal(source, exc), status_code=400)
+    if done is None:
+        return JSON({"booking": None, "entries": 0})
+    return JSON({"booking": done.number, "entries": done.entries})
+
+
+def _answers(
+    conn: psycopg.Connection, uid: int, opened: Opened, body: dict[str, Any]
+) -> model.Request:
+    """The answers of an `AddonBookRequest`. Whether they fit the entries only `booking` knows."""
+    said = body.get("answers")
+    follows = isinstance(said, dict) and any(
+        isinstance(answer, dict) and "opp_id" in answer for answer in said.values()
+    )
+    fitting = plans.fitting(conn, uid, opened) if follows else {}
+    try:
+        given = inbox.read_request(body, fitting)
+    except AnswerError:
+        raise
+    except ValueError as exc:
+        raise ApiError(400, str(exc)) from exc
+    # A question without choices takes any item, but it has to be one.
+    chosen = {answer.sku: key for key, answer in given.answers.items() if answer.sku is not None}
+    known = item_fields(conn, sorted(chosen))
+    for sku, key in chosen.items():
+        if sku not in known:
+            raise AnswerError(key, "this item cannot be chosen")
+    return given
+
+
+def _preview(conn: psycopg.Connection, opened: Opened, answers: model.Request) -> dict[str, Any]:
+    change: LedgerChange | LedgerError
+    try:
+        change = booking.book(opened, answers)
+    except LedgerError as exc:
+        change = exc
+    return inbox.preview(opened, change, item_fields(conn, sorted(inbox.skus(opened, change))))
+
+
+@private.post("/addon/undo")
+def undo(request: Request, raw: RawBody, _turn: Turn, conn: Conn) -> Response:
+    """Takes a booking back, or puts entries of "Not booked" back into the list (`AddonUndone`)."""
+    asked, uid = _undo_request(_body(raw)), user_id(request)
+    number = None
+    try:
+        with conn.transaction():
+            source = store.load(conn, uid, _now())
+            found = interpret(source)
+            if isinstance(asked, list):
+                change = booking.put_back(found, asked)
+            else:
+                number, at = asked
+                _check_undo(store.booking(conn, uid, number), at, source.since)
+                change = booking.undo(source, found, number)
+            store.apply(conn, uid, source, change, number=number)
+    except AnswerError as exc:
+        raise ApiError(404, str(exc)) from exc
+    except LedgerError as exc:
+        return JSON(inbox.refusal(source, exc), status_code=400)
+    return JSON({"opened": sum(decision is None for decision in change.decisions.values())})
+
+
+def _undo_request(body: dict[str, Any]) -> list[str] | tuple[int, datetime]:
+    """An `AddonUndoRequest`: keys of entries, or number and time of a booking."""
+    if body.keys() == {"keys"}:
+        keys = body["keys"]
+        if isinstance(keys, list) and all(isinstance(key, str) for key in keys):
+            return keys
+    elif body.keys() == {"booking", "at"}:
+        number, at = body["booking"], body["at"]
+        if type(number) is int and 0 < number <= inbox.INT and isinstance(at, str):
+            with suppress(ValueError):
+                return number, datetime.fromisoformat(at)
+    raise ApiError(400, 'body must be {"booking": number, "at": its time} or {"keys": [...]}')
+
+
+def _check_undo(done: store.Booking | None, at: datetime, since: int) -> None:
+    if done is None:
+        raise ApiError(404, "no such booking")
+    if done.at != at:  # numbers are used again after an undo
+        raise ApiError(409, CHANGED)
+    if done.first.timestamp() < since:
+        raise ApiError(400, "this booking is too old to undo; delete its trades in the trade log")
+
+
+@private.put("/addon/characters/{guid}")
+def put_character(request: Request, guid: str, raw: RawBody, _turn: Turn, conn: Conn) -> Response:
+    """Whether the list is made of this character's records too."""
+    include = _body(raw).get("include")
+    if not isinstance(include, bool):
+        raise ApiError(400, "include must be true or false")
+    with conn.transaction():
+        # The pattern first: PostgreSQL takes no text with a NUL character, and a path may hold one.
+        if not (GUID.fullmatch(guid) and store.set_include(conn, user_id(request), guid, include)):
+            raise ApiError(404, "no such character")
+    return JSON({"guid": guid, "include": include})
+
+
+@private.delete("/addon/data")
+def delete_data(request: Request, _turn: Turn, conn: Conn) -> Response:
+    """Deletes the user's records and characters; the trades stay."""
+    with conn.transaction():
+        deleted = store.delete_data(conn, user_id(request))
+    return JSON({"deleted": deleted})

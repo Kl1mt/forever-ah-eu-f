@@ -23,11 +23,12 @@ PURCHASE = timedelta(hours=2)
 CRAFT = timedelta(hours=24)
 
 # In both queries the time stands twice: beside each entry, and once for all of them, because
-# only the second one can use the index on `generated_at`.
+# only the second one can use the index on `generated_at`. Units and money are NUMERIC: those of
+# many letters can be one purchase.
 _PURCHASES = """
 SELECT DISTINCT ON (k.key) k.key, o.opp_id, o.strategy
 FROM unnest(%(key)s::text[], %(ts)s::timestamptz[], %(house)s::int[], %(sku)s::int[],
-            %(qty)s::bigint[], %(total)s::bigint[]) AS k(key, ts, house, sku, qty, total)
+            %(qty)s::numeric[], %(total)s::numeric[]) AS k(key, ts, house, sku, qty, total)
 JOIN opportunity o ON o.sku_id = k.sku AND o.buy_house = k.house
  AND o.generated_at > k.ts - %(window)s AND o.generated_at <= k.ts
  AND o.max_buy_price * k.qty >= k.total
