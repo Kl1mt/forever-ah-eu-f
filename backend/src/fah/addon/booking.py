@@ -281,7 +281,7 @@ class _Change:
             self._decide(p.records, "left")
             return
         self._decide(p.records, "booked")
-        records = list(dict.fromkeys([*p.records, *p.evidence]))
+        records = _rests_on(p)
         if p.kind == "correction":
             self._correct(p, records)
         elif said.how == "take":
@@ -293,7 +293,8 @@ class _Change:
         elif p.kind == "merchant":
             self.sales[p.records[0]] = p.key
         else:
-            self._write(said, records)
+            for entry in p.parts or [p]:
+                self._write(said, entry)
 
     def _correct(self, p: Proposal, records: list[str]) -> None:
         for c in p.changes:
@@ -327,8 +328,8 @@ class _Change:
                 self.out.update[move.trade_id] = _worth(move, n, move.total, ts=ts)
                 self._link(move.trade_id, p.home, records)
 
-    def _write(self, said: _Said, records: list[str]) -> None:
-        p, plan, ties = said.entry, said.plan, tuple(Tie(r) for r in records)
+    def _write(self, said: _Said, p: Proposal) -> None:
+        plan, ties = said.plan, tuple(Tie(r) for r in _rests_on(p))
         for row in p.rows:
             house = said.house if row.house is None else row.house
             row = replace(row, house=house, sku=said.sku if row.sku is None else row.sku)
@@ -336,7 +337,7 @@ class _Change:
                 row = replace(row, opp_id=plan.opp_id, strategy=plan.strategy)
             elif plan and row.side == "craft_out":
                 row = replace(row, opp_id=plan.opp_id)
-            self.drafts.append(Draft(row, p.key, ties, p.home))
+            self.drafts.append(Draft(row, said.entry.key, ties, p.home))
 
     def conclude(self) -> None:
         """What follows from all answers together."""
@@ -598,6 +599,11 @@ def _worth(t: Trade, qty: int, total: int, **other: Any) -> Trade:
 def _moment(t: Trade) -> tuple[int, int, int, int]:
     """What the form writes alike into a purchase and the move that brings it home."""
     return int(t.ts.timestamp()), t.sku_id, t.qty, t.house_id
+
+
+def _rests_on(p: Proposal) -> list[str]:
+    """The records that the trades of an entry are linked with."""
+    return list(dict.fromkeys([*p.records, *p.evidence]))
 
 
 def _before(old: Trade, new: Trade) -> Mapping[str, Any]:

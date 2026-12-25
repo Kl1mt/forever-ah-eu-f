@@ -248,6 +248,15 @@ def test_a_letter_taken_before_it_had_loaded_is_listed(
     assert found(world) == Found()
 
 
+@pytest.mark.parametrize(("cut", "sold"), [(6_000, 1), (6_001, 0)])
+def test_a_letter_that_takes_more_than_it_pays_is_damaged(cut: int, sold: int) -> None:
+    """The ledger refuses such a sale, and with it the whole booking."""
+    play = Play()
+    play.sold(LATE, 5_000, 3, 6_000, cut)
+    world = World(play)
+    assert (len(proposed(world)), reasons(world)) == (sold, ["not_loaded"] * (1 - sold))
+
+
 def test_a_letter_that_lacks_nothing_of_the_sale_is_no_worse_for_its_part() -> None:
     """Its subject had not loaded."""
     play = Play()

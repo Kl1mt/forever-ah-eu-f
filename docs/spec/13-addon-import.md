@@ -538,8 +538,8 @@ because users log a sale when they read it. Equal money goes first, then the nea
 - An item the user has to search for (section 2) may be any: rows with the same units and the
   same money are named, and nothing is ticked.
 - The other answers: `mine` (the row stays as it is, the records count as booked) and `both`
-  (another trade: the proposal is booked as well, and the page asks what that row would have
-  answered).
+  (another trade: the proposal is booked as well, each purchase, letter or craft in it for itself
+  and linked with its own records, and the page asks what that row would have answered).
 - A `move` logged together with a purchase (same second, sku and units) takes the new units and
   time too.
 - A **craft** logged by hand is a `craft_out` of the same product and house within 24 hours. If

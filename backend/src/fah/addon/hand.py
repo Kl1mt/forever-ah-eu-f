@@ -268,6 +268,8 @@ def _adding_up(parts: Sequence[_Part[Any]], units: int) -> Iterator[tuple[int, i
 def _join(run: Sequence[Proposal]) -> Proposal:
     """Several entries as one. Its rows stay apart: they are written when the user says that the
     trade logged by hand is another one."""
+    if len(run) == 1:
+        return run[0]
     first, last = run[0], run[-1]
     questions: dict[str, Question] = {}
     for q in (q for p in run for q in p.questions):
@@ -285,4 +287,5 @@ def _join(run: Sequence[Proposal]) -> Proposal:
         evidence=[r for p in run for r in p.evidence],
         crafts=sum(p.crafts for p in run),
         questions=list(questions.values()),
+        parts=list(run),
     )

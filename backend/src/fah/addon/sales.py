@@ -341,7 +341,8 @@ class _Entries:
     def _sold(self, m: Letter) -> None:
         name, units, total = _said(m)
         unread = m.data.get("part") and not m.data.get("count")
-        if not name or total is None or unread:
+        # One that takes more than it pays is damaged, and the ledger would refuse it.
+        if not name or total is None or unread or m.data.get("cut", 0) > total:
             self._note(m, "not_loaded", "sale", None, name, m.data.get("count", 0), total)
             return
         sale = _Sale(m, house_of_letter(m.data, self.who.home), name, units, total)

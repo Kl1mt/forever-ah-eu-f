@@ -517,6 +517,9 @@ class Proposal:
     # written, and then somebody has to say what that trade would have said.
     questions: list[Question] = field(default_factory=list)
     hand: Hand | None = None
+    # The entries that such a trade has made one. If it is another trade after all, each of them is
+    # written for itself.
+    parts: list[Proposal] = field(default_factory=list)
     changes: list[Correction] = field(default_factory=list)
     # Keys of open purchases and crafts of what it takes (3.8), at most 20, the oldest first.
     after: list[str] = field(default_factory=list)

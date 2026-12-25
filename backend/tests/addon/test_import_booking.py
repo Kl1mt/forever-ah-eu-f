@@ -2417,16 +2417,52 @@ def test_stock_answers_and_gold_survive_an_undo() -> None:
     assert evening.world.wallet == (GOLD, T0 + 900)
 
 
-# --- files made by hand --------------------------------------------------------------------
+# --- entries that the readers make of the records --------------------------------------------
+
+
+def read(world: World) -> Opened:
+    source = world.source()
+    return booking.review(source, interpret(source))
 
 
 def booked_by_the_readers(world: World) -> LedgerChange:
-    """What the page has ticked, with the entries that the readers make of the records."""
-    source = world.source()
-    opened = booking.review(source, interpret(source))
+    """What the page has ticked."""
+    opened = read(world)
     change = booking.book(opened, booking.defaults(opened.found))
     world.apply(change)
     return change
+
+
+def test_each_of_several_that_add_up_to_another_trade_is_booked_for_itself() -> None:
+    """The user says that the 30 pieces he has logged are none of these."""
+    play = Play()
+    play.open(0)
+    records = play.buy(10, 10, 1_000), play.buy(60, 20, 4_000)
+    world = World(play, trades=[trade(9, 120, "buy", 30, 5_000)])
+    opened = read(world)
+    (p,) = opened.found.proposals
+    answers = {p.key: Answer("book", hand="both")}
+    world.apply(booking.book(opened, Request(answers, {}, {}, False)))
+    assert [(k.record_id, world.trades[k.trade_id].qty) for k in world.links] == [
+        (records[0], 10),
+        (records[1], 20),
+    ]
+    play.won(500, 62, 20, 3_900)  # only this one was cheaper than the game had said
+    world.add(play)
+    booked_by_the_readers(world)
+    assert sorted((t.qty, t.total) for t in world.trades.values()) == [
+        (10, 1_000),
+        (20, 3_900),
+        (30, 5_000),
+    ]
+    (cheap,) = (i for i, t in world.trades.items() if t.qty == 10)
+    world.apply(LedgerChange(delete={cheap}))
+    assert [(c.proposal.records, c.state) for c in read(world).found.closed] == [
+        ([records[0]], "deleted")
+    ]
+
+
+# --- files made by hand --------------------------------------------------------------------
 
 
 def test_a_correction_of_many_sales_by_many_lines_does_not_fill_the_memory() -> None:
