@@ -67,6 +67,7 @@ function game.setTexts()
   AUCTION_EXPIRED_MAIL_SUBJECT, AUCTION_REMOVED_MAIL_SUBJECT = texts.expired, texts.cancelled
   AUCTION_OUTBID_MAIL_SUBJECT, AUCTION_INVOICE_MAIL_SUBJECT = texts.outbid, texts.pending
   AUCTION_MAIL_ITEM_STACK, RETRIEVING_DATA = texts.stack, texts.loading
+  RETRIEVING_ITEM_INFO = "Retrieving item information"
 end
 
 -- "Silk Cloth (20)" for several units, as the server writes it into letters without an invoice.
@@ -75,6 +76,12 @@ local function subjectOf(letter)
   local texts, name = TEXTS[game.locale], game.itemName(letter.item) .. (letter.suffix or "")
   if not letter.type and (letter.count or 1) > 1 then name = texts.stack:format(name, letter.count) end
   return texts[letter.type == "seller_temp_invoice" and "pending" or letter.what]:format(name)
+end
+
+-- What stands there until it has loaded. Nobody could tell us, so each letter shows one of these.
+local function subjectBefore(letter)
+  local nameless = letter.what and TEXTS[game.locale][letter.what]:format("") or ""
+  return ({ "", nameless, RETRIEVING_DATA, RETRIEVING_ITEM_INFO })[(letter.item or 0) % 4 + 1]
 end
 
 -- The server ------------------------------------------------------------------------------------
@@ -174,7 +181,7 @@ function GetInboxHeaderInfo(i)
   local letter, left, filled = entry.letter, entry.left, nil -- not 0 for a letter without goods
   for _ in pairs(letter.goods) do filled = (filled or 0) + 1 end
   if mail.settings.countsDown then left = daysLeft(entry.ends, game.now) end
-  local subject = hasLoaded(letter, "subject") and subjectOf(letter) or RETRIEVING_DATA
+  local subject = hasLoaded(letter, "subject") and subjectOf(letter) or subjectBefore(letter)
   return nil, nil, letter.sender or "Alliance Auction House", subject, letter.gold, letter.payment or 0, left,
     filled, false, letter.returned == true, false, letter.canReply == true
 end

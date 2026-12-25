@@ -7,8 +7,9 @@ local DAY, HOUR = 86400, 3600
 math.randomseed(options.seed)
 for i = 1, 40 do game.item(5000 + i, "Item " .. i, 10 + i) end
 
--- The time between two letters of a group; with `apart` 0 they are all of one moment.
-local function wait(least, more) return options.apart * (least + more * random()) end
+-- The time between two letters of a group: always `row` seconds, if that is given; with `apart` 0
+-- they are all of one moment.
+local function wait(least, more) return options.row or options.apart * (least + more * random()) end
 
 local function sendGroup(time)
   local item, kind, size = 5000 + random(40), random(), 1

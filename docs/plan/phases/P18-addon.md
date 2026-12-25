@@ -66,7 +66,8 @@ answers into the first message of A2:
 - TSM's Shopping box: `i:2589/12s50c/x200;i:4306/1g20s/x100`. Does it search for two items and
   show nothing above the two prices? (Check C8.)
 - With a letter in the mailbox: `/dump (select(7, GetInboxHeaderInfo(1)))` twice, ten seconds
-  apart. The same number, or a smaller one? (Check C12.)
+  apart. The same number, or a smaller one? Then once more after a click on the first letter,
+  without taking anything: did the number drop? (Check C12.)
 
 ## Session A2 — recorder: the rest, and the download
 

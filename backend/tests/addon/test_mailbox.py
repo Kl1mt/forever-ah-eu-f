@@ -53,8 +53,13 @@ SETTINGS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     "letters of one moment": ({"apart": 0}, {}),
     "letters of one moment, a slow server": ({"apart": 0}, SLOW),
     "light days, letters of one moment": ({"letters": 30, "group": 5, "apart": 0}, {}),
+    "up to 60 goods of one moment, some load late": (
+        LYING | {"group": 60, "apart": 0, "mixed": True},
+        {"lateInvoice": 0.1, "lateGoods": 0.1},
+    ),
     "another language after a day": (LYING | {"germanAfter": 1}, {}),
     "the days left count down": (LYING | {"reloads": 0.6, "soon": 40}, {"countsDown": True}),
+    "a letter every half a second, count down": (LYING | {"row": 0.5}, {"countsDown": True}),
     "a few different goods, count down": (
         {"letters": 12, "group": 5, "mixed": True},
         {"countsDown": True},
@@ -80,28 +85,39 @@ def simulate(setting: str, seed: int, size: int = 1) -> Counter[str]:
     game.do(evenings, **player, seed=seed, days=days)
     assert game.errors == [] and game.fields("error") == []
 
+    def content(letter: dict[str, Any], name: str) -> tuple[Any, ...]:
+        numbers = NUMBERS if "type" in letter else NUMBERS[:1]
+        return letter["what"], name, *(letter.get(key, 1) for key in numbers)
+
     listed: Counter[tuple[Any, ...]] = Counter()
+    gone: Counter[tuple[Any, ...]] = Counter()
     for sent in items(game.mail[b"letters"]):
-        letter = {k.decode(): v for k, v in sent.items()}
+        letter: dict[str, Any] = {
+            k.decode(): v.decode() if isinstance(v, bytes) else v for k, v in sent.items()
+        }
         if letter.get("listed") and "subject" not in letter:
-            numbers = [letter[k] for k in (NUMBERS if "type" in letter else NUMBERS[:1])]
-            listed[(letter["what"].decode(), f"Item {letter['item'] - 5000}", *numbers)] += 1
-    recorded: Counter[tuple[Any, ...]] = Counter()
+            key = content(letter, f"Item {letter['item'] - 5000}")
+            listed[key] += 1
+            gone[key] += 1 if letter.get("gone") else 0
+    recorded: dict[str, tuple[Any, ...]] = {}
     unread = 0  # taken before the addon could read all of them
     for record in game.records("letter"):
         if "part" in record:
             unread += 1
-            continue
-        numbers = [record.get(k, 1) for k in (NUMBERS if "type" in record else NUMBERS[:1])]
-        recorded[(record["what"], record["name"].removeprefix("Deutsch: "), *numbers)] += 1
-    lost, twice = (listed - recorded).total(), (recorded - listed).total()
+        else:
+            key = content(record, record["name"].removeprefix("Deutsch: "))
+            recorded[f"{record['s']}-{record['n']}"] = key
+    records = Counter(recorded.values())
+    taken = Counter(recorded[record["of"]] for record in game.records("taken"))
+    lost, twice = (listed - records).total(), (records - listed).total()
     known = min(lost, unread)
     return Counter(
         listed=listed.total(),
         lost=lost - known,
         twice=twice + unread - known,
         unread=unread,
-        taken=len(game.records("taken")),
+        unmarked=max((gone - taken).total() - unread, 0),  # gone, but without a record `taken`
+        wrong=(taken - gone).total(),  # recorded as taken, but still there
     )
 
 
@@ -112,6 +128,8 @@ def test_letters_are_neither_lost_nor_counted_twice(setting: str) -> None:
     assert result["lost"] <= 0.001 * result["listed"], result
     assert result["twice"] <= 0.003 * result["listed"], result
     assert result["unread"] <= 0.005 * result["listed"], result
+    assert result["unmarked"] <= 0.005 * result["listed"], result
+    assert result["wrong"] == 0, result
 
 
 def main(first: int, last: int, only: str = "") -> None:
@@ -123,7 +141,7 @@ def main(first: int, last: int, only: str = "") -> None:
         }
         for name, results in runs.items():
             total = sum((r.result() for r in results), Counter[str]())
-            kinds = ("lost", "twice", "unread")
+            kinds = ("lost", "twice", "unread", "unmarked", "wrong")
             share = {k: f"{100 * total[k] / total['listed']:.3f}%" for k in kinds}
             print(f"{name:40}", dict(total), share, flush=True)
 

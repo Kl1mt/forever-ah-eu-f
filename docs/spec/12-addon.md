@@ -206,28 +206,36 @@ an invoice they are `count`, which is missing for one unit. `gold` is what lies 
 `seen` the time of the list that was read, `left` the days left in it, `att` the list of
 `[item, link, qty, name]`.
 
-**Loaded.** The subject is neither empty nor `RETRIEVING_DATA`, a letter whose subject says `sold`
-or `won` has its invoice, an invoice has its item name, every attachment its link with a name in
-the brackets. A letter that has not loaded waits for the next look. If it is taken before that, it
-is recorded as far as it was read, with `part` = 1. (After a /reload it can be one that was
-recorded before.) Not so a letter with neither invoice nor subject: it may be a player's, so it is
-never recorded.
+**Loaded.** The subject and the item name are there, that is neither empty nor one of the texts the
+client shows while it loads (`RETRIEVING_DATA`, `RETRIEVING_ITEM_INFO`); a letter whose subject
+says `sold` or `won` has its invoice, every attachment its link with a name in the brackets. A
+letter that has not loaded waits for the next look. If it is taken before that, it is recorded as
+far as it was read, with `part` = 1. (After a /reload it can be one that was recorded before.) Not
+so a letter with neither invoice nor subject: it may be a player's, so it is never recorded. If one
+of two equal letters of one moment is taken in the very second in which the other one loads, nobody
+can tell which one is left: the addon takes it for the one it knows. An auction letter that hides
+its days left could not be known again: then nothing changes but an `error` record, and the addon
+looks again a second later.
 
 **The same letter seen again.** The game gives letters no number. The addon knows a letter again by
 its content and by the *end of its life* = time of the list + days left x 86,400 seconds. Per
 character the saved file holds the letters recorded, each with its end and the list that showed it
 last, and the last look: the time and the number of the list and all its days left.
 
-1. *Is it still the list of the last look?* Yes, when every letter shows the days left that one of
-   the last look showed (each of those counts once). The client kept its list and the days left
-   stand still, so the list keeps its time and its number. Days are compared with seven decimals,
-   because the saved file keeps 16 digits [A21].
+1. *Is it still the list of the last look?* Yes, when every auction letter shows the days left that
+   one letter of the last look showed (each of those counts once). The client kept its list and the
+   days left stand still, so the list keeps its time and its number. In the old game the days left
+   of a letter changed once it was read [A25]. So letters of players do not count, unless there are
+   no others, and half of the auction letters are enough if they are more than agree on one shift
+   (rule 2). Days are compared with seven decimals, because the saved file keeps 16 digits [A21].
 2. *Otherwise its time is now*, and all its letters seem to end a little earlier or later than
    before, all by the same time, because the days left of two lists count from two moments that are
-   known to the second only. This **shift** is the difference (at most 10 seconds) most pairs of a
-   letter then and a letter now agree on, counted in steps of 0.25 seconds, three neighbouring
-   steps together, the one nearest to 0 if several have as many. The ends of all remembered letters
-   move by it.
+   known to the second only. To find this **shift**, every value from -10 to 10 seconds in steps of
+   1/12 second is tried. It counts for each letter that ends within 0.25 seconds of a letter of the
+   last look, each of these used once. The value with the highest count is right, the one nearest
+   to 0 if several have it, and the shift is the mean of the differences of its pairs. The ends of
+   all remembered letters move by it, but the end of a letter that newer lists do not show never
+   more than 4 seconds from where it was when a list showed it last.
 3. *A list that came while the closed mailbox read empty* has the time of its update instead of now.
    This holds only for a client whose days left stand still. The addon knows that once a look
    without an update shows the same days left more than a second later. (With a closed mailbox that
@@ -244,7 +252,7 @@ last, and the last look: the time and the number of the list and all its days le
    |---|---|---|
    | a | 0.25 s | same content, and this very list has shown it (an equal one of the same moment may be hidden behind newer letters) |
    | b | 0.25 s | one that was still loading at the last look of this list |
-   | c | 0.25 s | any, for a letter that has not loaded: after a /reload the client may load the texts of known letters again |
+   | c | 0.25 s | any that this very list has shown, for a letter that has not loaded: after a /reload the client may load the texts of known letters again |
    | d | 0.25 s | same content |
    | e | 10 s | same content: the shift can be wrong when two lists have little in common |
 
@@ -257,9 +265,11 @@ last, and the last look: the time and the number of the list and all its days le
    is forgotten, so it can never stand for a later equal letter, and a record `taken` names it. A
    letter missing from a list with something new stays remembered: it may be hidden behind newer
    ones [A25].
-7. *Empty.* An empty list counts only when this visit has shown letters (then all of them were
-   taken). Otherwise the list has not come yet, or the closed mailbox reads empty: nothing changes,
-   and only the time of the update is kept for rule 3, also over a /reload.
+7. *Empty.* An empty list counts only when this visit has shown letters and the last look showed a
+   single one: that one was taken. (Each letter that is taken brings an update of its own, so two
+   are never gone at once.) Otherwise the list has not come yet, or the mailbox reads empty because
+   it closes or is closed: nothing changes, and only the time of the update is kept for rule 3,
+   also over a /reload.
 8. A remembered letter is forgotten two days after its end.
 
 | Remembered, same content | In the list now | Result |
@@ -272,8 +282,13 @@ last, and the last look: the time and the number of the list and all its days le
 | four, ending 12:00:01, :05, :09 and :13 | a new list, every letter 3 seconds earlier, the second not loaded | nothing new |
 | two, ending 12:00:00 and :09 | a new list with two: 12:00:09 and 12:00:17.5 | the first is known, the second is new |
 | two of one moment (640 bought = 320 + 320), one of them hidden since a newer letter came | the newer one is taken; the list shows one of the two | nothing new; the hidden one stays remembered |
-| one, while an equal one of the same moment still loads | only the second, which has loaded now | it is new; the first was taken |
+| one, while an equal one of the same moment still loads | only the second, which has not loaded yet | the first was taken; the second is new once it has loaded |
 | 5 equal letters, still there | a new list with one more, which came 15 minutes before the opening, while the closed mailbox read empty | only that one is new |
+| one; the list ended between it and another one of the same moment | a new list with both, the other one not loaded | the first is known; the other is new once it has loaded |
+| 8 letters, one every half a second | a new list without the fourth, every letter 0.35 seconds later | the fourth was taken, nothing new |
+| one, then hidden; five new lists since, each with a new letter 3 seconds after the last one's | the first letter again | known: these lists moved its end by 4 seconds, not by 15 |
+| one, beside four letters of players that are read: their days left fall to 3 | the same list, 45 seconds later | nothing new |
+| two | none, and the mailbox has not said that it closes | nothing changes: the client may have emptied its list before that; after a single letter it counts as taken |
 | three; then one was taken on another computer | a new list with the other two and something new | the two are known, the third stays remembered |
 
 ## 7. Merchant
@@ -400,15 +415,18 @@ from the client's own text constants, never from words.
   at the wrong moment decide whether the rules of section 6 hold. Base: 500 letters a day in groups
   of up to 12 equal ones, a list of 100 renewed at most once a minute, an "open all" addon in nine
   of ten visits, a /reload after every fourth, 1 to 2% of the texts up to 1.2 seconds late. Then
-  the same with something changed, 19 settings in all: larger groups; groups of one moment; 30 or 12
-  letters a day, of one item or of several at once; a list of 50; a new list every 15 seconds; a
-  slow server, also with a closed mailbox that reads empty; letters left lying with many a /reload,
-  with a list or its texts gone after it, with another language; days left that count down, or in
-  whole seconds. In `pytest` each setting plays about 1,000 letters: at most 0.1% of them may be
-  lost, 0.3% recorded twice and 0.5% taken before the game had loaded them (these are recorded as
-  far as they were read, with `part`). The long run (`uv run python -m tests.addon.test_mailbox
-  1 3`, five times as long, two seeds) on 2026-12-24: of 264,547 letters 38 lost, 44 recorded twice
-  and 264 taken before they had loaded; in the worst setting 0.04%, 0.08% and 0.4%.
+  the same with something changed, 21 settings in all: larger groups; groups of one moment, also of
+  up to 60 different goods of which a tenth loads late; 30 or 12 letters a day, of one item or of
+  several at once; a list of 50; a new list every 15 seconds; a slow server, also with a closed
+  mailbox that reads empty; letters left lying with many a /reload, with a list or its texts gone
+  after it, with another language; days left that count down, also with a letter every half a
+  second, or in whole seconds. In `pytest` each setting plays about 1,000 letters: at most 0.1% of
+  them may be lost, 0.3% recorded twice, 0.5% taken before the game had loaded them (these are
+  recorded as far as they were read, with `part`) and 0.5% gone without a record `taken`; none may
+  be marked as taken while it lies there. The long run (`uv run python -m
+  tests.addon.test_mailbox 1 3`, five times as long, two seeds) on 2026-12-25: of 294,442 letters
+  29 lost, 28 recorded twice, 325 taken before they had loaded, 60 gone without a mark and 5 marked
+  wrongly; in the worst setting 0.03%, 0.08%, 0.4%, 0.2% and 0.02%.
 - `luacheck` in CI (Ubuntu package `lua-check`). The names the addon may use of the game stand in
   `addon/.luacheckrc`, the events in the fake client (`EVENTS`). Each was looked up in Blizzard's
   documentation of this client or, for the old functions missing there (mailbox, most of the

@@ -36,6 +36,20 @@ function returned(what, count, ends)
   return { { what = what, item = 4306, count = count, gold = 0, goods = goods }, ends }
 end
 function expired(ends, count) return returned("expired", count or 12, ends) end
+function fromPlayer(ends)
+  local letter = { subject = "Hello", canReply = true, goods = {}, gold = 0 }
+  letter.sender = "Fremder Spieler"
+  return { letter, ends }
+end
+-- From now on letter i has `days` days left, or hides them if this is nil.
+function setDaysLeft(i, days)
+  local read = GetInboxHeaderInfo
+  GetInboxHeaderInfo = function(index)
+    local out = { read(index) }
+    if index == i then out[7] = days or game.secret end
+    return unpack(out, 1, 12)
+  end
+end
 """
 
 
@@ -163,22 +177,35 @@ def test_a_letter_waits_until_it_has_loaded(game: Game, late: str) -> None:
     assert {r["what"] for r in letters(game)} == {"won", "expired"}
 
 
-@pytest.mark.parametrize("empty", ["Invoice", "Header"])
-def test_a_letter_whose_name_or_subject_reads_empty_has_not_loaded(game: Game, empty: str) -> None:
+@pytest.mark.parametrize(
+    ("letter", "call", "place", "text"),
+    [
+        ("sold", "GetInboxInvoiceInfo", 2, "''"),
+        ("sold", "GetInboxHeaderInfo", 4, "''"),
+        ("expired", "GetInboxHeaderInfo", 4, "''"),
+        ("expired", "GetInboxHeaderInfo", 4, "RETRIEVING_DATA"),
+        ("expired", "GetInboxHeaderInfo", 4, "RETRIEVING_ITEM_INFO"),
+        ("expired", "GetInboxHeaderInfo", 4, "AUCTION_EXPIRED_MAIL_SUBJECT:format('')"),
+    ],
+)
+def test_what_stands_in_place_of_a_text_that_still_loads(
+    game: Game, letter: str, call: str, place: int, text: str
+) -> None:
     game.do(f"""
-        local read, start = GetInbox{empty}Info, game.now
-        GetInbox{empty}Info = function(i)
+        local read, since = {call}, game.now
+        {call} = function(i)
           local out = {{ read(i) }}
-          if game.now < start + 1.5 then out[{2 if empty == "Invoice" else 4}] = "" end
+          if game.now < since + 1.5 then out[{place}] = {text} end
           return unpack(out, 1, 12)
         end
-        mail.show({{ sold(at(0)) }})
+        function loadAgain() since = game.now end
+        mail.show({{ {letter}(at(0)) }})
     """)
     assert letters(game) == []
     game.do("game.run(5)")
-    assert [(r["what"], r["name"], "part" in r) for r in letters(game)] == [
-        ("sold", "Silk Cloth", False)
-    ]
+    assert [(r["name"], "part" in r) for r in letters(game)] == [("Silk Cloth", False)]
+    game.do("game.reload() game.run(9) loadAgain() mail.open() game.run(5)")
+    assert len(letters(game)) == 1 and taken(game) == []
 
 
 def test_goods_behind_an_empty_slot(game: Game) -> None:
@@ -227,6 +254,29 @@ def test_the_time_of_a_letter_taken_before_it_has_loaded(game: Game) -> None:
     [letter] = letters(game)
     assert letter["part"] == 1
     assert abs(letter["seen"] + letter["left"] * 86400 - (1798300800 + 30 * 86400)) < 1
+
+
+def test_without_its_days_left_no_letter_can_be_known_again() -> None:
+    """So nothing is written but an error, and a second later the addon looks again."""
+    game = Game(SETUP)
+    game.do("""
+        CheckInbox = function() end
+        local read = GetInboxHeaderInfo
+        mail.open() game.run(2)
+        setDaysLeft(2, nil)
+        mail.show({ expired(at(0)), expired(at(-5)) })
+        GetInboxHeaderInfo = read
+    """)
+    assert letters(game) == []
+    assert [r["text"] for r in game.fields("error")] == ["a letter without days left"]
+    game.do("game.run(1.1)")
+    assert len(letters(game)) == 2 and len(game.fields("error")) == 1
+
+
+def test_a_players_letter_may_hide_its_days_left(game: Game) -> None:
+    game.do("setDaysLeft(1, nil) mail.show({ fromPlayer(at(1)), expired(at(0)) }) game.run(60)")
+    game.do("mail.show({ fromPlayer(at(1)), expired(at(0)) }) mail.show({ fromPlayer(at(1)) })")
+    assert len(letters(game)) == 1 and taken(game) == [0]
 
 
 def test_the_addon_looks_again_ten_times_at_most(game: Game) -> None:
@@ -373,6 +423,18 @@ def test_equal_letters_of_one_moment_one_still_loading(game: Game) -> None:
     assert len(letters(game)) == 2 and taken(game) == [0]
 
 
+def test_a_loading_letter_does_not_take_the_place_of_a_known_one(game: Game) -> None:
+    """The first list ended between two letters of one moment, the next one shows both."""
+    game.do("""
+        local one, other = expired(at(0), 12), expired(at(0), 5)
+        other[1].late = 2
+        mail.show({ one }, 2) game.run(70)
+        mail.show({ other, one }) game.run(5)
+        mail.show({ one }) game.run(5)
+    """)
+    assert [r["count"] for r in letters(game)] == [12, 5] and taken(game) == [1]
+
+
 def test_letters_a_second_apart_one_taken_on_another_computer(game: Game) -> None:
     """The second one alone could be the first one of a list that is a second apart."""
     game.do("""
@@ -419,6 +481,84 @@ def test_a_shift_between_two_steps(game: Game, shift: float) -> None:
     assert len(letters(game)) == 5 and taken(game) == []
 
 
+@pytest.mark.parametrize("shift", [-0.35, -0.25, 0, 0.25, 0.35])
+def test_the_shift_of_a_row_of_letters_half_a_second_apart(game: Game, shift: float) -> None:
+    """Auctions cancelled one after the other: one place further on nearly all would fit as well."""
+    game.do(f"""
+        function row(shift, without)
+          local list = {{}}
+          for i = 8, 1, -1 do
+            if i ~= without then list[#list + 1] = expired(at(0, 0.5 * i + shift), i) end
+          end
+          return list
+        end
+        mail.show(row(0)) game.run(300) mail.show(row({shift}, 4))
+    """)
+    assert len(letters(game)) == 8 and [letters(game)[i]["count"] for i in taken(game)] == [4]
+
+
+@pytest.mark.parametrize("gap", [0.1, 0.25, 0.4, 0.5])
+def test_a_long_row_of_equal_letters_in_ten_new_lists(game: Game, gap: float) -> None:
+    game.do(f"""
+        list = {{}}
+        for i = 1, 100 do list[i] = expired(at(0, -{gap} * i)) end
+        for i = 1, 10 do mail.show(list) game.run(61.37) end
+    """)
+    assert len(letters(game)) == 100 and taken(game) == []
+
+
+def ends(game: Game) -> list[float]:
+    """Where the addon puts the end of the letters it remembers, the first one first."""
+    [char] = game.db[b"chars"].values()
+    return sorted(entry[b"ends"] for entry in char[b"letters"].values())
+
+
+def test_many_new_letters_do_not_outvote_the_known_ones(game: Game) -> None:
+    """Every end two seconds later, and four new letters three seconds after a known one. The
+    hidden letter moves by the mean of what the known ones move."""
+    game.do("mail.show({ expired(at(-20), 9) }) game.run(60)")
+    game.do("mail.show({ expired(at(0), 2), expired(at(-5), 1) }, 3) game.run(60)")
+    before = ends(game)
+    game.do("""
+        local list = { expired(at(0, 2), 2), expired(at(-5, 2), 1) }
+        for i = 1, 4 do table.insert(list, 1, expired(at(0, 5), 2 + i)) end
+        mail.show(list, 7)
+    """)
+    hidden, first, second = (new - old for new, old in zip(ends(game), before, strict=False))
+    assert abs(first - 2) < 0.2 and abs(second - 2) < 0.2
+    assert abs(hidden - (first + second) / 2) < 0.001
+
+
+@pytest.mark.parametrize("gap", [-5, 5])
+def test_of_two_shifts_that_fit_as_well_the_smaller_one_counts(game: Game, gap: int) -> None:
+    game.do("mail.show({ expired(at(-20), 9) }) game.run(60)")
+    game.do("mail.show({ expired(at(0), 2) }, 3) game.run(60)")
+    [hidden, _] = ends(game)
+    game.do(f"mail.show({{ expired(at(0), 2), expired(at(0, {gap}), 3) }}, 7)")
+    assert abs(ends(game)[0] - hidden) < 0.2
+
+
+def test_looks_at_the_same_list_do_not_move_a_hidden_letter(game: Game) -> None:
+    game.do("mail.show({ expired(at(-20), 9) }) game.run(60) mail.show({ expired(at(0), 2) }, 3)")
+    before = ends(game)
+    game.do("for i = 1, 9 do game.run(3) game.fire('MAIL_INBOX_UPDATE') end")
+    assert ends(game) == before
+
+
+def test_newer_lists_move_the_end_of_a_hidden_letter_by_four_seconds_at_most(game: Game) -> None:
+    """In each list one letter comes three seconds after one of the last: as if all had moved."""
+    game.do("mail.show({ expired(at(0), 1) })")
+    for i in range(1, 7):
+        new = f"expired(at({9 + i}), 7), expired(at(5, {3 * i}), {1 + i})"
+        game.do(f"game.run(60) mail.show({{ {new} }}, 9)")
+    [char] = game.db[b"chars"].values()
+    assert max(e[b"at"] is not None for e in char[b"letters"].values())
+    game.do("game.run(60) mail.show({ expired(at(0), 1) }, 9)")
+    assert len(letters(game)) == 13 and taken(game) == []
+    [shown] = [e for e in char[b"letters"].values() if e[b"rec"].endswith(b"-1")]
+    assert shown[b"at"] is None  # from here it can be four seconds again
+
+
 def test_days_left_that_count_down(game: Game) -> None:
     game.do(f"mail.settings.countsDown = true list = {FIVE} mail.show(list) game.run(30)")
     game.do("for i = 1, 20 do game.run(0.37) game.fire('MAIL_INBOX_UPDATE') end")
@@ -438,6 +578,49 @@ def test_days_left_that_count_down_while_letters_are_taken_one_by_one(game: Game
     assert len(letters(game)) == 3
 
 
+@pytest.mark.parametrize(("players", "ours"), [(1, 1), (1, 5), (4, 1)])
+def test_reading_the_letters_of_players(game: Game, players: int, ours: int) -> None:
+    """In the old game a letter had three days left once it was read [A25]."""
+    game.do(f"""
+        local list = {{}}
+        for i = 1, {players} do list[i] = fromPlayer(at(-i)) end
+        for i = 1, {ours} do table.insert(list, expired(at(-60 - i), i)) end
+        mail.show(list) game.run(45)
+        for i = 1, {players} do setDaysLeft(i, 3) end
+        game.fire("MAIL_INBOX_UPDATE") game.run(5)
+    """)
+    assert len(letters(game)) == ours and taken(game) == []
+
+
+def test_an_auction_letter_whose_days_left_change_is_the_only_new_one(game: Game) -> None:
+    game.do("""
+        mail.show({ expired(at(0), 2), expired(at(-1), 3), expired(at(-2), 4) }) game.run(45)
+        setDaysLeft(1, 3) game.fire("MAIL_INBOX_UPDATE") game.run(5)
+    """)
+    assert [r["count"] for r in letters(game)] == [4, 3, 2, 2] and taken(game) == [2]
+
+
+def test_a_new_list_with_letters_of_players_only(game: Game) -> None:
+    game.do("mail.show({ expired(at(0)) }) game.run(60) mail.show({ fromPlayer(at(2)) }, 9)")
+    game.do("game.run(60) mail.show({ expired(at(0)) })")
+    assert len(letters(game)) == 1 and taken(game) == []
+
+
+@pytest.mark.parametrize("others", ["expired(at(1, 20), 3), expired(at(1, 40), 4)", "first"])
+def test_a_new_letter_with_the_days_left_another_had_a_minute_ago(game: Game, others: str) -> None:
+    """One number of the last list does not make this the last list."""
+    game.do(f"""
+        first, second = expired(at(0), 1), expired(at(1), 2)
+        mail.show({{ first }}) game.run(60)
+        list = {{ second, {others} }}
+        mail.show(list, 9) game.run(300)
+    """)
+    count = 4 if others != "first" else 2
+    assert len(letters(game)) == count and taken(game) == []
+    game.do("mail.show(list, 9)")
+    assert len(letters(game)) == count
+
+
 # --- empty lists, /reload, another language --------------------------------------------------
 
 
@@ -449,6 +632,22 @@ def test_an_empty_list_means_nothing_until_this_visit_has_shown_letters(game: Ga
     assert len(letters(game)) == 1 and taken(game) == [0]
     game.do("mail.show({ expired(at(0, 12)) })")
     assert len(letters(game)) == 2
+
+
+def test_two_letters_are_never_gone_at_once(game: Game) -> None:
+    """A client may empty its list just before it says that the mailbox closes."""
+    game.do("list = { expired(at(0), 2), expired(at(-5), 3) } mail.show(list) game.run(5)")
+    game.do("mail.show({}) game.run(5) mail.show(list) game.run(5)")
+    assert len(letters(game)) == 2 and taken(game) == []
+    game.do("mail.show({ list[1] }) mail.show({})")
+    assert [letters(game)[i]["count"] for i in taken(game)] == [3, 2]
+
+
+def test_an_empty_mailbox_does_not_teach_that_the_days_left_stand_still(game: Game) -> None:
+    game.do("mail.show({ expired(at(0)) }) game.run(5) mail.show({}) game.run(5)")
+    game.do("game.fire('MAIL_INBOX_UPDATE') game.run(5)")
+    [char] = game.db[b"chars"].values()
+    assert char[b"still"] is None
 
 
 def test_a_list_that_came_while_the_closed_mailbox_read_empty(game: Game) -> None:

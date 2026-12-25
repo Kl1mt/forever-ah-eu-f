@@ -5,7 +5,8 @@
 -- Per character it remembers
 --   letters  what it has written: `ends` (end of life, 30 days after the letter was sent), `list`
 --            (the list that showed it last), `key` and `short` (its content, with and without
---            texts), `lang`, `rec` (the record's id)
+--            texts), `lang`, `rec` (the record's id); once a newer list has moved `ends`, also
+--            `at`, the end by the list that showed it last
 --   box      the last look: `time` and number `list` of the list, `lefts` (its days left)
 --   still    that the days left stand still while the client keeps a list, once this was seen
 --   updated  the time of the last update, when the list could not be read then
@@ -15,16 +16,20 @@ local known, allKnown, record = ns.known, ns.allKnown, ns.record
 local DAY = 86400
 local SAME = 0.25 -- seconds: the same end of life; the client's numbers move in steps of 0.16
 local NEAR = 10 -- seconds: how far two lists can be apart
+local DRIFT = 4 -- seconds: how far newer lists can move the end of a hidden letter
 local LOOKS = 10 -- how often to look again while a letter is still loading
 
 -- Reading one letter ------------------------------------------------------------------------
+
+-- What the client can show in place of a text that it is still loading.
+local LOADING = { [""] = true, [RETRIEVING_DATA or ""] = true, [RETRIEVING_ITEM_INFO or ""] = true }
 
 -- One of the client's own texts ("Auction won: %s") as a pattern, so this works in every language.
 local function patternOf(text)
   if type(text) ~= "string" then return end
   local pattern = text:gsub("%%%d?%$?([sd])", { s = "\1", d = "\2" })
   pattern = pattern:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
-  return "^" .. pattern:gsub("\1", "(.+)"):gsub("\2", "(%%d+)") .. "$"
+  return "^" .. pattern:gsub("\1", "(.*)"):gsub("\2", "(%%d+)") .. "$"
 end
 local STACK = patternOf(AUCTION_MAIL_ITEM_STACK or "%s (%d)") -- "Linen Cloth (20)"
 
@@ -55,12 +60,12 @@ end
 local function readHeader(index)
   local _, _, sender, subject, money, payment, left, goods, _, returned, _, canReply =
     allKnown(GetInboxHeaderInfo(index))
-  if subject == "" or subject == RETRIEVING_DATA then subject = nil end -- not loaded yet
+  if LOADING[subject] then subject = nil end
   return {
     sender = sender,
     subject = subject,
     money = money,
-    left = left or 0,
+    left = left,
     goods = goods or 0, -- how many slots are filled
     -- only the game writes letters nobody can answer; a player's letter is never ours
     fromGame = not canReply and not returned and (payment or 0) == 0,
@@ -100,6 +105,7 @@ local function readLetter(index, header)
     bid, buyout, deposit, cut, count = nil, nil, nil, nil, units
   end
   if kind then name = item end
+  if LOADING[name] then name = nil end
   local goods, complete = readGoods(index, header.goods)
   local waits = not kind and (what == "sold" or what == "won") -- these always have an invoice
   local letter = {
@@ -116,7 +122,7 @@ local function readLetter(index, header)
     left = header.left,
     goods = goods,
     unsure = not kind and not header.subject,
-    complete = complete and header.subject ~= nil and not waits and (not kind or (item or "") ~= ""),
+    complete = complete and header.subject ~= nil and name ~= nil and not waits,
   }
   local numbers = { kind or "", what or "", count or 0, bid or 0, buyout or 0, deposit or 0, cut or 0 }
   letter.short = table.concat(numbers, "|")
@@ -174,72 +180,75 @@ local function endsOf(look, shift)
 end
 
 -- Each list counts the days left from its own moment, so in a new list all letters seem to end
--- earlier or later than before, all by the same time: the gap most of them agree on, and of two
--- equally good ones the smaller.
+-- earlier or later than before, all by the same time. This is the shift with which most of them
+-- find a letter of the last look, each one of its own; the smallest if several are as good.
+-- Returns the mean of their differences and how many they are.
 local function shiftBetween(before, now)
-  local votes, sums = {}, {}
-  for _, old in ipairs(before) do
-    for _, new in ipairs(now) do
-      local gap = new.ends - old.ends
-      if math.abs(gap) <= NEAR then
-        local step = math.floor(gap / SAME + 0.5)
-        votes[step], sums[step] = (votes[step] or 0) + 1, (sums[step] or 0) + gap
+  local most, shift = 0, 0
+  for step = 0, 2 * NEAR * 12 do -- 0, 1/12 of a second, -1/12, 2/12, -2/12 and so on
+    local guess = (step % 2 == 0 and -step or step + 1) / 24
+    local at, count, sum = 1, 0, 0
+    for _, letter in ipairs(now) do
+      while before[at] and before[at].ends + guess < letter.ends - SAME do at = at + 1 end
+      local old = before[at]
+      if old and old.ends + guess <= letter.ends + SAME then
+        at, count, sum = at + 1, count + 1, sum + letter.ends - old.ends
       end
     end
+    if count > most then most, shift = count, sum / count end
   end
-  local most, shift, nearest = 0, 0, 0
-  for step in pairs(votes) do
-    local count, sum = 0, 0
-    for near = step - 1, step + 1 do
-      count, sum = count + (votes[near] or 0), sum + (sums[near] or 0)
-    end
-    if count > most or count == most and math.abs(step) < nearest then
-      most, shift, nearest = count, sum / count, math.abs(step)
-    end
-  end
-  return shift
+  return shift, most
 end
 
--- Whether every letter shows the days left that one of the last look showed. The numbers come
--- back from the saved file with 16 digits, so they are compared with seven decimals (0.01 s).
-local function isUnchanged(before, lefts)
-  local have = {}
+-- How many letters show the days left that one of the last look showed. The numbers come back
+-- from the saved file with 16 digits, so they are compared with seven decimals (0.01 s).
+local function countSame(before, lefts)
+  local have, same = {}, 0
   for _, left in ipairs(before) do
     local key = ("%.7f"):format(left)
     have[key] = (have[key] or 0) + 1
   end
   for _, left in ipairs(lefts) do
     local key = ("%.7f"):format(left)
-    if (have[key] or 0) == 0 then return false end
-    have[key] = have[key] - 1
+    if (have[key] or 0) > 0 then have[key], same = have[key] - 1, same + 1 end
   end
-  return true
+  return same
 end
 
 local loading = {} -- the letters of this list that the last look could not read completely
 
 -- The time and the number of the list. A list that shows no letter the last one did not show
 -- keeps its number; then what is missing was taken. The client may keep a list for minutes, and
--- nobody could tell us whether the days left stand still then or go on.
-local function lookAtList(lefts)
+-- nobody could tell us whether the days left stand still then or go on. `lefts` are the days left
+-- of all letters, `ours` those of the auction letters.
+local function lookAtList(lefts, ours)
   local before, now = ns.char.box, GetServerTime()
   local look = { time = now, list = before and before.list + 1 or 1, lefts = lefts }
   ns.char.box = look
-  if before and isUnchanged(before.lefts, lefts) then
+  if not before then return look end
+  -- the list may have come while the mailbox was closed and read empty
+  if ns.char.still and ns.char.updated then look.time = ns.char.updated end
+
+  -- The auction letters decide whether it is still the last list, because the days left of a
+  -- letter may change when it is read. For the same reason half of them are enough, unless as
+  -- many agree on a shift.
+  if #ours == 0 then ours = lefts end
+  local same, new, shift, agree = countSame(before.lefts, ours), endsOf(look), 0, 0
+  if same < #ours then shift, agree = shiftBetween(endsOf(before), new) end
+  if same > agree and same * 2 >= #ours then
     -- no update since the last look, and a whole second later at least: they stand still
-    if #lefts > 0 and not ns.char.updated and now > before.time + 1 then ns.char.still = true end
+    if not ns.char.updated and now > before.time + 1 then ns.char.still = true end
     look.time, look.list = before.time, before.list
     return look
   end
-  -- the list may have come while the mailbox was closed and read empty
-  if ns.char.still and ns.char.updated then look.time = ns.char.updated end
-  if not before then return look end
 
-  local new, found = endsOf(look), 0
-  local shift = shiftBetween(endsOf(before), new)
+  local found = 0
   pairUp(new, endsOf(before, shift), {}, SAME)
   for _, letter in ipairs(new) do found = found + (letter.entry and 1 or 0) end
-  for _, entry in ipairs(ns.char.letters) do entry.ends = entry.ends + shift end
+  for _, entry in ipairs(ns.char.letters) do
+    entry.at = entry.at or entry.ends
+    entry.ends = math.max(entry.at - DRIFT, math.min(entry.at + DRIFT, entry.ends + shift))
+  end
   for _, letter in ipairs(loading) do letter.ends = letter.ends + shift end
   if found == #new then look.list = before.list else loading = {} end
   return look
@@ -264,7 +273,7 @@ local function remember(letters, box)
   pairUp(letters, entries, shown, SAME, function(entry, letter) return inList(entry) and isEqual(entry, letter) end)
   pairUp(letters, loading, shown, SAME)
   -- after a /reload the client may load the texts of known letters again
-  pairUp(letters, entries, shown, SAME, function(_, letter) return not letter.complete end)
+  pairUp(letters, entries, shown, SAME, function(entry, letter) return not letter.complete and inList(entry) end)
 
   -- A letter read completely for the first time may be known from an earlier list.
   for _, letter in ipairs(letters) do
@@ -287,9 +296,8 @@ local function remember(letters, box)
       entry.key, entry.short, entry.lang = letter.key, letter.short, language
     elseif not (entry and entry.rec) then
       open[#open + 1] = letter
-      entry = nil
     end
-    if entry then entry.ends, entry.list = letter.ends, box.list end
+    if entry then entry.ends, entry.list, entry.at = letter.ends, box.list, nil end
   end
 
   -- What this very list has shown and shows no more was taken or deleted. It is forgotten, so it
@@ -326,26 +334,25 @@ end
 function look()
   ns.char.letters = ns.char.letters or {}
   local visit, count = ns.visit.mail, known((GetInboxNumItems())) or 0
-  if count > 0 then
-    if visit then visit.shown = true end
-  elseif not (visit and visit.shown) then
-    return -- the list has not come yet, or a closed mailbox reads empty
-  end
+  -- An empty list may not have come yet, and a mailbox that closes or is closed reads empty. Each
+  -- letter that is taken brings an update of its own, so only the last one can leave it empty.
+  if count == 0 and not (visit and visit.shown and #ns.char.box.lefts <= 1) then return end
 
-  local headers, lefts = {}, {}
+  local letters, lefts, ours = {}, {}, {}
   for i = 1, count do
-    headers[i] = readHeader(i)
-    lefts[i] = headers[i].left
-  end
-  local box = lookAtList(lefts)
-  ns.char.updated = nil
-  local letters = {}
-  for i, header in ipairs(headers) do
+    local header = readHeader(i)
     local letter = readLetter(i, header)
+    lefts[#lefts + 1] = header.left
     if letter then
-      letter.ends, letter.seen = box.time + letter.left * DAY, box.time
       letters[#letters + 1] = letter
+      ours[#ours + 1] = letter.left or error("a letter without days left", 0)
     end
+  end
+  local box = lookAtList(lefts, ours)
+  ns.char.updated = nil
+  if visit then visit.shown = true end
+  for _, letter in ipairs(letters) do
+    letter.ends, letter.seen = box.time + letter.left * DAY, box.time
   end
   remember(letters, box)
 
@@ -358,8 +365,8 @@ end
 -- The calls that take a letter are not hooked: other addons replace them, and this is enough.
 local function begin()
   looksLeft = LOOKS
+  lookLater() -- first, because an error in `look` ends this function
   look()
-  lookLater()
 end
 ns.on("MAIL_INBOX_UPDATE", function()
   ns.char.updated = GetServerTime()

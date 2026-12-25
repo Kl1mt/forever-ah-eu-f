@@ -67,7 +67,7 @@ Updated by every session. Newest notes at the top of each section.
   backtest or older data, a review of the backtest, the open real-data checks)
 - [ ] P18 In-game companion addon and trade import (was P14). Researched, planned and agreed
   with the user 2026-12-24 (`docs/spec/12-addon.md`, `docs/spec/13-addon-import.md`, facts in
-  `FACTS.md` section 4b). Six sessions: **A1 done 2026-12-24** (recorder: auction house and
+  `FACTS.md` section 4b). Six sessions: **A1 done 2026-12-25** (recorder: auction house and
   letters); **next: A2** (the rest of the recorder, the download, first deploy); then B1, B2, C, D
 
 **Phase numbers changed on 2026-12-17.** Old P12 (backtest) is P16 and old P14 (addon) is
@@ -623,7 +623,7 @@ In-game addon (P18):
 
 ```bash
 cd backend && uv run pytest tests/addon         # the addon in a fake client, Lua 5.1 (about 30 s)
-uv run python -m tests.addon.test_mailbox 1 3   # long mailbox simulation, two seeds (about 4 min)
+uv run python -m tests.addon.test_mailbox 1 3   # long mailbox simulation, two seeds (about 3 min)
 uv run fah addon-check --file ForeverAHTrader.lua [--records]   # what a saved file holds
 cd ../addon && luacheck .                       # Ubuntu package lua-check
 ```
@@ -633,7 +633,7 @@ cd ../addon && luacheck .                       # Ubuntu package lua-check
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
-- **2026-12-24, P18 session A1: the addon's recorder for the auction house and the letters.**
+- **2026-12-25, P18 session A1: the addon's recorder for the auction house and the letters.**
   Branch `claude/tender-sagan-jwz8qq`. No migration, no page changed, **nothing to deploy**: the
   server image does not hold the addon yet, the download comes with A2.
   - **Built.** `addon/ForeverAHTrader/`: `Core.lua` (hooks, events, timers and visits, each under
@@ -642,14 +642,18 @@ what the next session must know, open problems.
     `Mail.lua` (letters). The reader `fah.addon.chunks` with every limit of spec 13 section 1, and
     `fah addon-check --file`. Tests in `backend/tests/addon/` with a fake client; `luacheck` in CI.
   - **How it was checked.** Every table of spec 12 up to section 6 is a test. The mailbox is
-    simulated in 19 settings: of 264,547 letters 38 were lost, 44 recorded twice and 264 recorded
-    only in part (`part` = 1: taken before the game had loaded them). Four reviewers read the code:
-    26 findings, all built in. The rules for the letters were rewritten after that and measured
-    again. Nearly every rule of the addon was then taken out once to see that a test fails.
+    simulated in 21 settings: of 294,442 letters 29 were lost, 28 recorded twice and 325 recorded
+    only in part (`part` = 1: taken before the game had loaded them). Four reviewers read the code
+    (26 findings). The rules for the letters were rewritten after that, and three more checked
+    them, the spec against the code, and whether A2 can be built from its text (18 findings). All
+    are built in or named in the spec. Nearly every rule of the addon was then taken out once to
+    see that a test fails.
   - **Not checked: anything in the running game.** Two things nobody could tell us are handled
     either way: whether the days left of a letter stand still while the client keeps its list, and
     whether its texts load again after a /reload (check C12).
-  - **For A2.** The user's two answers (phase file, end of A1) come with the first message.
+  - **For A2.** The user's answers (phase file, end of A1) come with the first message. If the days
+    left of a letter drop once it is clicked, every auction letter that is read before it is taken
+    would be recorded twice: then change rule 1 of spec 12 section 6 before anything else.
     `ns.setState(name, fields)` exists and is tested, nothing calls it yet. A new file goes into
     `ForeverAHTrader.toc`; the tests read the list from there. A new function of the game is looked
     up and added to `addon/.luacheckrc`, a new event to `EVENTS` in

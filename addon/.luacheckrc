@@ -39,6 +39,6 @@ read_globals = {
   Enum = { fields = { AuctionStatus = fields("Sold"), CompressionMethod = fields("Zlib"), GameRule = any } },
   "ATTACHMENTS_MAX_RECEIVE", "AUCTION_MAIL_ITEM_STACK", "CreateFrame", "GetBuildInfo", "GetCurrentRegionName",
   "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "GetInboxItem", "GetInboxItemLink", "GetInboxNumItems", "GetLocale",
-  "GetMoney", "GetServerTime", "GetTime", "HasInboxItem", "RETRIEVING_DATA", "UnitFactionGroup", "UnitGUID",
-  "hooksecurefunc", "issecretvalue",
+  "GetMoney", "GetServerTime", "GetTime", "HasInboxItem", "RETRIEVING_DATA", "RETRIEVING_ITEM_INFO",
+  "UnitFactionGroup", "UnitGUID", "hooksecurefunc", "issecretvalue",
 }
