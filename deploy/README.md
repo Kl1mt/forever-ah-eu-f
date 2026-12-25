@@ -80,6 +80,32 @@ docker compose -f deploy/docker-compose.yml exec worker fah users disable <name>
 docker stats --no-stream                                                # memory per service
 ```
 
+**Back to the code before P18.** Code from before an update does not work with a database
+that the update has migrated: the pages open, but the `worker` restarts in a loop
+(`database has migrations unknown to this code`) and no prices are collected. So a
+migration has to be taken back too, for P18 the tables of the in-game addon. From
+`/opt/fah`, with both compose files in the public mode and the first alone otherwise:
+
+```bash
+DC="docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.public.yml"
+$DC exec worker fah backup    # as long as the new worker runs
+git checkout COMMIT           # the last one without P18
+$DC build && $DC stop worker api
+$DC exec db psql -U fah -d fah -1 \
+  -c "DROP TABLE addon_trade, addon_record, addon_character" \
+  -c "DELETE FROM schema_migrations WHERE version = 23"
+$DC up -d && $DC exec worker fah status
+```
+
+The trades that were booked from the addon's file stay; what it recorded and what you
+answered goes. After the next update (`git checkout main` first) upload the file again: the
+page then asks about these trades as if you had logged them by hand, and the answers it
+offers leave the ledger as it is. Never delete the line in `schema_migrations` alone, or
+that update stops at a table that is there already.
+For an update with another migration: `git checkout COMMIT`, `$DC build`, then
+`bash deploy/restore.sh live DUMP` with a backup from before the update. What was written
+since then is lost.
+
 Passwords (P09B): each user changes their own under Settings; the admin resets one on
 the Users page or with `fah users reset <name>`. Either ends that user's sessions.
 `APP_PASSWORD_HASH` no longer changes a password once the admin account has one. Each

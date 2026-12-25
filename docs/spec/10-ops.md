@@ -72,7 +72,9 @@ up -d --build` in Tailscale mode. In the public-domain mode (section 3, live sin
 deploy/docker-compose.public.yml`: an `up` with the first alone takes ports 80 and 443
 from Caddy and the public address stops answering. `docs/operations.md` section 2 has
 the steps. Migrations run automatically when the worker starts (`fah migrate`), before
-the poller.
+the poller. Older code refuses a database that newer code has migrated: the pages open,
+but the worker restarts in a loop and collects nothing. The way back is in
+`deploy/README.md` ("Back to the code before P18").
 
 ## 3. HTTPS and access
 
@@ -292,6 +294,11 @@ maintenance; retried an hour after a failure, never every cycle):
   `logs_pruned`) and what the in-game addon recorded in sessions that began more than 90
   days ago (P18, spec 13 section 9; `addon_records_pruned`), vacuums, records table sizes
   and disk use in `diagnostic`.
+- What the in-game addon costs on the disk (P18; from 76 evenings on PostgreSQL 17): a
+  user who records 5,000 things every evening has 130 MB of records after 90 days, and no
+  more after that; the trades made of them and their links are 0.6 MB an evening and stay
+  for good. A dump grows by about 4 MB. Each evening writes 6 MB of WAL, which stays
+  within `max_wal_size` (1 GB) as before.
 - Built-in alerts go to the admins' Discord channel (`DISCORD_ADMIN_WEBHOOK_URL`) and
   to no user's channel. Without it they appear only in the app, for admins; the System
   page shows a banner for any active built-in alert. `fah discord-test` (in the `api` or
@@ -363,7 +370,10 @@ values in its environment. Never ask the user to paste a secret into the chat.
   (`POST /api/addon/upload`, P18). Caddy lets 16 KB through for a login.
 - The import of that file needs much of the api's 400 MB, so upload, inbox, booking and
   undo work on one request at a time over all users (P18, spec 13 section 1, "Memory");
-  whoever has waited 25 seconds gets a 503.
+  whoever has waited 25 seconds gets a 503. An upload over a slow line holds one of the
+  two places for files in memory as long as it takes: 8 MB at 100 kB a second came through
+  in 78 seconds. Caddy ends one of which nothing has come for 60 seconds (30 over HTTP/3;
+  measured with 2.11.9), so a browser that sleeps keeps nobody waiting for longer.
 - The login lock (spec 09 section 1) is kept in the api's memory: five wrong passwords
   in 15 minutes, or twenty in a day, per username and per address. A locked user is let
   in again with `fah users unlock <name>` (no restart, P15); a restart of the api
