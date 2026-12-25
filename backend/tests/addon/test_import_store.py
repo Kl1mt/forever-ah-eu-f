@@ -17,7 +17,7 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from fah.addon import store
-from fah.addon.chunks import Part, Record, UploadError, read_parts
+from fah.addon.chunks import MAX_NUMBER, Part, Record, UploadError, read_parts
 from fah.addon.model import (
     DAY,
     Catalogue,
@@ -669,7 +669,7 @@ def test_too_many_sessions(db: psycopg.Connection, monkeypatch: pytest.MonkeyPat
     upload(db, clicks(0, 1), uid=BOB)
     upload(db, clicks(0, 1, guid=BERT), Play(DAY, guid=BERT, region="US"))
     before = table(db)
-    with pytest.raises(UploadError, match=r"^the server holds too many notes of yours; delete"):
+    with pytest.raises(UploadError, match=r'; delete the addon.s data under "Characters", then'):
         upload(db, clicks(2 * DAY, 1, guid=BERT))
     assert table(db) == before  # nothing of it is stored
 
@@ -897,6 +897,24 @@ def test_links_of_records_that_are_gone(db: psycopg.Connection) -> None:
     ]
 
 
+def test_what_has_lost_its_content_is_not_loaded(db: psycopg.Connection) -> None:
+    """No rule reads its decision. Its link is needed as that of a record that is gone."""
+    now = T0 + 30 * DAY
+    lost, kept = clicks(10 * DAY, 1), clicks(20 * DAY, 1)
+    upload(db, lost, kept, now=now)
+    [dropped], [full] = ids(lost, "close"), ids(kept, "close")
+    db.execute("UPDATE addon_record SET payload = NULL WHERE record_id = %s", (dropped,))
+    trades = [trade(i, t * DAY, "buy", 1, 100) for i, t in enumerate((7, 9), 1)]
+    ledger.change(db, ME, add=[ledger.NewTrade(t) for t in trades])
+    ties = [(i, Tie(record)) for i in (1, 2) for record in (dropped, full)]
+    decided: dict[str, Decision | None] = {dropped: "booked", full: "booked"}
+    store.apply(db, ME, loaded(db, now=now), LedgerChange(ties=ties, decisions=decided))
+    source = loaded(db, now=now)
+    assert source.since == T0 + 10 * DAY + 2
+    assert [(k.trade_id, k.record_id) for k in source.links] == [(1, full), (2, dropped), (2, full)]
+    assert source.decisions == {full: "booked"}
+
+
 # --- the catalogue (2, "Item") -----------------------------------------------------------
 
 
@@ -958,10 +976,10 @@ def test_the_catalogue_holds_the_items_that_records_states_and_trades_name(
 
 
 def test_a_number_that_no_item_can_have_breaks_nothing(db: psycopg.Connection) -> None:
-    """The reader lets numbers up to 10^15 through, and in a link even longer ones."""
+    """In a link they can be even longer than the reader lets through elsewhere."""
     item(db, CLOTH, "Cloth")
     play = Play()
-    play.add(5, "post", item=10**15)
+    play.add(5, "post", item=MAX_NUMBER)
     play.add(6, "post", link=f"item:{10**30}::::::::29:1485:::::::")
     play.add(7, "post", link="no link at all")
     play.add(8, "post", item=CLOTH)

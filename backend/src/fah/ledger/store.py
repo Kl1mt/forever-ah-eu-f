@@ -4,6 +4,7 @@ whole ledger with it, wallet entries, prices for valuation. Thin: the rules are 
 
 from __future__ import annotations
 
+import sys
 import threading
 from bisect import bisect_right
 from collections.abc import Callable, Collection
@@ -48,17 +49,17 @@ def to_trade(r: dict[str, Any] | tuple[Any, ...]) -> core.Trade:
         ts=r[1],
         house_id=int(r[2]),
         sku_id=int(r[3]),
-        side=r[4],
+        side=sys.intern(r[4]),  # every trade names one of the same few
         qty=int(r[5]),
         unit_price=int(r[6]),
         total=int(r[7]),
         cut=int(r[8]),
-        strategy=r[9],
+        strategy=r[9] and sys.intern(r[9]),
         opp_id=None if r[10] is None else int(r[10]),
         batch=None if r[11] is None else int(r[11]),
         to_house=None if r[12] is None else int(r[12]),
         note=r[13] or "",
-        source=r[14] or "",
+        source=sys.intern(r[14] or ""),
     )
 
 

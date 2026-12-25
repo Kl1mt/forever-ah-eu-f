@@ -40,6 +40,7 @@ from fah.addon.chunks import (
 )
 from fah.addon.interpret import interpret
 from fah.addon.model import DAY, LedgerChange, Link, Opened, Request
+from fah.addon.store import MAX_CONTENT
 from fah.api import addon, auth
 from fah.api.app import create_app, make_pool
 from fah.api.common import to_json
@@ -53,6 +54,13 @@ from tests.test_api import BASE, CSRF, PASSWORD, _settings
 
 Make = Callable[..., list[bytes]]
 Body = dict[str, Any]  # a JSON object of the saved file
+
+
+def save(world: World, files: Iterable[bytes]) -> None:
+    for raw in files:
+        for part in read_parts(raw, NOW):
+            assert part is not None
+            world.save(part)
 
 
 # --- time --------------------------------------------------------------------------------
@@ -79,10 +87,7 @@ def test_no_file_keeps_the_server_busy(make: Make) -> None:
     world = World(catalogue=heavy.CATALOGUE, trades=trades)
     at = datetime.fromtimestamp(NOW, UTC)
     world.links = [Link(t.trade_id, f"OLD-{t.trade_id}", None, None, 1, at, None) for t in trades]
-    for raw in make():
-        for part in read_parts(raw, NOW):
-            assert part is not None
-            world.save(part)
+    save(world, make())
     source = world.source()
     begin = process_time()
     opened = booking.review(source, interpret(source))
@@ -400,6 +405,15 @@ def absurd(rnd: random.Random, parts: Iterable[Body]) -> Iterator[Body]:
                 for guid, state in part.get("st", {}).items()
             },
         }
+
+
+def test_the_most_money_that_the_records_of_a_user_can_name() -> None:
+    """All letters of a purchase are one entry. The page cannot show a sum above 2^53, and one
+    above 64 bits would be an error at every visit."""
+    world = World(catalogue=heavy.CATALOGUE)
+    save(world, heavy.rich(MAX_CONTENT))
+    [entry] = look(world, NOW).found.proposals
+    assert entry.rows[0].total == MAX_CONTENT * MAX_NUMBER < 2**53
 
 
 @pytest.mark.parametrize("seed", range(20))

@@ -24,9 +24,10 @@ import tempfile
 import time
 import zlib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from itertools import batched
+from multiprocessing.context import SpawnProcess
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,7 @@ from fastapi.testclient import TestClient
 
 from fah.addon.chunks import MAX_NUMBER, MAX_TEXT
 from fah.addon.model import DAY, Catalogue
+from fah.addon.store import MAX_RECORDS
 from fah.config import Settings
 from fah.db.migrate import migrate
 from tests.addon.records import ALDA, HOUR, NOW, T0, Play, link
@@ -358,7 +360,7 @@ def full_bags(n: int = 100) -> list[bytes]:
 
 def all_full() -> list[bytes]:
     """As much as the server keeps of one user: content, states, and nearly 20,000 sessions."""
-    idle = [written(*(Play(i - k * DAY) for i in range(9_900))) for k in (30, 25)]
+    idle = [written(*(Play(i - k * DAY) for i in range(9_800))) for k in (30, 25)]
     return full_recipes() + full_bags() + idle
 
 
@@ -380,9 +382,10 @@ def strange_names(n: int = 40_000) -> list[bytes]:
     return [letters(n, lambda i: sold(" ".join(f"{i:x}{c}" for c in "abcdefghijklmnopqrst"), 100))]
 
 
-def long_recipes(n: int = 30_000) -> list[bytes]:
+def long_recipes(n: int = 29_800) -> list[bytes]:
     """Crafts of 300 recipes in turn, with thirty reagents each that the ledger does not hold:
-    two short records are 61 trades."""
+    two short records are 61 trades. With more than 60,000 of them in one session none would keep
+    its content."""
     p = Play()
     for spell in range(300):
         p.recipe(0, spell, 40, 1, [(item, 1) for item in range(1, 31)])
@@ -529,8 +532,10 @@ def visit(client: Client, files: list[bytes]) -> Seen:
 
 
 def fill(conn: psycopg.Connection) -> None:
-    """Empties the database. Then as many items as a server knows, and the ledger of 250 days:
-    150,000 trades with two links each."""
+    """Empties the database. Then as many items as a server knows, the ledger of 250 days with
+    150,000 trades and two links each, and as many records as the server keeps beside those of a
+    file. Their content is gone, and they are older than all of the files, so those are
+    proposed."""
     conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
     migrate(conn)
     write_items(conn)
@@ -548,9 +553,25 @@ def fill(conn: psycopg.Connection) -> None:
         (NOW,),
     )
     conn.execute(
+        "INSERT INTO addon_character (guid, user_id, name, faction, house_id, include)"
+        " VALUES (%s, 1, 'Testalda Beispiel', 'Alliance', 111, true)",
+        (ALDA,),
+    )
+    first, each = NOW - 90 * DAY, (MAX_RECORDS - 65_000) // 73
+    conn.execute(
+        "INSERT INTO addon_record (user_id, record_id, guid, ts, kind, decision, payload)"
+        " SELECT 1, 'OLD00001-' || %(first)s + s * 30000 || '-' || n, %(guid)s,"
+        " to_timestamp(%(first)s + s * 30000 + n), CASE n WHEN 0 THEN 'session' ELSE 'letter' END,"
+        " CASE WHEN n BETWEEN 1 AND 4110 THEN 'booked' END,"
+        " CASE n WHEN 0 THEN jsonb_build_object('guid', %(guid)s::text) END"
+        " FROM generate_series(0, 72) s, generate_series(0, %(each)s) n",
+        {"guid": ALDA, "first": first, "each": each},
+    )
+    conn.execute(
         "INSERT INTO addon_trade (trade_id, user_id, record_id, booking)"
-        " SELECT trade_id, 1, 'OLD00001-' || trade_id || '-' || n, 1 + trade_id / 600"
-        " FROM trade, generate_series(1, 2) n"
+        " SELECT trade_id, 1, 'OLD00001-' || %s + trade_id %% 73 * 30000 || '-'"
+        " || trade_id / 73 * 2 + n, 1 + trade_id / 600 FROM trade, generate_series(1, 2) n",
+        (first,),
     )
     conn.execute("ANALYZE")
 
@@ -594,18 +615,21 @@ def serve(settings: Settings, port: int) -> None:
         for name in names:
             patch.setattr(module, name, watched(name, getattr(module, name)))
     print(f"the API at rest: {memory('VmRSS')} MB", flush=True)
-    uvicorn.run(create_app(settings), host="127.0.0.1", port=port, log_level="warning")
+    app = create_app(replace(settings, alert_timer=False))  # its work would count as the import's
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 
-def log_in(client: httpx.Client) -> None:
+def log_in(client: httpx.Client, server: SpawnProcess) -> None:
     """As soon as the server answers."""
-    for _ in range(300):
+    while server.is_alive():
         try:
             r = client.post("/api/login", json={"username": "admin", "password": PASSWORD})
-            break
         except httpx.ConnectError:
             time.sleep(0.2)
-    client.headers["Cookie"] = r.headers["set-cookie"].split(";")[0]  # it is for HTTPS only
+        else:
+            client.headers["Cookie"] = r.headers["set-cookie"].split(";")[0]  # for HTTPS only
+            return
+    sys.exit("the server has ended before it answered")
 
 
 def main() -> None:
@@ -624,7 +648,7 @@ def main() -> None:
         try:
             base = f"http://127.0.0.1:{port}"
             with httpx.Client(base_url=base, headers=CSRF, timeout=600) as client:
-                log_in(client)
+                log_in(client, server)
                 visit(client, files)
         except httpx.HTTPError as error:
             print(f"    the visit ends here: {error!r}", flush=True)

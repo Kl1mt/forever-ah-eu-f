@@ -36,7 +36,9 @@ MAX_GOODS = 16  # in one letter: the mailbox has no more places
 MAX_LIST = 30  # reagents, maps
 MAX_STATE_LIST = 3_000  # goods of one character: bags, bank or letters
 MAX_UNITS = 10_000_000
-MAX_NUMBER = 10**15
+# Money and ids. The client takes no price above it and a purse holds no more; auction ids have
+# nine digits. The sum of 60,000 is below 2^53, up to which a browser counts exactly.
+MAX_NUMBER = 10**11
 EARLIEST = int(datetime(2026, 11, 4, tzinfo=UTC).timestamp())  # launch
 CLOCK_SLACK = 600  # seconds a client's clock may be ahead of ours
 

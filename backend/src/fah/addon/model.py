@@ -192,7 +192,8 @@ class Catalogue:
 @dataclass(frozen=True)
 class Source:
     """Everything `interpret` and the booking know: the records with content of the included
-    characters, all characters and decisions of the user, and the whole ledger."""
+    characters, the decisions about records with content, all characters of the user, and the
+    whole ledger."""
 
     now: int
     since: int  # nothing is proposed, and no guess made again, for a time before this one (9)
@@ -203,8 +204,8 @@ class Source:
     sessions: Mapping[tuple[str, int], Session]  # one that a `prev` names may be missing
     records: Mapping[str, Sequence[Stored]]  # by character, in the order of `place`
     decisions: Mapping[str, Decision]
-    # Of every stored record, and of every trade from two days before `since` on. An older trade
-    # without a link here is not one that was logged by hand.
+    # Of every record with content, and of every trade from two days before `since` on. An older
+    # trade without a link here is not one that was logged by hand.
     links: Sequence[Link]
     trades: Mapping[int, Trade]
     catalogue: Catalogue

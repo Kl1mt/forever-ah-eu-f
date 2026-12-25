@@ -269,7 +269,7 @@ def test_the_newest_plan_of_the_same_recipe_counts(db: psycopg.Connection) -> No
 def test_the_number_of_a_recipe_can_be_any_that_the_file_says(db: psycopg.Connection) -> None:
     """The reader lets more through than the column of the recipes holds."""
     there = craft_plan(db)
-    assert offered(db, crafted(ability=10**14), crafted(n=10)) == [None, there]
+    assert offered(db, crafted(ability=10**11), crafted(n=10)) == [None, there]
 
 
 def test_units_and_money_can_be_as_much_as_the_letters_of_a_purchase_add_up_to(

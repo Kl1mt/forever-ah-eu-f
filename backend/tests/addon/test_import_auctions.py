@@ -966,7 +966,7 @@ def test_an_auction_without_a_post_was_posted_a_day_before_its_end(
 def test_no_auction_runs_longer_than_a_day() -> None:
     play = Play()
     play.open(0)
-    play.own(60, 9, 12, 514, 10**15)  # a file made by hand: no calendar has that day
+    play.own(60, 9, 12, 514, 10**11)  # a file made by hand: in 3,000 years
     found = only(play)
     assert (found.posted, found.end) == (T0 + 60, T0 + 60 + DAY)
 

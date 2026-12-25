@@ -1,6 +1,7 @@
 """Database side of the import (spec 13): stores an upload, loads what the rules need, writes a
-booking. All SQL of the tables `addon_character`, `addon_record` and `addon_trade` is here. Every
-function wants an open transaction.
+booking. All SQL of the tables `addon_character`, `addon_record` and `addon_trade` is here, except
+what `fah addon-check` reads for itself (`deposits`, `delay`). Every function wants an open
+transaction.
 """
 
 from __future__ import annotations
@@ -308,8 +309,8 @@ def _insert(conn: psycopg.Connection, uid: int) -> int:
 
 def _too_many() -> UploadError:
     return UploadError(
-        "the server holds too many notes of yours; delete the addon's data, then upload the file"
-        " again"
+        "the server holds too many notes of yours; delete the addon's data under"
+        ' "Characters", then upload the file again'
     )
 
 
@@ -464,9 +465,11 @@ def _complete_since(conn: psycopg.Connection, uid: int, now: int) -> int:
 
 
 def _decisions(conn: psycopg.Connection, uid: int) -> dict[str, Decision]:
+    """Of the records with content. Nothing can be proposed of the others, and there are many."""
     rows = _many(
         conn,
-        "SELECT record_id, decision FROM addon_record WHERE user_id = %s AND decision IS NOT NULL",
+        "SELECT record_id, decision FROM addon_record"
+        " WHERE user_id = %s AND decision IS NOT NULL AND payload IS NOT NULL",
         (uid,),
     )
     once: dict[str, Decision] = {}  # as in `_links`
@@ -474,14 +477,14 @@ def _decisions(conn: psycopg.Connection, uid: int) -> dict[str, Decision]:
 
 
 def _links(conn: psycopg.Connection, uid: int, since: int) -> list[Link]:
-    """The links of every stored record, and of the trades that `Source.by_hand` looks at. The
-    others would be those of years."""
+    """The links of the records with content, and of the trades that `Source.by_hand` looks at.
+    The others would be those of years."""
     rows = _many(
         conn,
         "SELECT a.trade_id, a.record_id, r.guid, r.kind, a.booking, a.booked_at, a.before"
         " FROM addon_trade a JOIN trade t USING (trade_id)"
         " LEFT JOIN addon_record r ON r.user_id = a.user_id AND r.record_id = a.record_id"
-        " WHERE a.user_id = %s AND (r.record_id IS NOT NULL OR t.ts >= %s)"
+        " WHERE a.user_id = %s AND (r.payload IS NOT NULL OR t.ts >= %s)"
         " ORDER BY a.trade_id, a.record_id",
         (uid, _time(since - 2 * DAY)),
     )

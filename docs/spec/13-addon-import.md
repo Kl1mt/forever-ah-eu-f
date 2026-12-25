@@ -33,15 +33,16 @@ one part): a file with more is a 400 that says so. Lists of at most
 500 entries, the goods in a letter 16, `need`, `back` and `maps` 30, in a character's state 3,000
 (a value of a row the game did not give is `null`); texts of at most 300 characters without NUL
 and without half a surrogate pair; units from 1 to 10,000,000 (`count` of a letter also 0, in the
-rows of a `shop` also 0 and below), other whole numbers from 0 to 10^15; only `left` of a letter
-is a decimal, from 0 to 31; the time of a record from 2026-11-04 to ten minutes from now, every
-other time from 2026-11-04 to the year 2100. Every record is checked by itself: one that breaks a
-limit, has an unknown kind, belongs to a session without a header or lacks a field without which
-it says nothing (`NEEDED` in `fah.addon.chunks`) is skipped and counted, and its number is then
-one of those missing (below). Any other field may be missing. In a header a value that breaks a
-limit counts as missing, and so does a `prev` that is not smaller than the session's own number.
-A part of a state that breaks a limit is left out; the one stored before stays. Parts are read
-with Python's `json`, not `orjson` (see `api/common.py`).
+rows of a `shop` also 0 and below), other whole numbers from 0 to 10^11 (no price and no purse in
+the game has more, and the sum of 60,000 is below 2^53, so the page can show it); only `left` of a
+letter is a decimal, from 0 to 31; the time of a record from 2026-11-04 to ten minutes from now,
+every other time from 2026-11-04 to the year 2100. Every record is checked by itself: one that
+breaks a limit, has an unknown kind, belongs to a session without a header or lacks a field without
+which it says nothing (`NEEDED` in `fah.addon.chunks`) is skipped and counted, and its number is
+then one of those missing (below). Any other field may be missing. In a header a value that breaks
+a limit counts as missing, and so does a `prev` that is not smaller than the session's own number.
+A part of a state that breaks a limit is left out; the one stored before stays. Parts are read with
+Python's `json`, not `orjson` (see `api/common.py`).
 
 **Storing.** The header of a session is stored as its record 0 (kind `session`), also when its
 character is refused or belongs to somebody else (then without its name, and nothing else of that
@@ -62,19 +63,30 @@ missing.' (On the page the addon's records are its "notes".) What was left out o
 missing: sessions that began more than 80 days ago, and those of a character that is refused or
 belongs to somebody else.
 
-**Memory.** The API process has 400 MB for all users (spec 10 section 1), and the import of
-60,000 records takes about 130 of them. So parts are unpacked and stored one by one; upload,
-inbox, booking and undo run one at a time for all users (who has waited 25 seconds gets a 503 and
-tries again); and the server keeps at most 60,000 records with content per user, and at most 10 MB
-of it as text: 60,000 records of a trader have 5, but as many letters with 16 goods each would need
-600 MB here. Above either the oldest sessions lose their `payload` (id, kind, time and decision
-stay), and the page names the time since when the records are complete. If an upload brings more
-than 30,000 new records, only the oldest 30,000 of them are stored, and the page says: 'Book these,
-then upload the file again.' So what one computer writes does not lose its content before it was
-shown, and letters still find the purchases and postings of the step before. (An old file of a
-second computer can: when 60,000 newer records are here already, its own are the oldest.) More than
-20,000 sessions, 1,000,000 records, with or without content, or 5 MB of states of one user are a
-400: the user deletes the data (section 6) and uploads the file again.
+**Memory.** The API process has 400 MB for all users (spec 10 section 1) and takes 110 of them
+itself. The import of 60,000 records takes 80 more, and the ledger, which it reads whole, 70 for
+every 100,000 trades. So parts are unpacked and stored one by one. Upload, inbox, booking, undo,
+the switch of a character and the deletion run one at a time for all users, in the order in which
+they come: who has waited 25 seconds, or has sent the same request again meanwhile, gets a 503 and
+tries again. Two files at most are in memory at a time, and one of each user: two that never arrive
+would keep everybody else out.
+
+The server keeps at most 60,000 records with content per user, and at most 10 MB of it as text:
+60,000 records of a trader have 5, but as many letters with 16 goods each would need 600 MB here.
+Above either the oldest sessions lose their `payload` (id, kind, time and decision stay), and the
+page names the time since when the records are complete. The rules read every record with content
+of the included characters, its decision and its links; a record without content costs no memory.
+If an upload brings more than 30,000 new records, only the oldest 30,000 of them are stored, and
+the page says: 'Book these, then upload the file again.' So what one computer writes does not lose
+its content before it was shown, and letters still find the purchases and postings of the step
+before. (An old file of a second computer can: when 60,000 newer records are here already, its own
+are the oldest.) More than 20,000 sessions, 1,000,000 records, with or without content (90 evenings
+of heavy trading are 470,000), or 5 MB of states of one user are a 400: the user deletes the data
+(section 6) and uploads the file again.
+
+A file made by hand can still need more than the 400 MB: 29,800 crafts of recipes with 30 reagents
+are a file of 0.7 MB and need 2.7 GB. The API then starts anew, at every visit of that user to the
+page. Nothing is lost, and deleting the data ends it.
 
 ## 2. Whose, where, what
 

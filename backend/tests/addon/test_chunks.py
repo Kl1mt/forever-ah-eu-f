@@ -120,7 +120,7 @@ def test_a_newer_addon_may_send_more() -> None:
         ({"qty": 1.5}, "value out of range"),
         ({"qty": True}, "value out of range"),
         ({"qty": "10"}, "value out of range"),
-        ({"item": 10**15 + 1}, "value out of range"),
+        ({"item": 10**11 + 1}, "value out of range"),
         ({"qty": None}, "incomplete"),
         ({"t": 1_793_750_399}, "time out of range"),  # a second before launch day
         ({"t": NOW + 601}, "time out of range"),
@@ -199,7 +199,7 @@ def test_the_longest_lists(whole: dict[str, Any], field: str, entry: Any, most: 
         ("count", 0, -1),
         ("count", 10_000_000, 10_000_001),
         ("gold", 0, -1),
-        ("gold", 10**15, 10**15 + 1),
+        ("gold", 10**11, 10**11 + 1),
         ("left", 0, -0.001),
         ("left", 31, 31.001),
     ],
