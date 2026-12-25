@@ -582,16 +582,17 @@ because users log a sale when they read it. Equal money goes first, then the nea
 ### 3.10 Link to a plan
 
 For a purchase without a link the page may suggest one: an opportunity of that house and sku that
-the user could see (their houses, their risk profile or none; spec 07 sections 4 and 6b),
-generated in the two hours before the purchase (plans are made anew after every snapshot, and when
-one ended is not stored), not a craft, with a price of one unit at or under `max_buy_price`, and
-that sells where the character can carry the goods: there, on its home house or on Blackwater. Of
-several the newest of each strategy and sell house counts, and of these the one with the best
-`score`, as on the Dashboard: the newest of all would always be the route to Blackwater, whose
-plans are made last. For a craft: the user's newest plan of that recipe (its API id is `ability`
-[A18]) from the 24 hours before it, unless the craft used units without a known purchase: its
-profit would flatter the advice. (A link that was sent along stays when the user has typed a cost
-for those units.)
+the user could see (their houses, their risk profile or none; spec 07 sections 4 and 6b), generated
+in the two hours before the purchase, not a craft, with a price of one unit at or under
+`max_buy_price`, and that sells where the character can carry the goods: there, on its home house
+or on Blackwater. Of several that were active at the purchase the best `score` counts, as on the
+Dashboard: the newest would always be the route to Blackwater, whose plans are made last. If all
+had ended, the last that did counts, because the user may have seen it before. When a plan ended is
+not stored; but a run replaces all plans that buy or sell in its house (spec 07 section 7), so a
+later plan shows it, if its houses are both among those of the first one. For a craft: the user's
+newest plan of that recipe (its API id is `ability` [A18]) from the 24 hours before it, unless the
+craft used units without a known purchase: its profit would flatter the advice. (A link that was
+sent along stays when the user has typed a cost for those units.)
 
 It is never linked by itself, because the link feeds the score of the advice. Above the
 purchases stands one line: '5 purchases fit a plan that was active then: link all / none'; each

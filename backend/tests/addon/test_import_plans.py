@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from random import Random
 from typing import Any
 
 import psycopg
@@ -28,6 +29,8 @@ from fah.addon.model import (
 )
 from fah.db import users
 from fah.db.migrate import migrate
+from fah.strategy import generate
+from fah.strategy.strategies import Opportunity
 from tests import conftest
 from tests.addon.records import ALDA, BAG, CLOTH, HOUR, LEATHER, ORK, T0, World, entry
 
@@ -85,6 +88,11 @@ def plan(db: psycopg.Connection, before: int = HOUR, **columns: Any) -> Plan:
     assert got is not None
     away = row["strategy"] != "craft" and row["sell_house"] != row["buy_house"]
     return Plan(got[0], row["strategy"], row["sell_house"] if away else None)
+
+
+def flip(strategy: str, buy: int, sell: int, sku: int, score: float = 1.0) -> Opportunity:
+    money = 1_000, 10_000, 3_200, 20_000, 15_000
+    return Opportunity(strategy, buy, sell, sku, 10, *money, 2.0, 1.0, 0.8, score)
 
 
 def craft_plan(
@@ -220,16 +228,63 @@ def test_only_plans_that_the_user_could_see(
     assert offered(db, bought(house=house)) == [there if seen else None]
 
 
-def test_the_best_of_the_newest_plans_counts_as_on_the_dashboard(db: psycopg.Connection) -> None:
+def test_the_best_of_the_active_plans_counts_as_on_the_dashboard(db: psycopg.Connection) -> None:
     """The plans for Blackwater are made after those for the home house, so they are always the
     newer ones. Taken for that, they would carry goods away that the user sells at home."""
     users.write_settings(db, ME, BW)
     plan(db, 40 * 60, score=9.0)
     dip = plan(db, 31 * 60, score=0.42)
-    route = plan(db, 30 * 60, strategy="route", sell_house=BLACKWATER, score=0.25)
+    plan(db, 30 * 60, strategy="route", sell_house=BLACKWATER, score=0.25)
     assert offered(db, bought()) == [dip]
     plan(db, 10 * 60, score=0.24)
+    route = plan(db, 10 * 60, strategy="route", sell_house=BLACKWATER, score=0.25)
     assert offered(db, bought()) == [route]
+
+
+def test_a_plan_that_had_ended_counts_only_if_none_was_active(db: psycopg.Connection) -> None:
+    """The user may have seen it before it ended."""
+    users.write_settings(db, ME, BW)
+    route = plan(db, 85 * 60, strategy="route", sell_house=BLACKWATER, score=1.29)
+    dip = plan(db, 85 * 60, score=0.42)
+    craft_plan(db, 60 * 60)  # crafts have runs of their own
+    assert offered(db, bought()) == [route]
+    plan(db, 40 * 60, buy_house=BLACKWATER, sell_house=BLACKWATER, sku_id=LEATHER)
+    assert offered(db, bought()) == [dip]  # a run for Blackwater that no longer had the route
+    plan(db, 20 * 60, sku_id=LEATHER)
+    assert offered(db, bought()) == [dip]  # one for the home house without the dip: it ended last
+    vendor = plan(db, 10 * 60, strategy="vendor", profile=None, score=0.01)
+    assert offered(db, bought()) == [vendor]
+
+
+def test_which_plans_were_active_follows_from_the_later_ones(db: psycopg.Connection) -> None:
+    """Random runs, stored as the worker stores them, with a purchase a minute after each. What
+    the table called active then is what counts for it later, when the table says it no more."""
+    users.write_settings(db, ME, BW)
+    rng = Random(5)
+    seen: dict[int, tuple[int, float, int, datetime, Plan]] = {}  # the last run that had it first
+    expected: list[Plan | None] = []
+    for n in range(400):
+        house = rng.choice((111, 114, BLACKWATER))
+        kinds = [("dip", house, house), ("vendor", house, house)]
+        for home in (111, 114) if house == BLACKWATER else (house,):
+            kinds += [("route", home, BLACKWATER), ("route", BLACKWATER, home)]
+        flips = [flip(*kind, CLOTH, rng.randint(1, 9)) for kind in kinds if rng.random() < 0.3]
+        flips.append(flip("vendor", house, house, LEATHER))  # one that finds nothing leaves no row
+        made = datetime.fromtimestamp(T0 + 600 * n, UTC)
+        rows = [(None if o.strategy == "vendor" else "balanced", o) for o in flips]
+        generate.write(db, house, made, made, rows)
+        for opp_id, strategy, sell, score, since in db.execute(
+            "SELECT opp_id, strategy, sell_house, score, generated_at FROM opportunity"
+            " WHERE active AND buy_house = 111 AND sku_id = %s",
+            (CLOTH,),
+        ):
+            there = Plan(opp_id, strategy, None if sell == 111 else sell)
+            seen[opp_id] = (n, score, opp_id, since, there)
+        first = made + timedelta(seconds=60) - plans.PURCHASE
+        young = [row for row in seen.values() if row[3] > first]
+        expected.append(max(young)[4] if young else None)
+    assert offered(db, *(bought(600 * n + 60, n=n) for n in range(400))) == expected
+    assert {p and p.strategy for p in expected} == {"dip", "vendor", "route", None}
 
 
 def test_goods_go_only_where_their_character_can_carry_them(db: psycopg.Connection) -> None:
