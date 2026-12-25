@@ -109,7 +109,7 @@ sections 3 to 8; FACTS.md section 4b and checks C6 to C12.
    beside the user's notes. It stays in `data/`, which git ignores, and is never committed: the
    repository is public.
 2. The `ASSUMED` rows of FACTS.md that it settles. If one is wrong: STATUS.md first, then the user
-   (CLAUDE.md), then the correction. A1 to A28 name what depends on each. The recorder writes down;
+   (CLAUDE.md), then the correction. A1 to A29 name what depends on each. The recorder writes down;
    the import decides: most corrections need no new version of the addon.
    A10 and A17 need the API's side: once the file is uploaded, the user runs `docker compose -f
    deploy/docker-compose.yml exec worker fah addon-check` on the VPS and sends what it prints. It

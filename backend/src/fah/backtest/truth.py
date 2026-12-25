@@ -85,8 +85,8 @@ def load(conn: psycopg.Connection) -> list[tuple[Sale, list[Flow]]]:
     writes one for every letter, and each of these alone is few units."""
     sales = conn.execute(
         "SELECT t.ts, t.qty, t.total, t.house_id, t.sku_id, n.ts FROM ("
-        "   SELECT min(trade_id) AS trade_id, max(ts) AS ts, sum(qty)::bigint AS qty,"
-        "   sum(total)::bigint AS total, house_id, sku_id FROM trade"
+        "   SELECT min(trade_id) AS trade_id, max(ts) AS ts, sum(qty) AS qty,"
+        "   sum(total) AS total, house_id, sku_id FROM trade"
         "   WHERE side = 'sell' AND total > 0"
         "   GROUP BY user_id, house_id, sku_id, total / qty,"
         "   (ts AT TIME ZONE 'Europe/Paris')::date) t"
@@ -108,7 +108,9 @@ def load(conn: psycopg.Connection) -> list[tuple[Sale, list[Flow]]]:
             # the two streams of a house are seconds apart
             (house, sku, ts - WINDOW, until + timedelta(minutes=10)),
         ).fetchall()
-        out.append((Sale(ts, qty, total), [Flow(f[0], f[1], f[2], f[3]) for f in flows]))
+        # NUMERIC, because the sums of one user's file can be above BIGINT and would stop them all
+        sale = Sale(ts, int(qty), int(total))
+        out.append((sale, [Flow(f[0], f[1], f[2], f[3]) for f in flows]))
     return out
 
 

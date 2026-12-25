@@ -98,6 +98,10 @@ def test_the_flows_of_the_day_before_a_logged_sale(db: psycopg.Connection) -> No
     sold(db, uid[0], sku[0], T - timedelta(hours=1), 10, 10_010)
     sold(db, 1, sku[0], T, 10, 10_000)
     assert [sale.qty for sale, _ in load(db)] == [20, 610, 10, 10]
+    # Absurd sums of one user do not take the check from all the others.
+    for _ in range(3):
+        sold(db, 1, sku[0], T, 1, 4 * 10**18)
+    assert load(db)[-1][0] == Sale(T, 3, 12 * 10**18)
 
 
 def sold(db: psycopg.Connection, user: int, sku: int, at: datetime, qty: int, total: int) -> None:
