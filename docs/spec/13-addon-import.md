@@ -10,9 +10,10 @@ prototype with the real ledger code over simulated evenings (several characters,
 trades also logged by hand, uploads in the middle of a purchase); it lies in
 `docs/plan/p18-prototypes/` until session B2.
 
-Code: `fah.addon` (pure functions: `chunks` reads the upload, `interpret` turns records into
-proposals, `fill` finds missing units, `stock` compares; and `store` for the database);
-`fah.api.addon`; page `/inventory/import`.
+Code: `fah.addon` (pure functions: `chunks` reads the upload; `interpret`, with one module per
+subject, turns records into proposals; `fill` finds missing units; `booking` makes the change of
+the ledger and takes it back; `stock` compares; `inbox` is the page's JSON; and `store` and
+`plans` for the database); `fah.api.addon`; page `/inventory/import`.
 
 ## 1. Reading the upload
 
@@ -21,31 +22,35 @@ part by itself; it runs no Lua. (In the file every part is a string of its own i
 
 | Found | Answer |
 |---|---|
-| no part at all | 400 "no data of the addon found" |
+| no part at all | 400 "no data of the addon found in this file" |
 | a damaged part | skipped; the page says how many |
 | a part of a higher format than the server knows | 400 "this file comes from a newer version of the addon" |
 | an older format | read; the reader keeps every old format |
 
 **Limits.** 8,000,000 bytes; 400 parts; 2 MB per part and 60 MB together after unpacking
-(unpacking stops there); 200,000 records; lists of at most 500 entries, in a character's state
-3,000 (a value of a row the game did not give is `null`); texts of at most 300 characters without
-NUL and without half a surrogate pair; units from 1 to 10,000,000 (`count` of a letter also 0, in
-the rows of a `shop` also 0 and below), other whole numbers from 0 to 10^15; only `left` of a
-letter is a decimal, from 0 to 31; the time of a record from 2026-11-04 to ten minutes from now,
-every other time from 2026-11-04 to the year 2100. Every record is checked by itself: one that
-breaks a limit, has an unknown kind, belongs to a session without a header or lacks a field without
-which it says nothing (`NEEDED` in `fah.addon.chunks`) is skipped and counted, and its number is
-then one of those missing (below). Any other field may be missing. A part of a state that breaks a
-limit is left out; the one stored before stays. Parts are read with Python's `json`, not `orjson`
-(see `api/common.py`).
+(unpacking stops there); 200,000 records, where every row of a `shop` counts as one; 10,000
+sessions; 100 characters with a state: a file with more is a 400 that says so. Lists of at most
+500 entries, the goods in a letter 16, `need`, `back` and `maps` 30, in a character's state 3,000
+(a value of a row the game did not give is `null`); texts of at most 300 characters without NUL
+and without half a surrogate pair; units from 1 to 10,000,000 (`count` of a letter also 0, in the
+rows of a `shop` also 0 and below), other whole numbers from 0 to 10^15; only `left` of a letter
+is a decimal, from 0 to 31; the time of a record from 2026-11-04 to ten minutes from now, every
+other time from 2026-11-04 to the year 2100. Every record is checked by itself: one that breaks a
+limit, has an unknown kind, belongs to a session without a header or lacks a field without which
+it says nothing (`NEEDED` in `fah.addon.chunks`) is skipped and counted, and its number is then
+one of those missing (below). Any other field may be missing. In a header a value that breaks a
+limit counts as missing, and so does a `prev` that is not smaller than the session's own number.
+A part of a state that breaks a limit is left out; the one stored before stays. Parts are read
+with Python's `json`, not `orjson` (see `api/common.py`).
 
 **Storing.** The header of a session is stored as its record 0 (kind `session`), also when its
 character is refused or belongs to somebody else (then without its name, and nothing else of that
 session): the chain of `prev` (section 4) runs through it. The rows of a `shop` record are stored
 one by one (`db-session-n-i`, `i` from 1), each with the visit's fields, because each is decided
-by itself. A record already stored is not stored again; if its content differs, the first version
-stays and the page says so. One whose content was dropped (see Memory) counts as known and stays
-without content. Records older than 80 days are left out (section 9).
+by itself. A record already stored is not stored again; if its content differs (headers are not
+compared), the first version stays and the page says so. One whose content was dropped (see
+Memory) counts as known and stays without content. Sessions that began more than 80 days ago are
+left out (section 9).
 
 **States.** Each part of a character's state (`gold`, `bags`, `bank`, `mail`) has its own time and
 replaces the stored one only if it is newer, because a second computer or an older file may be
@@ -56,21 +61,24 @@ uploaded later. `state_ts` is the newest of these times.
 missing.' What was left out on purpose is not missing: sessions that began more than 80 days ago,
 and those of a character that is refused or belongs to somebody else.
 
-**Memory.** The API process has 400 MB for all users (spec 10 section 1), and 50,000 records in
-memory take about 95 of them. So parts are unpacked and stored one by one; upload, inbox and
-booking run one at a time; and the server keeps at most 60,000 records with content per user.
-Above that the oldest sessions lose their `payload` (id, kind, time and decision stay), and the
-page names the day from which the records are complete. If an upload brings more than 30,000 new
-records, only the oldest 30,000 of them are stored, and the page says: 'Book these, then upload
-the file again.' So nothing loses its content before it was shown, and letters still find the
-purchases and postings of the step before.
+**Memory.** The API process has 400 MB for all users (spec 10 section 1), and the import of
+60,000 records takes about 130 of them. So parts are unpacked and stored one by one; upload,
+inbox, booking and undo run one at a time for all users (who has waited 25 seconds gets a 503 and
+tries again); and the server keeps at most 60,000 records with content per user. Above that the
+oldest sessions lose their `payload` (id, kind, time and decision stay), and the page names the
+time since when the records are complete. If an upload brings more than 30,000 new records, only
+the oldest 30,000 of them are stored, and the page says: 'Book these, then upload the file
+again.' So nothing loses its content before it was shown, and letters still find the purchases
+and postings of the step before. More than 20,000 sessions or 1,000,000 records of one user, with
+or without content, are a 400: the user deletes the data (section 6) and uploads the file again.
 
 ## 2. Whose, where, what
 
 **Character and market.** The tool knows the EU houses of the Normal ruleset only. The three
 flags decide. All off: accepted, whatever `mode` says. One on: refused. Not readable: `mode` 15
 is accepted, another number refused; without a number the character starts switched off, and the
-user can switch it on.
+user can switch it on. So does one whose client does not tell the region. The best result among
+the sessions of the upload that brings a character counts; later uploads do not switch it.
 
 | `region` | `pvp`, `rp`, `hc` | `mode` | Result |
 |---|---|---|---|
@@ -81,6 +89,7 @@ user can switch it on.
 | EU | `hc` on | 15 | refused: another ruleset |
 | US | all off | 15 | refused: another region |
 | EU | not readable | missing | switched off; the user can switch it on |
+| missing | any | any | switched off; the user can switch it on |
 
 A character belongs to the first user who uploads it. For anybody else its records are left out,
 with a line that says so. The home house comes from the faction: Alliance 111, Horde 114.
@@ -131,7 +140,10 @@ with the next snapshot.
 
 A sale letter has only a name. It gets its item from the posting, whose `name` is the same text.
 Without a posting the name is looked up in `item.name` and `item.name_i18n`, with the suffix
-names of `bonus_suffix` in English; one hit with one sku is taken, anything else is asked.
+names of `bonus_suffix` in English. One sku with that name is taken; between several the user
+chooses. If there is none (a suffix in another language), the choice is between all skus of the
+item with the longest name that the text begins with, up to the end of a word; without such an
+item the user searches for it.
 
 ## 3. From records to proposals
 
@@ -149,7 +161,8 @@ has no memory of its own. Records are read per character in the order `(session,
   `buy_yes`.
 - A `bid` whose amount is at least the buyout, with a later `bid_ok` of the same id, is a
   purchase of one unit for the amount. Every other bid counts only when its letter comes.
-- A confirmed order without an answer after 30 seconds is not booked. Its letter may.
+- A confirmed order without an answer after 30 seconds, or at the end of its session, is not
+  booked. Its letter may.
 
 | Records | Purchase |
 |---|---|
@@ -174,8 +187,8 @@ letter) and total (`bid`); it was sent at its end of life minus 30 days. Per cha
    units and totals add up to the purchase: confirmed, nothing else happens.
 2. The same, but only the units add up: the purchase gets the letters' total. The letter is
    right.
-3. What is still left over within five minutes of each other: if the letters hold at least as
-   many units as the purchases, one purchase with the letters' units and total, at the first
+3. What is still left over, each at most five minutes from the next: if the letters hold at least
+   as many units as the purchases, one purchase with the letters' units and total, at the first
    purchase's time. If they hold fewer, a letter is still missing: the purchases stand as seen
    live, and the page says for how many units a letter was seen.
 4. A letter alone: a purchase from the letter, at its time. If the letter does not decide the
@@ -192,11 +205,13 @@ letter) and total (`bid`); it was sent at its end of life minus 30 days. Per cha
 | 10 for 9,590 and 5 for 4,700 | only 5 for 4,710 so far | 10 for 9,590 and 5 for 4,710 |
 | none | 1 for 5,000 (a bid that won) | 1 for 5,000 |
 
-**Later news.** A purchase and its letters are one group, in whichever order they were uploaded.
-Once one of its records is booked or left, the group is not proposed again. If a new record
-changes the group's units or total, only the **difference** is proposed, as a correction: the
-booked trade changes by that many units and that much money. So a trade the user has edited, and
-a hand row that stands for several purchases, keep the rest.
+**Later news.** A purchase and its letters are one group, in whichever order they were uploaded,
+also a letter that shows only a part of it (rule 3) and was booked by itself before. Once one of
+its records is booked or left, the group is not proposed again. If a new record changes the
+group's units or total, only the **difference** is proposed, as a correction: the booked trade
+changes by that many units and that much money. So a trade the user has edited, and a hand row
+that stands for several purchases, keep the rest. If the trade holds the group's units and total
+already, nothing is proposed.
 
 **Wrong text** [A15]: if a letter has goods inside and their `name` in `att` differs from the
 `name` in its text (compared as texts, not looked up), the text is ignored. It books no purchase;
@@ -212,17 +227,18 @@ end (time + 2, 8 or 24 h), deposit, house of the visit.
   until the `close` of its visit, or until 60 seconds after the last of its `post`, `post_yes` and
   `post_ok`. What is missing then was not created; those units stay in stock.
 - A `post_ok` that names item and price goes to the oldest waiting post with both, then of that
-  item, otherwise to the oldest waiting post. But a post followed within five seconds by `refused`
-  (spec 12 section 4) gets an id only when no other post waits: most posts the server refuses end
-  that way, without a `post_no`.
+  item, otherwise to the oldest waiting post. A `refused` (spec 12 section 4) marks the oldest
+  post that waits without an id and whose last event is at most five seconds old, because most
+  posts the server refuses end that way, without a `post_no`. Of posts that fit an id equally
+  well, a marked one gets it last.
 - `post_ask` belongs to a `post` up to two seconds before or after it; together with `post_yes`
   they are one post. Without `post_yes` nothing was posted.
 - An `own` row of a running auction that shows another item, or another `price` than the post's
   `unit`, corrects it (the ids of two quick posts were mixed up): the id goes to the post of that
-  visit with this item and price and takes its units, end and deposit. If there is none, all of it
-  comes from the row, and the deposit is not known. An auction with a starting bid only has neither
-  `unit` nor `price`; its `bid` can rise and is not compared. The price of a sold row is the total
-  of that sale [A9] and never changes the posting.
+  visit with this item and price, the nearest one within a minute, and takes its units, end and
+  deposit. If there is none, all of it comes from the row, and the deposit is not known. An
+  auction with a starting bid only has neither `unit` nor `price`; its `bid` can rise and is not
+  compared. The price of a sold row is the total of that sale [A9] and never changes the posting.
 - **An auction without a `post`** (running before the addon was installed, posted past our hook, or
   lost in a crash) is an own auction too: house of the visit, deposit not known. Its first running
   `own` row gives item, name, price or `bid`, end = `t + left` (`t` + 24 h without `left`), and the
@@ -243,20 +259,25 @@ end (time + 2, 8 or 24 h), deposit, house of the visit.
 ### 3.4 Sales
 
 A letter of type `seller` gives one `sell` row: `count` units (0 or missing counts as 1, as in
-Blizzard's own window), total = `bid`, cut = `cut`, time = the letter's arrival (end of life minus
-30 days). Type `seller_temp_invoice` is not paid out yet and is never booked.
+Blizzard's own window, unless the letter was taken before the game had loaded it), total = `bid`,
+cut = `cut`, time = the letter's arrival (end of life minus 30 days). Type `seller_temp_invoice`
+is not paid out yet and is never booked.
 
 The own auction gives the sku and, if the letter does not decide it, the house: same character,
 same name, price of one = `bid / count` (an auction with a `bid` in its `post` or its `own` row:
-any price from that on), units left, posted at most 27 hours before the arrival (24 hours of
-duration, one for the letter, two in reserve). Only if none of those fits, at most 31 days before
-it, because a letter may be dated when the mailbox is opened (check C7). Several that fit are used
-oldest first, and a letter may take units from several. If those that fit differ in house or sku,
-the page asks.
+any price from that on, up to its buyout), units left, posted at most 27 hours before the arrival
+(24 hours of duration, one for the letter, two in reserve). Only if none of those fits, at most
+31 days before it, because a letter may be dated when the mailbox is opened (check C7). Several
+that fit are used oldest first, and a letter may take units from several.
 
-Letters are worked through in order of arrival; each takes its units from the auctions. One row
-per letter, with the letter's cut: three sales of 33 copper cost 1 + 1 + 1 = 3, one of 99 costs
-4.
+If those that fit differ in house or sku, the letter waits until all others, those of returned
+goods too, have taken their units: often only one auction is left then. If several are, and the
+letters that wait take everything these auctions still hold, it does not matter which letter is
+which, and nobody is asked. Otherwise the page asks.
+
+Letters are worked through in order of arrival; each takes its units from the auctions, one that
+is booked first from those of its trade's item and house. One row per letter, with the letter's
+cut: three sales of 33 copper cost 1 + 1 + 1 = 3, one of 99 costs 4.
 
 Worked example, faction house: 20 units posted at 2,000 each for 24 h, vendor price 75, so the
 deposit is 900. A sale letter: 8 units, `bid` 16,000, `cut` 800, `dep` 360. Booked: `sell` 8,
@@ -267,8 +288,9 @@ on Thursday on Blackwater, a sale letter on Thursday whose sender is unknown and
 Blackwater, no question.
 
 A sale is also linked to the `notice` with `what` 4 (not one within 30 seconds of the start of a
-session [A8]), else to the sold `own` row, of its auction that lies nearest to one hour before the
-letter; each is used once. Section 7 reads the time of the sale from it.
+session [A8]), else to the sold `own` row, of its auction that lies nearest to one hour before
+the letter; each is used once, and a sale whose auction is not known gets none. Section 7 reads
+the time of the sale from it.
 
 ### 3.5 Lost deposits
 
@@ -284,8 +306,9 @@ one own auction of that item with at least that many units posted, each used onc
 
 Of several: one whose units left equal the returned ones, then the nearest in time. If sales had
 already taken some of these units from it (3.4), they were sold from the other auctions of this
-item and price and leave those instead. Without one the deposit is not known: no row, and the
-letter is tried again at the next upload.
+item, house and price and leave those instead. Without one the deposit is not known: no row, and
+the letter is tried again at the next upload. A house that neither the letter nor the posting
+decides is asked (section 2).
 
 `lost = paid - share(paid, sold, posted)` with `sold = posted - returned` (`ledger.core.share`,
 rounded half up). A loss of 0 gives no row.
@@ -308,20 +331,28 @@ bought the goods.
 
 ### 3.6 Crafts
 
-One `cast` is one craft. Its product are the `made` records until the next `cast`, at most three
-seconds later; if none came, `makes` units of the recipe's `item`. Crafts belong to the
-character's home house.
+One `cast` is one craft. Which of `cast` and `made` the game sends first is not known (`ASSUMED`,
+check C11), and times are whole seconds. So a `made` belongs to the last `cast` before it, else
+to the first one after it, of the same session and at most three seconds away, that has no `made`
+yet and whose recipe makes that item. If there is none, it belongs to the nearest such `cast`
+whatever its recipe makes, and that craft is listed and not booked. A `made` that finds no `cast`
+is nothing. Without a `made` the product is `makes` units of the recipe's `item`. `ench` = 1 is
+no product; `extra` = 1 is the reward of a first craft: found goods, and no reason to refuse the
+craft. A `cast` without a recipe in its session takes the newest older one of that spell (a craft
+can end after a /reload). Crafts belong to the character's home house.
 
 Casts that already have a decision are left out first. The others are joined as long as they are
 of one recipe, follow each other in one session, and nothing else was recorded in between
-(`recipe`, `made`, `gold`, `gone` and `notice` do not count). Each such run is one entry at the
-time of its last cast. So nothing is made after it was used or sold, and crafts that go on after
-an upload are an entry of their own.
+(`recipe`, `made`, `gold`, `gone`, `notice` and `error` do not count, and neither do crafts of
+this recipe that cannot be booked: they are listed once for each reason). Each such run is one
+entry at the time of its last cast. So nothing is made after it was used or sold, and crafts that
+go on after an upload are an entry of their own.
 
 An entry has one `craft_in` row per reagent (`need` x crafts, less what came back; no row when
 nothing is left) and one `craft_out` row, tied by a `batch` (spec 09 section 3). Without a
-product (an enchantment on a worn item), without a reagent row, or when `made` names another
-item than the recipe, it is listed and not booked.
+product (an enchantment on a worn item), without a reagent row, with a reagent the client does
+not show (`null` in `need` or `back`), or when `made` names another item than the recipe, it is
+listed and not booked. If the recipe names no item, `made` says what it makes.
 
 | Records | Entry |
 |---|---|
@@ -329,13 +360,23 @@ item than the recipe, it is listed and not booked.
 | 3 `cast`, no `made`, `makes` 1 | 3 crafts, 3 out |
 | bolt, bolt, bolt, bag, bolt | 3 entries: 3 bolts, 1 bag, 1 bolt |
 | 3 crafts, uploaded and booked, 2 more a minute later | a new entry of 2 |
+| 3 `cast`, `made` 3, 1, 1 | 3 crafts, 5 out |
+| 3 `cast`, `made` 1, 1, 1, beside the first one another item with `extra` = 1 | 3 crafts, 3 out |
+| 3 `cast` of one recipe, the second `made` names another item | an entry of 2; the second is listed |
+| `recipe` without `item`, `cast`, `made` with `ench` = 1 | listed: no product |
+| `need` 5 leather and one `null`, `cast`, `made` 1 | listed: a reagent is not known |
+| `recipe`, a /reload, `cast`, `made` 1 | 1 craft, 1 out |
+
+Every row with a `made` holds in both orders: `made` after its `cast` and before it.
 
 ### 3.7 Merchant
 
-For each item of a visit: `net = units + used - made`, with what the character's own crafts
-between `from` and the end of the visit used and made.
+For each item of a visit: `net = units + used - made`, with what the character's own crafts in
+the visit used and made: the `cast` records of the session whose number lies between `after` and
+that of the `shop` record. (Never by time: a craft can end in the very second in which the window
+opens.) Goods the tool has no sku for are skipped and not listed.
 
-| `net` | Price seen | Meaning |
+| `net` | Price seen | Meaning, as far as the gold of the visit pays for it |
 |---|---|---|
 | below 0 | `sell` | sold: `-net` units at `sell` each, the gold really paid, never the price from the item data [A19] |
 | below 0 | no `sell` | used up, put on or destroyed, or sold together with more than twelve other things at one moment: nothing is booked; it is listed (3.11) if the ledger holds the units |
@@ -345,20 +386,40 @@ between `from` and the end of the visit used and made.
 
 A purchase counts at the beginning of the visit, a sale at its end.
 
-| Row, crafts in the visit | Result |
+**The gold decides.** `sell` and `price` are prices and no proof: the buyback list stays from
+merchant to merchant, and goods are used up or found while the window is open. `rise` and `fall`
+(spec 12 section 7) say how much can have been sold and bought. When `rise` pays for all lines
+below 0 with a `sell` together (half a copper a unit less is enough, because `sell` is rounded),
+all of them were sold. Otherwise they are paid for one after the other, in the order of the rows,
+as long as the gold lasts, and what is not paid for was used up. None of the visit's sales is
+ticked then, and the entry says that the gold of the visit does not cover it: an addon that sells
+and repairs at one moment can make `rise` too small, so the user decides. `fall` pays in the same
+way for the lines above 0 with a `price` (bought) or only a `sell` (bought back); what it does
+not pay for was found. A sale from which such a doubtful line takes units back keeps them and is
+not ticked; when it is booked already, the correction is not ticked. Limit: gold for grey goods
+and repairs is in `rise` and `fall` too and can hide such a case.
+
+| Row, crafts in the visit | Result (where no gold is named, it is enough) |
 |---|---|
 | Wool Cloth -300, sell 33 | 300 sold for 9,900 |
 | thread +5, price 10, pack 1; 3 crafts used 15 | 20 bought for 200 |
 | potion -1, no price | nothing |
 | pearl +3, no price; two pearls were sold the day before | nothing |
 | next visit: sword +1, sell 5,000; it was sold for 5,000 before | that sale is cancelled |
+| potion -2, sell 25, `rise` 0 | nothing sold |
+| robe -10, sell 30, `rise` 90 | 3 sold for 90, not ticked |
+| robe -10, sell 30, then cloth -10, sell 33, `rise` 420 | 10 sold for 300 and 3 for 99, both not ticked |
+| cloth -7, sell 5, and potion -3, sell 5, `rise` 47 | all sold, for 35 and 15 |
+| pearl +3, sell 200, `fall` 0; two pearls were sold the day before | nothing, that sale stands |
+| pearl +3, price 500, pack 1, `fall` 0 | nothing |
 
 - **Sold** gives a `vendor_sell` row, but only for units the ledger holds, from the character's
   home house first, then Blackwater: 10 sold at 25 each with 6 held gives 6 for 150. The rest is
   loot, as long as no purchase or craft of it turns up (3.8). If the ledger holds none, nothing is
   booked and the row stays open, because the purchase or the craft may come later from another
   computer; it is tried again at every upload and not listed. `fill` applies this, because it
-  depends on what else is ticked.
+  depends on what else is ticked. A sale out of both houses is two rows; whoever deletes one of
+  them in the trade log deletes both, as with a craft.
 - **Bought** is booked only when a sale or a craft needs the units (3.8), so food and arrows do
   not fill the ledger.
 
@@ -375,28 +436,34 @@ only for the units that are missing:
    yet, the oldest first, in the house that lacks them, at their own time and price. Such a
    purchase is always booked whole, also when fewer units are missing; the rest stays in stock;
 3. for a craft, a reagent on the vendor list: `buy` at the list price (as the craft form does);
-4. `adjust` for the rest, note "no purchase known". The page lists these items before the booking,
-   one line per item ('No purchase known: 12 Rugged Leather') with the field "cost of one", empty
-   = 0.
+4. `adjust` for the rest, note "no purchase known". The page lists these items before the
+   booking, one line per item ('No purchase known: 12 Rugged Leather') with the field "cost of
+   one"; 0 is the same as empty. It holds for the units that this booking lacks.
 
 Units at cost 0 are free: their whole price is profit. Sold as they are, they count under no
 strategy. A craft made from them still counts as `craft` and looks better than its plan, so it
 gets no plan link (3.10).
 
 **Guesses are made again.** Rows of 2 rest on a record and have `source = 'addon'`. Rows of 1, 3
-and 4 are guesses: `source = 'addon-fill'`. Every booking removes them first and finds the missing
-units again in the same `store.change`. So a purchase or craft that comes later takes the place of
-a guess, and the result does not depend on how the records were split over uploads. The rows of 2
-and the `vendor_sell` rows (3.7) are made again in the same way, from their records and with the
-number and time of their booking; if nothing of one is needed or held any more, it is not written
-again and its record is open. A guess with a cost the user typed, and any of these rows the user
-edits in the trade log, is their statement: it gets `source = 'form'` and stays
-(`PUT /api/trades/{id}` keeps the source today; for a row of the addon it then writes `form`).
+and 4 are guesses: `source = 'addon-fill'`. Every booking removes those from the time for which
+the records are complete (at most 80 days, section 9) and finds the missing units again in the
+same `store.change`. So a purchase or craft that comes later takes the place of a guess, and the
+result does not depend on how the records were split over uploads. The rows of 2 and the
+`vendor_sell` rows (3.7) are made again in the same way, from their records and with the number
+and time of their booking; if nothing of one is needed or held any more, it is not written again
+and its record is open. Rows whose records are gone stay: older ones, and all when the user has
+deleted the data (section 6). An item for which nothing changes keeps its rows as they are.
 
-A trade logged by hand gets units only up to what these rows had given it: what it lacks once they
-are out and before anything new is booked. If a booking would leave it without its units
-otherwise, nothing is written and the page names that trade: usually the same sale is then in the
-ledger twice.
+A guess with a cost above 0 that the user typed, and any of these rows the user edits in the
+trade log, is their statement: it gets `source = 'form'` and stays (`PUT /api/trades/{id}` writes
+`form` for a row of the addon). A sale to a merchant of which the user has edited one row is made
+again for the other house only, with at most the units it had there.
+
+A trade logged by hand gets units only up to what these rows had given it: what it lacks once
+they are out and before anything new is booked. If a booking would leave it with less, the latest
+sale to a merchant before it gives way: whose units those were is a guess, the trade is a
+statement. If that is not enough, nothing is written and the page names that trade: usually the
+same sale is then in the ledger twice.
 
 A sale or craft whose item still has an open purchase or craft before it (no sku yet, a question
 not answered, not ticked) is not ticked at the start and says so.
@@ -416,14 +483,14 @@ Worked examples:
 
 ### 3.9 Trades logged by hand
 
-A *hand row* is a trade without a row in `addon_trade` (section 4); rows of a CSV file count. Each
-is used once: one that was taken over or kept has its link and is no hand row any more. Purchases,
-letters or crafts that add up to one row are one proposal with one answer. It may be the same
-trade when side and sku are equal, the house too (if the proposal still asks for the house, a row
-on the character's home house or on Blackwater answers it), and it lies within 24 hours of the
-proposal; for a letter the 24 hours after it count from the moment the letter was first seen (`t`
-of its record), because users log a sale when they read it. Equal money goes first, then the
-nearest in time.
+A *hand row* is a trade without a row in `addon_trade` (section 4); rows of a CSV file count.
+Each is used once: one that was taken over or kept has its link and is no hand row any more.
+Purchases, letters or crafts that add up to one row are one proposal with one answer. It may be
+the same trade when side and sku are equal, the house too (if the proposal still asks for the
+house, a row on the character's home house or on Blackwater answers it; if it asks for the item,
+a row with one of those to choose from), and it lies within 24 hours of the proposal; for a
+letter the 24 hours after it count from the moment the letter was first seen (`t` of its record),
+because users log a sale when they read it. Equal money goes first, then the nearest in time.
 
 - **The units fit**, in this order: one row and one proposal; one row and neighbouring purchases
   or sale letters that add up to it; neighbouring rows that add up to one letter. Neighbouring
@@ -435,10 +502,15 @@ nearest in time.
   10 units, total 9,590, unit price 959, still linked to its plan.
 - **They do not fit:** every proposal such a row may belong to names it and asks (those with the
   same price of one first, then the nearest in time); nothing is ticked. With `take` the row gets
-  the units of the addon too, and the other proposals ask no more; two answers that take the same
-  row are a 400.
+  the units of the addon too, and the other proposals ask no more. When several rows are named,
+  the answer says which one it means (`row`). Two answers that take the same row, or one that
+  takes and one that keeps it, are a 400; `mine` may keep one row for several proposals (five
+  letters of one sale that was logged as one).
+- An item the user has to search for (section 2) may be any: rows with the same units and the
+  same money are named, and nothing is ticked.
 - The other answers: `mine` (the row stays as it is, the records count as booked) and `both`
-  (another trade: the proposal is booked as well).
+  (another trade: the proposal is booked as well, and the page asks what that row would have
+  answered).
 - A `move` logged together with a purchase (same second, sku and units) takes the new units and
   time too.
 - A **craft** logged by hand is a `craft_out` of the same product and house within 24 hours. If
@@ -454,11 +526,12 @@ nearest in time.
 ### 3.10 Link to a plan
 
 For a purchase without a link the page may suggest one: the newest opportunity of that house and
-sku generated in the two hours before the purchase (plans are made anew after every snapshot, and
-when one ended is not stored), of the user's risk profile or without one, not a craft, with a
-price of one unit at or under `max_buy_price`. For a craft: the user's newest plan of that recipe
-(its API id is `ability` [A18]) from the 24 hours before it, unless the craft used units without a
-known purchase: its profit would flatter the advice.
+sku that the user could see (their houses, their risk profile or none; spec 07 sections 4 and
+6b), generated in the two hours before the purchase (plans are made anew after every snapshot,
+and when one ended is not stored), not a craft, with a price of one unit at or under
+`max_buy_price`. For a craft: the user's newest plan of that recipe (its API id is `ability`
+[A18]) from the 24 hours before it, unless the craft used units without a known purchase and
+without a typed cost: its profit would flatter the advice.
 
 It is never linked by itself, because the link feeds the score of the advice. Above the
 purchases stands one line: '5 purchases fit a plan that was active then: link all / none'; each
@@ -467,30 +540,32 @@ row, as `POST /api/trades` does.
 
 ### 3.11 What is not booked
 
-The page lists it with the reason: item not known yet, house not known, deposit not known, not
-paid out yet, purchase without a quote or an answer (waits for its letter), craft without a
-product, without a reagent row or with another product than its recipe's, goods that left the bags
-at a merchant without a price, a letter taken before the game had loaded its units, total or goods
-(`part`).
+The page lists it with the reason: item not known yet, deposit not known, not paid out yet,
+purchase without a quote or an answer (waits for its letter), craft without a product, without a
+reagent row, with a reagent the client does not show or with another product than its recipe's,
+goods that left the bags at a merchant and that nobody paid for, a letter taken before the game
+had loaded its units, total or goods (`part`).
 
 ## 4. Booking
 
-A proposal has a `key` (kind and first deciding record id), the ledger rows, the records it
-rests on and, if needed, a question. `rev` is a hash of all proposals.
+A proposal has a `key` (kind and first deciding record id), the ledger rows, the records it rests
+on and, if needed, questions. `rev` is a hash of all proposals, the stock table and the gold.
 
 `POST /api/addon/book` takes
 
 ```
 {"rev", "answers": {"<key>": {"do": "book" | "leave", "house_id", "sku_id",
-                              "hand": "take" | "mine" | "both", "opp_id"}},
+                              "hand": "take" | "mine" | "both", "row": trade id, "opp_id"}},
  "costs": {"<house_id>:<sku_id>": copper for one unit},
- "stock": {"<sku_id>": {"do": "used" | "lost" | "add", "total"}}, "wallet": true | false}
+ "stock": {"<sku_id>": {"do": "used" | "lost" | "add", "cost": copper for one unit}},
+ "wallet": true | false}
 ```
 
 `leave` never proposes it again; for a purchase the page calls it "For me": it never becomes
 stock and does not use the budget. A key that is missing stays open. A proposal booked without
-the answer to its question is a 400 that names it. Questions with the same cause (the same
-visit, the same name) are asked once, and the answer holds for all of them.
+the answer to its question is a 400 that names it, unless a trade logged by hand takes its place
+(`take`, `mine`). Questions with the same cause (the same visit, the same name) are asked once,
+and the answer holds for all of them.
 
 In one transaction under the ledger's lock (`store.LEDGER_LOCK`): make the proposals again; if
 the `rev` differs, 409; remove the old guesses, find missing units, `store.change`; link the
@@ -512,7 +587,7 @@ the visit. Every record marked as booked is linked to at least one trade; one of
 carries a decision, and that comes in and already has a row in `addon_trade`, is stored as booked.
 
 ```sql
--- the next free migration
+-- migration 0023_addon.sql
 CREATE TABLE addon_character (
     guid TEXT PRIMARY KEY, user_id INT NOT NULL REFERENCES app_user ON DELETE CASCADE,
     name TEXT NOT NULL, faction TEXT NOT NULL, house_id SMALLINT NOT NULL, include BOOL NOT NULL,
@@ -527,7 +602,8 @@ CREATE TABLE addon_trade (
     trade_id BIGINT NOT NULL REFERENCES trade ON DELETE CASCADE,
     user_id INT NOT NULL REFERENCES app_user ON DELETE CASCADE, record_id TEXT NOT NULL,
     booking INT NOT NULL, booked_at timestamptz NOT NULL DEFAULT now(),
-    before JSONB,                   -- old values of a trade this booking changed, for "Undo"
+    before JSONB,                   -- for "Undo": NULL: this booking wrote the trade; {}: it only
+                                    -- linked it; else its old time, units, unit price, total, cut
     PRIMARY KEY (trade_id, record_id));
 CREATE INDEX ON addon_character (user_id);
 CREATE INDEX ON addon_record (ts);
@@ -536,14 +612,23 @@ CREATE INDEX ON addon_trade (user_id, record_id);
 
 **Undo.** Each booking has a number (`addon_trade.booking`). "Undo" beside the last bookings
 (`POST /api/addon/undo`) takes one back in one `store.change`: the trades it wrote are deleted,
-those it changed (hand rows and corrected trades) get their old values, its links are removed,
-`fill` runs again, and its records are open again. What later bookings changed on these trades is
-undone with it, and those records are open again too. If the ledger refuses (a later trade needs
-the units), nothing changes and the page shows the reason. Rows from the stock table stay; they
-are deleted in the trade log. The gold entry stays too, until a newer one takes its place. Records
-that were left, and booked ones whose trades were deleted by hand, stand under "Not booked" with
-"Put back" (the same endpoint with their keys). That is how a corrected rule runs over the same
-records: undo, look, book.
+those it changed (hand rows and corrected trades) get back the time, units, unit price, total and
+cut it had found, those it only linked (`mine`) stay, its links are removed, `fill` runs again,
+and its records are open again. What later bookings or the user changed on these trades is undone
+with it, and those records are open again too; so is a correction of them that was left out. If
+the ledger refuses (a later trade needs the units), nothing changes and the page shows the
+reason.
+
+Only a booking whose trades all lie in the time for which the records are complete (at most 80
+days, section 9) can be undone. An undo does not write a trade again that the booking had deleted
+(a sale to a merchant that was bought back): its records are open, and the list proposes it.
+Numbers are used again after an undo, so the request names the time of the booking too, and a
+wrong one is a 409. Rows from the stock table stay; they are deleted in the trade log. The gold
+entry stays too, until a newer one takes its place.
+
+Records that were left, and booked ones whose trades were deleted by hand, stand under "Not
+booked" with "Put back" (the same endpoint with their keys). That is how a corrected rule runs
+over the same records: undo, look, book.
 
 | What happens | Result |
 |---|---|
@@ -560,19 +645,21 @@ records: undo, look, book.
 | an older file was put back, three letters still in the box are recorded again | 3 sales, not 6 |
 
 For the last four rows: equal letters (one character; the same content as in spec 12 section 6,
-with the goods (item, `bonus_key`, units) in place of the subject; ends of life at most 10 seconds
-apart) from sessions that did not know each other count once, paired one to one, unless one of
-them was taken (`taken`) before the other was first seen. Sessions do not know each other when
-they come from different files (`db`), or when the `prev` of the later one, followed back from
-session to session, does not lead to the earlier one (an older file was put back). Where they know
-each other the addon has already done it.
+with the goods (item, `bonus_key`, units) in place of the subject, and names only when both
+clients speak the same language; ends of life at most 10 seconds apart) from sessions that did
+not know each other count once, paired one to one, unless one of them was taken (`taken`) before
+the other was first seen. Sessions do not know each other when they come from different files
+(`db`), or when the `prev` of the later one, followed back from session to session, does not lead
+to the earlier one (an older file was put back). A session without a header on that way counts as
+known: it is older than 80 days. Where they know each other the addon has already done it.
 
 ## 5. Stock and gold
 
 **Stock.** For every sku: units in the ledger over all houses against units in the game over all
-included characters. The houses are taken together, because bags belong to a character and not
-to a house. The ledger keeps units until their letter is booked. So the game side counts, beside
-bags, bank and the goods in letters as last seen, also
+included characters. The houses are taken together, because bags belong to a character and not to
+a house. The ledger keeps units until their letter is booked. So the game side counts, beside
+bags, bank and the goods in letters as last seen (without those of a letter that waits for a
+payment, spec 12 section 8), also
 
 - the units of own auctions that no letter has settled yet: running, ended, sold and waiting for
   the money, or posted after the last look;
@@ -582,9 +669,17 @@ Both stop counting when the mailbox was read more than a day after the auction's
 purchase and no letter had come, because some never come [A13].
 
 Each character is shown with the time of its last look and with what was never read or did not
-fit (`more`). An item with an open proposal shows its numbers but no difference. No difference
-is ticked beforehand. Beside missing units stands: 'Sent to another of your characters? Open the
-mailbox there first.'
+fit (`more`). An item with an open proposal shows its numbers but no difference (a sale to a
+merchant that is not listed, 3.7, does not count). No difference is ticked beforehand. Beside
+missing units stands: 'Sent to another of your characters? Open the mailbox there first.' and
+'Put into the bank right before you closed it? Open it once more.' Beside more units, or more
+gold, than the ledger has: 'Taken out right before you closed the mailbox or the bank? Open it
+once more.' The server's answer to the last click can come after the window has closed (spec 12
+section 8, "The last moment").
+
+When a character was looked at more than ten minutes after its newest record here, the rest of
+its records is still to come (section 1, Memory) or was in a damaged part. Then there is neither
+a table nor a proposal for the gold, and the page says why.
 
 | Ledger | Game | Difference |
 |---|---|---|
@@ -598,8 +693,10 @@ Too many in the ledger, the user's home house first (`home_house`), then the oth
 writes `adjust` -13 with the total equal to the cost of these units, so the profit is 0; "Lost"
 writes it with total 0, a loss. Goods the game shows and the ledger does not know stand in a list
 of their own ("Not in the ledger"), open at the first import and closed afterwards; "Add" writes
-`adjust` on the home house of the character who holds most of these units, at the time of the
-reading, note "stock count", with the cost the user types, 0 by default.
+`adjust` on the home house of the character who holds most of these units, note "stock count",
+with the cost of one that the user types, 0 by default. All three get the time of the reading, or
+of the item's last trade when that is later. The difference is counted again when it is booked,
+after the missing units were found; if it is gone then, no row is written.
 
 **Gold.** Proposed wallet entry = gold of all included characters + the money in their auction
 letters (a sale counts from its letter on) + the deposits that are still out, as far as known: of
@@ -607,9 +704,10 @@ every own auction counted under "Stock" the part for the units no letter has set
 `paid - share(paid, settled, posted)` (the ledger has no row for a deposit that is out: it comes
 back with the letter or is booked as `deposit_lost`). 120 g and 35 g, 8 g in letters, 30 s in
 deposits: 163 g 30 s. 20 posted with a deposit of 900, a sale letter for 8: 540 count. The entry
-gets the time of the newest reading of gold or mailbox, not of the click, and is proposed again at
-every import. The line names each character with the time of its last look and says: 'Characters
-not played since the addon was installed are missing.'
+gets the time of the newest reading of gold or mailbox, not of the click, and is proposed again
+as soon as a reading is newer than the last entry of the wallet. The line names each character
+with the time of its last look and says: 'Characters not played since the addon was installed are
+missing.'
 
 ## 6. API and page
 
@@ -619,28 +717,34 @@ section.
 | Endpoint | Purpose |
 |---|---|
 | `POST /api/addon/upload` | body: the saved file; stores records and states; answers counts (new, known, changed, skipped, too old, damaged parts), characters, versions |
-| `GET /api/addon/inbox` | `rev`, characters, missing records and the day from which they are complete (section 1), proposals, not booked, stock, gold, last bookings |
+| `GET /api/addon/inbox` | `rev`, characters, missing records and the time since when they are complete (section 1), proposals, not booked, stock, gold, last bookings |
 | `GET /api/plan`, `GET /api/positions` | new field `addon_ts`: time of the user's newest record, for the line on Dashboard and Inventory; null without one and with `?user=` |
 | `POST /api/addon/book` | section 4; with `?dry_run=true` nothing is written |
-| `POST /api/addon/undo` | `{"booking"}` or `{"keys"}` (section 4) |
+| `POST /api/addon/undo` | `{"booking", "at"}` or `{"keys"}` (section 4) |
 | `PUT /api/addon/characters/{guid}` | `{"include"}` |
 | `DELETE /api/addon/data` | delete all records, states and characters of the user; trades and their links (`addon_trade`) stay |
 | `GET /api/addon/download` | the zip (spec 12 section 11) |
 
-**Page** `/inventory/import`, opened by "Import" on the Inventory page, with the tabs "Addon"
-and "CSV file" (the import that exists). The Addon tab, from top to bottom: how to get the addon
+The exact fields stand in `frontend/src/lib/api.ts` (`AddonInbox` and the types around it).
+
+**Page** `/inventory/import`, opened by "Import" on the Inventory page, with the tabs "Addon" and
+"CSV file" (the import that exists). The Addon tab, from top to bottom: how to get the addon
 (closed once data has arrived), drop the saved file (the page shows where it lies [A21]),
-characters, proposals in groups (questions first, then purchases, sales, crafts, vendor, lost
-deposits, no purchase known), stock, gold, not booked, last bookings ('42 entries, 24 Dec
-22:14', with "Undo").
+characters and a line to delete the data, proposals in groups (questions first, then purchases,
+sales, crafts, vendor, lost deposits, corrections, no purchase known), stock, gold, not booked,
+last bookings ('42 entries, 24 Dec 22:14', with "Undo").
 
 - Each group has one line per item ('Silk Cloth: 12 sales, 240 units, 8g 40s'); a click opens
   the single entries.
 - Everything without a question is ticked from the start, and a question with a preselected
-  answer counts as answered. Exceptions: 3.8 (an open purchase before it), 3.9 (units that do
-  not fit), and stock.
+  answer counts as answered. Exceptions: 3.7 (gold that does not cover the visit), 3.8 (an open
+  purchase before it), 3.9 (units that do not fit), and stock.
 - A purchase has three answers: "Book" (chosen beforehand), "For me", "Later".
-- One request books everything, because writes are limited to 60 a minute.
+- One request books everything, because writes are limited to 60 a minute. The button names what
+  it sends ('Book 42 entries, 2 stock corrections and the gold') and is there for each of the
+  three alone.
+- What the user has chosen stays when the list comes anew (after an upload, a booking, an undo or
+  a change in the trade log), as long as the list still offers it.
 - After the first upload, Dashboard and Inventory show 'Trades from the game up to 24 Dec
   22:14', with "Import", because stock, budget and sell advice are as old as the last upload.
 
@@ -695,10 +799,10 @@ of the house before it. The report shows the distribution; the value of `STALE_F
 **Report.** `fah addon-check [--user] [--file]` prints counts: purchases seen live against
 letters, posts with and without an id, ids found in the archive, houses by which rule, unknown
 senders, own auctions by duration (sold, expired, cancelled), deposits against the formula,
-sessions with and without `end`, errors the addon recorded. It settles the `ASSUMED` rows of
-FACTS.md section 4b. With `--file` it reads a saved file without a database and prints the list of
-purchases, postings, sales and lost deposits it finds, for the user to compare with the letters in
-the game.
+sessions with and without `end`, errors the addon recorded. It counts the records as if nothing
+had been booked yet. It settles the `ASSUMED` rows of FACTS.md section 4b. With `--file` it reads
+a saved file without a database and prints the list of purchases, postings, sales and lost
+deposits it finds, for the user to compare with the letters in the game.
 
 ## 8. Later: TSM history (not in version 1)
 
@@ -723,9 +827,10 @@ with `floor((q*g - floor(q*g*5/100)) / q + 0.5)` = TSM's price; total = `q*g`, c
   account folders that are not on the list of invented ones: the repository is public.
 - The admin sees another user's ledger as before, not the records.
 - Records are kept 90 days, then deleted by the daily maintenance
-  (`collector/maintenance.run_daily`). Uploads skip records older than 80 days, so a deleted
+  (`collector/maintenance.run_daily`), a session as a whole by the time it began, so that no
+  record loses its header. Uploads skip sessions that began more than 80 days ago, so a deleted
   record cannot come back. Nothing is proposed for a time more than 80 days ago or, once sessions
-  have lost their content (section 1), before the day from which the records are complete: the
+  have lost their content (section 1), before the time since when the records are complete: the
   record that says it is booked may be gone. The trades stay.
 - Tables per user, so `db/backup.py` (`KEY_TABLES`), spec 02 sections 5 and 7 and the marker row
   of `tests/test_devdata.py` change with the migration.
@@ -771,3 +876,7 @@ searching again helps.
   what a hand row stands for (it fits two entries, or the ledger refuses the booking and names it,
   3.8).
 - With the same allowance, the result does not depend on how the records are split over uploads.
+  (A difference of 2 copper in the profit of an item is none: a total is shared over other lots.)
+- **Files made by hand** must not stop the import for everybody: thousands of equal letters,
+  thousands of purchases in one minute or a `prev` that points at itself take seconds, and
+  records that lack any field outside `NEEDED` make nothing crash.
