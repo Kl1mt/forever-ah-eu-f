@@ -189,15 +189,15 @@ letter) and total (`bid`); it was sent at its end of life minus 30 days. Per cha
 
 1. A purchase and one or more letters sent from one minute before to two minutes after it, whose
    units and totals add up to the purchase: confirmed, nothing else happens.
-2. The same, but only the units add up: the purchase gets the letters' total. The letter is
-   right.
+2. The same, but only the units add up: the purchase gets the letters' total. The letter is right.
 3. What is still left over, each at most five minutes from the next: if the letters hold at least
    as many units as the purchases, one purchase with the letters' units and total, at the first
    purchase's time. If they hold fewer, a letter is still missing: the purchases stand as seen
-   live, and the page says for how many units a letter was seen.
-4. A letter alone: a purchase from the letter, at its time. If the letter does not decide the
-   house (section 2), it is that of the newest earlier `bid` with this item and amount, else that
-   of the visit open at that minute. A bid that won comes this way.
+   live, and the page says for how many units a letter was seen (the letters count for one purchase
+   after the other, the oldest first).
+4. A letter alone: a purchase from the letter, at its time. If the letter does not decide the house
+   (section 2), it is that of the newest earlier `bid` with this item and amount, else that of the
+   visit open at that minute. A bid that won comes this way.
 5. A purchase alone is booked from the live event; it says "no letter seen yet".
 
 | Live | Letters of that minute | Booked |
@@ -226,23 +226,26 @@ the goods count as returned (3.5). An empty name proves nothing. A letter `outbi
 A `post` with its `post_ok` records gives the own auctions: id, item, name, units, price of one,
 end (time + 2, 8 or 24 h), deposit, house of the visit.
 
-- A commodity post gets one id, any other post up to `qty` ids with one unit each. A post takes
-  ids until it has them all, until a `post_no` (it ends the oldest post that still misses ids),
-  until the `close` of its visit, or until 60 seconds after the last of its `post`, `post_yes` and
+- A commodity post gets one id, any other post up to `qty` ids with one unit each. A post takes ids
+  until it has them all, until a `post_no` (it ends the oldest post that still misses ids), until
+  the `close` of its visit, or until 60 seconds after the last of its `post`, `post_yes` and
   `post_ok`. What is missing then was not created; those units stay in stock.
 - A `post_ok` that names item and price goes to the oldest waiting post with both, then of that
-  item, otherwise to the oldest waiting post. A `refused` (spec 12 section 4) marks the oldest
-  post that waits without an id and whose last event is at most five seconds old, because most
-  posts the server refuses end that way, without a `post_no`. Of posts that fit an id equally
+  item, otherwise to the oldest waiting post. A `refused` (spec 12 section 4) marks the oldest post
+  without a mark that waits without an id and whose last event is at most five seconds old, because
+  most posts the server refuses end that way, without a `post_no`. Of posts that fit an id equally
   well, a marked one gets it last.
 - `post_ask` belongs to a `post` up to two seconds before or after it; together with `post_yes`
   they are one post. Without `post_yes` nothing was posted.
 - An `own` row of a running auction that shows another item, or another `price` than the post's
   `unit`, corrects it (the ids of two quick posts were mixed up): the id goes to the post of that
-  visit with this item and price, the nearest one within a minute, and takes its units, end and
-  deposit. If there is none, all of it comes from the row, and the deposit is not known. An
-  auction with a starting bid only has neither `unit` nor `price`; its `bid` can rise and is not
-  compared. The price of a sold row is the total of that sale [A9] and never changes the posting.
+  visit with this item and price whose last `post`, `post_yes` or `post_ok` is nearest to this
+  `post_ok`, at most a minute from it, and takes its units and deposit. If there is none, all of it
+  comes from the row, and the deposit is not known. An auction with a starting bid only has neither
+  `unit` nor `price`; its `bid` can rise and is not compared. The price of a sold row is the total
+  of that sale [A9] and never changes the posting.
+- If the click did not name the goods, a `post_ok` of the post names them for all of it, and an
+  `own` row for its own auction. Units, duration and deposit stay those of the post.
 - **An auction without a `post`** (running before the addon was installed, posted past our hook, or
   lost in a crash) is an own auction too: house of the visit, deposit not known. Its first running
   `own` row gives item, name, price or `bid`, end = `t + left` (`t` + 24 h without `left`), and the
@@ -265,7 +268,8 @@ end (time + 2, 8 or 24 h), deposit, house of the visit.
 A letter of type `seller` gives one `sell` row: `count` units (0 or missing counts as 1, as in
 Blizzard's own window, unless the letter was taken before the game had loaded it), total = `bid`,
 cut = `cut`, time = the letter's arrival (end of life minus 30 days). Type `seller_temp_invoice`
-is not paid out yet and is never booked.
+is not paid out yet and is never booked. A letter that by its subject is a sale or a purchase but
+names no money is not booked either: it is listed as taken before the game had loaded it.
 
 The own auction gives the sku and, if the letter does not decide it, the house: same character,
 same name, price of one = `bid / count` (an auction with a `bid` in its `post` or its `own` row:
@@ -305,14 +309,15 @@ one own auction of that item with at least that many units posted, each used onc
   minute after the arrival;
 - `expired`: one that ended within ten minutes of the arrival;
 - a letter with the wrong text (3.2): the first of these two rules that finds one;
-- without such a one, for all three: an auction still running at that minute (returned early at
-  the weekly maintenance [A5]; whether that letter says expired or cancelled is not known).
+- without such a one, for all three: an auction still running at that minute (returned early at the
+  weekly maintenance [A5]; whether that letter says expired or cancelled is not known). One with a
+  `cancel` counts as running until its letter has come.
 
-Of several: one whose units left equal the returned ones, then the nearest in time. If sales had
-already taken some of these units from it (3.4), they were sold from the other auctions of this
-item, house and price and leave those instead. Without one the deposit is not known: no row, and
-the letter is tried again at the next upload. A house that neither the letter nor the posting
-decides is asked (section 2).
+Of several: one whose units left equal the returned ones, then the nearest in time, then the one
+that ended first. If sales had already taken some of these units from it (3.4), they were sold from
+the other auctions of this item, house and price and leave those instead. Without one the deposit
+is not known: no row, and the letter is tried again at the next upload. A house that neither the
+letter nor the posting decides is asked (section 2).
 
 `lost = paid - share(paid, sold, posted)` with `sold = posted - returned` (`ledger.core.share`,
 rounded half up). A loss of 0 gives no row.
@@ -430,9 +435,10 @@ repairs is in `rise` and `fall` too and can hide such a case.
   booked and the row stays open, because the purchase or the craft may come later from another
   computer; it is tried again at every upload and not listed. `fill` applies this, because it
   depends on what else is ticked. A sale out of both houses is two rows; whoever deletes one of
-  them in the trade log deletes both, as with a craft.
-- **Bought** is booked only when a sale or a craft needs the units (3.8), so food and arrows do
-  not fill the ledger.
+  them in the trade log deletes both, as with a craft; a row that the user has edited stays when
+  the other one is deleted.
+- **Bought** is booked only when a sale or a craft needs the units (3.8), so food and arrows do not
+  fill the ledger.
 
 ### 3.8 Missing units
 
@@ -679,14 +685,14 @@ payment, spec 12 section 8), also
 Both stop counting when the mailbox was read more than a day after the auction's end or the
 purchase and no letter had come, because some never come [A13].
 
-Each character is shown with the time of its last look and with what was never read or did not
-fit (`more`). An item with an open proposal shows its numbers but no difference (a sale to a
-merchant that is not listed, 3.7, does not count). No difference is ticked beforehand. Beside
-missing units stands: 'Sent to another of your characters? Open the mailbox there first.' and
-'Put into the bank right before you closed it? Open it once more.' Beside more units, or more
-gold, than the ledger has: 'Taken out right before you closed the mailbox or the bank? Open it
-once more.' The server's answer to the last click can come after the window has closed (spec 12
-section 8, "The last moment").
+Each character is shown with the time of its last look and with what was never read or did not fit
+(`more`). An item with an open proposal shows its numbers but no difference (a sale to a merchant
+that is not listed, 3.7, does not count). No difference is ticked beforehand. Beside missing units
+stands: 'Sent to another of your characters? Open the mailbox there first.' and 'Put into the bank
+right before you closed it? Open it once more.' Beside more units than the ledger has, and always
+beside the gold: 'Taken out right before you closed the mailbox or the bank? Open it once more.'
+The server's answer to the last click can come after the window has closed (spec 12 section 8, "The
+last moment").
 
 When a character was looked at more than ten minutes after its newest record here, the rest of
 its records is still to come (section 1, Memory) or was in a damaged part. Then there is neither
