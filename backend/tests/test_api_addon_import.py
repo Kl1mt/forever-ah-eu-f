@@ -937,7 +937,7 @@ def test_a_booking_can_be_undone_for_80_days(
     done, oldest = last_booking(me), T0 + 12
     clock(oldest + 80 * DAY + 1)
     assert inbox(me)["bookings"] == []
-    why = "this booking is too old to undo; delete its trades in the trade log"
+    why = "this booking is too old to undo; delete its trades in the ledger"
     refused(me.post(UNDO, json=done), 400, why)
     assert len(trades(db)) == 2
     clock(oldest + 80 * DAY)

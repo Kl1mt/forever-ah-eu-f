@@ -205,10 +205,10 @@ if somebody plays with a German client.
 - **C11 Crafting.** Craft three of a cheap recipe in one go, and one recipe that makes
   several pieces. Type /reload once in the middle of several crafts. If you can: enchant
   something you wear. Settles A18.
-- **C12 Merchant and mailbox.** With a letter in the box type `/dump (select(7,
-  GetInboxHeaderInfo(1)))` twice, ten seconds apart: the same number, or a smaller one? Click on
-  the first letter without taking anything and type it once more: did the number drop? (This can
-  be tried before the addon exists.) Sell three equal things and one grey thing one by one,
+- **C12 Merchant and mailbox.** With the mailbox open and a letter in it type
+  `/dump (select(7, GetInboxHeaderInfo(1)))` twice, ten seconds apart: the same number, or a
+  smaller one? Click on the first letter without taking anything and type it once more: did the
+  number drop? (This can be tried before the addon exists.) Sell three equal things and one grey thing one by one,
   repair, buy the second one back, close, open again. With sale letters lying in the box: open it,
   wait three minutes, /reload, open it and take one at once. The records show what is missing or
   double. At a merchant type `/dump C_Secrets.HasSecretRestrictions(),

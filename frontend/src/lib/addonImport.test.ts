@@ -640,6 +640,12 @@ describe('sentences', () => {
     expect(who('region').text).toContain('does not play in Europe')
     expect(who('other_user').text).toContain('belongs to another user')
     expect(who('off').text).toContain('is switched off')
+    // It is not under "Characters" as long as the game has not said its name and faction.
+    for (const c of [{ name: '', faction: 'Alliance' }, { name: 'Testbert Beispiel', faction: '' }])
+      expect(told({ characters: [{ ...c, result: 'off' }] })[1]).toEqual({
+        text: 'The game did not say who one of your characters is. Its notes are kept: log in with it once more, then upload the new file.', warn: true,
+      })
+    expect(told({ characters: [{ name: '', faction: '', result: 'region' }] })[1].text).toBe('One of your characters is left out: it does not play in Europe.')
   })
 
   it('offers "Put back" only for what the user decided', () => {

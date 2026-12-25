@@ -85,8 +85,8 @@ One line per item; open it to see its single entries. What is certain has its ti
   and no loss) or "Lost" (a loss). The mailbox and the bank count as you last opened them.
 - **Gold.** The gold of all your characters becomes the gold you have.
 - **"Undo"** beside one of the last bookings takes it back, but not the gold and not its stock
-  corrections: delete these in the trade log. "Not booked" says what is not in the list and
-  why; what you left out can be put back there.
+  corrections: delete these in the ledger on [Inventory](/inventory). "Not booked" says what
+  is not in the list and why; what you left out can be put back there.
 - **"Delete the addon's data"** stands under your characters. Your trades stay.
 
 ## Goods without a known price {#cost}

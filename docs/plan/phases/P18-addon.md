@@ -70,15 +70,15 @@ the first message of C2:
 
 - TSM's Shopping box: `i:2589/12s50c/x200;i:4306/1g20s/x100`. Does it search for two items and
   show nothing above the two prices? (Check C8.)
-- With a letter in the mailbox: `/dump (select(7, GetInboxHeaderInfo(1)))` twice, ten seconds
-  apart. The same number, or a smaller one? Then once more after a click on the first letter,
-  without taking anything: did the number drop? (Check C12.)
+- With the mailbox open and a letter in it: `/dump (select(7, GetInboxHeaderInfo(1)))` twice, ten
+  seconds apart. The same number, or a smaller one? Then once more after a click on the first
+  letter, without taking anything: did the number drop? (Check C12.)
 
 **The first ten minutes**, in this order, so that a fault does not cost the evening:
 
-1. `/console scriptErrors 1`, `/reload`, `/fah`. The answer begins with "Forever AH Trader 0.2.0", and
-   no error window opens. It says "records nothing": `/reload` once more. An error window: copy its
-   text and do not trade yet. At the end of the evening `/console scriptErrors 0`.
+1. `/console scriptErrors 1`, `/reload`, `/fah`. The answer begins with "Forever AH Trader 0.2.0",
+   and no error window opens. It says "records nothing": `/reload` once more. An error window: copy
+   its text and do not trade yet. At the end of the evening `/console scriptErrors 0`.
 2. Put one cheap thing up, cancel it and open its letter without taking anything: is "Reply" grey?
    If it can be pressed, stop: the addon would leave out every letter of an expired, a cancelled
    and an outbid auction, and `Mail.lua` needs another sign for them. (Check C6.)
@@ -118,9 +118,10 @@ sections 3 to 8; FACTS.md section 4b and checks C6 to C12.
 3. Its cases become fixtures with invented names and GUIDs. `tests/addon/test_privacy.py` unpacks
    every one of them and fails on a name that is not on its list.
 4. Every question the page asked: could the records have answered it? Then the rule is missing.
-5. If the evening is right: the addon for every user. `useAddonTrial` (`frontend/src/lib/queries.ts`)
-   and its conditions go, with the texts that say "in trial" (`grep -rin "in trial" frontend/src/help`)
-   and their sentences in specs 09 and 13; an entry in `whats-new.md`.
+5. If the evening is right: the addon for every user. `useAddonTrial`
+   (`frontend/src/lib/queries.ts`) and its conditions go, with the texts that say "in trial"
+   (`grep -rin "in trial" frontend/src/help`) and their sentences in specs 09, 12 and 13; an entry
+   in `whats-new.md`.
 6. Deploy.
 
 Done when: the list of the evening agrees with the letters the user noted, item by item, in

@@ -121,7 +121,7 @@ function Done({ told, inbox, onTold }: { told: Told; inbox: AddonInbox | undefin
             {' '}
             {told.booking != null ? 'Stock corrections stay when you undo: delete' : 'Delete'} them in the{' '}
             <Link to="/inventory" className="font-medium text-accent-ink hover:underline">
-              trade log
+              ledger on Inventory
             </Link>{' '}
             if they are wrong.
           </>

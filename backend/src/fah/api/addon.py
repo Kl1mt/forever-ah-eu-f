@@ -305,7 +305,7 @@ def _check_undo(done: store.Booking | None, at: datetime, since: int) -> None:
     if done.at != at:  # numbers are used again after an undo
         raise ApiError(409, CHANGED)
     if done.first.timestamp() < since:
-        raise ApiError(400, "this booking is too old to undo; delete its trades in the trade log")
+        raise ApiError(400, "this booking is too old to undo; delete its trades in the ledger")
 
 
 @private.put("/addon/characters/{guid}")

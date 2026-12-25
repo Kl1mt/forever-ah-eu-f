@@ -596,6 +596,15 @@ const REFUSED: Record<Exclude<AddonUpload['characters'][number]['result'], 'acce
   other_user: 'is left out: it belongs to another user of this tool.',
 }
 
+/** Why nothing of a character is in the list. */
+function refused({ name, faction, result }: AddonUpload['characters'][number]): { text: string; warn: true } | false {
+  if (result === 'accepted') return false
+  // Its notes wait for a session that says who it is, and it is not under "Characters" yet.
+  if (result === 'off' && !(name && faction))
+    return { text: 'The game did not say who one of your characters is. Its notes are kept: log in with it once more, then upload the new file.', warn: true }
+  return { text: `${name || 'One of your characters'} ${REFUSED[result]}`, warn: true }
+}
+
 /** What an upload brought, in sentences. `warn`: the user should know or do something. */
 export function uploadTexts(u: AddonUpload): { text: string; warn?: true }[] {
   const skipped = Object.values(u.skipped).reduce((a, n) => a + n, 0)
@@ -604,7 +613,7 @@ export function uploadTexts(u: AddonUpload): { text: string; warn?: true }[] {
     (u.new > 0 || !u.damaged) && { text: u.new ? `${plural(u.new, 'new note')} from the game.` : 'Nothing new in this file.' },
     u.left_over > 0 && { text: `${plural(u.left_over, 'more note')} did not fit. Book these, then upload the file again.`, warn: true },
     u.damaged > 0 && { text: `${plural(u.damaged, 'part')} of the file could not be read. Choose it again: the game may still have been writing it.`, warn: true },
-    ...u.characters.map((c) => c.result !== 'accepted' && { text: `${c.name} ${REFUSED[c.result]}`, warn: true as const }),
+    ...u.characters.map(refused),
     u.changed > 0 && { text: `${plural(u.changed, 'note')} differ${u.changed === 1 ? 's' : ''} from what is here already. The first version stays.` },
     u.too_old > 0 && { text: `${plural(u.too_old, 'note')} from more than 80 days ago ${u.too_old === 1 ? 'is' : 'are'} left out.` },
     skipped > 0 && { text: `${plural(skipped, 'note')} could not be used.` },

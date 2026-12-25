@@ -84,7 +84,7 @@ export function DeleteData({ onTold }: { onTold: (told: Told) => void }) {
         className="-ml-3 max-md:h-10"
         disabled={remove.isPending}
         onClick={() => {
-          if (window.confirm('Delete all notes of the addon and your characters? Your trades stay. What you left out, or deleted in the trade log, is asked again.')) remove.mutate()
+          if (window.confirm('Delete all notes of the addon and your characters? Your trades stay. What you left out, or deleted in the ledger, is asked again.')) remove.mutate()
         }}
       >
         <Trash2 /> Delete the addon's data

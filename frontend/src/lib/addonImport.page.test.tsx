@@ -412,7 +412,7 @@ describe('a list that cannot be loaded', () => {
 
     server.inbox = NOTHING
     click("Delete the addon's data", failed)
-    expect(confirm).toHaveBeenCalledWith('Delete all notes of the addon and your characters? Your trades stay. What you left out, or deleted in the trade log, is asked again.')
+    expect(confirm).toHaveBeenCalledWith('Delete all notes of the addon and your characters? Your trades stay. What you left out, or deleted in the ledger, is asked again.')
     await waitFor(() => expect(screen.getByTestId('addon-told').textContent).toContain("The addon's data is deleted. Your trades are still there."))
     expect(of('DELETE /addon/data')).toHaveLength(1)
     expect(await screen.findByRole('heading', { name: 'How to get the addon' })).toBeTruthy()
@@ -626,6 +626,9 @@ describe('the list', () => {
     ['what a correction of the money changes', { kind: 'correction', qty: 0, total: 10, trade: bought }, 'In your ledger 10 for 95s 90c, now 96s 00c.'],
     ['what a correction of the units changes', { kind: 'correction', qty: -3, total: -2_590, trade: bought }, 'In your ledger 10 for 95s 90c, now 7 for 70s 00c.'],
     ['that a trade goes', { kind: 'correction', qty: -10, total: -9_590, trade: bought }, 'In your ledger 10 for 95s 90c: this trade goes.'],
+    ['of a doubtful sale to a vendor', { kind: 'merchant', short: true }, 'The gold does not settle this. Was it really sold, and not bought back?'],
+    // "Book" takes units out of a booked sale here, so the question is the other way round
+    ['of goods that may have been bought back', { kind: 'correction', short: true }, 'The gold does not settle this. Were these units really bought back?'],
   ])('says what is to be known %s, and no more', async (_, more, text) => {
     await openList(inboxOf({ entries: [entry('a', more)] }))
     expect(entries('Cloth', more.kind)[0].lastElementChild!.textContent).toBe(text)
@@ -756,7 +759,7 @@ describe('the list', () => {
     expect(line('Potion', 'merchant').textContent).toContain('not covered by the gold')
     const [e] = entries('Potion', 'merchant')
     expect(e.dataset.key).toBe(SHORT.key)
-    expect(e.textContent).toContain('The gold of this visit does not cover it. Was it really sold?')
+    expect(e.textContent).toContain('The gold does not settle this. Was it really sold, and not bought back?')
     fireEvent.click(tick('Potion', 'merchant'))
     expect(bar().textContent).toContain('6 of 10 entries ticked')
   })
@@ -1092,7 +1095,7 @@ describe('stock and gold', () => {
     click('Book 2 stock corrections', bar())
     expect(await screen.findByText('Booked: 2 stock corrections.', { exact: false })).toBeTruthy()
     expect(bodyOf(of('POST /addon/book'))).toMatchObject({ answers: {}, stock: { 1: { do: 'used' }, 3: { do: 'add', cost: 150 } } })
-    expect(screen.getByTestId('addon-told').textContent).toBe('Booked: 2 stock corrections. Delete them in the trade log if they are wrong.')
+    expect(screen.getByTestId('addon-told').textContent).toBe('Booked: 2 stock corrections. Delete them in the ledger on Inventory if they are wrong.')
     // the answers are used up: a difference in the next list is another one
     expect(button('Used by me', many).getAttribute('aria-pressed')).toBe('false')
     expect(button('Book', bar())).toHaveProperty('disabled', true)
@@ -1120,7 +1123,7 @@ describe('stock and gold', () => {
     server.inbox = inboxOf({ rev: 'after', bookings: [{ booking: 8, at: TS, entries: 1 }] })
     click('Book 1 entry and 1 stock correction', bar())
     const told = await screen.findByTestId('addon-told')
-    await waitFor(() => expect(told.textContent).toBe('Booked: 1 entry and 1 stock correction. Stock corrections stay when you undo: delete them in the trade log if they are wrong.Undo'))
+    await waitFor(() => expect(told.textContent).toBe('Booked: 1 entry and 1 stock correction. Stock corrections stay when you undo: delete them in the ledger on Inventory if they are wrong.Undo'))
   })
 
   it('has no list and no sentence without content, and names an item the tool does not know', async () => {

@@ -32,7 +32,7 @@ PR description ends with those commands.
   `SITE_ADDRESS`, `CADDY_PORT`, `PUBLIC_DOMAIN` (public mode only), `DISCORD_ADMIN_WEBHOOK_URL` and
   `DISCORD_USER_WEBHOOKS` (both optional, spec 09 section 4), retention values.
 - The api reads the whole ledger of a user for each view of it, 70 MB for 100,000 trades.
-  The Dashboard asks for four such views at once, Inventory for seven; so only one ledger is
+  The Dashboard asks for four such views at once, Inventory for six; so only one ledger is
   in memory at a time (`one_at_a_time` in `fah.ledger.store`, P18). With 150,000 trades the
   api needs 221 MB for the Dashboard then, before 482, and as long as before.
 - The worker is one process with one loop: poll every 3 minutes, and every 20 s

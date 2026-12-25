@@ -23,7 +23,11 @@ function Notes({ e, list }: { e: AddonEntry; list: List }) {
   return (
     <div className="flex flex-col gap-0.5 text-table text-muted empty:hidden">
       {choices.entries[e.key]?.changed && <p className={WARN}>This is not what you answered before. Look at it again.</p>}
-      {e.short && <p className={WARN}>The gold of this visit does not cover it. Was it really sold?</p>}
+      {e.short && (
+        <p className={WARN}>
+          The gold does not settle this. {e.kind === 'correction' ? 'Were these units really bought back?' : 'Was it really sold, and not bought back?'}
+        </p>
+      )}
       {first && (
         <p className={WARN}>
           It waits for {open ? `an open ${KIND_WORD[first.kind]}` : `a ${KIND_WORD[first.kind]} under “Not booked”`}: {itemName(items, first.sku_id)}, {shortTime(first.ts)}.

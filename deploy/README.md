@@ -101,8 +101,9 @@ $DC up -d && $DC exec worker fah status
 The trades that were booked from the addon's file stay; what it recorded and what you
 answered goes. After the next update (`git checkout main` first) upload the file again: the
 page then asks about these trades as if you had logged them by hand, and the answers it
-offers leave the ledger as it is. Never delete the line in `schema_migrations` alone, or
-that update stops at a table that is there already.
+offers leave the ledger as it is. What you had left out stands in the list again, with its
+tick: leave it out again. Never delete the line in `schema_migrations` alone, or that update
+stops at a table that is there already.
 For an update with another migration: `git checkout COMMIT`, `$DC build`, then
 `bash deploy/restore.sh live DUMP` with a backup from before the update. What was written
 since then is lost.

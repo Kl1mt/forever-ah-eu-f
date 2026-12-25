@@ -424,17 +424,17 @@ merchant to merchant, and goods are used up or found while the window is open. `
 below 0 with a `sell` together (half a copper a unit less is enough, because `sell` is rounded),
 all of them were sold. Otherwise they are paid for one after the other, in the order of the rows,
 as long as the gold lasts, and what is not paid for was used up. None of the visit's sales is
-ticked then, and the entry says that the gold of the visit does not cover it: an addon that sells
-and repairs at one moment can make `rise` too small, so the user decides. `fall` pays in the same
-way for the lines above 0 with a `price` (bought) or only a `sell` (bought back); what it does not
-pay for was found. Lines the gold pays for take back their units first, a doubtful one only from
-what is left; a line the gold pays for counts for every sale it takes units from, whatever was
-decided about one of them. A line has one decision: the correction of a booked sale is booked
-together with the open sale of which the same line bought units back, or neither of them, and the
-page says so. When only the open sale is left out, the correction stays in the list. A sale from
-which a doubtful line takes units back keeps them and is not ticked; when it is booked already, the
-correction is not ticked. Limit: gold for grey goods and repairs is in `rise` and `fall` too and
-can hide such a case.
+ticked then, and the entry asks whether it was really sold: an addon that sells and repairs at one
+moment can make `rise` too small, so the user decides. `fall` pays in the same way for the lines
+above 0 with a `price` (bought) or only a `sell` (bought back); what it does not pay for was found,
+and the entry of such a line asks whether it was really bought back. Lines the gold pays for take
+back their units first, a doubtful one only from what is left; a line the gold pays for counts for
+every sale it takes units from, whatever was decided about one of them. A line has one decision:
+the correction of a booked sale is booked together with the open sale of which the same line bought
+units back, or neither of them, and the page says so. When only the open sale is left out, the
+correction stays in the list. A sale from which a doubtful line takes units back keeps them and is
+not ticked; when it is booked already, the correction is not ticked. Limit: gold for grey goods and
+repairs is in `rise` and `fall` too and can hide such a case.
 
 | Row, crafts in the visit | Result (where no gold is named, it is enough) |
 |---|---|
@@ -664,15 +664,15 @@ CREATE INDEX ON addon_trade (user_id, record_id);
 ```
 
 **Undo.** Each booking has a number (`addon_trade.booking`). "Undo" beside the last bookings
-(`POST /api/addon/undo`) takes one back in one `store.change`: the trades it wrote are deleted, those
-it changed (hand rows and corrected trades) get back the time, units, unit price, total and cut it
-had found, those it only linked (`mine`) stay, its links are removed, `fill` runs again, and its
-records are open again. The kind that the user has given such a trade since stays: goods they used
-themselves keep units below 0, and only a sale gets its cut back. What later bookings or the user
-changed on these trades is undone with it, and those records are open again too; so is a correction
-of them that was left out. What was left out in that booking stays left. If the ledger refuses (a
-later trade needs the units), or if a trade logged by hand would then lack units that it has today,
-nothing changes and the page shows the reason.
+(`POST /api/addon/undo`) takes one back in one `store.change`: the trades it wrote are deleted,
+those it changed (hand rows and corrected trades) get back the time, units, unit price, total and
+cut it had found, those it only linked (`mine`) stay, its links are removed, `fill` runs again, and
+its records are open again. The kind that the user has given such a trade since stays: goods they
+used themselves keep units below 0, and only a sale gets its cut back. What later bookings or the
+user changed on these trades is undone with it, and those records are open again too; so is a
+correction of them that was left out. What was left out in that booking stays left. If the ledger
+refuses (a later trade needs the units), or if a trade logged by hand would then lack units that it
+has today, nothing changes and the page shows the reason.
 
 Only a booking whose trades all lie in the time for which the records are complete (at most 80
 days, section 9) can be undone. An undo does not write a trade again that the booking had deleted

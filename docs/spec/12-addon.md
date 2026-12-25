@@ -5,9 +5,8 @@ the merchant and the profession window. The tool reads its file and proposes led
 that half is spec 13. What the game shows an addon is in `FACTS.md` section 4b; its rows are
 quoted as [A3].
 
-**Status:** agreed with the user on 2026-12-24 (STATUS.md, "User answers"). Built so far:
-sections 2 to 11 (sessions A1 and A2 of P18), without the note about an older addon in section
-11, which belongs to the import page. Nothing of it has run in the game yet.
+**Status:** agreed with the user on 2026-12-24 (STATUS.md, "User answers"). Built: sections 2 to 11
+(sessions A1, A2 and C of P18). Nothing of it has run in the game yet.
 
 Code: `addon/ForeverAHTrader/` (Lua), tests in `backend/tests/addon/`.
 

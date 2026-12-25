@@ -26,8 +26,8 @@ for you. "I bought this" starts with the plan's quantity and the plan's limit as
 each: change them to what you bought and what you paid.
 
 "Export" saves your trades as a CSV file, and "Import" opens the page that adds trades from
-one: choose the file, "Check" it, then import it. An import always adds its rows: importing
-the same file twice doubles those trades. "Check" says how many rows of the file are already
+one: choose the file, "Check" it, then import it. A CSV file always adds its rows: importing
+the same one twice doubles those trades. "Check" says how many rows of the file are already
 in your ledger (same time, house, item, type, quantity and total). In the exported file a
 note that starts with =, +, - or @ has an apostrophe in front, so that a spreadsheet does
 not run it as a formula; the import takes it off again.
