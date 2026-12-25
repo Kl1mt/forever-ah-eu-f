@@ -19,6 +19,7 @@ from fah.addon.where import agree
 
 LASTS = {1: 2 * 3600, 2: 8 * 3600, 3: DAY}  # seconds, by the game's number of the duration
 WAIT = 60  # seconds after its last sign of life in which a post still gets an id
+LATE = 10  # and after the window has closed or a `post_no` has ended it
 ASKED = 2  # seconds between a post and the question whether the user means it
 REFUSED = 5  # seconds between a post and the error that refuses it
 LOOK = 2  # seconds between two rows of one look at the own auctions
@@ -191,6 +192,7 @@ class Post:
     asked: bool = False
     confirmed: bool = False
     refused: bool = False
+    ended: int | None = None  # when the window closed or a `post_no` came
     ids: int = 0
 
     @property
@@ -212,6 +214,11 @@ class Post:
         """Units for which no id has come."""
         return int(self.data["qty"]) - self.ids * self.units
 
+    def waits(self, ts: int) -> bool:
+        """Can an id of this moment be its own? The answer to the last click may come late."""
+        late = self.ended is not None and ts - self.ended > LATE
+        return self.meant and not late and ts - self.last <= WAIT
+
     def is_in(self, look: _Look) -> bool:
         """Can the auction in the list be one of this post? One with a starting bid only has no
         price there, and before the first bid perhaps nothing at all [A9]."""
@@ -227,13 +234,17 @@ class _Posts:
         self.reading = reading
         self.all: list[Post] = []
         self.created: dict[int, tuple[Stored, Post | None]] = {}  # auction -> `post_ok`, post
-        self.waiting: list[Post] = []  # posts of this visit that miss ids, the oldest first
+        self.waiting: list[Post] = []  # posts that miss ids, the oldest first
         self.question: int | None = None  # a `post_ask` whose post has not come yet
         session: tuple[str, int] | None = None
         for r in reading.records:
-            if r.kind == "close" or (r.db, r.session) != session:
+            if (r.db, r.session) != session:
                 self.waiting, self.question, session = [], None, (r.db, r.session)
-            if r.kind == "post" and "qty" in r.data:
+            if r.kind == "close":  # what the player did not confirm by now was not posted
+                self.waiting, self.question = self._ready(r.ts), None
+                for post in self.waiting:
+                    post.ended = post.ended or r.ts
+            elif r.kind == "post" and "qty" in r.data:
                 self._post(r)
             elif r.kind == "post_ask":
                 self._ask(r.ts)
@@ -241,9 +252,10 @@ class _Posts:
                 self._confirm(r)
             elif r.kind == "post_ok":
                 self._create(r)
-            elif r.kind == "post_no" and (ready := self._ready(r.ts)):
-                ready[0].refused = True
-                self.waiting.remove(ready[0])
+            elif r.kind == "post_no":
+                running = (p for p in self._ready(r.ts) if p.ended is None)
+                if stopped := next(running, None):
+                    stopped.refused, stopped.ended = True, r.ts
             elif r.kind == "refused":
                 self._refuse(r.ts)
         self.same: defaultdict[_Same, list[Post]] = defaultdict(list)
@@ -262,7 +274,7 @@ class _Posts:
         return best if best and abs(best.last - ts) <= MIXED else None
 
     def _ready(self, ts: int) -> list[Post]:
-        return [p for p in self.waiting if p.meant and ts - p.last <= WAIT]
+        return [p for p in self.waiting if p.waits(ts)]
 
     def _post(self, r: Stored) -> Post:
         visit = self.reading.visits.during.get(r.id)
@@ -276,8 +288,8 @@ class _Posts:
         return post
 
     def _ask(self, ts: int) -> None:
-        fresh = (p for p in reversed(self.waiting) if not p.asked and not p.ids)
-        newest = next((p for p in fresh if ts - p.ts <= ASKED), None)
+        running = (p for p in reversed(self.waiting) if p.ended is None and not p.ids)
+        newest = next((p for p in running if not p.asked and ts - p.ts <= ASKED), None)
         if newest:
             newest.asked = True
         else:

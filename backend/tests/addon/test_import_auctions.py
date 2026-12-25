@@ -224,7 +224,7 @@ def test_an_error_does_not_end_a_post_that_has_all_its_ids() -> None:
     play.post(5, 20, 2_000, ids=[7], dep=900)
     play.post(7, 1, 100_000, BAG, dep=30)
     play.add(8, "post_no")
-    play.add(9, "post_ok", id=8, **goods(BAG), unit=100_000)
+    play.add(19, "post_ok", id=8, **goods(BAG), unit=100_000)
     assert short(play) == [(7, 20, 2_000, 900), (8, 1, 100_000, None)]
 
 
@@ -245,8 +245,68 @@ def test_an_error_is_not_about_a_post_that_waits_no_more() -> None:
     play.post(5, 1, 100_000, BAG, dep=1)
     play.post(100, 1, 90_000, BAG, dep=2)
     play.add(101, "post_no")
-    play.add(102, "post_ok", id=7, **goods(BAG), unit=90_000)
+    play.add(112, "post_ok", id=7, **goods(BAG), unit=90_000)
     assert short(play) == [(7, 1, 90_000, None)]
+
+
+def test_two_errors_end_two_posts() -> None:
+    play = Play()
+    play.open(0)
+    play.post(5, 20, 2_000, dep=1)
+    play.add(6, "post_no")
+    play.post(8, 20, 2_000, dep=2)
+    play.add(9, "post_no")
+    play.post(11, 30, 2_000, ids=[7], dep=3)
+    assert short(play) == [(7, 30, 2_000, 3)]
+
+
+@pytest.mark.parametrize("end", ["close", "post_no"])
+@pytest.mark.parametrize(("late", "deposit"), [(0, 900), (10, 900), (11, None)])
+def test_the_answer_to_the_last_click_may_come_late(
+    end: str, late: int, deposit: int | None
+) -> None:
+    play = Play()
+    play.open(0)
+    play.post(5, 20, 2_000, dep=900)
+    play.add(6, end)
+    play.add(6 + late, "post_ok", id=7, **goods(CLOTH), unit=2_000)
+    found = only(play)
+    assert (found.deposit, found.recorded) == (deposit, deposit is not None)
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        [(7, "close"), (7, "post_no"), (8, "post_ok")],
+        [(7, "close"), (8, "post_ok"), (8, "post_no")],
+        [(7, "close"), (8, "post_ok")],
+        [(7, "post_no"), (8, "post_ok"), (9, "close")],
+    ],
+)
+def test_the_last_piece_of_a_series_that_was_stopped(records: list[tuple[int, str]]) -> None:
+    """Closing the window stops the series, but one piece is on its way."""
+    play = Play()
+    play.open(0)
+    play.post(5, 5, 100_000, BAG, ids=[1, 2], dep=30)
+    for t, kind in records:
+        play.add(t, kind, **({"id": 3} if kind == "post_ok" else {}))
+    assert short(play) == [(1, 1, 100_000, 30), (2, 1, 100_000, 30), (3, 1, 100_000, 30)]
+
+
+def test_an_answer_that_comes_in_the_next_visit() -> None:
+    """The server answers in the order of the clicks."""
+    play = Play()
+    play.open(0)
+    play.post(5, 20, 2_000, dep=1)
+    play.close(6)
+    play.open(8, npc=15677, maps=(1434, 1415))
+    play.post(9, 30, 2_000, dep=2)
+    for number in (7, 8):
+        play.add(10, "post_ok", id=number, **goods(CLOTH), unit=2_000)
+    assert [(a.id, a.units, a.deposit, a.house) for a in up(play)] == [
+        (7, 20, 1, 111),
+        (8, 30, 2, 117),
+    ]
 
 
 def test_a_post_that_tells_no_units_is_no_post() -> None:
@@ -458,6 +518,17 @@ def test_a_question_is_not_about_a_post_that_got_an_id() -> None:
     play.add(8, "post_ok", id=8)
     play.add(9, "post_ok", id=9)
     assert short(play) == [(7, 1, 9, 1), (8, 1, 9, 1)]
+
+
+@pytest.mark.parametrize("end", ["post_no", "close"])
+def test_a_question_is_not_about_a_post_that_has_ended(end: str) -> None:
+    play = Play()
+    play.open(0)
+    play.post(5, 20, 100)
+    play.add(6, end)
+    play.add(7, "post_ask")  # written before the post that it is about
+    play.post(7, 30, 200)
+    assert [p.data["qty"] for p in posted(read(World(play).source(), ALDA))] == [20]
 
 
 def test_the_question_is_about_the_newest_post_without_an_id() -> None:
@@ -916,7 +987,7 @@ def test_an_id_after_the_visit_has_the_house_of_the_visit_that_shows_it() -> Non
     play.open(0)
     play.post(5, 20, 2_000, dep=900)
     play.close(6)
-    play.add(7, "post_ok", id=7)
+    play.add(17, "post_ok", id=7)
     play.open(60, npc=15677, maps=(1434, 1415))
     play.own(62, 7, 20, 2_000, DAY - 55)
     found = only(play)

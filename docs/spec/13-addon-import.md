@@ -227,14 +227,16 @@ A `post` with its `post_ok` records gives the own auctions: id, item, name, unit
 end (time + 2, 8 or 24 h), deposit, house of the visit.
 
 - A commodity post gets one id, any other post up to `qty` ids with one unit each. A post takes ids
-  until it has them all, until a `post_no` (it ends the oldest post that still misses ids), until
-  the `close` of its visit, or until 60 seconds after the last of its `post`, `post_yes` and
-  `post_ok`. What is missing then was not created; those units stay in stock.
+  until it has them all, or until 60 seconds after the last of its `post`, `post_yes` and
+  `post_ok`. The `close` of its visit ends it earlier, and so does a `post_no`, which is about the
+  oldest post of the visit that still misses ids. An id that comes up to ten seconds after that is
+  still its own: the answer to the last click can be on its way when the window closes. What is
+  missing then was not created; those units stay in stock.
 - A `post_ok` that names item and price goes to the oldest waiting post with both, then of that
   item, otherwise to the oldest waiting post. A `refused` (spec 12 section 4) marks the oldest post
   without a mark that waits without an id and whose last event is at most five seconds old, because
   most posts the server refuses end that way, without a `post_no`. Of posts that fit an id equally
-  well, a marked one gets it last.
+  well, one with a mark or a `post_no` gets it last.
 - `post_ask` belongs to a `post` up to two seconds before or after it; together with `post_yes`
   they are one post. Without `post_yes` nothing was posted.
 - An `own` row of a running auction that shows another item, or another `price` than the post's
