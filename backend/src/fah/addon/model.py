@@ -245,11 +245,13 @@ class Source:
     @cached_property
     def trades_of(self) -> Mapping[str, Sequence[int]]:
         """The trades that rest on a record. One that only brought the units for another trade
-        (3.8) does not: it can outlive the trade it served, also as a row the user has edited."""
+        (3.8) does not: it can outlive the trade it served, also as a row the user has edited.
+        An `adjust` below 0 is a trade that the user has turned into "used by me"."""
         out: dict[str, list[int]] = {}
         for link in self.links:
             trade = self.trades[link.trade_id]
-            brought = trade.source == GUESS or trade.side in ("adjust", "move")
+            brought = trade.source == GUESS or trade.side == "move"
+            brought |= trade.side == "adjust" and trade.qty > 0
             if not brought and (link.kind != "cast" or trade.side in ("craft_in", "craft_out")):
                 out.setdefault(link.record_id, []).append(link.trade_id)
         return out

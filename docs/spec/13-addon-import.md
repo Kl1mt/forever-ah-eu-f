@@ -416,9 +416,12 @@ and repairs at one moment can make `rise` too small, so the user decides. `fall`
 way for the lines above 0 with a `price` (bought) or only a `sell` (bought back); what it does not
 pay for was found. Lines the gold pays for take back their units first, a doubtful one only from
 what is left; a line the gold pays for counts for every sale it takes units from, whatever was
-decided about one of them. A sale from which a doubtful line takes units back keeps them and is not
-ticked; when it is booked already, the correction is not ticked. Limit: gold for grey goods and
-repairs is in `rise` and `fall` too and can hide such a case.
+decided about one of them. A line has one decision: the correction of a booked sale is booked
+together with the open sale of which the same line bought units back, or neither of them, and the
+page says so. When only the open sale is left out, the correction stays in the list. A sale from
+which a doubtful line takes units back keeps them and is not ticked; when it is booked already, the
+correction is not ticked. Limit: gold for grey goods and repairs is in `rise` and `fall` too and
+can hide such a case.
 
 | Row, crafts in the visit | Result (where no gold is named, it is enough) |
 |---|---|
@@ -476,16 +479,20 @@ and time of their booking; if nothing of one is needed or held any more, it is n
 and its record is open. Rows whose records are gone stay: older ones, and all when the user has
 deleted the data (section 6). An item for which nothing changes keeps its rows as they are.
 
-A guess with a cost above 0 that the user typed, and any of these rows the user edits in the
-trade log, is their statement: it gets `source = 'form'` and stays (`PUT /api/trades/{id}` writes
-`form` for a row of the addon). A sale to a merchant of which the user has edited one row is made
-again for the other house only, with at most the units it had there.
+A guess with a cost above 0 that the user typed, and any of these rows the user edits in the trade
+log, is their statement: it gets `source = 'form'` and stays (`PUT /api/trades/{id}` writes `form`
+for a row of the addon). A sale to a merchant of which the user has edited one row is made again
+for the other house only, with at most the units it had there; units that went from there once do
+not come back. That holds too when the row became "used by me" or an auction. Guesses of one second
+stand in the order of the trades that need them.
 
-A trade logged by hand gets units only up to what these rows had given it: what it lacks once
-they are out and before anything new is booked. If a booking would leave it with less, the latest
-sale to a merchant before it gives way: whose units those were is a guess, the trade is a
-statement. If that is not enough, nothing is written and the page names that trade: usually the
-same sale is then in the ledger twice.
+A trade logged by hand gets units only up to what these rows had given it: what it lacks once they
+are out and before anything new is booked. (The sales to merchants count as they are now; if not
+even a booking of nothing would hold then, what the trade lacks without them counts.) If a booking
+would leave it with less, the latest sale to a merchant before it gives way, first one out of the
+same house, then one out of the other house of the pair, last one of the other faction: whose units
+those were is a guess, the trade is a statement. If that is not enough, nothing is written and the
+page names that trade: usually the same sale is then in the ledger twice.
 
 A sale or craft whose item still has an open purchase or craft before it (no sku yet, a question
 not answered, not ticked) is not ticked at the start and says so.
@@ -553,7 +560,7 @@ generated in the two hours before the purchase (plans are made anew after every 
 one ended is not stored), not a craft, with a price of one unit at or under `max_buy_price`. For a
 craft: the user's newest plan of that recipe (its API id is `ability` [A18]) from the 24 hours
 before it, unless the craft used units without a known purchase: its profit would flatter the
-advice.
+advice. (A link that was sent along stays when the user has typed a cost for those units.)
 
 It is never linked by itself, because the link feeds the score of the advice. Above the
 purchases stands one line: '5 purchases fit a plan that was active then: link all / none'; each
@@ -607,6 +614,8 @@ sales; units that booked letters took from a posting stay taken. Rows of `fill` 
 record of the trade that needed them, goods bought at a merchant (3.8, rule 2) to their own row of
 the visit. Every record marked as booked is linked to at least one trade; one of a kind that
 carries a decision, and that comes in and already has a row in `addon_trade`, is stored as booked.
+When a correction leaves nothing of a trade, its record is linked with the other trades of that
+sale or purchase; a line of buying back on which no row rests any more is open again.
 
 ```sql
 -- migration 0023_addon.sql
@@ -633,13 +642,15 @@ CREATE INDEX ON addon_trade (user_id, record_id);
 ```
 
 **Undo.** Each booking has a number (`addon_trade.booking`). "Undo" beside the last bookings
-(`POST /api/addon/undo`) takes one back in one `store.change`: the trades it wrote are deleted,
-those it changed (hand rows and corrected trades) get back the time, units, unit price, total and
-cut it had found, those it only linked (`mine`) stay, its links are removed, `fill` runs again,
-and its records are open again. What later bookings or the user changed on these trades is undone
-with it, and those records are open again too; so is a correction of them that was left out. If
-the ledger refuses (a later trade needs the units), nothing changes and the page shows the
-reason.
+(`POST /api/addon/undo`) takes one back in one `store.change`: the trades it wrote are deleted, those
+it changed (hand rows and corrected trades) get back the time, units, unit price, total and cut it
+had found, those it only linked (`mine`) stay, its links are removed, `fill` runs again, and its
+records are open again. The kind that the user has given such a trade since stays: goods they used
+themselves keep units below 0, and only a sale gets its cut back. What later bookings or the user
+changed on these trades is undone with it, and those records are open again too; so is a correction
+of them that was left out. What was left out in that booking stays left. If the ledger refuses (a
+later trade needs the units), or if a trade logged by hand would then lack units that it has today,
+nothing changes and the page shows the reason.
 
 Only a booking whose trades all lie in the time for which the records are complete (at most 80
 days, section 9) can be undone. An undo does not write a trade again that the booking had deleted
@@ -659,7 +670,7 @@ over the same records: undo, look, book.
 | two uploads of one file at the same moment | every record once |
 | the user deletes an imported trade, uploads again | it is not proposed again |
 | the user edits an imported trade, uploads again | the edit stays |
-| the user deletes the stored data (section 6), uploads again | nothing that was booked is proposed; what was left is asked again |
+| the user deletes the stored data (section 6), uploads again | nothing that stands in the ledger is proposed; what was left, or deleted in the trade log, is asked again |
 | a booked purchase, its letter uploaded a day later, 91 days pass | nothing is proposed |
 | two computers saw the same two equal sale letters | 2 sales, not 4 |
 | the second computer saw three of them | 3 sales |

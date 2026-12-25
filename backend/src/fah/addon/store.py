@@ -645,13 +645,15 @@ def apply(
 
 
 # An entry is the first record of a trade in its booking; a `deposit_lost` joins several letters,
-# so there each record is one. Guesses, moves, `adjust` and goods bought at a merchant (a `buy`
-# that rests on a line of a visit) are none. A number that has only such trades is no booking: they
-# belong to trades logged by hand.
+# so there each record is one. Guesses, moves, units that were added (an `adjust` above 0; one
+# below is a trade that the user has turned into "used by me") and goods bought at a merchant (a
+# `buy` that rests on a line of a visit) are none. A number that has only such trades is no
+# booking: they belong to trades logged by hand.
 _BOOKINGS = """
 SELECT booking, max(booked_at), count(DISTINCT entry), min(ts)
 FROM (SELECT a.booking, a.booked_at, t.ts,
-             CASE WHEN t.source = 'addon-fill' OR t.side IN ('adjust', 'move')
+             CASE WHEN t.source = 'addon-fill' OR t.side = 'move'
+                    OR (t.side = 'adjust' AND t.qty > 0)
                     OR (t.side = 'buy' AND a.record_id LIKE '%%-%%-%%-%%') THEN NULL
                   WHEN t.side = 'deposit_lost' THEN a.record_id
                   ELSE min(a.record_id) OVER (PARTITION BY a.trade_id, a.booking) END AS entry

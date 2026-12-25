@@ -171,7 +171,7 @@ class _Walk:
             if first is None:
                 return
             self._give_way(*first)
-            self.known.again -= len(self.steps)
+            self._count_again()
             self._walk()
 
     def _give_way(self, trade_id: int, units: int) -> None:
@@ -196,7 +196,10 @@ class _Walk:
         for buy, tie in reversed(self.known.goods.get(self.sku, ())):
             self.free[buy.home].append((buy, tie))
         while not self._once():
-            self.known.again -= len(self.steps)
+            self._count_again()
+
+    def _count_again(self) -> None:
+        self.known.again -= len(self.steps) + len(self.came)
 
     def _once(self) -> bool:
         """From the first trade to the last. False: a trade was given a purchase at a merchant

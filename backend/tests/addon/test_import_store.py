@@ -1213,12 +1213,13 @@ def linked(
     source: str = "addon",
     t: int = 0,
     booked: int = 0,
+    qty: int = 1,
 ) -> int:
     """Writes a trade of the time `t` with its links, as a booking at `booked` does."""
     row = db.execute(
         "INSERT INTO trade (user_id, ts, house_id, sku_id, side, qty, unit_price, total, to_house,"
-        " source) VALUES (%s, %s, 111, 1, %s, 1, 100, 100, %s, %s) RETURNING trade_id",
-        (ME, at(t), side, 117 if side == "move" else None, source),
+        " source) VALUES (%s, %s, 111, 1, %s, %s, 100, 100, %s, %s) RETURNING trade_id",
+        (ME, at(t), side, qty, 117 if side == "move" else None, source),
     ).fetchone()
     assert row is not None
     for record in records:
@@ -1243,13 +1244,14 @@ def test_a_booking_counts_what_the_user_ticked(db: psycopg.Connection) -> None:
     for _ in range(2):
         linked(db, 1, "vendor_sell", "A-1-12-1")  # one line of a visit, sold out of two houses
     linked(db, 1, "deposit_lost", "A-1-20", "A-1-21", "A-1-22")  # three letters
+    linked(db, 1, "adjust", "A-1-25", source="form", qty=-1)  # a sale that is "used by me" now
     # What `fill` found for trades of other bookings or logged by hand, also when the user has
     # edited it since: nobody ticked that.
     linked(db, 1, "buy", "A-1-30", source="addon-fill")
     linked(db, 1, "adjust", "A-1-31", source="form", t=-5)
     linked(db, 1, "move", "A-1-32", source="form")
     linked(db, 1, "buy", "A-1-33-2")  # goods bought at a merchant
-    assert store.booking(db, ME, 1) == Booking(1, at(0), 6, at(-5))
+    assert store.booking(db, ME, 1) == Booking(1, at(0), 7, at(-5))
 
 
 def test_the_last_ten_bookings_that_can_be_undone(db: psycopg.Connection) -> None:

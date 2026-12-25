@@ -512,6 +512,14 @@ def test_a_trade_logged_by_hand_gets_as_much_as_it_lacks_without_the_booking() -
         filled(world, new("letter", 100, "sell", 1, 90))
 
 
+def test_what_one_trade_logged_by_hand_lacks_already_is_no_excuse_for_another() -> None:
+    old = [trade(1, 0, "sell", 3, 270), trade(2, 50, "buy", 5, 300)]
+    world = World(trades=[*old, trade(3, DAY, "sell", 5, 450)])
+    with pytest.raises(LedgerError, match="would lack 2 units") as refused:
+        filled(world, new("letter", 100, "sell", 2, 180))
+    assert refused.value.trade_id == 3
+
+
 def test_a_sale_to_a_merchant_that_is_made_again_owes_nothing_to_a_trade_logged_by_hand() -> None:
     """Without the guess of the last booking, the trade lacks units today as well."""
     old = [trade(1, 0, "buy", 10, 600), trade(2, 100, "vendor_sell", 10, 250)]
@@ -566,6 +574,24 @@ def test_sales_to_merchants_give_way_as_long_as_there_are_steps_left(
     monkeypatch.setattr(module, "AGAIN", 1)
     with pytest.raises(LedgerError, match="a trade logged by hand would lack"):
         filled(world, *sold)
+
+
+def test_the_goods_that_join_a_walk_count_as_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each of 100 purchases comes before a sale to a merchant that was short, so each of them
+    begins the walk anew."""
+    monkeypatch.setattr(module, "AGAIN", 50)
+    walked = []
+    once = module._Walk._once
+
+    def counted(walk: module._Walk) -> bool:
+        walked.append(len(walk.steps) + len(walk.came))
+        return once(walk)
+
+    monkeypatch.setattr(module._Walk, "_once", counted)
+    goods = [bought(f"visit {i}", i, 1, 3, sku=CLOTH) for i in range(100)]
+    rows = filled(World(), merchant("sold", 200, 500), new("sale", 300, "sell", 100), goods=goods)
+    assert len(rows) >= 101
+    assert sum(walked) < 100
 
 
 def test_thousands_of_purchases_that_each_change_what_came_before() -> None:

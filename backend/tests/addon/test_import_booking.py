@@ -1,11 +1,14 @@
 """P18: booking, "Undo" and "Put back" (spec 13 sections 3.8, 3.9 and 4, stock answers of 5).
 
-The entries are written by hand (`Evening`), so that no reader is needed.
+The entries are written by hand (`Evening`), so that no reader is needed. One of the "files made
+by hand" goes through all of them: only they show how large its correction becomes.
 """
 
 from __future__ import annotations
 
 import random
+import time
+import tracemalloc
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
@@ -15,6 +18,7 @@ from typing import Any
 import pytest
 
 from fah.addon import booking
+from fah.addon.interpret import interpret
 from fah.addon.model import (
     DAY,
     GUESS,
@@ -729,6 +733,93 @@ def test_one_line_bought_back_units_of_two_sales() -> None:
     assert evening.offered() == []
 
 
+def shared_line(evening: Evening, hand: Hand | None = None) -> tuple[str, str, str]:
+    """5 and 3 cloth were sold to a merchant, and only the 3 are booked. Then one line bought 6
+    back: the 3 and 3 of the 5. Returns the keys of the open sale and of the correction, and the
+    line. `hand`: the trade logged by hand that is the sale of 3."""
+    first, second = evening.to_merchant(100, 5), evening.to_merchant(200, 3, hand=hand)
+    evening.book({second: BOOK})
+    line = evening.bought_back(300, second, 3)
+    evening.sold[record_of(first)].back.append(ShopBack(line, 3, True))
+    assert evening.offered() == [f"correction:{line}", first]
+    return first, f"correction:{line}", line
+
+
+@pytest.mark.parametrize(
+    ("sale", "correction", "rows", "decision"),
+    [
+        (BOOK, BOOK, [(100, "vendor_sell", 111, 2, 50)], "booked"),
+        (LEAVE, BOOK, [], None),  # nothing is left of the booked sale, so its records are open
+        (LEAVE, LEAVE, [(200, "vendor_sell", 111, 3, 75)], "left"),
+    ],
+)
+def test_one_line_bought_back_units_of_an_open_sale_and_of_a_booked_one(
+    sale: Answer, correction: Answer, rows: list[tuple[int, str, int, int, int]], decision: Any
+) -> None:
+    evening = Evening(trade(1, 0, "buy", 9, 900))
+    first, second, line = shared_line(evening)
+    evening.book({first: sale, second: correction})
+    assert evening.ledger()[1:] == rows
+    assert evening.world.decisions.get(line) == decision
+
+
+def test_what_has_no_answer_stays_open_when_the_other_entry_of_the_same_line_is_left_out() -> None:
+    evening = Evening(trade(1, 0, "buy", 9, 900))
+    sale, correction, line = shared_line(evening)
+    evening.book({correction: LEAVE})
+    assert (evening.offered(), evening.world.decisions[line]) == ([sale], "left")
+    evening = Evening(trade(1, 0, "buy", 9, 900))
+    sale, correction, line = shared_line(evening)
+    evening.book({sale: LEAVE})
+    assert evening.offered() == [correction]
+    assert evening.world.decisions[record_of(sale)] == "left"
+    evening.book({correction: LEAVE})
+    assert (evening.offered(), evening.world.decisions[line]) == ([], "left")
+
+
+@pytest.mark.parametrize("answer", [LEAVE, None])
+@pytest.mark.parametrize("logged", [True, False])
+def test_a_correction_is_booked_with_the_sale_of_the_same_line_or_neither_of_them(
+    answer: Answer | None, logged: bool
+) -> None:
+    """The line has one decision. The tool would take the 3 units from its own row all the same,
+    and one logged by hand would keep them for good, because nothing is listed any more."""
+    evening = Evening(trade(1, 0, "buy", 9, 900), trade(2, 210, "vendor_sell", 3, 75))
+    if not logged:
+        evening.delete(2)
+    sale, correction, _ = shared_line(evening, hand=Hand((2,), "take") if logged else None)
+    answers = {sale: BOOK} | ({correction: answer} if answer else {})
+    assert wrong(evening, **answers) == (
+        correction,
+        "book it together with the sale of the same goods, or neither of them",
+    )
+    assert evening.review().first  # the page ticks both of them
+
+
+@pytest.mark.parametrize("answer", [LEAVE, None])
+def test_a_correction_that_the_page_does_not_tick_may_wait(answer: Answer | None) -> None:
+    """Else the page could not say what a booking of all that is ticked writes."""
+    evening = Evening(trade(1, 0, "buy", 9, 900))
+    first, second = evening.to_merchant(100, 5), evening.to_merchant(200, 3)
+    evening.book({second: BOOK})
+    line = evening.bought_back(300, second, 3, sure=False)
+    evening.sold[record_of(first)].back.append(ShopBack(line, 3, True))
+    correction = f"correction:{line}"
+    assert [p.key for p in evening.review().found.proposals if not p.ticked] == [correction]
+    evening.book({first: BOOK} | ({correction: answer} if answer else {}))
+    assert evening.ledger()[1:] == [(100, "vendor_sell", 111, 2, 50)]
+
+
+def test_what_two_entries_share_is_booked_as_soon_as_one_of_them_is() -> None:
+    evening = Evening(trade(1, 0, "buy", 9, 900))
+    first, second = evening.to_merchant(100, 5), evening.to_merchant(200, 5)
+    line = evening.bought_back(300, second, 2)
+    evening.sold[record_of(first)].back.append(ShopBack(line, 1, True))
+    evening.book({first: BOOK, second: LEAVE})
+    assert evening.ledger()[1:] == [(100, "vendor_sell", 111, 4, 100)]
+    assert evening.world.decisions[line] == "booked"
+
+
 @pytest.mark.parametrize(("held", "units"), [(9, 5), (3, 3)])
 def test_what_was_bought_back_belongs_to_a_sale_that_comes_with_a_later_upload(
     held: int, units: int
@@ -810,6 +901,34 @@ def test_a_horde_character_sells_what_an_alliance_character_does_not_hold() -> N
     evening.book()
     assert evening.world.held() == {(111, CLOTH): (10, 1_000)}
     assert evening.world.profits() == [14_250]
+
+
+def test_two_factions_share_what_is_held_on_blackwater_in_the_order_of_time() -> None:
+    """Held are 5 on Alliance, 3 on Horde and 4 on Blackwater. The later sale gets what the earlier
+    one leaves of the 4, also when that one is booked last."""
+    held = [trade(1, 0, "buy", 5, 500), trade(2, 0, "buy", 3, 270, house=114)]
+    evening = Evening(*held, trade(3, 0, "buy", 4, 360, house=117))
+
+    def guesses() -> list[tuple[int, str, int, int, int]]:
+        return [row for row in evening.ledger() if row[1] in ("move", "adjust")]
+
+    evening.sale(1_000, 6, 1_200, 60, house=114, guid=ORK)
+    evening.book()
+    evening.sale(2_000, 7, 1_400, 70)
+    evening.book()
+    move, rest = (999, "move", 117, 3, 0), (1_999, "move", 117, 1, 0)
+    assert guesses() == [move, rest, (1_999, "adjust", 111, 1, 0)]
+    before = evening.picture()
+    evening.sale(500, 7, 700, 35)
+    number = evening.book()
+    assert guesses() == [
+        (499, "move", 117, 2, 0),
+        (999, "move", 117, 2, 0),
+        (999, "adjust", 114, 1, 0),
+        (1_999, "adjust", 111, 7, 0),
+    ]
+    evening.undo(number)
+    assert evening.picture() == before
 
 
 @pytest.mark.parametrize(
@@ -1636,6 +1755,23 @@ def test_a_correction_that_deletes_one_of_two_trades_rests_on_the_other() -> Non
     assert evening.world.decisions[record_of(news)] == "booked"
 
 
+def test_a_correction_may_rest_on_the_second_copy_itself() -> None:
+    """330 cloth came in two letters. The laptop has seen the first one, and its file was booked
+    before that of the computer at home, which has both."""
+    evening = Evening()
+    key = evening.purchase(100, 320, 6_913)
+    evening.book()
+    copy = copied(evening, key)
+    record = evening.plays[ALDA].won(200, 100, 10, 217)
+    evening.offer("correction", record, records=[copy, record], changes=[Correction(1, 10, 217)])
+    before = evening.picture()
+    number = evening.book()
+    assert evening.ledger() == [(100, "buy", 111, 330, 7_130)]
+    assert set(evening.records(evening.only("buy"))) == {record_of(key), copy, record}
+    evening.undo(number)  # both letters are news again
+    assert evening.picture() == before
+
+
 @pytest.mark.parametrize("held", [6, 5])
 def test_the_second_copy_is_linked_with_the_row_that_is_made_again(held: int) -> None:
     """Also when that row comes out as it was: of 10 sold, or of 8, only 6 were held."""
@@ -1725,6 +1861,8 @@ def test_rev_changes_with_what_is_offered_and_with_nothing_else() -> None:
     same.plays[ALDA].add(700, "notice", what=4)
     same.upload()
     assert same.review().rev == rev
+    same.world.wallet = 5, T0 + 599  # before the look at the gold
+    assert same.review().rev == rev
 
     def entry_changes(e: Evening) -> None:
         e.entries[0].rows[0] = replace(e.entries[0].rows[0], total=401)
@@ -1739,12 +1877,15 @@ def test_rev_changes_with_what_is_offered_and_with_nothing_else() -> None:
         e.plays[ALDA].look(601, gold=GOLD + 1)
         e.upload()
 
+    def gold_is_entered(e: Evening) -> None:
+        e.book({}, wallet=True)
+
     revs = {rev}
-    for change in (entry_changes, entry_goes, stock_changes, gold_changes):
+    for change in (entry_changes, entry_goes, stock_changes, gold_changes, gold_is_entered):
         other = evening()
         change(other)
         revs.add(other.review().rev)
-    assert len(revs) == 5
+    assert len(revs) == 6
 
 
 # --- what happens (4) ----------------------------------------------------------------------
@@ -1776,6 +1917,17 @@ def test_an_imported_trade_that_the_user_deleted_does_not_come_back(side: str) -
     evening.put_back(key)
     evening.book()
     assert evening.only(side).qty == 4
+
+
+def test_a_sale_that_the_user_turned_into_used_by_me_was_not_deleted() -> None:
+    """Offered under "Put back", its units would go a second time."""
+    evening = Evening(trade(1, 0, "buy", 9, 90))
+    evening.sale(200, 4, 8_000)
+    evening.book()
+    evening.edit(evening.only("sell").trade_id, side="adjust", qty=-4, total=0)
+    evening.upload()
+    opened = evening.review()
+    assert (opened.found.proposals, opened.found.closed) == ([], [])
 
 
 def test_the_units_that_were_missing_go_with_the_trade_that_the_user_deletes() -> None:
@@ -1966,6 +2118,37 @@ def test_an_undo_leaves_what_an_earlier_booking_wrote_and_the_user_edited() -> N
     evening.undo(2)
     assert evening.records(evening.only("vendor_sell", qty=3, total=80)) == [record_of(key)]
     assert evening.offered() == [f"correction:{back}"]
+
+
+@pytest.mark.parametrize(
+    ("side", "made", "back"),
+    [
+        ("vendor_sell", {"side": "adjust", "qty": -5}, ("adjust", -4, 90, 0)),
+        ("sell", {"side": "adjust", "qty": -5, "cut": 0}, ("adjust", -4, 90, 0)),
+        ("sell", {"side": "vendor_sell", "cut": 0}, ("vendor_sell", 4, 90, 0)),
+        ("sell", {"note": "to a friend"}, ("sell", 4, 90, 5)),
+    ],
+)
+def test_an_undo_leaves_what_the_user_has_made_of_his_trade(
+    side: Any, made: dict[str, Any], back: tuple[str, int, int, int]
+) -> None:
+    """He sold 4 and the addon says 5. Later he says that he used them himself, or that a merchant
+    got them. The undo gives back units and money, and neither makes goods out of nothing nor
+    stumbles over a cut that only a sale has."""
+    cut = 5 if side == "sell" else 0
+    logged = trade(1, 0, "buy", 9, 90), trade(2, 130, side, 4, 90, cut=cut)
+    evening = Evening(*logged)
+    hand = Hand((2,), "take")
+    if side == "sell":
+        evening.sale(100, 5, 200, 10, hand=hand)
+    else:
+        evening.to_merchant(100, 5, hand=hand)
+    number = evening.book()
+    evening.edit(2, **made)
+    evening.undo(number)
+    t = evening.world.trades[2]
+    assert (t.side, t.qty, t.total, t.cut) == back
+    assert (t.ts, t.unit_price) == (logged[1].ts, logged[1].unit_price)
 
 
 def test_what_a_later_booking_wrote_beside_it_stays() -> None:
@@ -2232,6 +2415,78 @@ def test_stock_answers_and_gold_survive_an_undo() -> None:
     evening.undo(1)
     assert evening.ledger() == [(900, "adjust", 111, 3, 15)]
     assert evening.world.wallet == (GOLD, T0 + 900)
+
+
+# --- files made by hand --------------------------------------------------------------------
+
+
+def booked_by_the_readers(world: World) -> LedgerChange:
+    """What the page has ticked, with the entries that the readers make of the records."""
+    source = world.source()
+    opened = booking.review(source, interpret(source))
+    change = booking.book(opened, booking.defaults(opened.found))
+    world.apply(change)
+    return change
+
+
+def test_a_correction_of_many_sales_by_many_lines_does_not_fill_the_memory() -> None:
+    """1,000 sales of one unit and one of 1,000, all bought back in 1,000 lines, of which the last
+    one takes the single units: one correction with 1,001 trades and 1,000 records."""
+    n = 1_000
+    play = Play()
+    for i in range(n):
+        play.shop(100 + i, (CLOTH, -1, 25, 0, 0))
+    play.shop(100 + n, (CLOTH, -n, 25, 0, 0))
+    world = World(play, trades=[trade(1, 0, "buy", 2 * n + 1, 2 * n + 1)])
+    booked_by_the_readers(world)
+    for i in range(n - 1):
+        play.shop(2 * n + 100 + i, (CLOTH, 1, 25, 0, 0))
+    play.shop(3 * n + 100, (CLOTH, n, 25, 0, 0))
+    world.add(play)
+    tracemalloc.start()
+    booked_by_the_readers(world)
+    _, most = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert [row[:4] for row in world.rows("vendor_sell")] == [("vendor_sell", 111, CLOTH, 1)]
+    assert most < 10_000_000
+
+
+def test_a_sale_of_which_thousands_of_lines_bought_something_back_takes_no_time() -> None:
+    n = 40_000
+    evening = Evening(trade(1, 0, "buy", 2 * n, 2 * n))
+    key = evening.to_merchant(100, 2 * n)
+    evening.book()
+    lines = [f"AAAA0001-{T0}-{i}-1" for i in range(100, 100 + n)]
+    evening.sold[record_of(key)].back += [ShopBack(line, 1, True) for line in lines]
+    evening.world.decisions |= dict.fromkeys(lines, "booked")
+    start = time.process_time()
+    evening.book({})
+    assert time.process_time() - start < 4
+    assert evening.ledger()[1:] == [(100, "vendor_sell", 111, n, 25 * n)]
+
+
+def test_the_undo_of_an_entry_that_was_joined_of_many_takes_no_time() -> None:
+    """The user has logged one craft and says that the 300 of the addon are others. Each of their
+    600 rows is linked with all 300 records."""
+    n = 300
+    evening = Evening(trade(1, 0, "buy", 9_000, 9_000), trade(2, 9_000, "craft_in", 1, 0, batch=1))
+    evening.log(trade(3, 9_000, "craft_out", n, 0, sku=BAG, batch=1))
+    records = [evening.plays[ALDA].cast(100 + i, 901) for i in range(n)]
+    rows = [
+        row
+        for i, r in enumerate(records)
+        for row in (
+            Row(T0 + 100 + i, 111, CLOTH, "craft_in", 5, 0, craft=r),
+            Row(T0 + 100 + i, 111, BAG, "craft_out", 1, 0, craft=r),
+        )
+    ]
+    key = evening.offer("craft", records[0], *rows, records=records, hand=Hand((3,), "mine"))
+    before = evening.picture()
+    evening.book({key: Answer("book", hand="both")})
+    start = time.process_time()
+    evening.undo(1)
+    assert time.process_time() - start < 1.5
+    assert evening.picture() == before
 
 
 # --- anything in any order -----------------------------------------------------------------

@@ -70,7 +70,8 @@ def review(source: Source, found: Interpretation) -> Opened:
         if (p.key not in written if first else p.rows[0].sku not in source.held)
     )
     lines, purse = stock.compare(source, found, hidden), stock.purse(source, found)
-    rev = sha256(repr((found.proposals, lines, purse)).encode()).hexdigest()[:16]
+    gold = purse if purse and purse.ts > source.wallet_ts else None  # only then it is offered
+    rev = sha256(repr((found.proposals, lines, gold)).encode()).hexdigest()[:16]
     return Opened(source, found, first, refused, hidden, lines, purse, rev)
 
 
@@ -154,10 +155,14 @@ def _read(found: Interpretation, request: Request) -> list[_Said]:
                 if i in used and "take" in (how, used[i]):
                     raise AnswerError(p.key, "two entries take the same trade")
                 used[i] = how
+    _not_alone(found, request)
+    unanswered = [p for p in found.proposals if p.key not in request.answers]
+    waiting = {r for p in unanswered if p.kind == "correction" for r in p.records}
     out = []
     for p, answer in answered:
         if answer.do == "leave":
-            out.append(_Said(p, None))
+            # A line of buying back that a correction still asks for stays open.
+            out.append(_Said(replace(p, records=[r for r in p.records if r not in waiting]), None))
             continue
         how, trades = chosen[p.key]
         if how is None:
@@ -166,7 +171,27 @@ def _read(found: Interpretation, request: Request) -> list[_Said]:
             how = "both"  # all of them are other entries: nothing is left to ask
         house, sku = _asked(p, answer) if how == "both" else (None, None)
         out.append(_Said(p, how, trades, house, sku, answer.plan))
-    return out
+    # What was left out comes first: a record that two entries share is booked when one of them is.
+    return sorted(out, key=lambda said: said.how is not None)
+
+
+def _not_alone(found: Interpretation, request: Request) -> None:
+    """One line can buy back units of a sale that is open and of one that is booked, and it has
+    one decision. Booked with the first, it would take units from the row of the second unasked; a
+    trade logged by hand would keep them, and nobody would hear of it again. An entry that is not
+    ticked may wait all the same: `review` books the others."""
+    booked, waiting = set[str](), []
+    for p in found.proposals:
+        answer = request.answers.get(p.key)
+        if answer and answer.do == "book":
+            booked.update(p.records)
+        elif p.kind == "correction" and p.ticked:
+            waiting.append(p)
+    for p in waiting:
+        if not booked.isdisjoint(p.records):
+            raise AnswerError(
+                p.key, "book it together with the sale of the same goods, or neither of them"
+            )
 
 
 def _hand(p: Proposal, answer: Answer) -> tuple[HandAnswer | None, tuple[int, ...]]:
@@ -209,7 +234,10 @@ class _Change:
         self.drafts: list[Draft] = []
         self.sales: dict[str, str] = {}  # sale to a merchant -> the entry that writes its rows
         self.links: defaultdict[int, dict[str, None]] = defaultdict(dict)  # trade -> new records
-        self.ties: defaultdict[int, list[Tie]] = defaultdict(list)  # the links to be written
+        # New records of rows that are made again: `_decide_merchants` sees what rests on them.
+        self.later: set[str] = set()
+        # The links to be written: trade -> record -> its link.
+        self.ties: defaultdict[int, dict[str, Tie]] = defaultdict(dict)
         self.tied: set[str] = set()  # their records
         self.homes: dict[int, int] = {}  # linked trade -> home house of the entry's character
         self.skus: set[int] = set()  # items of which something was decided
@@ -269,15 +297,18 @@ class _Change:
 
     def _correct(self, p: Proposal, records: list[str]) -> None:
         for c in p.changes:
+            if c.trade_id in self.again:  # its units and links follow from what was bought back
+                self.skus.add(self.source.trades[c.trade_id].sku_id)
+                continue
             self._link(c.trade_id, p.home, records)
-            if c.trade_id in self.again:
-                continue  # its units follow from what was bought back
             t = self._now(c.trade_id)
             qty = t.qty + c.qty
             if qty > 0:
                 self.out.update[c.trade_id] = _worth(t, qty, max(0, t.total + c.total))
             else:
                 self.out.delete.add(c.trade_id)
+        if any(c.trade_id in self.again for c in p.changes):
+            self.later.update(records)
 
     def _take(self, p: Proposal, trades: Sequence[int], records: list[str]) -> None:
         """The trades get the time and the money of the addon, one trade alone its units too."""
@@ -297,7 +328,7 @@ class _Change:
                 self._link(move.trade_id, p.home, records)
 
     def _write(self, said: _Said, records: list[str]) -> None:
-        p, plan = said.entry, said.plan
+        p, plan, ties = said.entry, said.plan, tuple(Tie(r) for r in records)
         for row in p.rows:
             house = said.house if row.house is None else row.house
             row = replace(row, house=house, sku=said.sku if row.sku is None else row.sku)
@@ -305,7 +336,7 @@ class _Change:
                 row = replace(row, opp_id=plan.opp_id, strategy=plan.strategy)
             elif plan and row.side == "craft_out":
                 row = replace(row, opp_id=plan.opp_id)
-            self.drafts.append(Draft(row, p.key, tuple(Tie(r) for r in records), p.home))
+            self.drafts.append(Draft(row, p.key, ties, p.home))
 
     def conclude(self) -> None:
         """What follows from all answers together."""
@@ -316,17 +347,16 @@ class _Change:
             for k in source.links_of[i]:
                 for other in source.trades_of.get(k.record_id, ()):
                     self.links[other] |= self.links[i]
-        later: set[str] = set()  # `_decide_merchants` sees whether their rows are written again
         for i, records in self.links.items():
             if i in self.again:
-                later |= records.keys()
+                self.later |= records.keys()
             elif i not in delete:
                 before = _before(source.trades[i], self._now(i))
                 for r in records:
                     self._tie(i, Tie(r, before=before))
         for i in delete:
             gone = [*(k.record_id for k in source.links_of[i]), *self.links[i]]
-            self._open([r for r in gone if r not in later])
+            self._open(r for r in gone if r not in self.later)
         self._share()
 
     def _join_lost(self) -> None:
@@ -385,8 +415,7 @@ class _Change:
                     continue
             found = next((k.before for k in gone if k.before), None)
             if found:
-                ts = datetime.fromisoformat(found["ts"])
-                self.out.update[i] = replace(t, **{**found, "ts": ts})
+                self.out.update[i] = _as_it_was(t, found)
             self.out.untie |= {(i, k.record_id) for k in gone}
         for closed in self.found.closed:
             p = closed.proposal
@@ -415,7 +444,7 @@ class _Change:
         self._decide_merchants(rows, goods, same)
         out.rows = _without_plans([new for new in rows if new.row.sku not in same])
         out.delete -= {i for i in self.again if source.trades[i].sku_id in same}
-        out.ties = [(i, tie) for i, ties in self.ties.items() for tie in ties]
+        out.ties = [(i, tie) for i, ties in self.ties.items() for tie in ties.values()]
         out.decisions = {
             r: decision
             for r, decision in out.decisions.items()
@@ -431,7 +460,7 @@ class _Change:
             rows = self.sold.get(record, [])
             if self._decided(record) != "booked" or not (rows or record in self.sales):
                 continue
-            back = [b.record for b in sale.back if self._decided(b.record) == "booked"]
+            back = {b.record: None for b in sale.back if self._decided(b.record) == "booked"}
             edited = [self._now(i) for i in self.edited[record] if i not in self.out.delete]
             units = sale.net(back) - sum(abs(t.qty) for t in edited)
             if edited:
@@ -487,7 +516,7 @@ class _Change:
             gone = [k.record_id for i in self.sold[record] for k in self.source.links_of[i]]
             if record not in made:
                 gone += (record, *(b.record for b in sale.back))
-            self._open([r for r in gone if r not in made])
+            self._open(r for r in gone if r not in made)
 
     def _now(self, trade_id: int) -> Trade:
         """A trade as far as the answers have changed it."""
@@ -499,14 +528,15 @@ class _Change:
         self.skus.add(self.source.trades[trade_id].sku_id)
 
     def _tie(self, trade_id: int, tie: Tie) -> None:
-        self.ties[trade_id].append(tie)
+        # The second copy of a letter can be news itself, and then it has this booking's link.
+        self.ties[trade_id].setdefault(tie.record_id, tie)
         self.tied.add(tie.record_id)
 
     def _rests(self, t: Trade) -> tuple[int, tuple[Tie, ...]]:
         """The home house of a trade and its links afterwards, for the guesses that it needs."""
         i, source = t.trade_id, self.source
         kept = [k for k in source.links_of.get(i, ()) if (i, k.record_id) not in self.out.untie]
-        new = (replace(tie, before=None) for tie in self.ties.get(i, ()))
+        new = (replace(tie, before=None) for tie in self.ties.get(i, {}).values())
         home = source.home_of(t)
         if t.house_id == BLACKWATER and not kept:
             home = self.homes.get(i, source.home)
@@ -523,7 +553,7 @@ class _Change:
     def _open(self, records: Iterable[str]) -> None:
         """Opens records again, unless a trade that stays rests on them."""
         delete, untie = self.out.delete, self.out.untie
-        for r in records:
+        for r in dict.fromkeys(records):
             trades = [*self.source.trades_of.get(r, ()), *self.edited.get(r, ())]
             if r not in self.tied and all(i in delete or (i, r) in untie for i in trades):
                 self._decide([r], None)
@@ -576,6 +606,17 @@ def _before(old: Trade, new: Trade) -> Mapping[str, Any]:
     if all(getattr(old, name) == getattr(new, name) for name in VALUES):
         return {}
     return {name: getattr(old, name) for name in VALUES} | {"ts": old.ts.isoformat()}
+
+
+def _as_it_was(t: Trade, before: Mapping[str, Any]) -> Trade:
+    """The trade with the values that a booking had found. The user can have made another kind of
+    trade of it since: what he used himself has units below 0, and only a sale has a cut."""
+    values = {**before, "ts": datetime.fromisoformat(before["ts"])}
+    if t.qty < 0:
+        values["qty"] = -before["qty"]
+    if t.side != "sell":
+        values["cut"] = 0
+    return replace(t, **values)
 
 
 def _without_plans(rows: Sequence[NewRow]) -> list[NewRow]:
