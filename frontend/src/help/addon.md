@@ -54,10 +54,10 @@ of that list until there is a new version here.
    addon must have seen the letter. You can take your letters as always.
 3. Log out, close the game or type `/reload`. The game writes the file only then; when it
    crashes, what happened since the last time is lost.
-4. Press "Import" on [Inventory](/inventory) and drop the file on the tab "Addon". Each game
+4. Press "Import" on [Inventory](/inventory) and drop the file on that page. Each game
    account has its own file:
    `World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/ForeverAHTrader.lua`
-5. Look at the entries, answer the questions, and press "Book".
+5. Answer the questions at the top, look over the list, and press "Book".
 
 You can skip an evening, the file keeps what you did. Dropping the same file twice books
 nothing twice.
@@ -65,11 +65,30 @@ nothing twice.
 You can still tick a purchase on the [Dashboard](/) while you play. The import then only
 corrects its numbers.
 
+## The list on the import page {#list}
+
+One line per item; open it to see its single entries. What is certain has its tick already.
+
+- **Questions** come first: which auction house it was, which item a letter means, or whether
+  an entry is a trade that you logged yourself. The entries of an open question are not
+  booked.
+- **Three answers for each entry.** "Book" puts it into your ledger. "For me" (for a sale or a
+  craft "Leave out") takes it off the list without booking it. "Later" leaves it there. What
+  you sold or made from a purchase that stays open waits with it.
+- **"Check"** shows every trade that "Book" would write or change, and writes nothing.
+- **Stock.** Where the ledger has more than your characters hold, say "Used by me" (no profit
+  and no loss) or "Lost" (a loss). The mailbox and the bank count as you last opened them.
+- **Gold.** The gold of all your characters becomes the gold you have.
+- **"Undo"** beside one of the last bookings takes it back, but not the gold and not its stock
+  corrections: delete these in the trade log. "Not booked" says what is not in the list and
+  why; what you left out can be put back there.
+- **"Delete the addon's data"** stands under your characters. Your trades stay.
+
 ## Goods without a known price {#cost}
 
 Goods from before the addon, and goods you looted or gathered, cost nothing until you type
 what you paid. Until then their whole price counts as profit. There are two places to type
-it on the import page:
+it on the import page, always as the cost of one:
 
-- "cost of one", for what you have sold already;
-- the list "Not in the ledger", for what you still have.
+- "No purchase known", for what you have sold or used already;
+- "Not in the ledger", for what you still have.

@@ -2,6 +2,13 @@
 
 Changes you can see, newest first.
 
+## 2026-12-25 · Importing trades has its own page
+
+- **"Import" on Inventory opens a page** instead of a window. Everything on it works as
+  before: choose the CSV file, "Check" it, then import it. After an import the page says how
+  many trades came in and starts again from the beginning, so that a second click cannot add
+  them twice.
+
 ## 2026-12-24 · Blackwater is off, and Blinding Powder is no vendor flip
 
 - **Trades on Blackwater are a switch, off at first.** Flips, the daily plan, alerts and the

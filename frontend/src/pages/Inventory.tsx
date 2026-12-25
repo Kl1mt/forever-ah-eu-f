@@ -1,8 +1,10 @@
 import { Table } from '@/components/ui/table'
 import type { ColumnDef, PaginationState } from '@tanstack/react-table'
 import { AlertTriangle, Bell, Download, Pencil, Puzzle, Trash2, Upload } from 'lucide-react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
+import { GameTrades } from '@/components/addon/GameTrades'
 import { AlertRuleDialog, type AlertRuleInit } from '@/components/AlertRuleDialog'
 import { Chart, CHART_COLORS } from '@/components/Chart'
 import { tok } from '@/lib/theme'
@@ -20,7 +22,6 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import {
   api,
-  ApiError,
   HOUSE_NAMES,
   SIDE_LABEL,
   type AdviceScore,
@@ -31,7 +32,7 @@ import {
   type TradeSide,
 } from '@/lib/api'
 import { formatGold, formatInt, formatTime, goldError, parseGold } from '@/lib/format'
-import { ADVICE_LABEL, adviceLabel, daysSince, editCut, importDuplicates, optionDays, rangeStart, toLocalInput, valuedPart } from '@/lib/ledger'
+import { ADVICE_LABEL, adviceLabel, daysSince, editCut, optionDays, rangeStart, toLocalInput, valuedPart } from '@/lib/ledger'
 import { durationLabel, FLAG_LABEL, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
 import { useAddonTrial, useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
 
@@ -565,7 +566,12 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
                     variant="ghost"
                     aria-label="Delete trade"
                     onClick={() => {
-                      const what = t.batch != null ? 'this whole craft (every reagent and the product)' : 'this trade'
+                      const what =
+                        t.batch != null
+                          ? 'this whole craft (every reagent and the product)'
+                          : t.side === 'vendor_sell' && t.source === 'addon'
+                            ? 'this sale to a vendor (on every house it was booked for)'
+                            : 'this trade'
                       if (window.confirm(`Delete ${what}? Profit and positions after it are recomputed.`))
                         remove(t.trade_id, { onSuccess: () => toast.success('Deleted') })
                     }}
@@ -614,103 +620,6 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
   )
 }
 
-interface ImportResult {
-  dry_run: boolean
-  rows: number
-  valid: number
-  /** Rows of the file that the ledger already holds (same time, house, item, type, quantity and total). */
-  duplicates?: number
-  imported: number
-  errors: { line: number | null; message: string }[]
-}
-
-/**
- * POST the CSV; a 400 with per-line errors is a result to show, not a failure. The request
- * goes through the API client like every other, so a 401 leads to the login page and an
- * answer that is not JSON (the proxy's 502 page) reads as its status.
- */
-export async function postCsv(text: string, dry: boolean): Promise<ImportResult> {
-  try {
-    return await api<ImportResult>(`/trades/import?dry_run=${dry}`, { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: text })
-  } catch (e) {
-    const body = e instanceof ApiError ? (e.body as Partial<ImportResult> | undefined) : undefined
-    if (body && Array.isArray(body.errors)) return body as ImportResult
-    throw e
-  }
-}
-
-function CsvImport({ onClose }: { onClose: () => void }) {
-  const file = useRef<HTMLInputElement>(null)
-  const [text, setText] = useState<string | null>(null)
-  const [result, setResult] = useState<ImportResult | null>(null)
-  const send = useLedgerWrite((dry: boolean) => postCsv(text ?? '', dry))
-  const ok = result != null && result.errors.length === 0
-  const repeats = result ? importDuplicates(result.valid, result.duplicates) : null
-  const run = (dry: boolean) =>
-    send.mutate(dry, {
-      onSuccess: (r) => {
-        setResult(r)
-        if (!dry && r.errors.length === 0) {
-          toast.success(`Imported ${r.imported} trades`)
-          onClose()
-        }
-      },
-    })
-  return (
-    <Modal title="Import trades (CSV)" onClose={onClose}>
-      <p className="mb-3 text-sm text-muted">
-        Columns: ts, house_id, sku_id or item_id, side, qty, unit_price or total (copper), and optionally cut, strategy, note. The export
-        has the full layout. All rows are added, or none: check first. Rows are always added, also when they are in your ledger already;
-        the check says how many are.
-      </p>
-      <input
-        ref={file}
-        type="file"
-        accept=".csv,text/csv"
-        className="mb-3 text-sm"
-        aria-label="CSV file"
-        onChange={async (e) => {
-          setResult(null)
-          setText((await e.target.files?.[0]?.text()) ?? null)
-        }}
-      />
-      {result && (
-        <div className="mb-3 text-sm" data-testid="import-result">
-          {ok ? (
-            <>
-              <p className="text-pos">
-                {result.valid} rows are fine{result.dry_run ? '; nothing written yet' : ''}.
-              </p>
-              {repeats && (
-                <p className="mt-1 flex items-start gap-1.5 text-warn" data-testid="import-duplicates">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {repeats}
-                </p>
-              )}
-            </>
-          ) : (
-            <ul className="max-h-48 overflow-auto text-neg">
-              {result.errors.map((e, i) => (
-                <li key={i}>
-                  {e.line != null ? `Line ${e.line}: ` : ''}
-                  {e.message}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" disabled={!text || send.isPending} onClick={() => run(true)}>
-          Check
-        </Button>
-        <Button disabled={!text || send.isPending || !ok} onClick={() => run(false)}>
-          Import
-        </Button>
-      </div>
-    </Modal>
-  )
-}
-
 const SECTIONS = [
   { id: 'inv-totals', label: 'Totals' },
   { id: 'inv-positions', label: 'Positions' },
@@ -731,7 +640,6 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
   // and a new one on every render made React replace every cell (see `LedgerTable`).
   const onSold = useCallback((p: PositionRow) => setForm(soldInit(p)), [])
   const [wallet, setWallet] = useState(false)
-  const [csv, setCsv] = useState(false)
   const d = pos.data
   const unrealized = d ? d.totals.liquidation - d.totals.cost_basis : null
   // Positions without a price count at cost: the tiles say so instead of showing the cost
@@ -746,8 +654,10 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
             <Button size="sm" onClick={() => setForm({})}>
               Log trade
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setCsv(true)}>
-              <Upload className="size-4" /> Import
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/inventory/import">
+                <Upload className="size-4" /> Import
+              </Link>
             </Button>
             <Button size="sm" variant="outline" asChild>
               <a href="/api/trades/export" download>
@@ -764,6 +674,7 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
           </div>
         )}
       </PageHeader>
+      <GameTrades ts={pos.data?.addon_ts} className="-mt-5" />
       <SectionBar sections={SECTIONS} />
       <Card id="inv-totals" className="scroll-mt-28">
         <CardContent className="flex flex-wrap items-end gap-x-10 gap-y-3 pt-6" data-testid="inventory-totals">
@@ -851,7 +762,6 @@ export function InventoryPage({ user, owner }: { user?: number; owner?: string }
       </Card>
       {form && <TradeDialog init={form} onClose={() => setForm(null)} />}
       {wallet && <WalletForm current={d?.wallet.estimated ?? null} onClose={() => setWallet(false)} />}
-      {csv && <CsvImport onClose={() => setCsv(false)} />}
     </div>
   )
 }

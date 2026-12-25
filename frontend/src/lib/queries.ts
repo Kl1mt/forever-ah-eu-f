@@ -1,10 +1,15 @@
-import { keepPreviousData, type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, type QueryClient, useMutation, type UseMutationOptions, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useSyncExternalStore } from 'react'
+import { type Choices, NO_CHOICES } from '@/lib/addonImport'
 import {
+  type AddonInbox,
+  ApiError,
   type Backtest,
   type BacktestList,
   type ModelQuality,
   type FeedbackResponse,
   type OnboardingResponse,
+  OWN_ERROR,
   type ReadinessResponse,
   api,
   type BookResponse,
@@ -77,6 +82,7 @@ export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () 
  */
 export function settingsSaved(qc: QueryClient): void {
   void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'settings' && q.queryKey[0] !== 'session' })
+  dropAddonInbox(qc)
 }
 
 /** Market data changes hourly; refetch every five minutes so a new snapshot shows up. */
@@ -257,12 +263,13 @@ export const useAdviceScores = (user?: number) =>
  * wallet, so its answer is out of date too. */
 export function useLedgerWrite<T, V>(fn: (v: V) => Promise<T>) {
   const qc = useQueryClient()
-  return useMutation({
-    mutationFn: fn,
-    onSuccess: () => {
-      for (const key of ['ledger', 'plan', 'opportunities', 'crafting', 'onboarding']) void qc.invalidateQueries({ queryKey: [key] })
-    },
-  })
+  return useMutation({ mutationFn: fn, onSuccess: () => ledgerChanged(qc) })
+}
+
+/** What a change of the ledger makes old. */
+function ledgerChanged(qc: QueryClient): void {
+  for (const key of ['ledger', 'plan', 'opportunities', 'crafting', 'onboarding']) void qc.invalidateQueries({ queryKey: [key] })
+  dropAddonInbox(qc)
 }
 
 // ------------------------------------------------------------------ P11 alerts
@@ -330,4 +337,82 @@ export function useSparks(rows: readonly { house: number; sku: number }[]) {
     span,
     get: (house: number, sku: number) => results[houses.indexOf(house)]?.data?.series[String(sku)],
   }
+}
+
+// ------------------------------------------------------------------ P18 import of the addon's file
+
+const ADDON_INBOX = { queryKey: ['addon', 'inbox'], queryFn: () => api<AddonInbox>('/addon/inbox'), gcTime: Infinity }
+const ADDON_CHOICES = ['addon-choices']
+
+/** What the addon's file holds for the ledger. The user works through this list, so it must not
+ * change under their hands: `static` keeps focus, clock and new snapshots away. `useAddonWrite`
+ * asks for a new one. */
+export const useAddonInbox = () => useQuery({ ...ADDON_INBOX, staleTime: 'static' })
+
+/** A `static` query is not renewed by marking it as old. So a list that no page shows is dropped,
+ * and the import page loads it when it opens the next time. */
+const dropAddonInbox = (qc: QueryClient) => qc.removeQueries({ queryKey: ADDON_INBOX.queryKey, type: 'inactive' })
+
+/** Loads the list again. One that is under way is stopped: it may be older than the last write.
+ * When it fails, the page says so in place of the list. */
+async function renewAddonInbox(qc: QueryClient): Promise<void> {
+  await qc.cancelQueries({ queryKey: ADDON_INBOX.queryKey })
+  await qc.fetchQuery({ ...ADDON_INBOX, staleTime: 0 }).catch(() => {})
+}
+
+/** The list that the server has now. Undefined when it could not be loaded: the data is that of the one before. */
+export function addonList(qc: QueryClient): AddonInbox | undefined {
+  const now = qc.getQueryState<AddonInbox>(ADDON_INBOX.queryKey)
+  return now?.status === 'success' ? now.data : undefined
+}
+
+/** A request to the import; it counts as done when the new list is there. They go one after the
+ * other, because the server refuses a second one while it works. Without a network it fails at
+ * once: by itself it would wait without a word, and book when nobody is looking. `writes`: false
+ * for a check. */
+export function useAddonWrite<T, V = void>(
+  fn: (v: V) => Promise<T>,
+  { writes = true, ...then }: { writes?: boolean } & Pick<UseMutationOptions<T, Error, V>, 'onMutate' | 'onSuccess' | 'onError'> = {},
+) {
+  const qc = useQueryClient()
+  return useMutation({
+    ...then,
+    mutationFn: async (v: V) => {
+      try {
+        const answer = await fn(v)
+        if (writes) {
+          ledgerChanged(qc)
+          await renewAddonInbox(qc)
+        }
+        return answer
+      } catch (e) {
+        // What it names is not there any more: the list on the page is an old one.
+        if (e instanceof ApiError && (e.status === 404 || e.status === 409)) await renewAddonInbox(qc)
+        throw e
+      }
+    },
+    scope: { id: 'addon' },
+    networkMode: 'always',
+    meta: OWN_ERROR,
+  })
+}
+
+/** The user's choices in that list and how to change them. They stand beside the list in the query
+ * cache, so they outlive the page and end with the session. Read from the cache and not with
+ * `useQuery`, which tells of a change a moment too late for a text field: its cursor would jump. */
+export function useAddonChoices() {
+  const qc = useQueryClient()
+  const choices = useSyncExternalStore(
+    // Of the others the cache tells too, and also while another component is being rendered.
+    useCallback((changed) => qc.getQueryCache().subscribe(({ query }) => query.queryKey[0] === ADDON_CHOICES[0] && changed()), [qc]),
+    () => qc.getQueryData<Choices>(ADDON_CHOICES) ?? NO_CHOICES,
+  )
+  const change = useCallback(
+    (to: (now: Choices) => Choices) => {
+      qc.setQueryDefaults(ADDON_CHOICES, { gcTime: Infinity })
+      qc.setQueryData<Choices>(ADDON_CHOICES, (now) => to(now ?? NO_CHOICES))
+    },
+    [qc],
+  )
+  return [choices, change] as const
 }

@@ -5,6 +5,7 @@ import { cleanup, fireEvent, renderHook, screen, waitFor, within } from '@testin
 import { type ReactNode, useState } from 'react'
 import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { postCsv } from '@/components/CsvImport'
 import { DailyPlan } from '@/components/DailyPlan'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { PageBoundary } from '@/components/ErrorBoundary'
@@ -20,7 +21,7 @@ import { AlertsPage } from '@/pages/Alerts'
 import { CraftingPage } from '@/pages/Crafting'
 import { ProfitCard } from '@/pages/Dashboard'
 import { FlipsPage } from '@/pages/Flips'
-import { InventoryPage, LedgerTable, postCsv, WalletForm } from '@/pages/Inventory'
+import { InventoryPage, LedgerTable, WalletForm } from '@/pages/Inventory'
 import { SettingsPage } from '@/pages/Settings'
 
 afterEach(() => {
