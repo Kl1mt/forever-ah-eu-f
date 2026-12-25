@@ -716,13 +716,15 @@ over the same records: undo, look, book.
 | an older file was put back, three letters still in the box are recorded again | 3 sales, not 6 |
 
 For the last four rows: equal letters (one character; the same content as in spec 12 section 6,
-with the goods (item, `bonus_key`, units) in place of the subject, and names only when both
-clients speak the same language; ends of life at most 10 seconds apart) from sessions that did
-not know each other count once, paired one to one, unless one of them was taken (`taken`) before
-the other was first seen. Sessions do not know each other when they come from different files
-(`db`), or when the `prev` of the later one, followed back from session to session, does not lead
-to the earlier one (an older file was put back). A session without a header on that way counts as
-known: it is older than 80 days. Where they know each other the addon has already done it.
+with the goods (item, `bonus_key`, units) in place of the subject, and names only when both clients
+speak the same language; ends of life at most 10 seconds apart) from sessions that did not know
+each other count once, paired one to one, unless one of them was taken (`taken`, or a letter with
+`part` at the time of its record) before the other was first seen. Sessions do not know each other
+when they come from different files (`db`), or when the `prev` of the later one, followed back from
+session to session, does not lead to the earlier one (an older file was put back). A session
+without a header on that way counts as known: it is older than 80 days. Where they know each other
+the addon has already done it, but not for a letter with `part`, which was gone before it could
+compare: that one counts once with an equal one there, too, as long as no `taken` names it.
 
 ## 5. Stock and gold
 
@@ -974,11 +976,12 @@ searching again helps.
   partial and merged sales, price cuts, goods mailed between own characters, gathered goods,
   crafts, merchants, letters taken days later, uploads in the middle of a purchase, two computers,
   trades also logged by hand, proposals left open) plays random evenings; total gold, units and
-  profit per item must equal the truth. Some evenings do not hold the answer: in at most 6 of 100
-  runs `deposit_lost` may differ (several auctions of one item came back in one minute, or the ids
-  of quick posts were mixed up), the cost of some units (goods bought back at a later visit), or
-  what a hand row stands for (it fits two entries, or the ledger refuses the booking and names it,
-  3.8).
+  profit per item must equal the truth. Some evenings do not hold the answer: in about 1 of 100
+  runs `deposit_lost` may differ (several auctions of one item come back at the maintenance while
+  the letter of a sale is on its way, the addon missed a posting, or a `cancel` is uploaded after
+  its letter), the cost of some units (goods bought back at a later visit), or what a hand row
+  stands for (it fits two entries, or the ledger refuses the booking and names it, 3.8). With goods
+  used up or found while a merchant's window is open it is about 8 of 100.
 - With the same allowance, the result does not depend on how the records are split over uploads.
   (A difference of 2 copper in the profit of an item is none: a total is shared over other lots.)
 - **Files made by hand** must not stop the import for everybody: thousands of equal letters,

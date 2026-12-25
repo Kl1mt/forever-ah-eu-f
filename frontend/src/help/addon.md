@@ -58,7 +58,7 @@ of that list until there is a new version here.
 4. Press "Import" on [Inventory](/inventory) and drop the file on that page. Each game
    account has its own file, on each computer you play on:
    `World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/ForeverAHTrader.lua`
-   Upload them all before you answer anything under "Stock".
+   Upload them all before you book: one file can explain what the other one shows.
 5. Answer the questions at the top, look over the list, and press "Book".
 
 You can skip an evening, the file keeps what you did. Dropping the same file twice books

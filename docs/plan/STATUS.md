@@ -663,20 +663,21 @@ what the next session must know, open problems.
     because after an import every kind of goods in the bags is a position.
   - **How it was checked.** Every table and example of specs 12 and 13 is a test (4,337 backend
     tests, before P18 1,427). Simulated evenings with a known truth go through the whole import, up
-    to the ledger: 3,600 players over four evenings each (12 ways to play, 300 seeds of each; 100
-    of each run with the tests): 3,535 ledgers are the true one to the copper. In the other 65 the
-    records do not tell the truth, mostly a lost deposit or goods that were used up at a merchant's
-    window: 56 silver of 141 gold traded at most. The real addon plays evenings in the fake client,
-    and the import books its files: 2 of 2,000 evenings end with a wrong deposit. Each package had
-    a reviewer who took rules out to see that a test fails. Two readers compared the addon with
-    Blizzard's own interface code of this build (1.60.1.71619), call by call and window by window.
-    One agent played the user for three evenings, by mouse, by keyboard and as a phone, and kept
-    books of its own: equal. One ran the whole stack in Docker with PostgreSQL 17.12: update from
-    main (the API is away for 3 s), the way back (`deploy/README.md`, "Back to the code before
-    P18"), backup, both restores, the memory limits. At the end five reviewers read the whole
-    branch, for the money, for security, for the words, for what can go, and for the changes that
-    came last: four faults in what is offered or booked, one in the uploads and eight texts
-    repaired, and what nobody used is out (the fifth was still at work when this was written).
+    to the ledger: 5,000 players over four evenings each (10 ways to play, 500 seeds of each; the
+    tests play 12 of each): 4,956 ledgers are the true one. In the other 44 the records do not
+    tell the truth, mostly about a lost deposit: 1 silver in the middle and 56 silver at most, of
+    104 gold traded. When goods are used up or found while a merchant's window is open, 65 of 800
+    are off, by 12 silver at most. The real addon plays evenings in the fake client, and the import
+    books its files: 2 of 2,000 evenings end with a wrong deposit. Each package had a reviewer who
+    took rules out to see that a test fails. Two readers compared the addon with Blizzard's own
+    interface code of this build (1.60.1.71619), call by call and window by window. One agent
+    played the user for three evenings, by mouse, by keyboard and as a phone, and kept books of its
+    own: equal. One ran the whole stack in Docker with PostgreSQL 17.12: update from main (the API
+    is away for 3 s), the way back (`deploy/README.md`, "Back to the code before P18"), backup,
+    both restores, the memory limits. At the end five reviewers read the whole branch, for the
+    money, for security, for the words, for what can go, and for the changes that came last: six
+    faults in what is offered or booked, one in the uploads and eight texts repaired, and what
+    nobody used is out.
   - **Not checked: anything in the running game.** Every row of `FACTS.md` section 4b that is
     `ASSUMED` still is. The phase file lists what the first evening has to show, with the first ten
     minutes step by step (its `/run` line prints only errors that are not packed yet, that is of
@@ -704,6 +705,9 @@ what the next session must know, open problems.
       such evenings joins the wrong ones. Goods bought at a merchant and logged by hand days later,
       too, can stand twice. A sale logged by hand as one trade whose letters come in two uploads:
       after "This one is mine" for the first, the second is offered beside it.
+    - *Two computers:* both files should be there before anything is booked (the help says so).
+      What was booked without the other file can keep a wrong lost deposit (20 of 480 runs, once 1
+      gold), and the fee of a cancellation that only the other file knows is missing.
     - *The last moment:* what the server answers after the mailbox or the bank has closed counts
       twice or not at all until the next visit there (the page says so beside the row). The bank of
       the account is not read.
