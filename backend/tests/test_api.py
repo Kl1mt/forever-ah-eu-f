@@ -404,7 +404,8 @@ def test_an_address_cannot_steer_the_terminal_that_shows_the_log(
 ) -> None:
     r = nodb_client.post("/api/%1b%5B31mred", headers={auth.CSRF_HEADER: ""})
     assert r.status_code == 403
-    assert "red" in caplog.text and "\x1b" not in caplog.text
+    (line,) = [r.getMessage() for r in caplog.records]
+    assert "red" in line and line.isprintable()
 
 
 def test_only_the_file_of_the_addon_may_be_larger(nodb_client: TestClient) -> None:
