@@ -6,6 +6,7 @@ import argparse
 import logging
 import sys
 import time
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -571,16 +572,51 @@ def _cmd_diagnostics(args: argparse.Namespace) -> int:
 
 
 def _cmd_addon_check(args: argparse.Namespace) -> int:
-    from fah.addon import chunks, report
-
+    now = int(time.time())
     try:
-        parts = chunks.read_parts(Path(args.file).read_bytes(), int(time.time()))
-        for line in report.describe(parts, records=args.records):
-            print(line)
-    except (OSError, chunks.UploadError) as exc:
+        for line in _addon_file(args, now) if args.file else _addon_records(args, now):
+            # a file made by hand can hold a name with codes that a terminal obeys
+            print("".join(c if c.isprintable() else "?" for c in line))
+    except (OSError, ValueError) as exc:
         print(f"addon-check: {exc}", file=sys.stderr)
         return 1
     return 0
+
+
+def _addon_file(args: argparse.Namespace, now: int) -> Iterator[str]:
+    from fah.addon import chunks, report
+    from fah.addon.interpret import interpret
+
+    parts = list(chunks.read_parts(Path(args.file).read_bytes(), now))
+    yield from report.describe(parts, records=args.records)
+    source = report.source_of((part for part in parts if part), now)
+    found = interpret(source)
+    yield from report.lists(source, found)
+    yield from report.counts(source, found)
+
+
+def _addon_records(args: argparse.Namespace, now: int) -> Iterator[str]:
+    from dataclasses import replace
+
+    from fah.addon import report, store
+    from fah.addon.interpret import interpret
+    from fah.db import connect
+
+    with connect(load_settings()) as conn, conn.transaction():
+        users = conn.execute(
+            "SELECT user_id FROM app_user WHERE user_id IN (SELECT user_id FROM addon_character)"
+            " AND (%(name)s::text IS NULL OR lower(username) = lower(%(name)s))",
+            {"name": args.user},
+        ).fetchall()
+        if len(users) != 1:
+            raise ValueError(
+                "several users have records of the addon; name one: --user NAME"
+                if users
+                else "no such user with records of the addon"
+            )
+        source = store.load(conn, users[0][0], now)
+    source = replace(source, asks_house=True, decisions={}, links=(), trades={})
+    yield from report.counts(source, interpret(source))
 
 
 def _cmd_backtest(args: argparse.Namespace) -> int:
@@ -925,9 +961,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_cmd_diagnostics)
 
-    p = sub.add_parser("addon-check", help="what a saved file of the in-game addon holds")
-    p.add_argument("--file", required=True, help="ForeverAHTrader.lua of a game account")
-    p.add_argument("--records", action="store_true", help="also print every record")
+    p = sub.add_parser("addon-check", help="what the in-game addon recorded, and how it fits")
+    whose = p.add_mutually_exclusive_group()
+    whose.add_argument("--file", help="ForeverAHTrader.lua of a game account; needs no database")
+    whose.add_argument(
+        "--user", metavar="NAME", help="whose uploaded records (default: the only user with any)"
+    )
+    p.add_argument("--records", action="store_true", help="also print every record of the file")
     p.set_defaults(func=_cmd_addon_check)
 
     p = sub.add_parser("backtest", help="replay the recorded market with the tool's advice")
