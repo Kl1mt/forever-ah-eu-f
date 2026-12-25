@@ -11,7 +11,7 @@ from typing import NamedTuple
 import psycopg
 
 from fah.addon.model import Interpretation, Source
-from fah.addon.report import tally
+from fah.addon.report import REASONS, tally
 
 FEW = 5  # purchases under which quarters say nothing
 
@@ -43,12 +43,15 @@ def load(conn: psycopg.Connection, uid: int) -> Seen:
 
 
 def lines(source: Source, found: Interpretation, seen: Seen) -> Iterator[str]:
-    """Purchases that were seen live: letters alone do not say when the user bought."""
+    """`found`: as if nothing had been booked."""
     by_plan: list[int] = []
     by_snapshot: list[int] = []
-    left_out: Counter[str] = Counter()
+    left_out = Counter(REASONS[n.reason] for n in found.notes if n.kind == "purchase")
     for p in found.proposals:
-        if p.kind != "purchase" or p.seen:
+        if p.kind != "purchase":
+            continue
+        if p.seen:  # perhaps a bid that won, placed hours before
+            left_out["in letters alone"] += 1
             continue
         plan = max((seen.plans[r] for r in p.records if r in seen.plans), default=None)
         if plan is not None and plan <= p.ts:
@@ -64,7 +67,7 @@ def lines(source: Source, found: Interpretation, seen: Seen) -> Iterator[str]:
         else:
             by_snapshot.append(p.ts - newest)
     yield f"time from the snapshot of the plan to the purchase: {_quarters(by_plan)}"
-    yield f"time from the newest snapshot to a purchase without a plan: {_quarters(by_snapshot)}"
+    yield f"time from the newest snapshot to any other purchase: {_quarters(by_snapshot)}"
     yield f"  not compared: {tally(left_out)}"
 
 

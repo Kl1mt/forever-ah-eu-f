@@ -13,10 +13,12 @@ from __future__ import annotations
 import json
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
+from math import inf
 from typing import Any
 
-from fah.addon.auctions import Post, posted
+from fah.addon.auctions import LATE, Post, posted
 from fah.addon.chunks import Part, Record, missing_numbers
 from fah.addon.letters import read
 from fah.addon.model import (
@@ -29,7 +31,6 @@ from fah.addon.model import (
     Character,
     Interpretation,
     Letter,
-    Proposal,
     Reading,
     Reason,
     Session,
@@ -38,11 +39,13 @@ from fah.addon.model import (
     read_link,
     stored,
 )
+from fah.addon.purchases import purchases
 from fah.addon.where import HOUSE_NAMES, house_of_letter
 from fah.alerts.channels import gold
 
 HOUSES = {ALLIANCE: "Alliance", HORDE: "Horde", BLACKWATER: "Blackwater", None: "house not known"}
 MOST = 30  # lines below a count
+NOTHING = "nothing to report: there is no record of a character that counts here"
 TITLES = {
     "purchase": "purchases",
     "posting": "postings",
@@ -65,6 +68,11 @@ def when(ts: int) -> str:
 
 def tally(counter: Counter[str]) -> str:
     return ", ".join(f"{n} {name}" for name, n in counter.most_common()) or "none"
+
+
+def verdict(equal: int, different: int) -> str:
+    """Two zeros would read like a proof."""
+    return f"{equal} equal, {different} different" if equal or different else "nothing to compare"
 
 
 def some(lines: Sequence[str]) -> Iterator[str]:
@@ -225,19 +233,20 @@ def _goods(data: Mapping[str, Any]) -> Iterator[tuple[int | None, str | None, st
 def lists(source: Source, found: Interpretation) -> Iterator[str]:
     """Purchases, postings, sales and lost deposits, for the user to compare with the letters in
     the game."""
-    lines: dict[str, list[tuple[int, str, str]]] = {kind: [] for kind in TITLES}
-    for kind, ts, who, text in _lines(source, found):
-        lines[kind].append((ts, who, text))
+    lines: dict[str, list[tuple[int, str, str, int]]] = {kind: [] for kind in TITLES}
+    for kind, ts, who, text, times in _lines(source, found):
+        lines[kind].append((ts, who, text, times))
     yield "all times are UTC"
     for kind, title in TITLES.items():
-        yield f"{title}: {len(lines[kind])}"
-        for ts, who, text in sorted(lines[kind]):
-            yield f"  {when(ts)}  {who}: {text}"
+        yield f"{title}: {sum(times for *_, times in lines[kind])}"
+        for ts, who, text, times in sorted(lines[kind]):
+            yield f"  {when(ts)}  {who}: {f'{times} times ' if times > 1 else ''}{text}"
 
 
-def _lines(source: Source, found: Interpretation) -> Iterator[tuple[str, int, str, str]]:
-    """Kind, time, character and text of what is listed."""
-    called = _called(source)
+def _lines(source: Source, found: Interpretation) -> Iterator[tuple[str, int, str, str, int]]:
+    """Kind, time, character and text of what is listed, and how many are alike."""
+    readings = [read(source, guid) for guid in source.records]
+    seen, called = _seen(found, readings), _called(source)
     names = {guid: who.name for guid, who in source.characters.items()}
 
     def goods(units: int | None, sku: int | None, name: str | None) -> str:
@@ -250,29 +259,28 @@ def _lines(source: Source, found: Interpretation) -> Iterator[tuple[str, int, st
             for row in p.rows:
                 text = f"{goods(row.qty, row.sku, p.name)}, {gold(row.total)}, {HOUSES[row.house]}"
                 if p.kind == "purchase":
-                    text += f", {_seen(p)}"
+                    text += f", {seen[p.key]}"
                 elif p.kind == "sale":
                     text += f", cut {gold(row.cut)}"
-                yield p.kind, p.ts, names[p.guid], text
+                yield p.kind, p.ts, names[p.guid], text, 1
     for n in found.notes:
         if n.kind in TITLES:
             money = f", {gold(n.total)}" if n.total else ""
             text = f"{goods(n.qty, n.sku, n.name)}{money}, {REASONS[n.reason]}"
-            yield n.kind, n.ts, names[n.guid], text
+            yield n.kind, n.ts, names[n.guid], text, 1
     for guid, own in found.auctions.items():
         alike: defaultdict[tuple[str | None, str], list[int]] = defaultdict(list)
         for a in own:  # of goods that do not stack every piece is an auction
-            text = f"{goods(a.units, a.sku, a.name)}, {_posting(a)}"
+            text = f"{goods(a.units, a.sku, a.name)}, {_posting(a, source.now)}"
             alike[a.visit.id if a.visit else None, text].append(a.posted)
         for (_, text), times in alike.items():
-            often = f"{len(times)} times " if len(times) > 1 else ""
-            yield "posting", times[0], names[guid], often + text
-    for guid in source.records:
-        for post in posted(read(source, guid)):
+            yield "posting", times[0], names[guid], text, len(times)
+    for reading in readings:
+        for post in posted(reading):
             if post.missing:
-                text = goods(post.missing, post.goods.sku, post.goods.name)
+                text = goods(post.units, post.goods.sku, post.goods.name)
                 text += f", {_price(post.unit, post.data.get('bid'))}, {_without_id(post)}"
-                yield "posting", post.ts, names[guid], text
+                yield "posting", post.ts, reading.who.name, text, post.missing // post.units
 
 
 def _called(source: Source) -> dict[int, str]:
@@ -287,11 +295,11 @@ def _called(source: Source) -> dict[int, str]:
     return out
 
 
-def _posting(a: Auction) -> str:
+def _posting(a: Auction, now: int) -> str:
     rest = f" ({a.left} left)" if 0 < a.left < (a.units or 0) else ""
     return (
         f"{_price(a.unit, a.bid)}, {HOUSES[a.house]}, {_lasts(_hours(a))}, "
-        f"deposit {gold(a.deposit)}, {outcome(a)}{rest}"
+        f"deposit {gold(a.deposit)}, {outcome(a, now)}{rest}"
     )
 
 
@@ -303,37 +311,105 @@ def _price(unit: int | None, bid: int | None) -> str:
 # --- how the records fit together ----------------------------------------------------------
 
 
+def head(source: Source, missing: int) -> Iterator[str]:
+    """What the report about stored records rests on, as `describe` tells it of a file. `missing`:
+    records that were written and never came."""
+    times = [r.ts for mine in source.records.values() for r in mine if r.line < 2]
+    yield f"records: {len(times)}, {when(min(times))} to {when(max(times))} UTC; missing: {missing}"
+
+
 def counts(source: Source, found: Interpretation) -> Iterator[str]:
     """The first part of the report (spec 13 section 7). `found` is made as if nothing had been
     booked and with every unknown house asked: else it says what is still open, not what the
     addon saw."""
     readings = [read(source, guid) for guid in source.records]
     records = [r for reading in readings for r in reading.records]
-    bought = Counter(_seen(p) for p in found.proposals if p.kind == "purchase")
+    mine = {guid for guid, who in source.characters.items() if who.include}
+    others = {session.guid for session in source.sessions.values()} - mine
+    yield (
+        f"characters: {sum(map(bool, source.records.values()))};"
+        f" others, whose records do not count here: {len(others)}"
+    )
+    bought = Counter(_seen(found, readings).values())
     bought.update(REASONS[n.reason] for n in found.notes if n.kind == "purchase")
     yield f"purchases: {tally(bought)}"
-    yield f"posts: {tally(Counter(_ids(p) for reading in readings for p in posted(reading)))}"
-    yield from _own_auctions(found)
+    yield from _posts(readings)
+    yield from _own_auctions(found, source.now)
+    costs = Counter(_cost(r.data.get("cost")) for r in records if r.kind == "cancel")
+    yield f"cancellations: {tally(costs)}"
     yield from _houses(readings, found)
     sessions = {(r.db, r.session) for r in records}
     ended = {(r.db, r.session) for r in records if r.kind == "end"}
     yield f"sessions: {len(ended)} with an end, {len(sessions - ended)} without"
-    yield from _vendor_prices(source.catalogue, records)
+    yield from _vendor_prices(source.catalogue.vendor_sell, merchants(records))
     errors = Counter(
         f"{r.data.get('where', '?')}: {r.data.get('text', '?')}"
         for r in records
         if r.kind == "error"
     )
-    yield f"errors: {errors.total()}"
+    yield f"errors, at most 20 a session: {errors.total()}"
     yield from some([f"{n} x {text}" for text, n in errors.most_common()])
 
 
-def _seen(p: Proposal) -> str:
-    if p.seen:
-        return "in letters alone"
-    if p.shown is None:
-        return "live and in letters"
-    return "live and partly in letters" if p.shown else "live and in no letter yet"
+def quotes(readings: Iterable[Reading]) -> dict[str, int]:
+    """What the game named for each purchase that was seen, by the record of its answer. An entry
+    has the total of its letters instead, once they are here."""
+    out: dict[str, int] = {}
+    for reading in readings:
+        seen, _ = purchases(replace(reading, letters=()))
+        out |= {p.records[0]: p.rows[0].total for p in seen.proposals}
+        out |= {n.key.removeprefix("purchase:"): n.total for n in seen.notes if n.reason == "item"}
+    return out
+
+
+def _seen(found: Interpretation, readings: Sequence[Reading]) -> dict[str, str]:
+    """Where each purchase was seen, by the key of its entry."""
+    named = quotes(readings)
+    bids: defaultdict[tuple[str, int | None, int], list[int]] = defaultdict(list)
+    for reading in readings:
+        for r in reading.records:
+            # one at the buyout buys at once, and then it was seen live
+            if r.kind == "bid" and r.data["amount"] < r.data.get("buyout", inf):
+                sku = reading.source.catalogue.sku_of(r.data.get("item"), r.data.get("link"))
+                bids[reading.who.guid, sku, r.data["amount"]].append(r.ts)
+    out = {}
+    for p in found.proposals:
+        if p.kind != "purchase":
+            continue
+        [row] = p.rows
+        if p.seen:
+            mine = bids[p.guid, row.sku, row.total]
+            won = bool(mine) and mine[0] <= p.ts
+            if won:
+                del mine[0]  # it wins once
+            out[p.key] = "won with a bid" if won else "in letters alone"
+        elif p.shown is not None:
+            out[p.key] = f"live and {'partly in letters' if p.shown else 'in no letter yet'}"
+        else:
+            same = sum(named.get(r, 0) for r in p.records) == row.total
+            out[p.key] = "live and in letters" + ("" if same else " that say otherwise")
+    return out
+
+
+def _posts(readings: Sequence[Reading]) -> Iterator[str]:
+    """Goods that do not stack become one auction a piece, and each of them gets an id [A5]."""
+    posts = [post for reading in readings for post in posted(reading)]
+    several = [post for post in posts if post.data["qty"] > post.units]
+    ids = late = 0
+    for reading in readings:
+        closed = -inf
+        for r in reading.records:
+            if r.kind in ("open", "close"):
+                closed = r.ts if r.kind == "close" else -inf
+            elif r.kind == "post_ok":
+                ids += 1
+                late += r.ts - closed <= LATE
+    yield f"posts: {tally(Counter(map(_ids, posts)))}"
+    yield f"  of several pieces: {tally(Counter(map(_ids, several)))}"
+    yield (
+        f"  ids: {ids}, without a post: {ids - sum(post.ids for post in posts)},"
+        f" up to {LATE} s after the window had closed: {late}"
+    )
 
 
 def _ids(post: Post) -> str:
@@ -346,11 +422,11 @@ def _without_id(post: Post) -> str:
     return "refused" if post.refused else "without an id"
 
 
-def _own_auctions(found: Interpretation) -> Iterator[str]:
+def _own_auctions(found: Interpretation, now: int) -> Iterator[str]:
     kinds: defaultdict[int, Counter[str]] = defaultdict(Counter)
     for own in found.auctions.values():
         for a in own:
-            kinds[_hours(a)][outcome(a)] += 1
+            kinds[_hours(a)][outcome(a, now)] += 1
     for hours, outcomes in sorted(kinds.items()):
         yield f"own auctions, {_lasts(hours)}: {tally(outcomes)}"
 
@@ -364,12 +440,22 @@ def _lasts(hours: int) -> str:
     return f"{hours} h" if hours else "posted without a record"
 
 
-def outcome(a: Auction) -> str:
+def outcome(a: Auction, now: int) -> str:
+    """As the letters tell it. Of several alike they do not say which one was sold."""
     if a.units is not None and not a.left and not a.returned:
         return "sold"
-    if a.cancelled is not None:
+    if a.cancelled is not None and (a.returned or a.gone):  # the server can refuse it
         return "cancelled"
-    return "expired" if a.returned else "open"
+    if a.returned:
+        return "expired"
+    return "running" if a.end > now else "ended with no letter yet"
+
+
+def _cost(copper: int | None) -> str:
+    """What the game names for a cancellation [A29]."""
+    if copper is None:
+        return "at a cost not known"
+    return "at a cost" if copper else "at no cost"
 
 
 def _houses(readings: Sequence[Reading], found: Interpretation) -> Iterator[str]:
@@ -381,12 +467,13 @@ def _houses(readings: Sequence[Reading], found: Interpretation) -> Iterator[str]
     }
     letters = [(m, reading.who.home) for reading in readings for m in reading.letters]
     rules = Counter(_rule(m, home, asked.get(m.first.id)) for m, home in letters)
-    senders = Counter(m.data.get("from", "without a name") for m, _ in letters)
+    # Only the auction house writes an invoice, so none of these can be the name of a player.
+    senders = Counter(m.data.get("from", "without a name") for m, _ in letters if "type" in m.data)
     strangers = Counter({name: n for name, n in senders.items() if name not in HOUSE_NAMES})
     visits = Counter(HOUSES[v.house] for reading in readings for v in reading.visits.visits)
     yield f"houses of visits: {tally(visits)}"
     yield f"houses of letters: {tally(rules)}"
-    yield f"senders that are none of the houses: {tally(strangers)}"
+    yield f"senders of invoices that are none of the houses: {tally(strangers)}"
 
 
 def _rule(m: Letter, home: int, asked: bool | None) -> str:
@@ -400,18 +487,26 @@ def _rule(m: Letter, home: int, asked: bool | None) -> str:
     return "not known" if asked else "by the auction or the visit"
 
 
-def _vendor_prices(catalogue: Catalogue, records: Iterable[Stored]) -> Iterator[str]:
-    """What merchants paid against the price in the item data, which is wrong for some [A19]."""
-    paid = set()
+def merchants(records: Iterable[Stored]) -> dict[int, set[int]]:
+    """What merchants paid for one of each item."""
+    paid: defaultdict[int, set[int]] = defaultdict(set)
     for r in records:
         if r.kind == "shop":
             item, _, _, sell, *_ = r.data["row"]
-            if sell and item in catalogue.vendor_sell:
-                paid.add((item, sell))
+            if item and sell:
+                paid[item].add(sell)
+    return paid
+
+
+def _vendor_prices(known: Mapping[int, int], paid: Mapping[int, set[int]]) -> Iterator[str]:
+    """What merchants paid against the price in the item data, which is wrong for some [A19]."""
+    prices = [(item, sell) for item in sorted(paid) for sell in sorted(paid[item])]
     others = [
-        f"item {item}: {gold(sell)}, in the item data {gold(catalogue.vendor_sell[item])}"
-        for item, sell in sorted(paid)
-        if sell != catalogue.vendor_sell[item]
+        f"item {item}: {gold(sell)}, in the item data {gold(known[item])}"
+        for item, sell in prices
+        if item in known and sell != known[item]
     ]
-    yield f"prices of merchants: {len(paid)} compared, {len(others)} other than in the item data"
+    unknown = sum(item not in known for item, _ in prices)
+    result = verdict(len(prices) - unknown - len(others), len(others))
+    yield f"prices of merchants against the item data: {result}; without a price there: {unknown}"
     yield from some(others)

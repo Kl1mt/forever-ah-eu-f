@@ -574,7 +574,8 @@ def _cmd_diagnostics(args: argparse.Namespace) -> int:
 def _cmd_addon_check(args: argparse.Namespace) -> int:
     now = int(time.time())
     try:
-        for line in _addon_file(args, now) if args.file else _addon_records(args, now):
+        lines = _addon_records(args, now) if args.file is None else _addon_file(args, now)
+        for line in lines:
             # a file made by hand can hold a text with codes that a terminal obeys
             print("".join(c if c.isprintable() else "?" for c in line))
     except (OSError, ValueError) as exc:
@@ -591,10 +592,13 @@ def _addon_file(args: argparse.Namespace, now: int) -> Iterator[str]:
     parts = list(chunks.read_parts(Path(args.file).read_bytes(), now))
     yield from report.describe(parts, records=args.records)
     source = report.source_of((part for part in parts if part), now)
+    if not any(source.records.values()):
+        yield report.NOTHING
+        return
     found = interpret(source)
     yield from report.lists(source, found)
     yield from report.counts(source, found)
-    yield from deposits.lines(source, found)
+    yield from deposits.lines(source)
 
 
 def _addon_records(args: argparse.Namespace, now: int) -> Iterator[str]:
@@ -606,28 +610,37 @@ def _addon_records(args: argparse.Namespace, now: int) -> Iterator[str]:
     from fah.collector.archive import archive_root
     from fah.db import connect
 
+    if args.records:
+        raise ValueError("--records prints the records of a file: name it with --file")
     os.nice(19)  # the collector and the API come first
     settings = load_settings()
-    with connect(settings) as conn, conn.transaction():
-        users = conn.execute(
-            "SELECT user_id FROM app_user WHERE user_id IN (SELECT user_id FROM addon_character)"
-            " AND (%(name)s::text IS NULL OR lower(username) = lower(%(name)s))",
-            {"name": args.user},
-        ).fetchall()
-        if len(users) != 1:
-            raise ValueError(
-                "several users have records of the addon; name one: --user NAME"
-                if users
-                else "no such user with records of the addon"
-            )
-        [(uid,)] = users
-        source = deposits.load(conn, uid, store.load(conn, uid, now))
-        seen = delay.load(conn, uid)
+    with connect(settings) as conn:
+        conn.read_only = True
+        with conn.transaction():
+            users = conn.execute(
+                "SELECT user_id FROM app_user"
+                " WHERE user_id IN (SELECT user_id FROM addon_character)"
+                " AND (%(name)s::text IS NULL OR lower(username) = lower(%(name)s))",
+                {"name": args.user},
+            ).fetchall()
+            if len(users) > 1:
+                raise ValueError("several users have records of the addon; name one: --user NAME")
+            if not users:
+                who = "no user" if args.user is None else "no user of this name"
+                raise ValueError(f"{who} has uploaded records of the addon")
+            [(uid,)] = users
+            source = deposits.load(conn, uid, store.load(conn, uid, now))
+            seen = delay.load(conn, uid)
+            missing = sum(gap.records for gap in store.gaps(conn, uid, now))
+    if not any(source.records.values()):
+        yield report.NOTHING
+        return
     # what the addon saw, not what is still to be booked
     source = replace(source, since=0, asks_house=True, decisions={}, links=(), trades={})
     found = interpret(source)
+    yield from report.head(source, missing)
     yield from report.counts(source, found)
-    yield from deposits.lines(source, found)
+    yield from deposits.lines(source)
     yield from archive.lines(source, found, archive_root(settings.data_dir))
     yield from delay.lines(source, found, seen)
 
@@ -980,7 +993,7 @@ def build_parser() -> argparse.ArgumentParser:
     whose.add_argument(
         "--user", metavar="NAME", help="whose uploaded records (default: the only user with any)"
     )
-    p.add_argument("--records", action="store_true", help="also print every record of the file")
+    p.add_argument("--records", action="store_true", help="also print every record of the --file")
     p.set_defaults(func=_cmd_addon_check)
 
     p = sub.add_parser("backtest", help="replay the recorded market with the tool's advice")

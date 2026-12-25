@@ -20,7 +20,7 @@ from fah.addon.booking import book, defaults, review
 from fah.addon.chunks import KINDS, NEEDED, read_parts
 from fah.addon.interpret import interpret
 from fah.addon.model import DAY, Source
-from fah.addon.report import counts, describe, lists, source_of
+from fah.addon.report import NOTHING, counts, describe, head, lists, source_of, verdict
 from fah.collector.archive import archive_root, write_norm
 from fah.db import users
 from fah.db.migrate import migrate
@@ -56,11 +56,12 @@ from tests.addon.records import (
 SENDER: dict[str, Any] = {"from": "Alliance Auction House"}  # `from` cannot be an argument's name
 BOOTY_BAY = {"npc": 15677, "maps": (1434, 1415)}
 NOWHERE = {"npc": 1, "maps": None}  # neither auctioneer nor map tell the house
+ENDED = "ended with no letter yet"
 
 
-def file(*plays: Play) -> Source:
+def file(*plays: Play, now: int = NOW) -> Source:
     """What the report makes of a saved file with these sessions."""
-    return source_of(parts(*plays), NOW)
+    return source_of(parts(*plays), now)
 
 
 def listed(*plays: Play) -> list[str]:
@@ -93,19 +94,20 @@ def visit(**place: Any) -> Play:
 
 
 def evening() -> Play:
-    """Three purchases, five auctions, two sales and an auction that ended without a buyer."""
+    """Three purchases, six auctions, two sales and two auctions that ended without a buyer."""
     play = visit()
     play.buy(10, 10, 9_500)
     play.buy(60, 20, 6_000, LEATHER)
     play.bid(100, 7, 45_000, 45_000, TUNIC, bonus=AGILITY)
     play.post(200, 20, 2_000, BOLT, [801], dep=900)
-    play.post(230, 4, 5_000, BAG, [802, 803, 804, 805], dep=50)
+    play.post(230, 5, 5_000, BAG, range(802, 807), dep=50)
     play.close(300)
     play.won(400, 13, 10, 9_500, **SENDER)
     play.won(400, 63, 5, 1_500, LEATHER, **SENDER)
     play.sold(3 * HOUR, 2 * HOUR, 8, 16_000, item=BOLT, **SENDER)
     play.sold(3 * HOUR, 2 * HOUR, 1, 5_000, item=BAG, **SENDER)
-    play.back(DAY + HOUR, DAY + 231, 1, BAG)
+    for _ in range(2):
+        play.back(DAY + HOUR, DAY + 231, 1, BAG)
     play.add(DAY + 2 * HOUR, "end")
     return play
 
@@ -173,20 +175,20 @@ def test_an_evening_as_the_user_compares_it_with_the_letters() -> None:
         " live and partly in letters",
         "  2026-12-28 18:01:41  character 1: 1 x Tunic of Agility (item 9809), 4g 50s,"
         " Alliance, live and in no letter yet",
-        "postings: 4",
+        "postings: 6",
         "  2026-12-28 18:03:21  character 1: 20 x Bolt (item 5), at 20s, Alliance, 24 h,"
-        " deposit 9s, open (12 left)",
-        "  2026-12-28 18:03:51  character 1: 1 x Bag (item 3), at 50s, Alliance, 24 h,"
-        " deposit 50c, expired",
+        f" deposit 9s, {ENDED} (12 left)",
+        "  2026-12-28 18:03:51  character 1: 2 times 1 x Bag (item 3), at 50s, Alliance,"
+        f" 24 h, deposit 50c, {ENDED}",
+        "  2026-12-28 18:03:51  character 1: 2 times 1 x Bag (item 3), at 50s, Alliance,"
+        " 24 h, deposit 50c, expired",
         "  2026-12-28 18:03:51  character 1: 1 x Bag (item 3), at 50s, Alliance, 24 h,"
         " deposit 50c, sold",
-        "  2026-12-28 18:03:51  character 1: 2 times 1 x Bag (item 3), at 50s, Alliance,"
-        " 24 h, deposit 50c, open",
         "sales: 2",
         "  2026-12-28 20:00:00  character 1: 1 x Bag (item 3), 50s, Alliance, cut 2s 50c",
         "  2026-12-28 20:00:00  character 1: 8 x Bolt (item 5), 1g 60s, Alliance, cut 8s",
-        "lost deposits: 1",
-        "  2026-12-29 18:03:51  character 1: 1 x Bag (item 3), 50c, Alliance",
+        "lost deposits: 2",
+        *["  2026-12-29 18:03:51  character 1: 1 x Bag (item 3), 50c, Alliance"] * 2,
     ]
 
 
@@ -295,23 +297,24 @@ def test_what_a_posting_asked_for() -> None:
     assert [
         line.removeprefix("1 x Tunic of Agility (item 9809), ") for line in under("postings", play)
     ] == [
-        "at 9s, Alliance, 2 h, deposit 7c, open",
-        "from 7s, at 9s, Alliance, 8 h, deposit ?, open",
-        "from 7s, without a buyout, Alliance, 24 h, deposit 0c, open",
-        "at ?, Alliance, 24 h, deposit 0c, open",
+        f"at 9s, Alliance, 2 h, deposit 7c, {ENDED}",
+        f"from 7s, at 9s, Alliance, 8 h, deposit ?, {ENDED}",
+        f"from 7s, without a buyout, Alliance, 24 h, deposit 0c, {ENDED}",
+        f"at ?, Alliance, 24 h, deposit 0c, {ENDED}",
     ]
 
 
 def test_a_posting_that_did_not_get_all_of_its_ids() -> None:
     play = visit()
-    play.post(10, 3, 5_000, BAG, [1, 2])
-    play.add(12, "post_no")  # after two of three pieces
+    play.post(10, 5, 5_000, BAG, [1, 2])
+    play.add(12, "post_no")  # after two of five pieces
     play.post(100, 20, 2_000, BOLT)
     play.post(200, 1, 900, SWORD, bid=700)
     play.add(201, "refused", code=10)
+    assert "postings: 7" in listed(play)
     assert under("postings", play) == [
-        "1 x Bag (item 3), at 50s, refused",
-        "2 times 1 x Bag (item 3), at 50s, Alliance, 24 h, deposit 0c, open",
+        "3 times 1 x Bag (item 3), at 50s, refused",
+        f"2 times 1 x Bag (item 3), at 50s, Alliance, 24 h, deposit 0c, {ENDED}",
         "20 x Bolt (item 5), at 20s, without an id",
         "1 x Sword (item 91), from 7s, at 9s, refused",
     ]
@@ -323,8 +326,8 @@ def test_an_auction_whose_post_nobody_recorded() -> None:
     play.add(20, "post_ok", id=6, unit=300, item=CLOTH, link=link(CLOTH), name="Cloth")
     play.buy(100, 1, 900)  # says that cloth is a commodity: then nobody knows how many
     assert under("postings", play) == [
-        "7 x Leather (item 2), at 10s, Alliance, posted without a record, deposit ?, open",
-        "? x Cloth (item 1), at 3s, Alliance, posted without a record, deposit ?, open",
+        f"7 x Leather (item 2), at 10s, Alliance, posted without a record, deposit ?, {ENDED}",
+        f"? x Cloth (item 1), at 3s, Alliance, posted without a record, deposit ?, {ENDED}",
     ]
 
 
@@ -333,7 +336,8 @@ def test_an_auction_that_was_seen_outside_of_any_visit() -> None:
     play = Play()
     play.own(10, 5, 7, 1_000, 3_600, LEATHER)
     assert under("postings", play) == [
-        "7 x Leather (item 2), at 10s, house not known, posted without a record, deposit ?, open"
+        "7 x Leather (item 2), at 10s, house not known, posted without a record, deposit ?,"
+        f" {ENDED}"
     ]
 
 
@@ -343,25 +347,48 @@ def test_an_auction_that_was_cancelled() -> None:
     play.post(20, 20, 2_000, BOLT, [4], dep=900)
     for auction in (1, 2, 4):
         play.add(100, "cancel", id=auction)
+    play.add(101, "gone", id=4)
     play.back(500, 101, 1, BAG, what="cancelled")
     play.sold(HOUR, 90, 1, 5_000, item=BAG, **SENDER)
     play.sold(HOUR, 90, 8, 16_000, item=BOLT, **SENDER)
     assert sorted(line.split(", ")[-1] for line in under("postings", play)) == [
         "cancelled",
         "cancelled (12 left)",
-        "open",
+        ENDED,
         "sold",
     ]
 
 
+def test_a_cancellation_that_the_server_refused() -> None:
+    """Without its answer and without a letter the auction runs on. What the game says of an auction
+    before the click is about a part of it that was sold."""
+    play = visit()
+    play.post(10, 20, 2_000, BOLT, [4])
+    play.add(90, "gone", id=4)
+    play.add(100, "cancel", id=4)
+    assert counted(file(play, now=T0 + HOUR))[5] == "own auctions, 24 h: 1 running"
+    play.add(101, "gone", id=4)
+    assert counted(file(play, now=T0 + HOUR))[5] == "own auctions, 24 h: 1 cancelled"
+
+
 @pytest.mark.parametrize(
-    ("sold", "outcome"), [(1, "open (19 left)"), (19, "open (1 left)"), (20, "sold")]
+    ("sold", "outcome"), [(1, f"{ENDED} (19 left)"), (19, f"{ENDED} (1 left)"), (20, "sold")]
 )
 def test_what_is_left_of_an_auction(sold: int, outcome: str) -> None:
     play = visit()
     play.post(10, 20, 2_000, BOLT, [4])
     play.sold(HOUR, 90, sold, 2_000 * sold, item=BOLT, **SENDER)
     assert [line.split(", ")[-1] for line in under("postings", play)] == [outcome]
+
+
+def test_an_auction_runs_until_its_end() -> None:
+    """After that nothing is up any more, whatever letters are missing."""
+    play = visit()
+    play.post(10, 1, 5_000, BAG, [1], dur=1)
+    for now, outcome in ((2 * HOUR + 10, "running"), (2 * HOUR + 11, ENDED)):
+        source = file(play, now=T0 + now)
+        assert counted(source)[5] == f"own auctions, 2 h: 1 {outcome}"
+        assert any(line.endswith(f", {outcome}") for line in lists(source, interpret(source)))
 
 
 def test_equal_postings_of_one_visit_are_one_line() -> None:
@@ -371,7 +398,7 @@ def test_equal_postings_of_one_visit_are_one_line() -> None:
     play.close(70)
     play.open(HOUR)
     play.post(HOUR + 10, 2, 5_000, BAG, [4, 5])
-    line = "1 x Bag (item 3), at 50s, Alliance, 24 h, deposit 0c, open"
+    line = f"1 x Bag (item 3), at 50s, Alliance, 24 h, deposit 0c, {ENDED}"
     assert [text for text in listed(play) if "Bag" in text] == [
         f"  2026-12-28 18:00:11  character 1: 3 times {line}",
         f"  2026-12-28 19:00:11  character 1: 2 times {line}",
@@ -515,19 +542,52 @@ def test_a_commodity_has_no_variants() -> None:
 # --- the counts ----------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("equal", "different", "said"),
+    [
+        (2, 0, "2 equal, 0 different"),
+        (0, 1, "0 equal, 1 different"),
+        (0, 0, "nothing to compare"),
+    ],
+)
+def test_two_zeros_are_no_result(equal: int, different: int, said: str) -> None:
+    assert verdict(equal, different) == said
+
+
 def test_the_counts_of_an_evening() -> None:
     assert counted(file(evening())) == [
+        "characters: 1; others, whose records do not count here: 0",
         "purchases: 1 live and in letters, 1 live and partly in letters,"
         " 1 live and in no letter yet",
         "posts: 2 with all ids",
-        "own auctions, 24 h: 3 open, 1 sold, 1 expired",
+        "  of several pieces: 1 with all ids",
+        "  ids: 6, without a post: 0, up to 10 s after the window had closed: 0",
+        f"own auctions, 24 h: 3 {ENDED}, 2 expired, 1 sold",
+        "cancellations: none",
         "houses of visits: 1 Alliance",
-        "houses of letters: 4 by the sender, 1 by the auction or the visit",
-        "senders that are none of the houses: 1 without a name",
+        "houses of letters: 4 by the sender, 2 by the auction or the visit",
+        "senders of invoices that are none of the houses: none",
         "sessions: 1 with an end, 0 without",
-        "prices of merchants: 0 compared, 0 other than in the item data",
-        "errors: 0",
+        "prices of merchants against the item data: nothing to compare; without a price there: 0",
+        "errors, at most 20 a session: 0",
     ]
+
+
+def test_what_the_report_about_stored_records_rests_on() -> None:
+    """The user has switched a character off, or the import has refused it: then a purchase or a
+    posting that is not here was perhaps its own. A visit to a merchant is one record."""
+    one, off, refused = visit(), Play(HOUR, BERT), Play(2 * HOUR, "Player-1-0000000D")
+    one.shop(100, (SWORD, -1, 5_000, 0, 0), (BAG, -2, 30, 0, 0))
+    for play in (off, refused):
+        play.open(2 * HOUR)
+    world = World(one, off, refused, Play(3 * HOUR, ORK))  # the last one did nothing
+    world.characters[BERT] = replace(world.characters[BERT], include=False)
+    source = world.source()
+    del source.characters["Player-1-0000000D"], source.records["Player-1-0000000D"]
+    assert list(head(source, 7)) == [
+        "records: 2, 2026-12-28 18:00:00 to 2026-12-28 18:01:40 UTC; missing: 7"
+    ]
+    assert counted(source)[0] == "characters: 1; others, whose records do not count here: 2"
 
 
 def test_purchases_seen_live_against_letters() -> None:
@@ -541,7 +601,61 @@ def test_purchases_seen_live_against_letters() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("units", "total", "result"),
+    [
+        (10, 900, "live and in letters"),
+        (10, 901, "live and in letters that say otherwise"),
+        (12, 1_080, "live and in letters that say otherwise"),  # some were not seen
+    ],
+)
+def test_letters_against_what_the_game_had_named(units: int, total: int, result: str) -> None:
+    """The entry has the total of the letters. So only here it shows that it is another one."""
+    play = visit()
+    play.buy(10, 4, 360)
+    play.buy(60, 6, 540)
+    play.won(400, 63, units, total, **SENDER)
+    assert behind(file(play), "purchases") == [f"1 {result}"]
+    assert under("purchases", play)[0].endswith(f", {result}")
+
+
+def test_a_bid_below_the_buyout_is_won_by_letter_alone() -> None:
+    """Nobody needs to look for a purchase that the addon had missed. The bid of another character
+    explains nothing."""
+    play, other = visit(), Play(5, BERT)
+    play.add(10, "bid", id=7, amount=900, buyout=5_000, item=BAG, link=link(BAG))
+    play.add(20, "bid", id=8, amount=700, item=BAG, link=link(BAG))  # no buyout
+    for who in (play, other):
+        for total in (700, 701, 900):
+            who.won(DAY, HOUR, 1, total, BAG, **SENDER)
+    assert behind(file(play, other), "purchases") == ["4 in letters alone, 2 won with a bid"]
+    assert sorted(line.split(", ")[-1] for line in under("purchases", play)) == [
+        "in letters alone",
+        "won with a bid",
+        "won with a bid",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("bid", "buyout", "came", "result"),
+    [
+        (10, 901, (HOUR, 2 * HOUR), "1 won with a bid, 1 in letters alone"),
+        (HOUR + 1, 901, (HOUR, HOUR - 1), "2 in letters alone"),
+        (10, 900, (HOUR, 2 * HOUR), "2 in letters alone"),  # it buys at once, or not at all
+    ],
+)
+def test_a_bid_wins_once_and_later(
+    bid: int, buyout: int, came: tuple[int, int], result: str
+) -> None:
+    play = visit()
+    play.add(bid, "bid", id=7, amount=900, buyout=buyout, item=BAG, link=link(BAG))
+    for moment in came:
+        play.won(DAY, moment, 1, 900, BAG, **SENDER)
+    assert behind(file(play), "purchases") == [result]
+
+
 def test_posts_with_and_without_an_id() -> None:
+    """Whether every piece gets one [A5] only the posts of several pieces tell."""
     play = visit()
     play.post(10, 5, 100, CLOTH, [1])  # a commodity is one auction
     play.post(20, 3, 200, BAG, [2, 3, 4])
@@ -551,8 +665,59 @@ def test_posts_with_and_without_an_id() -> None:
     play.add(201, "refused", code=10)
     play.post(300, 1, 600, SWORD)
     play.add(300, "post_ask")  # never confirmed: nothing was posted
-    assert behind(file(play), "posts") == [
-        "2 with all ids, 1 with some ids, 1 without an id, 1 refused"
+    lines = counted(file(play))
+    assert lines[2:4] == [
+        "posts: 2 with all ids, 1 with some ids, 1 without an id, 1 refused",
+        "  of several pieces: 1 with all ids, 1 with some ids",
+    ]
+
+
+def test_an_id_that_belongs_to_no_post() -> None:
+    """The hook missed it [A2]."""
+    play = visit()
+    play.add(10, "post_ok", id=1, item=SWORD, link=link(SWORD), unit=100)
+    play.post(20, 1, 5_000, BAG, [2])
+    end = ", up to 10 s after the window had closed: 0"
+    assert counted(file(play))[4] == f"  ids: 2, without a post: 1{end}"
+
+
+@pytest.mark.parametrize(("moment", "late", "nobody"), [(31, 1, 0), (41, 1, 0), (42, 0, 1)])
+def test_an_id_that_comes_after_the_window_has_closed(moment: int, late: int, nobody: int) -> None:
+    """Whether the game still sends it when the player closes the window at once [A5]."""
+    play = visit()
+    play.post(30, 1, 6_000, BAG)
+    play.close(31)
+    play.add(moment, "post_ok", id=3)
+    end = f", up to 10 s after the window had closed: {late}"
+    assert counted(file(play))[4] == f"  ids: 1, without a post: {nobody}{end}"
+    play.open(50)
+    play.post(51, 1, 6_000, BAG, [4])
+    assert counted(file(play))[4] == f"  ids: 2, without a post: {nobody}{end}"
+
+
+def test_an_id_of_the_next_visit_is_not_late() -> None:
+    play = visit()
+    play.close(30)
+    play.open(33)
+    play.post(34, 1, 6_000, BAG, [4])
+    end = ", up to 10 s after the window had closed: 0"
+    assert counted(file(play))[4] == f"  ids: 1, without a post: 0{end}"
+
+
+def test_an_id_of_a_visit_whose_beginning_is_lost_is_not_late() -> None:
+    play = visit()
+    play.post(30, 1, 6_000, BAG, [3])
+    del play.records[0]
+    end = ", up to 10 s after the window had closed: 0"
+    assert counted(file(play))[4] == f"  ids: 1, without a post: 0{end}"
+
+
+def test_what_the_game_names_for_a_cancellation() -> None:
+    play = visit()
+    for number, cost in enumerate((0, 0, 45, None)):
+        play.add(10, "cancel", id=number, cost=cost)
+    assert behind(file(play), "cancellations") == [
+        "2 at no cost, 1 at a cost, 1 at a cost not known"
     ]
 
 
@@ -563,11 +728,12 @@ def test_own_auctions_by_duration() -> None:
     play.own(50, 9, 1, 700, 3_600, SWORD)
     play.back(DAY, 2 * HOUR + 21, 1, BAG)
     play.sold(DAY, 6 * HOUR, 1, 700, item=SWORD, **SENDER)
-    play.add(60, "cancel", id=3)
+    for kind in ("cancel", "gone"):
+        play.add(60, kind, id=3)
     heads = ["posted without a record", "2 h", "8 h", "24 h"]
     assert [line for line in counted(file(play)) if line.startswith("own")] == [
         f"own auctions, {head}: 1 {what}"
-        for head, what in zip(heads, ["sold", "expired", "cancelled", "open"], strict=True)
+        for head, what in zip(heads, ["sold", "expired", "cancelled", ENDED], strict=True)
     ]
 
 
@@ -590,10 +756,21 @@ def test_by_which_rule_a_letter_got_its_house() -> None:
     play.sold(DAY, HOUR, 1, 5_000, item=BAG)  # by the cut
     play.sold(DAY, HOUR, 1, 77, item=LEATHER, **SENDER)
     play.won(DAY, HOUR, 1, 45_000, SWORD, **{"from": "Somebody's Auction House"})
-    source = file(play)
-    assert behind(source, "houses of letters", "senders that are none of the houses") == [
-        "2 by the auction or the visit, 1 not needed, 1 by the cut, 1 by the sender, 1 not known",
-        "4 without a name, 1 Somebody's Auction House",
+    assert behind(file(play), "houses of letters") == [
+        "2 by the auction or the visit, 1 not needed, 1 by the cut, 1 by the sender, 1 not known"
+    ]
+
+
+def test_the_senders_that_no_house_is_known_by() -> None:
+    """A letter without an invoice can come from a player, whose name nobody else should read."""
+    play = visit()
+    play.sold(DAY, HOUR, 1, 5_000, item=BAG)
+    play.sold(DAY, HOUR, 1, 77, item=LEATHER, **SENDER)
+    play.won(DAY, HOUR, 1, 45_000, SWORD, **{"from": "Somebody's Auction House"})
+    play.back(DAY, HOUR, 1, BAG, **{"from": "Fremder Spieler"})
+    play.back(DAY, HOUR, 1, SWORD)
+    assert behind(file(play), "senders of invoices that are none of the houses") == [
+        "1 without a name, 1 Somebody's Auction House"
     ]
 
 
@@ -626,20 +803,21 @@ def test_prices_of_merchants_against_the_item_data() -> None:
     play.shop(500, (SWORD, -1, 5_000, 0, 0))
     play.shop(700, (SWORD, -1, 0, 0, 0))  # left the bags, and nobody paid for it
     known = World(play).source()  # a sword is worth 5,000, the others are not known
+    head = "prices of merchants against the item data"
     assert counted(known)[-3:] == [
-        "prices of merchants: 2 compared, 1 other than in the item data",
+        f"{head}: 1 equal, 1 different; without a price there: 1",
         "  item 91: 48s, in the item data 50s",
-        "errors: 0",
+        "errors, at most 20 a session: 0",
     ]
-    sold = {SWORD: 5_001, BAG: 31}
-    catalogue = replace(CATALOGUE, vendor_sell=sold)
+    catalogue = replace(CATALOGUE, vendor_sell={SWORD: 5_001, BAG: 31})
     assert counted(World(play, catalogue=catalogue).source())[-5:] == [
-        "prices of merchants: 3 compared, 3 other than in the item data",
+        f"{head}: 0 equal, 3 different; without a price there: 0",
         "  item 3: 30c, in the item data 31c",
         "  item 91: 48s, in the item data 50s 1c",
         "  item 91: 50s, in the item data 50s 1c",
-        "errors: 0",
+        "errors, at most 20 a session: 0",
     ]
+    assert behind(file(play), head) == ["nothing to compare; without a price there: 3"]
 
 
 def test_the_errors_of_the_addon() -> None:
@@ -648,7 +826,7 @@ def test_the_errors_of_the_addon() -> None:
         play.add(10, "error", where="letters", text=text)
     play.add(20, "error")
     assert counted(file(play))[-4:] == [
-        "errors: 4",
+        "errors, at most 20 a session: 4",
         "  2 x letters: often",
         "  1 x letters: rare",
         "  1 x ?: ?",
@@ -664,11 +842,12 @@ def test_at_most_thirty_lines_below_a_count() -> None:
     play.shop(100, *((item, -1, 7, 0, 0) for item in items))
     catalogue = replace(CATALOGUE, vendor_sell=dict.fromkeys(items, 8))
     lines = counted(World(play, catalogue=catalogue).source())
-    at = lines.index("prices of merchants: 31 compared, 31 other than in the item data")
+    text = "0 equal, 31 different; without a price there: 0"
+    at = lines.index(f"prices of merchants against the item data: {text}")
     assert lines[at + 30 : at + 33] == [
         "  item 1029: 7c, in the item data 8c",
         "  and 1 more",
-        "errors: 32",
+        "errors, at most 20 a session: 32",
     ]
 
 
@@ -763,9 +942,24 @@ def test_a_file_needs_no_database(
         *list(describe(parts(evening())))[1:],
         *lists(source, found),
         *counts(source, found),
-        *deposits.lines(source, found),
+        *deposits.lines(source),
     ]
     assert len(check("--file", path, "--records")[1]) == len(lines) + len(evening().records)
+
+
+def undecided() -> Play:
+    """The game has not told the faction, so the import would refuse the character."""
+    play = Play(faction="Neutral")
+    play.open(0)
+    return play
+
+
+@pytest.mark.parametrize("data", [b'"FAHT1!damaged",', saved(Play()), saved(undecided())])
+def test_a_file_without_anything_to_report(check: Run, tmp_path: Path, data: bytes) -> None:
+    """A page of zeros would read like a result."""
+    code, lines, _ = check("--file", written(tmp_path / "saved.lua", data))
+    assert code == 0 and lines[0].startswith("parts: ") and lines[-1] == NOTHING
+    assert "all times are UTC" not in lines
 
 
 def test_the_output_names_neither_the_character_nor_the_file(check: Run, tmp_path: Path) -> None:
@@ -797,6 +991,17 @@ def test_a_character_whose_sessions_are_gone_is_not_named_by_its_guid() -> None:
     part.states[BERT] = part.states.pop(ALDA)
     [line] = [line for line in describe([part]) if line.startswith("holds")]
     assert line.startswith("holds a character without a session here: gold at ")
+
+
+def test_a_file_without_a_name(check: Run) -> None:
+    """A variable of the shell that is empty. The records of the server are something else."""
+    assert check("--file", "") == (1, [], "addon-check: Is a directory\n")
+
+
+def test_the_records_of_a_user_are_not_printed(check: Run) -> None:
+    """The option would do nothing without a word."""
+    text = "addon-check: --records prints the records of a file: name it with --file\n"
+    assert check("--records") == (1, [], text)
 
 
 def test_a_file_or_a_user() -> None:
@@ -837,8 +1042,9 @@ def report(source: Source) -> list[str]:
     """What the command says about these records without an archive, a snapshot or a plan."""
     found = interpret(source)
     return [
+        *head(source, 0),
         *counts(source, found),
-        *deposits.lines(source, found),
+        *deposits.lines(source),
         *archive.lines(source, found, Path("nowhere")),
         *delay.lines(source, found, delay.Seen({}, {})),
     ]
@@ -873,12 +1079,12 @@ def test_the_report_is_about_the_records_and_not_about_what_is_open(
 
 @pytest.mark.db
 def test_whose_records_are_counted(check: Run, tables: psycopg.Connection) -> None:
-    nobody: tuple[int, list[str], str]
-    nobody = (1, [], "addon-check: no such user with records of the addon\n")
-    assert check() == nobody
+    assert check() == (1, [], "addon-check: no user has uploaded records of the addon\n")
     upload(tables, 2, evening())
     assert check()[1] == report(file(evening()))
-    assert check("--user", "admin") == nobody
+    for name in ("admin", "nobody"):
+        text = "addon-check: no user of this name has uploaded records of the addon\n"
+        assert check("--user", name) == (1, [], text)
     other = Play(guid=BERT)
     other.open(0)
     upload(tables, 1, other)
@@ -886,6 +1092,38 @@ def test_whose_records_are_counted(check: Run, tables: psycopg.Connection) -> No
     assert check() == (1, [], text)
     assert check("--user", "bob")[1] == report(file(evening()))
     assert check("--user", "admin")[1] == report(file(other))
+
+
+@pytest.mark.db
+def test_a_user_without_anything_to_report(check: Run, tables: psycopg.Connection) -> None:
+    upload(tables, 1, evening())
+    assert store.set_include(tables, 1, ALDA, include=False)
+    assert check() == (0, [NOTHING], "")
+
+
+@pytest.mark.db
+def test_the_first_line_tells_what_is_missing(check: Run, tables: psycopg.Connection) -> None:
+    play = everything()
+    del play.records[3:5]
+    upload(tables, 1, play)
+    code, lines, _ = check()
+    assert code == 0 and lines[0].endswith(" UTC; missing: 2")
+    assert not re.search(r"Player-|Beispiel", "\n".join(lines))
+
+
+@pytest.mark.db
+def test_the_command_only_reads(
+    check: Run, tables: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The database itself refuses every change."""
+
+    def change(conn: psycopg.Connection, uid: int) -> None:
+        conn.execute("DELETE FROM addon_record WHERE user_id = %s", (uid,))
+
+    upload(tables, 1, evening())
+    monkeypatch.setattr(delay, "load", change)
+    with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
+        check()
 
 
 @pytest.mark.db
@@ -929,21 +1167,19 @@ def test_what_only_the_server_can_say(
     monkeypatch.setattr("os.nice", nice.append)
     code, lines, _ = check()
     assert code == 0 and nice == [19]
-    assert lines[len(counted(source)) :] == [
-        "deposits, Alliance, 24 h: 2 equal, 0 different",
+    assert lines[1 + len(counted(source)) :] == [
+        "deposits, Alliance, 24 h: 2 equal",
         "deposits not compared with the formula: none",
+        "posts of several pieces, each of them rounded by itself: nothing to compare",
         "deposit of 1,000 Linen Cloth, Alliance: 2 h 6s 50c, 8 h 26s, 24 h 78s;"
-        " equal to the formula; visits: 1",
+        " equal to the formula of a faction house; visits: 1",
         "gold paid at each visit, purse against records: 1 equal, 0 different",
         "  not compared: none",
-        "own auctions in the snapshots: 1 looked for, 1 found, 1 equal in item, bonus ids, units"
-        " and price",
-        "  with bonus ids: 0",
-        "  different: none",
-        "  never in a snapshot: none",
-        "  not compared: 1 too new",
+        "own auctions in the snapshots, Alliance: 1 as posted",
+        "bonus ids of own auctions: nothing to compare",
+        "own auctions not looked for in the snapshots: 1 too new",
         "time from the snapshot of the plan to the purchase: too few purchases (1)",
-        "time from the newest snapshot to a purchase without a plan: 5 purchases, a quarter within"
+        "time from the newest snapshot to any other purchase: 5 purchases, a quarter within"
         " 2 min, half within 3 min, three quarters within 4 min, the longest 5 min",
         "  not compared: none",
     ]

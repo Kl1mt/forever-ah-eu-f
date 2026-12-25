@@ -2,7 +2,9 @@
 
 Is the auction id of the game the `id` of the API [A10], and are the bonus ids of a link its
 `bonus_lists` [A17]? An own auction is looked for by its id in the snapshots after its posting, and
-what the addon recorded about it is compared with what stands there. Files only, no database.
+what the addon recorded about it is compared with what stands there. To which post an id belongs the
+import only guesses. So a difference counts when the game itself had named the goods with the id.
+Files only, no database.
 """
 
 from __future__ import annotations
@@ -17,87 +19,127 @@ from typing import NamedTuple
 import polars as pl
 
 from fah.addon.model import Auction, Interpretation, Source, read_link
-from fah.addon.report import HOUSES, outcome, some, tally, when
+from fah.addon.report import HOUSES, some, tally, verdict, when
 from fah.alerts.channels import gold
 from fah.collector.archive import ArchivedSnapshot, list_snapshots
 
 # Snapshots in which an auction is looked for. The first one after its posting shows it, unless it
 # was sold by then or that snapshot was already being made.
 SNAPSHOTS = 3
-COLUMNS = ("auction_id", "item_id", "bonus_key", "qty", "unit_price")
+COLUMNS = ("auction_id", "item_id", "bonus_key", "unit_price", "qty")
+OTHER = "perhaps of another post"
+
+
+class _Goods(NamedTuple):
+    item: int
+    bonus: str
+    unit: int | None  # price of one; None: a starting bid only
 
 
 class _Listed(NamedTuple):
     """An auction as a snapshot has it."""
 
     ts: int  # of the snapshot
-    item: int
-    bonus: str
+    goods: _Goods
     units: int
-    unit: int | None  # price of one; None: a starting bid only
 
 
 def lines(source: Source, found: Interpretation, root: Path) -> Iterator[str]:
-    """The own auctions of all characters against the normalized archive under `root`. One whose
-    `post` was not recorded is no proof: its units and price come from a later look."""
+    """The own auctions of all characters against the normalized archive under `root`."""
+    every, named = list(chain.from_iterable(found.auctions.values())), _named(source)
+    # No letter names the auction. When one of the same item may have been sold, it can be any.
+    perhaps_sold = {a.item for a in every if not a.returned}
     left_out: Counter[str] = Counter()
+    posted: dict[int, _Goods] = {}  # by auction
     streams: defaultdict[tuple[int, str], list[Auction]] = defaultdict(list)
-    for a in chain.from_iterable(found.auctions.values()):
-        if not a.recorded:
+    for a in every:
+        goods = _goods(source, a.item, a.link, a.unit)
+        if not a.recorded:  # its units come from a later look
             left_out["posted without a record"] += 1
         elif a.house is None:
             left_out["house not known"] += 1
-        elif a.item is None:
+        elif goods is None:
             left_out["item not known"] += 1
+        elif goods.unit is None:  # the archive has none of these on which nobody has bid
+            left_out["without a buyout"] += 1
+        elif goods != named.get(a.id, goods):  # nor are its units and letters its own
+            left_out["taken for another post"] += 1
+            perhaps_sold.add(named[a.id].item)
         else:
-            stacks = a.item in source.catalogue.commodities
+            posted[a.id] = goods
+            stacks = goods.item in source.catalogue.commodities
             streams[a.house, "commodities" if stacks else "auctions"].append(a)
-    never: Counter[str] = Counter()
-    fields: Counter[str] = Counter()
-    different: list[tuple[bool, str]] = []
-    n = with_bonus = 0
+    results: defaultdict[int, Counter[str]] = defaultdict(Counter)  # by house, as the next one
+    texts: defaultdict[int, list[str]] = defaultdict(list)
+    bonus: Counter[bool] = Counter()  # are they the same, of auctions that have any
     for (house, kind), own in sorted(streams.items()):
         for a, there in _look(list_snapshots(root, "norm", house, kind), own, left_out):
-            if there is None:
-                never[outcome(a)] += 1
-                continue
-            n += 1
-            with_bonus += there.bonus != ""
-            other = _differences(a, there, "" if kind == "commodities" else _bonus_key(a))
-            fields.update(other.keys())
-            if other:
-                head = f"auction {a.id} (item {a.item}), {HOUSES[house]}, {when(there.ts)} UTC"
-                sold = other.keys() == {"units"}  # often some were sold by then
-                different.append((sold, f"{head}: {'; '.join(other.values())}"))
-    yield (
-        f"own auctions in the snapshots: {n + never.total()} looked for, {n} found,"
-        f" {n - len(different)} equal in item, bonus ids, units and price"
-    )
-    yield f"  with bonus ids: {with_bonus}"
-    yield f"  different: {tally(fields)}"
-    yield from some([text for _, text in sorted(different, key=lambda x: x[0])])
-    yield f"  never in a snapshot: {tally(never)}"
-    yield f"  not compared: {tally(left_out)}"
+            mine, units, sure, text = posted[a.id], a.units or 0, a.id in named, ""
+            if there is None and not perhaps_sold.isdisjoint((a.item, None)):
+                result = "not there and perhaps sold before"
+            elif there is None:
+                text = "not there"
+                result = "not there though it came back unsold" if sure else OTHER
+            elif text := _differences(mine, units, there):
+                # The import mixes up two stacks of one price without noticing it. Of other goods
+                # every auction is one piece [A5].
+                sure = sure and (kind == "auctions" or there.goods != mine)
+                result = "different" if sure else OTHER
+            else:
+                result = "as posted" if there.units == units else "with fewer units"
+            results[house][result] += 1
+            if text:
+                moment = f"posted {when(a.posted)}" if there is None else when(there.ts)
+                texts[house].append(f"auction {a.id} (item {a.item}), {moment} UTC: {text}")
+            if there and there.goods.item == mine.item and (mine.bonus or there.goods.bonus):
+                same = mine.bonus == there.goods.bonus
+                if same or sure:
+                    bonus[same] += 1
+    if not results:
+        yield f"own auctions in the snapshots: {verdict(0, 0)}"
+    for house, tallied in sorted(results.items()):
+        yield f"own auctions in the snapshots, {HOUSES[house]}: {tally(tallied)}"
+        yield from some(texts[house])
+    yield f"bonus ids of own auctions: {verdict(bonus[True], bonus[False])}"
+    yield f"own auctions not looked for in the snapshots: {tally(left_out)}"
 
 
-def _bonus_key(a: Auction) -> str:
-    _, key = read_link(a.link or "") or (None, "")
-    return key
+def _goods(source: Source, item: int | None, link: str | None, unit: int | None) -> _Goods | None:
+    """None when nobody knows what it is. The API names no bonus ids of commodities."""
+    stacks = item in source.catalogue.commodities
+    variant = (item, "") if stacks else read_link(link or "")
+    return None if item is None or variant is None else _Goods(item, variant[1], unit)
 
 
-def _differences(a: Auction, there: _Listed, bonus: str) -> dict[str, str]:
-    """By field, what the snapshot says otherwise."""
-    out = {}
-    if a.item != there.item:
-        out["item"] = f"item {a.item}, there {there.item}"
-    if bonus != there.bonus:
-        out["bonus ids"] = f"bonus ids {bonus or 'none'}, there {there.bonus or 'none'}"
-    if a.units != there.units:
-        out["units"] = f"units {a.units}, there {there.units}"
-    if a.unit != there.unit:
-        ours, theirs = ("none" if unit is None else gold(unit) for unit in (a.unit, there.unit))
-        out["price"] = f"price {ours}, there {theirs}"
+def _named(source: Source) -> dict[int, _Goods]:
+    """The goods that the game named with an auction id. Whether the price in the `post_ok` of a
+    stack is that of one unit or of all is not known, so there only the list of the own auctions
+    counts [A9]."""
+    out: dict[int, _Goods] = {}
+    for r in chain.from_iterable(source.records.values()):
+        item, unit = r.data.get("item"), None
+        if r.kind == "own" and not r.data["sold"]:
+            unit = r.data.get("price")
+        elif r.kind == "post_ok" and item not in source.catalogue.commodities:
+            unit = r.data.get("unit")
+        if unit and (goods := _goods(source, item, r.data.get("link"), unit)):
+            out[r.data["id"]] = goods
     return out
+
+
+def _differences(mine: _Goods, units: int, there: _Listed) -> str:
+    """What the snapshot says otherwise. Fewer units there are no difference: some were sold."""
+    other, out = there.goods, []
+    if mine.item != other.item:
+        out.append(f"item {mine.item}, there {other.item}")
+    if mine.bonus != other.bonus:
+        out.append(f"bonus ids {mine.bonus or 'none'}, there {other.bonus or 'none'}")
+    if there.units > units:
+        out.append(f"units {units}, there {there.units}")
+    if mine.unit != other.unit:
+        price = "none" if other.unit is None else gold(other.unit)
+        out.append(f"price {gold(mine.unit)}, there {price}")
+    return "; ".join(out)
 
 
 def _look(
@@ -118,18 +160,18 @@ def _look(
         if rows is None:
             broken.add(place)
             continue
-        for number, item, bonus, units, unit in rows:
-            listed[number] = _Listed(times[place], item, bonus, units, unit)
+        for number, item, bonus, unit, units in rows:
+            listed[number] = _Listed(times[place], _Goods(item, bonus, unit), units)
     for a in own:
         mine = places[a.id]
         if a.id in listed:
             yield a, listed[a.id]
         elif not broken.isdisjoint(mine):
             left_out["in a file that cannot be read"] += 1
-        elif mine.start and len(mine) < SNAPSHOTS and a.end > times[-1]:
+        elif mine.start and mine.stop == len(times) and len(mine) < SNAPSHOTS:
             left_out["too new"] += 1  # with `start` 0 it is too old
-        elif not mine:
-            left_out["without a snapshot of that time"] += 1
+        elif len(mine) < 2:
+            left_out["without two snapshots of that time"] += 1
         else:
             yield a, None
 
@@ -140,10 +182,11 @@ def _after(a: Auction, times: Sequence[int]) -> range:
     first = bisect_right(times, a.posted)
     if first == 0:
         return range(0)
-    return range(first, min(first + SNAPSHOTS, bisect_right(times, a.end)))
+    until = a.end if a.cancelled is None else a.cancelled
+    return range(first, min(first + SNAPSHOTS, bisect_right(times, until)))
 
 
-def _rows(path: Path, ids: Sequence[int]) -> list[tuple[int, int, str, int, int | None]] | None:
+def _rows(path: Path, ids: Sequence[int]) -> list[tuple[int, int, str, int | None, int]] | None:
     """The rows with these ids. None: the file is damaged, or the daily maintenance has deleted it
     since the list was made."""
     if not ids:

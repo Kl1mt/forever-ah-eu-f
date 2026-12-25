@@ -130,8 +130,8 @@ and `probe` are recorded only for `fah addon-check`.
 house does not fit it:
 
 1. `from` is a name the API gives one of the three houses, in any language (a constant list from
-   `tests/fixtures/house_index.json`): that house. Any other text decides nothing and is listed
-   by `fah addon-check`.
+   `tests/fixtures/house_index.json`): that house. Any other text decides nothing;
+   `fah addon-check` lists it when the letter has an invoice, which only the auction house writes.
 2. A sale: the cut. Up to 5% of the total, rounded down, is the home house, more is Blackwater;
    0 decides nothing. Totals of 100,000 with a cut of 5,000 and 15,000: home and Blackwater; 12
    with 1: Blackwater; 6 with 0: not decided.
@@ -851,23 +851,51 @@ replays the archive once and prints the table; its numbers go into FACTS.md. No 
 database and no page. The archive keeps `RAW_RETENTION_DAYS` (30 on the VPS while P18 runs, 14
 by default).
 
-**Report.** `fah addon-check [--user NAME]` settles the `ASSUMED` rows of FACTS.md section 4b from
-the stored records. As if nothing had been booked yet it counts purchases seen live and in letters,
-posts with and without ids, own auctions by duration and outcome, houses by the rule that found
-them, unknown senders, sessions with and without `end`, and errors the addon recorded. Then it
-compares and lists the differences:
+**Report.** `fah addon-check [--user NAME]` compares the stored records with what FACTS.md section
+4b does not know for certain [A2, A3, A5, A6, A10, A12, A16, A17, A19, A29]. It only reads, and it
+takes the records as if nothing had been booked yet. Where nothing was compared it says "nothing to
+compare" and not "0 different"; what it left out is counted, with the reason. It begins with what it
+rests on: the records of the included characters that still have their content, from when to when,
+how many are missing (section 1), and how many characters do not count here. Then it counts:
 
-- **Vendor prices.** What merchants paid against `item.vendor_sell`, because the vendor flip
+- **Purchases** by where they were seen: live, in letters, or both. Letters "say otherwise" when
+  their total is not the one that the game had named before [A3]. One in letters alone is one that
+  the addon missed [A2], unless a bid below the buyout explains it: the server never answers those.
+- **Posts** with all, some or none of their ids, or refused, those of several pieces also by
+  themselves [A5]; ids without a post, which went past our hook [A2]; ids that came after the window
+  had closed [A5].
+- **Own auctions** by duration and outcome, and what the game names for a cancellation [A29].
+- **Houses** of visits, and those of letters by the rule that found them; the senders of invoices
+  that are none of the three houses [A12].
+- Sessions with and without `end`, and the errors that the addon recorded.
+
+Then it compares and lists the differences:
+
+- **Vendor prices** [A19]. What merchants paid against `item.vendor_sell`, because the vendor flip
   (spec 07 section 4) buys up to that price.
-- **Deposits (spec 05 section 3).** What the game named at each post, and for 1,000 Linen Cloth at
-  each visit (`probe`), against the formula, per house and duration. For goods that do not stack
-  the deposit of `n` auctions is `n x deposit(1)` [A6]; spec 05 and its users (`fees.sale_plan`,
-  `backtest/sim.py`) get that rule once our own posts confirm it.
-- **Gold.** What left the purse at each visit (`gold`) against what the records say was paid
-  there: purchases, bids, deposits, cancelling [A29]. Where they differ, the game took another
-  price than it had named, or the addon missed something (check C8).
-- **Own auctions** [A10, A17]. Their item, bonus ids, units and price against the first of the
-  three snapshots after the post that has their id. "Never in a snapshot" is an answer, not a miss.
+- **Deposits** (spec 05 section 3). What the game named at each post against the formula, per house
+  and duration. "Equal only when rounded down" confirms the rounding; an equal deposit of 1 copper
+  says nothing about the rate. If merchants paid another price than the item data say, a difference
+  names it, with what the formula gives for it. For goods that do not stack the game names the
+  deposit of one piece. That `n` auctions cost `n x deposit(1)` [A6] shows in the gold of their
+  visit; spec 05 and its users (`fees.sale_plan`, `backtest/sim.py`) get that rule once our own
+  posts confirm it. For the 1,000 Linen Cloth of each visit (`probe`) the report says whether the
+  formula of a faction house or that of Blackwater fits, whichever house the visit was taken for
+  [A16].
+- **Gold.** What left the purse at each visit (`gold`) against what the game had named there:
+  purchases, bids, deposits, cancelling [A29]. Where they differ, the game took another price than
+  it had named, or the addon missed something (check C8). A visit counts as different only when its
+  records are whole: no number missing, clicks and answers that match, every price known, no series
+  of posts that broke off, and two seconds between the last click and the close, because the client
+  hears of the gold a moment later.
+- **Own auctions** [A10, A17], per house. Their item, bonus ids, units and price against the first
+  of the three snapshots after the post that has their id. Fewer units there are no difference: some
+  were sold. An auction that no snapshot has was "perhaps sold before", because no letter says which
+  of several was sold; when every auction of that item came back, it is "not there though it came
+  back unsold", which speaks against the ids or the house. The ids of quick posts can be mixed up
+  (3.3). So the report blames the game only where the game itself had named the goods with the id
+  (in an `own` row, or in the `post_ok` of goods that do not stack), and says "perhaps of another
+  post" elsewhere.
 - **Time to act (`STALE_FILL`, spec 07).** From `trade_advice.snapshot_ts` to a purchase linked to
   a plan, else from the newest snapshot of the house that the tool had by then. The value of
   `STALE_FILL` stays with `fah tune`.

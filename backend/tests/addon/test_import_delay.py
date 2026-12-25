@@ -50,7 +50,7 @@ def told(
     by_plan, by_snapshot, left_out = delay.lines(source, interpret(source), seen)
     return (
         by_plan.removeprefix("time from the snapshot of the plan to the purchase: "),
-        by_snapshot.removeprefix("time from the newest snapshot to a purchase without a plan: "),
+        by_snapshot.removeprefix("time from the newest snapshot to any other purchase: "),
         left_out.removeprefix("  not compared: "),
     )
 
@@ -103,13 +103,30 @@ def test_a_purchase_with_a_plan_counts_from_the_snapshot_of_the_plan() -> None:
     )
 
 
-def test_letters_alone_do_not_say_when_and_a_craft_is_no_purchase() -> None:
+def test_purchases_by_two_plans_that_one_letter_joins() -> None:
+    """The user has seen the newer plan."""
+    play, records = buys(10, 10, 20, 20, 30, 30, 40, 40, 50, 50)
+    for n in range(5):
+        play.won(DAY, 600 * (n + 1), 4 * n + 3, 200)
+    plans = {record: (300, 0)[n % 2] for n, record in enumerate(records)}
+    line = told({}, play, plans=plans)[0]
+    assert line.startswith("5 purchases, ") and line.endswith(" the longest 45 min")
+
+
+def test_what_was_bought_without_a_time_or_a_price_is_counted_too() -> None:
+    """Letters alone do not say when the user bought. A craft is no purchase, and a sale that is
+    not paid out yet is none either."""
     play = Play()
+    play.letter(0, 0, what=None, type="seller_temp_invoice", name="Cloth", count=5, bid=4_500)
     play.recipe(10, 100, BAG, 1, [(CLOTH, 6)])
     play.cast(20, 100, 1)
     sender: dict[str, Any] = {"from": "Alliance Auction House"}
     play.won(DAY, HOUR, 5, 500, **sender)
-    assert told({COMMODITIES: [(0, 0)]}, play) == (NONE, NONE, "none")
+    play.add(2 * DAY, "buy", item=CLOTH, qty=1)
+    play.add(2 * DAY, "buy_yes", item=CLOTH, qty=1)
+    play.add(2 * DAY + 1, "buy_ok")
+    left_out = "1 without a quote, 1 in letters alone"
+    assert told({COMMODITIES: [(0, 0)]}, play) == (NONE, NONE, left_out)
 
 
 @pytest.mark.parametrize(

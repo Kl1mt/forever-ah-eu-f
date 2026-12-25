@@ -190,7 +190,7 @@ def test_the_command_says_the_same_of_the_file_and_of_the_server(
     file.write_bytes(content)
     of_file = check("--file", str(file))
     listed = of_file[of_file.index("all times are UTC") + 1 :]
-    assert listed[:-13] == [
+    assert listed[:-19] == [
         "purchases: 5",
         "  2026-12-28 18:00:08  character 1: 100 x Leather (item 2), 1g, Alliance,"
         " live and in letters",
@@ -214,42 +214,48 @@ def test_the_command_says_the_same_of_the_file_and_of_the_server(
         "lost deposits: 1",
         "  2026-12-29 18:00:39  character 1: 15 x Leather (item 2), 7s 20c, Alliance",
     ]
+    merchants = "prices of merchants against the item data"
     counted = [
+        "characters: 2; others, whose records do not count here: 0",
         "purchases: 5 live and in letters",
         "posts: 2 with all ids",
+        "  of several pieces: none",
+        "  ids: 2, without a post: 0, up to 10 s after the window had closed: 0",
         "own auctions, 24 h: 1 expired, 1 sold",
+        "cancellations: none",
         "houses of visits: 3 Alliance",
         "houses of letters: 9 by the sender",
-        "senders that are none of the houses: none",
+        "senders of invoices that are none of the houses: none",
         "sessions: 3 with an end, 0 without",
-        "prices of merchants: 0 compared, 0 other than in the item data",
-        "errors: 0",
+        f"{merchants}: nothing to compare; without a price there: 2",
+        "errors, at most 20 a session: 0",
+        "deposits against the formula: nothing to compare",
         "deposits not compared with the formula: 2 vendor price not known",
+        "posts of several pieces, each of them rounded by itself: nothing to compare",
         "deposit of 1,000 Linen Cloth, Alliance: 2 h 6s 50c, 8 h 26s, 24 h 78s; not compared;"
         " visits: 3",
         "gold paid at each visit, purse against records: 3 equal, 0 different",
         "  not compared: none",
     ]
-    assert listed[-13:] == counted
+    assert listed[-19:] == counted
 
     clock(T0 + t.now)
     upload(me, t)
     monkeypatch.setenv("DATABASE_URL", conftest.require_db_url())
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setattr("os.nice", lambda _: 0)  # it would last until the end of the tests
-    counted[7] = "prices of merchants: 1 compared, 0 other than in the item data"  # the sword
-    of_server = [
+    counted[11] = f"{merchants}: 1 equal, 0 different; without a price there: 1"  # the sword
+    records, *of_server = check()
+    assert records.startswith(of_file[1].split(";")[0] + ", 2026-12-28 18:00:0")
+    assert records.endswith(" UTC; missing: 0")
+    assert of_server == [
         *counted,
-        "own auctions in the snapshots: 0 looked for, 0 found, 0 equal in item, bonus ids, units"
-        " and price",
-        "  with bonus ids: 0",
-        "  different: none",
-        "  never in a snapshot: none",
-        "  not compared: 2 without a snapshot of that time",
+        "own auctions in the snapshots: nothing to compare",
+        "bonus ids of own auctions: nothing to compare",
+        "own auctions not looked for in the snapshots: 2 without two snapshots of that time",
         "time from the snapshot of the plan to the purchase: too few purchases (0)",
-        "time from the newest snapshot to a purchase without a plan: too few purchases (0)",
+        "time from the newest snapshot to any other purchase: too few purchases (0)",
         "  not compared: 5 house or snapshot not known",
     ]
-    assert check() == of_server
     booked(me, all_of(inbox(me)))
-    assert check() == of_server  # it does not ask what was booked
+    assert check() == [records, *of_server]  # it does not ask what was booked
