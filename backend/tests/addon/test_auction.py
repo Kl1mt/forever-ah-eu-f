@@ -364,6 +364,12 @@ def test_the_fields_of_a_row(game: Game) -> None:
     assert seen(game) == [first, first | {"sold": 1, "qty": 5, "price": 10000, "left": 3600}]
 
 
+def test_the_seconds_left_are_whole(game: Game) -> None:
+    """The reader refuses a part of a second, and the row with it."""
+    game.do("show(row(7, 20, 2000, false, 80000.5))")
+    assert [r["left"] for r in seen(game)] == [80000]
+
+
 def test_a_bid_is_no_price(game: Game) -> None:
     """Without a buyout there is only the bid, and it can rise."""
     game.do("cloak = row(7, 1, nil, false, 80000) cloak.bidAmount = 500 show(cloak) show(cloak)")

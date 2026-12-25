@@ -213,6 +213,10 @@ letter) and total (`bid`); it was sent at its end of life minus 30 days. Per cha
    visit open at that minute. A bid that won comes this way.
 5. A purchase alone is booked from the live event; it says "no letter seen yet".
 
+An order without an answer (3.1), and a bid of which nobody knows whether it bought, find their
+letters by rules 1 and 2 as well, after the purchases that were seen. These letters are then one
+purchase as in rule 4, and belong to no other one.
+
 | Live | Letters of that minute | Booked |
 |---|---|---|
 | 480 for 48,000 | 320 for 32,000 and 160 for 16,000 | 480 for 48,000 |
@@ -223,12 +227,14 @@ letter) and total (`bid`); it was sent at its end of life minus 30 days. Per cha
 | none | 1 for 5,000 (a bid that won) | 1 for 5,000 |
 
 **Later news.** A purchase and its letters are one group, in whichever order they were uploaded,
-also a letter that shows only a part of it (rule 3) and was booked by itself before. Once one of
-its records is booked or left, the group is not proposed again. If a new record changes the
-group's units or total, only the **difference** is proposed, as a correction: the booked trade
-changes by that many units and that much money. So a trade the user has edited, and a hand row
-that stands for several purchases, keep the rest. If the trade holds the group's units and total
-already, nothing is proposed.
+also a letter that shows only a part of it (rule 3) and was booked by itself before. If a late
+letter shows that what was booked as one purchase were several, they stay one group as long as
+nobody has edited their trade: it stands for all of them. Once one of its records is booked or left,
+the group is not proposed again. If a new record changes the group's units or total, only the
+**difference** is proposed, as a correction: the booked trade changes by that many units and that
+much money. What was known before is what the trade holds, or, if the user has edited it, what its
+records said then. So an edited trade, and a hand row that stands for several purchases, keep the
+rest. If the trade holds the group's units and total already, nothing is proposed.
 
 **Wrong text** [A15]: if a letter has goods inside and their `name` in `att` differs from the
 `name` in its text (compared as texts, not looked up), the text is ignored. It books no purchase;
@@ -242,9 +248,9 @@ end (time + 2, 8 or 24 h), deposit, house of the visit.
 - A commodity post gets one id, any other post up to `qty` ids with one unit each. A post takes ids
   until it has them all, or until 60 seconds after the last of its `post`, `post_yes` and
   `post_ok`. The `close` of its visit ends it earlier, and so does a `post_no`, which is about the
-  oldest post of the visit that still misses ids. An id that comes up to ten seconds after that is
-  still its own: the answer to the last click can be on its way when the window closes. What is
-  missing then was not created; those units stay in stock.
+  oldest post that still misses ids. Either answer still counts up to ten seconds after such an
+  end, also in the next visit: the one to the last click can be on its way when the window closes.
+  What is missing then was not created; those units stay in stock.
 - A `post_ok` that names item and price goes to the oldest waiting post with both, then of that
   item, otherwise to the oldest waiting post. A `refused` (spec 12 section 4) marks the oldest post
   without a mark that waits without an id and whose last event is at most five seconds old, because
@@ -252,11 +258,12 @@ end (time + 2, 8 or 24 h), deposit, house of the visit.
   well, one with a mark or a `post_no` gets it last.
 - `post_ask` belongs to a `post` up to two seconds before or after it; together with `post_yes`
   they are one post. Without `post_yes` nothing was posted.
-- An `own` row of a running auction that shows another item, or another `price` than the post's
-  `unit`, corrects it (the ids of two quick posts were mixed up): the id goes to the post of that
-  visit with this item and price whose last `post`, `post_yes` or `post_ok` is nearest to this
-  `post_ok`, at most a minute from it, and takes its units and deposit. If there is none, all of it
-  comes from the row, and the deposit is not known. An auction with a starting bid only has neither
+- An `own` row of a running auction, or without one a `post_ok`, that shows another item or another
+  price than the post's `unit` corrects it (the ids of two quick posts were mixed up): the id goes
+  to the post with this item and price whose last `post`, `post_yes` or `post_ok` is nearest to this
+  `post_ok`, at most a minute from it, and takes its units, duration and deposit. An id of that post
+  that no such row or name confirms takes the free place. If there is no such post, all of it comes
+  from the row, and the deposit is not known. An auction with a starting bid only has neither
   `unit` nor `price`; its `bid` can rise and is not compared. The price of a sold row is the total
   of that sale [A9] and never changes the posting.
 - If the click did not name the goods, a `post_ok` of the post names them for all of it, and an
@@ -266,9 +273,9 @@ end (time + 2, 8 or 24 h), deposit, house of the visit.
   `own` row gives item, name, price or `bid`, end = `t + left` (`t` + 24 h without `left`), and the
   units: those of the row and of the sold rows beside it, whose letters are still on the way; a
   letter that came before that look takes none of them. It counts as posted at its `post_ok`, else
-  24 hours before that end. As long as only its `post_ok` is known, it is one unit for 24 hours;
-  the units of a commodity are then not known (a letter of any size fits, section 5 does not count
-  it).
+  24 hours before that end. As long as only its `post_ok` is known, it is one unit for 24 hours,
+  and a letter with returned goods (3.5) also finds it after 2 or 8; the units of a commodity are
+  then not known (a letter of any size fits, section 5 does not count it).
 - Deposit paid: `dep` for a commodity; `dep` per auction for other goods.
 - A posting is no ledger row. The goods stay in stock.
 
@@ -290,17 +297,20 @@ The own auction gives the sku and, if the letter does not decide it, the house: 
 same name, price of one = `bid / count` (an auction with a `bid` in its `post` or its `own` row:
 any price from that on, up to its buyout), units left, posted at most 27 hours before the arrival
 (24 hours of duration, one for the letter, two in reserve). Only if none of those fits, at most
-31 days before it, because a letter may be dated when the mailbox is opened (check C7). Several
-that fit are used oldest first, and a letter may take units from several.
+31 days before it, because a letter may be dated when the mailbox is opened (check C7). Of several
+that fit, those with exactly this price come before those with a starting bid, and the newest
+first, as the game sells commodities of one price (FACTS section 1, check C4). A letter may take
+units from several; one of unknown size (3.3) gives all that are still missing.
 
 If those that fit differ in house or sku, the letter waits until all others, those of returned
 goods too, have taken their units: often only one auction is left then. If several are, and the
 letters that wait take everything these auctions still hold, it does not matter which letter is
 which, and nobody is asked. Otherwise the page asks.
 
-Letters are worked through in order of arrival; each takes its units from the auctions, one that
-is booked first from those of its trade's item and house. One row per letter, with the letter's
-cut: three sales of 33 copper cost 1 + 1 + 1 = 3, one of 99 costs 4.
+Letters are worked through in order of arrival, a sale as if its letter had come when it was made,
+an hour earlier [A13]; each takes its units from the auctions, one that is booked first from those
+of its trade's item and house. One row per letter, with the letter's cut: three sales of 33 copper
+cost 1 + 1 + 1 = 3, one of 99 costs 4.
 
 Worked example, faction house: 20 units posted at 2,000 each for 24 h, vendor price 75, so the
 deposit is 900. A sale letter: 8 units, `bid` 16,000, `cut` 800, `dep` 360. Booked: `sell` 8,
@@ -318,26 +328,29 @@ the time of the sale from it.
 ### 3.5 Lost deposits
 
 A letter `expired` or `cancelled` returns units: all slots of the item added up. It belongs to
-one own auction of that item with at least that many units posted, each used once:
+one own auction of that item with at least that many units posted (or an unknown number, 3.3), each
+used once:
 
-- `cancelled`: one with a `cancel` record, and a `gone` record from two minutes before to one
-  minute after the arrival;
-- `expired`: one that ended within ten minutes of the arrival;
-- a letter with the wrong text (3.2): the first of these two rules that finds one;
-- without such a one, for all three: an auction still running at that minute (returned early at the
-  weekly maintenance [A5]; whether that letter says expired or cancelled is not known). One with a
-  `cancel` counts as running until its letter has come.
+- one with a `cancel` record and, after it, a `gone` record from two minutes before to one minute
+  after the arrival, unless the letter says `expired`;
+- without such a one: an auction that ended at most ten minutes before the arrival, or was still
+  running then (the weekly maintenance returns them early [A5]; whether that letter says expired or
+  cancelled is not known). One with a `cancel` counts as running until its letter has come.
 
-Of several: one whose units left equal the returned ones, then the nearest in time, then the one
-that ended first. If sales had already taken some of these units from it (3.4), they were sold from
-the other auctions of this item, house and price and leave those instead. Without one the deposit
-is not known: no row, and the letter is tried again at the next upload. A house that neither the
-letter nor the posting decides is asked (section 2).
+Of several: one that ended within a minute of the arrival, as most do [A13], then one whose units
+left equal the returned ones, then the nearest in time, then the one that ended first. If sales had
+already taken some of these units from it (3.4), they were sold from the other auctions of this
+item, house and price and leave those instead. More than 16 stacks come back in several letters, as
+with purchases [A14]: one whose 16 places are all filled leaves its auction to the next, unless it
+brings back exactly what was left. Without an auction the deposit is not known: no row, and the
+letter is tried again at the next upload. A house that neither the letter nor the posting decides is
+asked (section 2).
 
 `lost = paid - share(paid, sold, posted)` with `sold = posted - returned` (`ledger.core.share`,
-rounded half up). A letter `cancelled` adds the `cost` that the game named at the `cancel`: it can
-take gold for that when somebody has bid. A loss of 0 gives no row. A letter with gold and without
-goods brings back a bid of the player, because the seller has cancelled the auction: nothing.
+rounded half up). Unless the letter says `expired`, the `cost` that the game named at a `cancel` is
+added: it can take gold for that when somebody has bid. A loss of 0 gives no row. A letter with gold
+and without goods brings back a bid of the player, because the seller has cancelled the auction:
+nothing.
 
 | Paid | Posted | Returned | `deposit_lost` |
 |---|---|---|---|

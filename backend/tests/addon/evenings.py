@@ -153,18 +153,10 @@ SETS: dict[int, Style] = {
 }
 # The seeds up to 100 whose ledger is not the true one, because the records do not tell it.
 KNOWN = {
-    1: {21, 36, 44, 74, 77, 90},
-    2: {92},
-    3: {55, 79, 83},
-    4: {94},
-    5: {45},
-    6: {27, 36},
-    7: {21, 40, 60, 82, 97},
-    8: {1, 4, 27, 32, 35, 73},
-    9: {94},
-    10: {55, 79, 83},
-    11: {24, 34, 36, 38, 49, 57, 79, 89},
-    12: {7, 11, 56, 79, 80, 89},
+    7: {100},  # the addon has not seen one of the postings
+    8: {4, 21, 27, 57},  # which run a craft logged by hand stands for; two auctions back at once
+    11: {34, 38, 49, 79, 89},  # goods used up or found while a merchant's window is open
+    12: {7, 11, 79, 80, 89},
 }
 
 CATALOGUE = Catalogue(
@@ -711,14 +703,16 @@ class Player:
         self.taken, self.replaced = set(), []
         answers = {}
         for p in opened.found.proposals:
+            left = set(self.left)
             answer = self._decide(p, final=final, hurry=hurry)
-            if answer:
+            if p.key in opened.hidden:  # nobody sees it
+                self.left = left
+            elif answer:
                 answers[p.key] = answer
         if not answers:
             return
-        seen = {key: answer for key, answer in answers.items() if key not in opened.hidden}
         try:
-            self.bookings.append(self.tool.book(opened, seen, now))
+            self.bookings.append(self.tool.book(opened, answers, now))
         except core.LedgerError as error:
             self.tool.problems.append(f"refused: {error}")
             return
@@ -747,9 +741,12 @@ class Player:
         return mood
 
     def _is_whole(self, p: Proposal) -> bool:
-        """Whether the entry has all units of its events."""
-        events = [self.realm.events[e] for e in self._events(p.records)]
-        return sum(e.units for e in events) == sum(row.qty for row in p.rows)
+        """Whether the entry has all units of its events, and no trade logged by hand stands for
+        one of them."""
+        ids, trades = self._events(p.records), self.tool.world.trades
+        if any(ids & events for i, events in self.logged.items() if i in trades):
+            return False
+        return sum(self.realm.events[e].units for e in ids) == sum(row.qty for row in p.rows)
 
     def _answer(self, p: Proposal) -> Answer:
         """What somebody says who knows what happened."""
@@ -1142,7 +1139,7 @@ def main() -> None:
                 wrong.append(seed)
                 print(f"set {number}, seed {seed}:", *found[: args.show], sep="\n    ", flush=True)
         print(f"set {number}: {len(wrong)} of {args.seeds} differ {wrong}")
-        if args.check == "exact" and (new := set(wrong) - KNOWN[number]):
+        if args.check == "exact" and (new := set(wrong) - KNOWN.get(number, set())):
             print(f"    not known before: {sorted(new)}")
 
 

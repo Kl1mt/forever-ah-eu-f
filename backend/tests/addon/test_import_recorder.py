@@ -51,12 +51,10 @@ from tests.addon.records import (
 )
 from tests.addon.trader import (
     BREW,
-    PLACES_IN_LETTER,
     RECIPES,
     SENDER,
     SEW_BAG,
     SEW_BOLT,
-    STACK,
     Auction,
     Entry,
     Good,
@@ -67,7 +65,6 @@ from tests.addon.trader import (
 cloth, leather, bolt, bag = (CLOTH, ""), (LEATHER, ""), (BOLT, ""), (BAG, "")
 agility, healing = (TUNIC, AGILITY), (TUNIC, HEALING)
 COMMODITIES = (CLOTH, LEATHER, SCALE, STEW)
-IN_LETTER = STACK * PLACES_IN_LETTER  # units of a commodity
 
 # What `Play` fills in as it likes. No reader may ask for it.
 MADE_UP = {"open": {"fac", "gold", "probe"}, "made": {"op"}, "shop": {"npc"}}
@@ -683,7 +680,7 @@ def test_a_day_worked_out_by_hand() -> None:
     assert true["ledger"] == added_up(row[1:] for row in rows)
     assert true["stock"] == {LEATHER: (65, 65), CLOTH: (6, 6), THREAD: (4, 4), BAG: (1, 1)}
     spent = 10_000 + 240 + 50 + 1_920
-    assert true["gold"] == 1_000_000 - spent + 800 + 7_500 - 375 + 1_200
+    assert true["gold"] == Person.gold - spent + 800 + 7_500 - 375 + 1_200
     world, opened = imported(t)
     assert result(world, opened) == true
     assert sorted(
@@ -722,7 +719,7 @@ def test_goods_and_an_auction_from_before_the_addon() -> None:
     [line], [note] = opened.stock, opened.found.notes
     assert (line.ledger, line.game, line.open) == (0, 20, False)
     assert (note.reason, note.kind, note.sku, note.qty) == ("deposit", "lost", LEATHER, 20)
-    assert opened.purse and opened.purse.copper == t.gold == 1_000_000 + 7_500 - 375
+    assert opened.purse and opened.purse.copper == t.gold == Person.gold + 7_500 - 375
 
 
 @cache
@@ -784,15 +781,12 @@ SETTINGS = {
 
 
 class Chance:
-    """Somebody who does anything at any time, with what the character has at that moment. Left out
-    is what the import does not get right: an auction, or an order without an answer, of more
-    units than one letter holds.
+    """Somebody who does anything at any time, with what the character has at that moment.
 
-    About one evening in 300 shows a limit that is not left out. A purchase whose letter nobody
-    has seen yet lies within five minutes of an order without an answer, or of a bid on something
-    that the client could not describe (spec 13 section 3.2, rule 3). Two auctions of an item are
-    cancelled at once while the money for some of it is on its way (section 3.5). The first list
-    of the mailbox came right after its closing (spec 12 section 6, rule 3)."""
+    About one evening in 1,000 shows what the import cannot know. Two auctions of an item are
+    cancelled within a minute, and the letter of a sale out of one of them has not come yet (spec
+    13 section 3.5). The first list of the mailbox came right after its closing (spec 12 section
+    6, rule 3)."""
 
     def __init__(self, seed: int, setting: Setting) -> None:
         self.dice, self.setting = random.Random(seed), setting
@@ -849,8 +843,7 @@ class Chance:
         total = units * self.dice.randint(10, 300) + self.dice.randrange(units)
         prices = [total - 5, total] if self.chance(15) else [total]
         answer = self.dice.choices(["yes", "no", "late", "none"], [85, 5, 5, 5])[0]
-        if units <= IN_LETTER or answer != "none":
-            self.t.buy(item, units, *prices, answer=answer)
+        self.t.buy(item, units, *prices, answer=answer)
 
     def buy_more(self) -> None:
         self.auctions()
@@ -872,8 +865,8 @@ class Chance:
         self.auctions()
         goods, offers = self.goods(), []
         for good in self.dice.sample(goods, min(len(goods), self.dice.choice([1, 1, 1, 2, 3]))):
-            most = IN_LETTER if good[0] in CATALOGUE.commodities else 5
-            units = self.dice.randint(1, min(most, self.t.who.bags[good]))
+            most = self.t.who.bags[good]
+            units = self.dice.randint(1, most if good[0] in CATALOGUE.commodities else min(most, 5))
             offers.append((good, units, self.dice.randint(5, 40) * 25))
         how: dict[str, Any] = {"lasts": self.dice.randint(1, 3), "known": self.chance(80)}
         if self.chance(10):
@@ -899,10 +892,15 @@ class Chance:
         up = [a for a in self.t.auctions if a.left and a.end > self.t.now]
         if up:
             a = self.dice.choice(up)
-            alike = [b for b in up if b is not a and same_price(a, b)]
-            parts = [a, *alike[: self.dice.randint(0, 1)]]
-            late = self.dice.choice([0, 0, 0, 1_000, 5_000])
-            self.t.sell(*((b, self.dice.randint(1, b.left)) for b in parts), late=late)
+            alike = [b for b in reversed(up) if same_price(a, b)]
+            if a.good[0] not in CATALOGUE.commodities:
+                self.dice.shuffle(alike)  # of commodities the newest sell first (FACTS section 1)
+            left, parts = self.dice.randint(1, sum(b.left for b in alike[:2])), []
+            for b in alike[:2]:
+                if units := min(left, b.left):
+                    parts.append((b, units))
+                    left -= units
+            self.t.sell(*parts, late=self.dice.choice([0, 0, 0, 1_000, 5_000]))
 
     def look(self) -> None:
         self.auctions()

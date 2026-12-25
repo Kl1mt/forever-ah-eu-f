@@ -367,7 +367,7 @@ class Auction:
     looked: int = 0  # `units` come from a look at this time: letters before it take none
     cancelled: int | None = None  # time of the `cancel` record
     cost: int = 0  # what the game names at the `cancel`, on top of the deposit
-    gone: list[int] = field(default_factory=list)  # times of the `gone` records
+    gone: list[int] = field(default_factory=list)  # times of the `gone` records after it
     returned: bool = False  # a letter brought its last units back
 
 

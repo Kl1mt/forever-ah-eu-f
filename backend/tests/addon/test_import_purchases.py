@@ -961,24 +961,21 @@ def test_a_letter_that_says_outbid_is_nothing() -> None:
 
 
 @pytest.mark.parametrize(
-    ("fields", "units", "total"),
+    ("fields", "sku", "units", "total"),
     [
-        ({"goods": []}, 10, 9_600),
-        ({"count": 0, "goods": [(CLOTH, 10)]}, 0, 9_600),
-        ({"bid": None}, 10, 0),
-        ({"type": None, "bid": None}, 10, 0),  # only the subject tells that it is one
+        ({"att": []}, None, 10, 9_600),
+        ({"att": [[TUNIC, None, 10, "Cloth"]]}, None, 10, 9_600),  # nobody can tell the variant
+        ({"count": 0, "att": [[CLOTH, link(CLOTH), None, "Cloth"]]}, CLOTH, 0, 9_600),
+        ({"bid": None}, CLOTH, 10, 0),
+        ({"type": None, "bid": None}, CLOTH, 10, 0),  # only the subject tells that it is one
     ],
 )
 def test_a_letter_taken_before_it_was_loaded_is_listed(
-    fields: dict[str, Any], units: int, total: int
+    fields: dict[str, Any], sku: int | None, units: int, total: int
 ) -> None:
     play = Play()
-    given: dict[str, Any] = {"count": 10, "bid": 9_600, "goods": [(CLOTH, 10)], "part": 1}
-    given |= {"type": "buyer"} | fields
-    record = play.letter(9_000, 5_000, what="won", name="Cloth", **given)
-    if units == 0:
-        play.records[-1]["att"][0][2] = None
-    sku = None if fields == {"goods": []} else CLOTH
+    record = play.won(9_000, 5_000, 10, 9_600, part=1)
+    play.records[-1] |= fields
     want = Note(
         f"purchase:{record}", "not_loaded", "purchase", ALDA, T0 + 5_000, sku, "Cloth", units, total
     )

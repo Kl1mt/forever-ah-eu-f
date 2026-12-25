@@ -88,7 +88,7 @@ RECIPES = {
 class Person:
     guid: str
     home: int
-    gold: int = 1_000_000
+    gold: int = 10_000_000  # more than anybody spends
     bags: Counter[Good] = field(default_factory=Counter)
     bank: Counter[Good] = field(default_factory=Counter)
     letters: list[Letter] = field(default_factory=list)  # in the order of arrival

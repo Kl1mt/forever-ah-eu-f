@@ -9,9 +9,10 @@ local AH = C_AuctionHouse
 
 local LINEN_CLOTH = 2589
 
--- Our own questions for a deposit run through the hooks further down too; they do not count.
+-- What the game takes for a post or for a cancellation. Our own questions for a deposit run through
+-- the hooks further down too; they do not count.
 local asking = false
-local function askDeposit(calculate, ...)
+local function askCopper(calculate, ...)
   asking = true
   local ok, copper = pcall(calculate, ...)
   asking = false
@@ -32,7 +33,7 @@ local function describeHouse()
   -- the deposit rates of this house, whatever the player posts
   local probe = { n = 3 }
   for duration = 1, 3 do
-    probe[duration] = askDeposit(AH.CalculateCommodityDeposit, LINEN_CLOTH, duration, 1000)
+    probe[duration] = askCopper(AH.CalculateCommodityDeposit, LINEN_CLOTH, duration, 1000)
   end
   local complete = maps.n > 0 and probe[1] and probe[2] and probe[3]
   return complete, npc, faction, maps, probe
@@ -120,7 +121,7 @@ ns.hook(AH, "CalculateItemDeposit", function(place)
   if not item then return end
   lastPiece = { bag = place.bagID, slot = place.slotIndex, item = item, deposits = {} }
   for duration = 1, 3 do -- some windows show all three
-    lastPiece.deposits[duration] = askDeposit(AH.CalculateItemDeposit, place, duration, 1)
+    lastPiece.deposits[duration] = askCopper(AH.CalculateItemDeposit, place, duration, 1)
   end
 end)
 ns.hook(AH, "CalculateCommodityDeposit", function(item, duration, quantity)
@@ -139,9 +140,9 @@ local function recordPost(kind, commodity, place, duration, quantity, unit, bid)
     if not item and same and last.id then
       item = { id = last.id, name = known(C_Item.GetItemNameByID(last.id)) }
     end
-    if item then deposit = askDeposit(AH.CalculateCommodityDeposit, item.id, duration, quantity) end
+    if item then deposit = askCopper(AH.CalculateCommodityDeposit, item.id, duration, quantity) end
   elseif item then
-    deposit = askDeposit(AH.CalculateItemDeposit, place, duration, 1)
+    deposit = askCopper(AH.CalculateItemDeposit, place, duration, 1)
   elseif lastPiece and lastPiece.bag == place.bagID and lastPiece.slot == place.slotIndex then
     item, deposit = lastPiece.item, lastPiece.deposits[duration]
   end
@@ -185,7 +186,7 @@ ns.on("AUCTION_HOUSE_SHOW_ERROR", function(code) record("refused", "code", code)
 
 -- The game can take gold for it, as Blizzard's window says before the player agrees.
 ns.hook(AH, "CancelAuction", function(id)
-  record("cancel", "id", id, "cost", askDeposit(AH.GetCancelCost, id))
+  record("cancel", "id", id, "cost", askCopper(AH.GetCancelCost, id))
 end)
 ns.on("AUCTION_CANCELED", function(id)
   id = known(id)
@@ -240,6 +241,7 @@ local function readOwnAuctions()
     local info = AH.GetOwnedAuctionInfo(i)
     if info then
       local left = known(info.timeLeftSeconds)
+      left = left and math.floor(left) -- the tool reads whole seconds only
       local row = {
         t = now,
         id = known(info.auctionID),

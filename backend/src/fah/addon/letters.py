@@ -78,7 +78,10 @@ def copies(source: Source, letter: Letter) -> dict[str, str]:
 def _letter(source: Source, looks: Sequence[Stored]) -> Letter:
     first = looks[0]
     slots = [s for s in first.data.get("att", ()) if s[0] is not None or s[1] is not None]
-    item, sku = goods_of(source, *slots[0][:2]) if slots else (None, None)
+    item, link = slots[0][:2] if slots else (None, None)
+    item, sku = goods_of(source, item, link)
+    if sku is None and link is None:
+        item = None  # nobody can tell which variant it was
     return Letter(
         first=first,
         ids=[look.id for look in looks],

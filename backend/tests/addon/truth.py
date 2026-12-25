@@ -545,6 +545,12 @@ class Realm:
             self._record(a.char, "notice", what=what, id=a.id)
 
     def _sell(self, a: Auction, units: int) -> None:
+        """Somebody buys. Of commodities at one price the newest go first (FACTS section 1)."""
+        same = (a.char, a.item, a.unit, a.house)
+        if a.item.commodity:
+            up = (b for b in self.auctions if b.left and self.now < b.end)
+            alike = (b for b in up if (b.char, b.item, b.unit, b.house) == same)
+            a = max(alike, key=lambda b: b.id, default=a)
         rng, units = self.rng, min(units, a.left)
         if units <= 0 or self.now >= a.end:
             return
@@ -555,7 +561,6 @@ class Realm:
         comes = self.now + 3600 + late
         a.sold.append((units, units * a.unit, comes))
         self._notice(a, 4)
-        same = (a.char, a.item, a.unit, a.house)
         for payment in self.payments:
             other = (payment.char, payment.item, payment.unit, payment.house)
             if other == same and rng.random() < SALE_JOINS:

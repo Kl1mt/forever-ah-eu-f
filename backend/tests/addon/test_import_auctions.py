@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
+from itertools import permutations
 from typing import Any
 
 import pytest
@@ -719,6 +720,40 @@ def test_the_list_puts_mixed_up_ids_right() -> None:
     ]
 
 
+def test_two_mixed_up_ids_change_places() -> None:
+    """One of them was sold before the player saw the list."""
+    play = two_quick_posts()
+    play.add(7, "post_ok", id=8)
+    play.add(8, "post_ok", id=7)
+    play.own(9, 8, 10, 500, DAY, LEATHER)
+    assert short(play) == [(8, 10, 500, 7), (7, 20, 2_000, 900)]
+
+
+def test_an_id_with_a_name_puts_the_one_before_it_right() -> None:
+    play = two_quick_posts()
+    play.add(7, "post_ok", id=8)
+    play.add(8, "post_ok", id=7, **goods(CLOTH), unit=2_000)
+    assert short(play) == [(8, 10, 500, 7), (7, 20, 2_000, 900)]
+
+
+def test_however_the_ids_are_mixed_up_the_list_needs_all_but_one() -> None:
+    rows = [(1, 1, 9, BAG), (2, 1, 9, BAG), (3, 20, 2_000, CLOTH), (4, 10, 500, LEATHER)]
+    for order in permutations((1, 2, 3, 4)):
+        for sold in order:
+            play = Play()
+            play.open(0)
+            play.post(5, 2, 9, BAG, dep=1)
+            play.post(6, 20, 2_000, dep=2)
+            play.post(7, 10, 500, LEATHER, dep=3)
+            for t, number in enumerate(order, 8):
+                play.add(t, "post_ok", id=number)
+            for number, units, unit, item in rows:
+                if number != sold:
+                    play.own(20, number, units, unit, DAY, item)
+            true = [(1, 1, 9, 1), (2, 1, 9, 1), (3, 20, 2_000, 2), (4, 10, 500, 3)]
+            assert sorted(short(play)) == true, (order, sold)
+
+
 def test_another_price_of_the_same_item_is_another_post() -> None:
     play = Play()
     play.open(0)
@@ -1056,19 +1091,21 @@ def test_an_id_after_the_visit_has_the_house_of_the_visit_that_shows_it() -> Non
 # --- what happens to an auction -----------------------------------------------------------
 
 
-def test_what_the_player_took_back_and_what_left_the_list() -> None:
+def test_what_the_player_took_back_and_what_was_sold() -> None:
+    """The game says `gone` for both, also when only a part was sold."""
     play = Play()
     play.open(0)
-    play.post(5, 2, 100_000, BAG, ids=[7, 8], dep=30)
+    play.post(5, 20, 100, CLOTH, ids=[7], dep=30)
+    play.post(6, 20, 100, CLOTH, ids=[8], dep=30)
+    play.add(50, "gone", id=7)
     play.add(60, "cancel", id=7)
-    play.add(61, "gone", id=7)
+    play.add(60, "gone", id=7)
     play.add(90, "gone", id=8)
-    play.add(95, "gone", id=8)
     play.add(96, "cancel", id=99)  # an auction nobody knows
     play.add(97, "gone", id=99)
     [first, second] = up(play)
-    assert (first.cancelled, first.gone) == (T0 + 60, [T0 + 61])
-    assert (second.cancelled, second.gone) == (None, [T0 + 90, T0 + 95])
+    assert (first.cancelled, first.gone) == (T0 + 60, [T0 + 60])
+    assert (second.cancelled, second.gone) == (None, [])
 
 
 def test_own_auctions_come_in_the_order_of_time_and_id() -> None:
@@ -1156,6 +1193,7 @@ def test_many_ids_that_the_list_puts_right() -> None:
 def test_many_rows_of_one_auction() -> None:
     play = Play()
     play.open(0)
+    play.add(4, "cancel", id=7)
     for _ in range(30_000):
         play.own(5, 7, 1, 9, 900, sold=1)
         play.own(5, 7, 1, 9, 900)

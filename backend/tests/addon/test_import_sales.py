@@ -329,7 +329,7 @@ def test_name_price_and_time_of_an_auction_must_fit(sale: dict[str, Any], taken:
 
 @pytest.mark.parametrize(
     ("came", "left"),
-    [(1 + 27 * HOUR, {7: 19, 8: 20}), (2 + 27 * HOUR, {7: 20, 8: 19})],
+    [(1 + 27 * HOUR, {7: 15, 8: 0}), (2 + 27 * HOUR, {7: 20, 8: 0})],
 )
 def test_an_auction_of_the_last_27_hours_comes_before_an_older_one(
     came: int, left: dict[int, int]
@@ -337,7 +337,7 @@ def test_an_auction_of_the_last_27_hours_comes_before_an_older_one(
     play = Play()
     up(play, 0, 7, 20)
     up(play, 10_000, 8, 20)
-    play.sold(LATE, came, 1, 2_000)
+    play.sold(LATE, came, 25, 50_000)
     assert units_left(World(play)) == left
 
 
@@ -350,24 +350,24 @@ def test_a_letter_may_be_dated_when_the_mailbox_is_opened(late: int, taken: int)
     assert units_left(World(play)) == {7: 20 - taken}
 
 
-def test_a_letter_takes_units_of_several_auctions_the_oldest_first() -> None:
+def test_a_letter_takes_units_of_several_auctions_the_newest_first() -> None:
     play = Play()
     up(play, 100, 9, 5)
-    up(play, 200, 8, 5)
-    up(play, 300, 7, 5)
+    up(play, 200, 7, 5)
+    up(play, 200, 8, 5)  # in the same second: the higher number is the newer one
     play.sold(LATE, 5_000, 7, 14_000)
     world = World(play)
     assert only(world).rows[0].qty == 7  # one letter, one row
-    assert units_left(world) == {9: 0, 8: 3, 7: 5}
+    assert units_left(world) == {9: 5, 7: 3, 8: 0}
 
 
-def test_the_oldest_one_whatever_is_known_about_it() -> None:
+def test_the_newest_one_whatever_is_known_about_it() -> None:
     play = Play()
-    up(play, 0, 9, where=NOWHERE)
-    up(play, 100, 8)
-    up(play, 200, 7, bid=1_000)
+    up(play, 0, 9)
+    up(play, 100, 8, bid=1_000)
+    up(play, 200, 7, where=NOWHERE)
     play.sold(LATE, 5_000, 2, 4_000)
-    assert units_left(World(play)) == {9: 0, 8: 0, 7: 1}
+    assert units_left(World(play)) == {9: 1, 8: 0, 7: 0}
 
 
 def test_letters_take_their_units_in_the_order_of_their_arrival() -> None:
@@ -397,6 +397,21 @@ def test_an_auction_whose_units_nobody_knows_fits_a_letter_of_any_size() -> None
     play.sold(LATE, 5_000, 300, 600_000, 0)
     play.sold(LATE, 6_000, 500, 1_000_000, 0)
     assert [p.rows[0].house for p in proposed(World(play))] == [BLACKWATER, BLACKWATER]
+
+
+def test_nothing_is_taken_from_an_auction_older_than_one_of_unknown_size() -> None:
+    play = Play()
+    up(play, 0, 6, 20)
+    play.open(10)
+    goods = {"item": CLOTH, "link": link(CLOTH), "name": "Cloth", "unit": 2_000}
+    play.add(15, "post_ok", id=7, **goods)
+    play.close(16)
+    up(play, 20, 8, 5)
+    notice = play.add(1_400, "notice", what=4, id=7)
+    play.sold(LATE, 5_000, 12, 24_000)
+    world = World(play)
+    assert units_left(world) == {6: 20, 7: 0, 8: 0}
+    assert only(world).evidence == [notice]
 
 
 def test_a_letter_from_before_the_first_look_takes_nothing() -> None:
@@ -441,6 +456,14 @@ def test_several_units_for_a_bid() -> None:
     play.sold(LATE, 6_000, 3, 1_501)
     play.sold(LATE, 7_000, 3, 3_001)
     assert units_left(World(play)) == {7: 17}
+
+
+def test_one_at_this_price_goes_before_a_newer_one_that_takes_bids() -> None:
+    play = Play()
+    up(play, 0, 7, 1, 5_000, SWORD)
+    up(play, 100, 8, 1, 9_000, SWORD, bid=500)
+    play.sold(LATE, 5_000, 1, 5_000, item=SWORD)
+    assert units_left(World(play)) == {7: 0, 8: 1}
 
 
 def test_an_auction_that_tells_no_price_fits_no_letter() -> None:
@@ -489,9 +512,9 @@ def test_an_auction_of_a_house_that_nobody_knows_fits_every_letter() -> None:
 
 def test_the_house_that_one_of_the_auctions_knows() -> None:
     play = Play()
-    up(play, 0, 7, where=NOWHERE)
-    up(play, 100, 8, where=BOOTY_BAY)
-    notice = play.add(1_400, "notice", what=4, id=7)
+    up(play, 0, 7, where=BOOTY_BAY)
+    up(play, 100, 8, where=NOWHERE)
+    notice = play.add(1_400, "notice", what=4, id=8)
     play.sold(LATE, 5_000, 1, 2_000, 0)
     entry = only(World(play))
     assert (entry.rows[0].house, entry.questions) == (BLACKWATER, [])
@@ -514,14 +537,13 @@ def test_a_visit_of_an_unknown_house_is_one_question() -> None:
     assert [(p.questions, p.rows[0].house) for p in proposed(world)] == [([], ALLIANCE)] * 2
 
 
-def test_of_two_visits_the_question_is_about_that_of_the_first_auction() -> None:
+def test_of_two_visits_the_question_is_about_that_of_the_newest_auction() -> None:
     play = Play()
-    first = play.open(0, **NOWHERE)
-    play.post(5, 20, 2_000, CLOTH, [7])
-    play.close(10)
-    up(play, 1_000, 8, 20, where=NOWHERE)
+    up(play, 0, 7, 20, where=NOWHERE)
+    last = play.open(1_000, **NOWHERE)
+    play.post(1_005, 20, 2_000, CLOTH, [8])
     play.sold(LATE, 5_000, 8, 16_000, 0)
-    assert [q.id for q in only(World(play)).questions] == [f"house:{first}"]
+    assert [q.id for q in only(World(play)).questions] == [f"house:{last}"]
 
 
 def test_without_a_posting_the_name_is_the_cause_of_the_question() -> None:
@@ -625,7 +647,7 @@ def test_nobody_is_asked_when_all_of_it_was_sold() -> None:
     tunic_sold(play, 8_000)
     tunic_sold(play, 19_000)
     world = World(play, catalogue=TWINS)
-    assert skus(world) == [(101, False), (103, False)]
+    assert skus(world) == [(103, False), (101, False)]
     assert units_left(world) == {7: 0, 8: 0}
 
 
@@ -705,9 +727,9 @@ def test_the_same_with_two_houses() -> None:
 def test_a_booked_sale_was_not_about_an_auction_of_another_house() -> None:
     """But maybe about one whose house nobody knows."""
     play = Play()
-    up(play, 0, 7, 1, 6, where=BOOTY_BAY)
+    up(play, 0, 7, 1, 6)
     up(play, 100, 8, 1, 6, where=NOWHERE)
-    up(play, 200, 9, 1, 6)
+    up(play, 200, 9, 1, 6, where=BOOTY_BAY)
     play.sold(9_000, 8_000, 1, 6, 0)
     world = World(play, trades=HELD)
     book(world, only(world), house=ALLIANCE)
@@ -721,7 +743,7 @@ def test_nobody_is_asked_for_the_house_when_all_of_it_was_sold() -> None:
     play.sold(LATE, 8_000, 1, 6, 0)
     play.sold(LATE, 19_000, 1, 6, 0)
     entries = proposed(World(play))
-    assert [(p.rows[0].house, p.questions) for p in entries] == [(ALLIANCE, []), (BLACKWATER, [])]
+    assert [(p.rows[0].house, p.questions) for p in entries] == [(BLACKWATER, []), (ALLIANCE, [])]
 
 
 def test_a_letter_that_names_its_house_need_not_ask() -> None:
@@ -783,7 +805,7 @@ def test_as_many_rounds_as_it_takes() -> None:
     play.add(LATE, "letter", what="expired", seen=T0 + LATE, left=left, att=slots)
     world = World(play, catalogue=TWINS)
     assert skus(world) == [(101, False), (103, False), (101, False)]
-    assert units_left(world) == {7: 0, 8: 1, 9: 0, 10: 0, 11: 0}
+    assert units_left(world) == {7: 1, 8: 0, 9: 0, 10: 0, 11: 0}
 
 
 def any_price(play: Play, t: int, auction: int, buyout: int) -> None:
@@ -843,7 +865,7 @@ def test_the_older_auctions_can_differ_too() -> None:
         play.add(LATE, "letter", what="expired", seen=T0 + LATE, left=left, att=slots)
     world = World(play, catalogue=TWINS)
     assert skus(world) == [(None, True)]
-    assert units_left(world) == {7: 0, 8: 1, 9: 0, 10: 0}  # one of the first two is not up
+    assert units_left(world) == {7: 1, 8: 0, 9: 0, 10: 0}  # one of the first two is not up
 
 
 def test_letters_that_share_auctions_are_one_group() -> None:
@@ -853,7 +875,7 @@ def test_letters_that_share_auctions_are_one_group() -> None:
     tunic_sold(play, 65 * HOUR)
     tunic_sold(play, 66 * HOUR)
     world = World(play, catalogue=TWINS)
-    assert skus(world) == [(101, False), (103, False), (101, False), (103, False)]
+    assert skus(world) == [(103, False), (101, False), (103, False), (101, False)]
     tunic(play, 60 * HOUR, 11)
     world.add(play)
     assert skus(world) == [(None, True)] * 4
@@ -868,7 +890,7 @@ def test_one_auction_joins_the_letters_of_two_houses() -> None:
     tunic(play, 20, 9, OTHER, where=NOWHERE)
     for came, house in ((5_000, FROM_ALLIANCE), (6_000, FROM_ALLIANCE), (7_000, FROM_BLACKWATER)):
         play.sold(LATE, came, 1, 50_000, item=TUNIC, bonus=AGILITY, **house)
-    assert skus(World(play, catalogue=TWINS)) == [(101, False), (103, False), (101, False)]
+    assert skus(World(play, catalogue=TWINS)) == [(103, False), (101, False), (101, False)]
     tunic(play, 30, 10, where=BOOTY_BAY)
     assert skus(World(play, catalogue=TWINS)) == [(None, True)] * 3
 
@@ -882,7 +904,7 @@ def test_letters_that_share_no_auction_do_not_ask_for_each_other() -> None:
     tunic(play, 3 * DAY, 9)
     tunic(play, 3 * DAY + 10, 10, OTHER)
     tunic_sold(play, 3 * DAY + 8_000)
-    assert skus(World(play, catalogue=TWINS)) == [(101, False), (103, False), (None, True)]
+    assert skus(World(play, catalogue=TWINS)) == [(103, False), (101, False), (None, True)]
 
 
 def test_not_all_of_it_was_sold_when_a_letter_fits_more_than_it_is_compared_with() -> None:
@@ -938,7 +960,7 @@ def test_a_letter_that_was_left_out_takes_what_the_others_leave() -> None:
     [entry] = entries.proposals  # nobody can say which one it was: the other is not booked
     assert [q.id for q in entry.questions] == [f"sku:{second}"]
     [closed] = entries.closed
-    assert (closed.proposal.rows[0].sku, closed.proposal.questions) == (103, [])
+    assert (closed.proposal.rows[0].sku, closed.proposal.questions) == (101, [])
 
 
 def test_a_letter_of_the_time_before_asks_nothing() -> None:
@@ -949,7 +971,7 @@ def test_a_letter_of_the_time_before_asks_nothing() -> None:
     world = World(play, catalogue=TWINS)
     reading = read(world.source(since=T0 + 8_001), ALDA)
     [entry] = sales(reading, auctions(reading)).proposals
-    assert (entry.rows[0].sku, entry.questions) == (101, [])
+    assert (entry.rows[0].sku, entry.questions) == (103, [])
     reading = read(world.source(since=T0 + 8_000), ALDA)
     [entry] = sales(reading, auctions(reading)).proposals
     assert entry.questions
@@ -1071,8 +1093,8 @@ def test_the_record_belongs_to_the_auction_that_gave_the_units() -> None:
     play = Play()
     up(play, 0, 7, 20)
     up(play, 100, 8, 20)
-    play.add(9 * HOUR, "notice", what=4, id=8)
-    want = play.add(9 * HOUR + 900, "notice", what=4, id=7)
+    play.add(9 * HOUR, "notice", what=4, id=7)
+    want = play.add(9 * HOUR + 900, "notice", what=4, id=8)
     sold_at_ten(play)
     assert evidence(play) == [[want]]
 
@@ -1207,16 +1229,20 @@ def test_the_letter_of_a_cancelled_one_comes_when_it_is_gone(gone: int, loss: in
     assert lost(World(play)) == [(1, loss, ALLIANCE)]
 
 
-def test_one_that_is_gone_and_was_not_cancelled_was_sold() -> None:
+@pytest.mark.parametrize("later", [False, True])
+def test_one_that_is_gone_and_was_not_cancelled_was_sold(later: bool) -> None:
+    """Or a part of it, when the player cancels the rest later."""
     play = Play()
     up(play, 0, 1, item=BAG, dep=50, dur=2)
     up(play, 0, 2, item=BAG, dep=60)
     play.add(1_000, "gone", id=2)
+    if later:
+        play.add(1_001, "cancel", id=2)
     play.back(5_000, 1_000, 1, BAG, "cancelled")
     assert lost(World(play)) == [(1, 50, ALLIANCE)]
 
 
-@pytest.mark.parametrize(("off", "loss"), [(-601, 50), (-600, 30), (600, 30), (601, 50)])
+@pytest.mark.parametrize(("off", "loss"), [(-61, 50), (-60, 30), (60, 30), (61, 50)])
 def test_the_letter_of_an_expired_one_comes_when_it_ends(off: int, loss: int) -> None:
     """Else it can be any that was still running, and the units left of the other one fit better."""
     play = Play()
@@ -1238,14 +1264,6 @@ def test_an_expired_one_is_not_one_that_the_player_took_back() -> None:
     assert lost(World(play)) == [(1, 50, ALLIANCE), (1, 60, ALLIANCE)]
 
 
-def test_one_that_the_player_took_back_had_not_expired() -> None:
-    play = Play()
-    up(play, 0, 1, item=BAG, dep=50, dur=1)  # ends after two hours
-    up(play, 60, 2, item=BAG, dep=60)
-    play.back(LATE, 5 + 2 * HOUR, 1, BAG, "cancelled")  # the click was not recorded
-    assert lost(World(play)) == [(1, 60, ALLIANCE)]
-
-
 @pytest.mark.parametrize("sold", [0, 40])
 def test_more_than_16_stacks_come_back_in_several_letters(sold: int) -> None:
     play = Play()
@@ -1257,6 +1275,20 @@ def test_more_than_16_stacks_come_back_in_several_letters(sold: int) -> None:
         goods = [(CLOTH, 20)] * stacks
         play.letter(DAY + 60, came, what="expired", name="Cloth", goods=goods)
     assert lost(World(play)) == [(320, 3_200, ALLIANCE), (rest, 10 * rest, ALLIANCE)]
+
+
+def test_the_second_letter_when_a_sale_took_too_much_from_the_auction() -> None:
+    """It was sold from the older one of this price."""
+    play = Play()
+    up(play, 0, 8, 100, 50)
+    up(play, HOUR, 7, 400, 50, dep=4_000)
+    play.sold(LATE, 20 * HOUR, 100, 5_000)
+    for came, stacks in ((1, 16), (2, 4)):
+        goods = [(CLOTH, 20)] * stacks
+        play.letter(LATE, 25 * HOUR + came, what="expired", name="Cloth", goods=goods)
+    world = World(play)
+    assert lost(world) == [(320, 3_200, ALLIANCE), (80, 800, ALLIANCE)]
+    assert units_left(world) == {8: 0, 7: 0}
 
 
 def test_a_letter_with_a_wrong_text_brings_back_what_lies_in_it() -> None:
@@ -1274,13 +1306,13 @@ def test_a_letter_with_a_wrong_text_was_cancelled_or_expired() -> None:
     up(play, 0, 1, item=BAG, dep=50, dur=1)  # ends after two hours
     up(play, 30, 2, item=BAG, dep=60)
     end = 1 + 2 * HOUR
-    play.add(end, "cancel", id=2)
+    play.add(end, "cancel", id=2, cost=600)
     play.add(end + 30, "gone", id=2)
     # Its cut would say Blackwater, but that is the cut of another letter.
     text: dict[str, Any] = {"type": "seller", "what": "sold", "name": "Cloth", "bid": 9, "cut": 9}
     play.letter(LATE, end, goods=[(BAG, 1)], **text)
     play.letter(LATE, end + 600, goods=[(BAG, 1)], **text)
-    assert lost(World(play)) == [(1, 60, ALLIANCE), (1, 50, ALLIANCE)]
+    assert lost(World(play)) == [(1, 660, ALLIANCE), (1, 50, ALLIANCE)]
 
 
 def test_of_several_the_one_with_these_units_left_then_the_nearest() -> None:
@@ -1332,18 +1364,31 @@ def test_one_that_was_cancelled_comes_back_once() -> None:
     assert reasons(world) == ["deposit"]
 
 
-def test_an_auction_whose_units_nobody_knows_brings_nothing_back() -> None:
-    """Else the units it does not have would be taken from another one."""
+@pytest.mark.parametrize("hours", [2, 8, 24])
+def test_an_auction_that_only_its_id_tells_of(hours: int) -> None:
+    """Nobody knows its units, its duration or its deposit. The other one still runs and keeps its
+    units."""
     play = Play()
     play.open(0)
     goods = {"item": CLOTH, "link": link(CLOTH), "name": "Cloth", "unit": 2_000}
     play.add(1, "post_ok", id=7, **goods)
     play.close(2)
     up(play, HOUR, 8, 5)
-    play.back(LATE, 1 + DAY, 8)
+    play.back(LATE, 1 + hours * HOUR, 5)
     world = World(play)
-    assert reasons(world) == ["deposit"]
+    assert (lost(world), reasons(world)) == ([], ["deposit"])
     assert units_left(world) == {7: 0, 8: 5}
+
+
+def test_an_auction_ends_when_the_list_says() -> None:
+    play = Play()
+    play.open(0)
+    play.own(2, 7, 20, 2_000, 24 * HOUR)
+    up(play, 100, 8, 20, dep=900, dur=1)
+    play.back(LATE, 2 + 2 * HOUR, 20)  # two hours after the first look at the other one
+    world = World(play)
+    assert lost(world) == [(20, 900, ALLIANCE)]
+    assert units_left(world) == {7: 20, 8: 0}
 
 
 @pytest.mark.parametrize(
@@ -1364,13 +1409,24 @@ def test_only_an_auction_that_was_running_can_end_early(
     assert lost(World(play)) == [(20, 900, ALLIANCE)] * known
 
 
-@pytest.mark.parametrize(("came", "known"), [(DAY, True), (1 + DAY, False)])
-def test_one_that_has_ended_was_not_cancelled(came: int, known: bool) -> None:
-    """It runs for a day from its first second on, and nobody saw that the player took it back."""
+@pytest.mark.parametrize(("late", "known"), [(600, True), (601, False)])
+@pytest.mark.parametrize("what", ["expired", "cancelled"])
+def test_an_auction_that_ended_long_before_is_settled(what: str, late: int, known: bool) -> None:
     play = Play()
     up(play, 0, 7, 20, dep=900)
-    play.back(LATE, came, 20, what="cancelled")
+    play.back(LATE, 1 + DAY + late, 20, what=what)
     assert lost(World(play)) == [(20, 900, ALLIANCE)] * known
+
+
+def test_a_sale_was_made_an_hour_before_its_letter() -> None:
+    """So the rest of that auction came back before the letter with the money did."""
+    play = Play()
+    up(play, 0, 1, 20, 3_000, dep=200)
+    up(play, 100, 2, 20, dep=100)
+    play.sold(LATE, 10 * HOUR + 1, 8, 16_000)
+    play.back(LATE, 9 * HOUR + 2, 12)
+    play.back(LATE, 9 * HOUR + 2, 20)
+    assert lost(World(play)) == [(12, 60, ALLIANCE), (20, 200, ALLIANCE)]
 
 
 @pytest.mark.parametrize(("gold", "notes"), [(6_500, []), (0, ["not_loaded"])])
@@ -1452,6 +1508,7 @@ def test_the_units_of_all_slots_come_back() -> None:
         ([], None, 0),
         ([[CLOTH, link(CLOTH), None, "Cloth"]], CLOTH, 0),
         ([[None, "no link", 20, "Cloth"]], None, 20),
+        ([[TUNIC, None, 20, "Cloth"]], None, 20),  # nobody can tell the variant
     ],
 )
 def test_a_letter_taken_before_its_goods_had_loaded_is_listed(
@@ -1465,6 +1522,14 @@ def test_a_letter_taken_before_its_goods_had_loaded_is_listed(
     want = Note(f"lost:{letter}", "not_loaded", "lost", ALDA, T0 + 1 + DAY, sku, "Cloth", units, 0)
     assert found(world) == Found(notes=[want])
     assert units_left(world) == {7: 20}
+
+
+def test_a_letter_is_booked_when_the_number_of_its_goods_had_loaded() -> None:
+    play = Play()
+    up(play, 0, 7, 20, dep=900)
+    play.letter(LATE, 1 + DAY, what="expired", name="Cloth", part=1)
+    play.records[-1] |= {"att": [[CLOTH, None, 20, None]]}
+    assert lost(World(play)) == [(20, 900, ALLIANCE)]
 
 
 def test_what_came_back_without_its_posting_is_called_as_it_is() -> None:

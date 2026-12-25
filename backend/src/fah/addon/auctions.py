@@ -33,22 +33,21 @@ NEAR = 50
 def auctions(reading: Reading) -> list[Auction]:
     """The own auctions of a character, the oldest first."""
     posts, looks = _Posts(reading), _looks(reading)
+    posts.correct(looks)
     out: dict[int, Auction] = {}
     for number in posts.created.keys() | looks.keys():
         ok, post = posts.created.get(number, (None, None))
         look = looks.get(number)
-        if ok and post and look and not post.is_in(look):
-            post = posts.nearest(look, ok.ts)
-        if ok and post:
+        if ok and post and (look is None or post.is_in(look)):
             out[number] = _of_post(number, ok, post, look)
         elif seen := look or (ok and _announced(reading.source, ok)):
             out[number] = _without_post(number, ok, seen, reading.visits.during)
     for r in reading.records:
-        if r.kind == "cancel" and r.data["id"] in out:
-            auction = out[r.data["id"]]
-            auction.cancelled, auction.cost = r.ts, r.data.get("cost", 0)
-        elif r.kind == "gone" and r.data["id"] in out:
-            out[r.data["id"]].gone.append(r.ts)
+        if r.kind in ("cancel", "gone") and (auction := out.get(r.data["id"])):
+            if r.kind == "cancel":
+                auction.cancelled, auction.cost = r.ts, r.data.get("cost", 0)
+            elif auction.cancelled is not None:  # else some of it was sold [A7]
+                auction.gone.append(r.ts)
     return sorted(out.values(), key=lambda a: (a.posted, a.id))
 
 
@@ -266,8 +265,37 @@ class _Posts:
         for posts in self.same.values():
             posts.sort(key=attrgetter("last"))
 
-    def nearest(self, look: _Look, ts: int) -> Post | None:
-        """The post that really got the id at `ts`: those of two quick posts were mixed up."""
+    def correct(self, looks: Mapping[int, _Look]) -> None:
+        """The ids of two quick posts can be mixed up. One that the list, or its `post_ok`, shows
+        with the goods and the price of another post goes there. An id of that post which nothing
+        confirms takes the free place."""
+        shown = {
+            number: looks.get(number) or _announced(self.reading.source, ok)
+            for number, (ok, _) in self.created.items()
+        }
+        loose: defaultdict[Post, dict[int, None]] = defaultdict(dict)  # ids that nothing confirms
+
+        def put(number: int, post: Post) -> None:
+            self.created[number] = self.created[number][0], post
+            look = shown[number]
+            if look is None or not post.is_in(look):
+                loose[post][number] = None
+
+        for number, (_, post) in self.created.items():
+            if post:
+                put(number, post)
+        for number, look in shown.items():
+            ok, post = self.created[number]
+            if post is None or look is None or post.is_in(look):
+                continue
+            if real := self._nearest(look, ok.ts):
+                del loose[post][number]
+                put(number, real)
+                if loose[real]:
+                    put(loose[real].popitem()[0], post)
+
+    def _nearest(self, look: _Look, ts: int) -> Post | None:
+        """The post that can really have got the id at `ts`."""
         posts = self.same.get((look.goods.item, look.unit), [])
         at = bisect_left(posts, ts, key=attrgetter("last"))
         near = [p for p in posts[max(0, at - NEAR) : at + NEAR] if p.goods.same(look.goods)]
