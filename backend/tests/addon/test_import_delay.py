@@ -30,27 +30,28 @@ from tests.addon.records import (
 )
 
 COMMODITIES = (111, "commodities")
-NONE = "0 purchases, too few"
+FEW = "too few purchases ({})"
+NONE = FEW.format(0)
+LEFT_OUT = (NONE, NONE, "1 house or snapshot not known")
 
 
 def told(
     snapshots: Mapping[tuple[int, str], Sequence[tuple[int, int]]],
     *plays: Play,
     plans: Mapping[str, int] | None = None,
-) -> tuple[str, str, int]:
-    """What is said about purchases with a plan and about the others, and how many are left out.
-    Of a snapshot: when the tool had it, and its own time, both after `T0`."""
+) -> tuple[str, str, str]:
+    """What is said about purchases with a plan, about the others and about those left out. Of a
+    snapshot: when the tool had it, and its own time, both after `T0`."""
     source = World(*plays).source()
     seen = delay.Seen(
         {record: T0 + t for record, t in (plans or {}).items()},
         {stream: [(T0 + had, T0 + t) for had, t in rows] for stream, rows in snapshots.items()},
     )
     by_plan, by_snapshot, left_out = delay.lines(source, interpret(source), seen)
-    assert left_out.endswith(" purchases, house or snapshot not known")
     return (
         by_plan.removeprefix("time from the snapshot of the plan to the purchase: "),
         by_snapshot.removeprefix("time from the newest snapshot to a purchase without a plan: "),
-        int(left_out.split()[2]),
+        left_out.removeprefix("  not compared: "),
     )
 
 
@@ -72,7 +73,7 @@ def test_minutes_from_the_newest_snapshot_that_the_tool_had() -> None:
         NONE,
         "6 purchases, a quarter within 12 min, half within 24 min, three quarters within 36 min,"
         " the longest 60 min",
-        0,
+        "none",
     )
 
 
@@ -85,7 +86,7 @@ def test_a_snapshot_counts_from_the_second_in_which_it_came(had: int, longest: i
 
 def test_under_five_purchases_nothing_is_said() -> None:
     play, _ = buys(10, 20, 30, 40)
-    assert told({COMMODITIES: [(0, 0)]}, play) == (NONE, "4 purchases, too few", 0)
+    assert told({COMMODITIES: [(0, 0)]}, play) == (NONE, FEW.format(4), "none")
 
 
 def test_a_purchase_with_a_plan_counts_from_the_snapshot_of_the_plan() -> None:
@@ -97,8 +98,8 @@ def test_a_purchase_with_a_plan_counts_from_the_snapshot_of_the_plan() -> None:
     assert told({COMMODITIES: [(60, 0)]}, play, plans=plans) == (
         "5 purchases, a quarter within 25 min, half within 35 min, three quarters within 45 min,"
         " the longest 55 min",
-        "1 purchases, too few",
-        0,
+        FEW.format(1),
+        "none",
     )
 
 
@@ -108,7 +109,7 @@ def test_letters_alone_do_not_say_when_and_a_craft_is_no_purchase() -> None:
     play.cast(20, 100, 1)
     sender: dict[str, Any] = {"from": "Alliance Auction House"}
     play.won(DAY, HOUR, 5, 500, **sender)
-    assert told({COMMODITIES: [(0, 0)]}, play) == (NONE, NONE, 0)
+    assert told({COMMODITIES: [(0, 0)]}, play) == (NONE, NONE, "none")
 
 
 @pytest.mark.parametrize(
@@ -126,15 +127,15 @@ def test_the_snapshot_is_that_of_the_house_and_the_kind_of_goods(
     play, _ = buys(10, **what)
     streams = [(h, kind) for h in (111, 114, 117) for kind in ("auctions", "commodities")]
     rows = {other: [(0, 0)] for other in streams}
-    assert told({stream: rows.pop(stream)}, play) == (NONE, "1 purchases, too few", 0)
-    assert told(rows, play) == (NONE, NONE, 1)
+    assert told({stream: rows.pop(stream)}, play) == (NONE, FEW.format(1), "none")
+    assert told(rows, play) == LEFT_OUT
 
 
 def test_what_cannot_be_compared_is_counted() -> None:
     nowhere, _ = buys(10, npc=1, maps=None)
-    assert told({COMMODITIES: [(0, 0)]}, nowhere) == (NONE, NONE, 1)
+    assert told({COMMODITIES: [(0, 0)]}, nowhere) == LEFT_OUT
     play, _ = buys(10)
-    assert told({COMMODITIES: [(601, 0)]}, play) == (NONE, NONE, 1)
+    assert told({COMMODITIES: [(601, 0)]}, play) == LEFT_OUT
 
 
 # --- from the database ---------------------------------------------------------------------
@@ -163,7 +164,6 @@ def test_plans_and_snapshots_of_the_database(db: psycopg.Connection) -> None:
         (111, "commodities", 600, None, 700),
         (111, "commodities", 1_200, 1_230, None),
         (117, "auctions", 0, 5, 7),
-        (111, "commodities", -100 * DAY, -100 * DAY, -100 * DAY),
     ):
         times = [None if x is None else _at(x) for x in (t, fetched, processed)]
         db.execute(
@@ -185,8 +185,8 @@ def test_plans_and_snapshots_of_the_database(db: psycopg.Connection) -> None:
                 " buy_cost, exp_profit, cons_profit) VALUES (%s, 1, 1, 'flip', %s, 1, 1, 1, 1)",
                 (trades[record], snapshot_ts),
             )
-        seen = delay.load(db, 1, source)
-        assert not delay.load(db, 2, source).plans
+        seen = delay.load(db, 1)
+        assert not delay.load(db, 2).plans
     assert seen.plans == {records[0]: T0 - 300}
     assert {stream: sorted(rows) for stream, rows in seen.snapshots.items()} == {
         (111, "commodities"): [(T0 + 60, T0), (T0 + 700, T0 + 600)],

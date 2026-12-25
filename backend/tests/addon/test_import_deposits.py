@@ -1,9 +1,9 @@
-"""P18: deposits against the formula (spec 13 section 7, "Report"). The expected numbers are those
+"""P18: what the auction house takes (spec 13 section 7, "Report"). The expected deposits are those
 of spec 05 section 3 and of the check A6."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import replace
 from itertools import takewhile
 from typing import Any
@@ -12,6 +12,8 @@ import psycopg
 import pytest
 
 from fah.addon import deposits, store
+from fah.addon.interpret import interpret
+from fah.db import users
 from fah.db.migrate import migrate
 from tests.addon.records import (
     BAG,
@@ -22,9 +24,11 @@ from tests.addon.records import (
     LEATHER,
     NOW,
     ORK,
+    SCALE,
     SWORD,
     Play,
     World,
+    link,
     parts,
 )
 
@@ -43,7 +47,7 @@ def visit(gold: int = 0, **place: Any) -> Play:
 
 def told(prices: Mapping[int, int], *plays: Play) -> list[str]:
     source = World(*plays, catalogue=replace(CATALOGUE, vendor_sell=prices)).source()
-    return list(deposits.lines(source))
+    return list(deposits.lines(source, interpret(source)))
 
 
 def block(head: str, lines: list[str]) -> list[str]:
@@ -77,29 +81,27 @@ def test_the_examples_of_spec_05(
     play = visit(**place)
     play.post(10, units, 100, item, [1], dur=dur, dep=deposit)
     lines = told({item: price}, play)
-    assert lines[0] == f"deposits, {head}: 1 posts, 1 equal, 0 different"
+    assert lines[0] == f"deposits, {head}: 1 equal, 0 different"
     assert block(LEFT_OUT, lines) == ["none"]
     play.records[1]["dep"] += 1
-    assert told({item: price}, play)[0] == f"deposits, {head}: 1 posts, 0 equal, 1 different"
+    assert told({item: price}, play)[0] == f"deposits, {head}: 0 equal, 1 different"
 
 
 def test_the_house_of_the_horde() -> None:
     play = Play(0, ORK)
     play.open(0)
     play.post(10, 1, 100, SWORD, [1], dep=6_000)
-    assert block("deposits, Horde, 24 h", told({SWORD: 10_000}, play))[0].startswith("1 posts, 1 e")
+    assert block("deposits, Horde, 24 h", told({SWORD: 10_000}, play)) == ["1 equal, 0 different"]
 
 
 def test_what_the_game_names_for_goods_that_do_not_stack_is_the_deposit_of_one() -> None:
     """9 pieces at a vendor price of 413 for 8 h: 9 times 82 were paid, and not 743."""
     play = visit()
     play.post(10, 9, 100, BAG, range(1, 10), dur=2, dep=82)
-    assert block("deposits, Alliance, 8 h", told({BAG: 413}, play)) == [
-        "1 posts, 1 equal, 0 different"
-    ]
+    assert block("deposits, Alliance, 8 h", told({BAG: 413}, play)) == ["1 equal, 0 different"]
     play.records[1]["dep"] = 743
     assert block("deposits, Alliance, 8 h", told({BAG: 413}, play)) == [
-        "1 posts, 0 equal, 1 different",
+        "0 equal, 1 different",
         "1 x Bag (item 3), vendor price 4s 13c: formula 82c, game 7s 43c",
     ]
 
@@ -117,12 +119,12 @@ def test_every_difference_once_per_item_house_and_duration() -> None:
     lines = told({BOLT: 225, SWORD: 10_000}, play)
     bolts = "20 x Bolt (item 5), vendor price 2s 25c"
     assert lines[:8] == [
-        "deposits, Alliance, 8 h: 1 posts, 0 equal, 1 different",
+        "deposits, Alliance, 8 h: 0 equal, 1 different",
         f"  {bolts}: formula 9s, game 9s 1c",
-        "deposits, Alliance, 24 h: 4 posts, 1 equal, 3 different",
+        "deposits, Alliance, 24 h: 1 equal, 3 different",
         f"  {bolts}: formula 27s, game 27s 1c",
         "  1 x Sword (item 91), vendor price 1g: formula 60s, game 7c",
-        "deposits, Blackwater, 24 h: 1 posts, 0 equal, 1 different",
+        "deposits, Blackwater, 24 h: 0 equal, 1 different",
         f"  {bolts}: formula 1g 35s, game 27s",
         f"{LEFT_OUT}: none",
     ]
@@ -133,7 +135,7 @@ def test_at_most_thirty_differences() -> None:
     for item in range(1_000, 1_032):
         play.add(10 * (item - 999), "post", item=item, qty=1, dur=3, dep=7)
     lines = block("deposits, Alliance, 24 h", told(dict.fromkeys(range(1_000, 1_032), 100), play))
-    assert lines[0] == "32 posts, 0 equal, 32 different"
+    assert lines[0] == "0 equal, 32 different"
     assert lines[30] == "1 x ? (item 1029), vendor price 1s: formula 60c, game 7c"
     assert lines[31:] == ["and 2 more"]
 
@@ -166,7 +168,7 @@ def test_a_post_that_the_game_asked_about() -> None:
     play.post(20, 1, 1, SWORD, dep=7)
     play.add(20, "post_ask")
     lines = told({SWORD: 10_000}, play)
-    assert lines[0] == "deposits, Alliance, 24 h: 1 posts, 1 equal, 0 different"
+    assert lines[0] == "deposits, Alliance, 24 h: 1 equal, 0 different"
 
 
 @pytest.mark.db
@@ -202,16 +204,18 @@ def test_the_deposit_of_a_thousand_linen_cloth() -> None:
         if "Linen Cloth" in line
     ]
     assert probes == [
-        f"Alliance, 2 visits: {faction}; equal to the formula",
-        f"Blackwater, 1 visits: {booty_bay}; equal to the formula",
-        f"Alliance, 1 visits: 2 h 6s 50c, 8 h 26s, 24 h 78s 1c; formula {faction}",
-        f"Blackwater, 1 visits: {faction}; formula {booty_bay}",
-        "Alliance, 1 visits: 2 h 6s 50c, 8 h 26s, 24 h ?; not compared",
-        "Alliance, 1 visits: 2 h ?, 8 h ?, 24 h ?; not compared",
-        f"house not known, 1 visits: {faction}; not compared",
+        f"Alliance: {faction}; equal to the formula; visits: 2",
+        f"Blackwater: {booty_bay}; equal to the formula; visits: 1",
+        f"Alliance: 2 h 6s 50c, 8 h 26s, 24 h 78s 1c; formula {faction}; visits: 1",
+        f"Blackwater: {faction}; formula {booty_bay}; visits: 1",
+        "Alliance: 2 h 6s 50c, 8 h 26s, 24 h ?; not compared; visits: 1",
+        "Alliance: 2 h ?, 8 h ?, 24 h ?; not compared; visits: 1",
+        f"house not known: {faction}; not compared; visits: 1",
     ]
-    assert f"deposit of 1,000 Linen Cloth, Alliance, 2 visits: {faction}; not compared" in told(
-        {}, play
+    without_a_price = told({}, play)
+    assert (
+        f"deposit of 1,000 Linen Cloth, Alliance: {faction}; not compared; visits: 2"
+        in without_a_price
     )
 
 
@@ -220,216 +224,178 @@ def test_an_opening_that_is_written_twice_is_one_visit() -> None:
     play = visit(probe=[None, None, None])
     play.open(1, probe=[650, 2_600, 7_800])
     [line] = [line for line in told({LINEN: 13}, play) if "Linen Cloth" in line]
-    assert "Alliance, 1 visits" in line and line.endswith("equal to the formula")
+    assert line.endswith("equal to the formula; visits: 1")
 
 
 # --- the gold that left the purse ----------------------------------------------------------
 
 
-def paid(play: Play) -> list[str]:
-    return block("deposits and the gold that left the purse", told({}, play))
+def purse(*plays: Play) -> list[str]:
+    return block("gold paid at each visit, purse against records", told({}, *plays))
 
 
-def left_out(n: int) -> str:
-    return (
-        f"not compared: {n} posts, where other gold moved or an id, the deposit or the gold is not"
-        " known"
-    )
+EQUAL = ["1 equal, 0 different", "not compared: none"]
+MONDAY = "2026-12-28 18:00:00 UTC, Alliance"
 
 
-@pytest.mark.parametrize("first", ["gold", "post_ok"])
-def test_the_deposit_of_every_piece_left_the_purse(first: str) -> None:
-    """Whether the game tells of the gold or of the auctions first, nobody knows yet."""
-    for left, line in (
-        (738, "1 posts, 1 equal, 0 different"),
-        (743, "1 posts, 0 equal, 1 different"),
-    ):
-        play = visit(100_000)
-        play.add(9, "post", item=BAG, name="Bag", qty=9, dur=2, dep=82)
-        told_gold = [(9, "gold", {"gold": 100_000 - left})]
-        told_ids = [(9, "post_ok", {"id": n}) for n in range(9)]
-        answers = told_gold + told_ids if first == "gold" else told_ids + told_gold
-        for t, kind, data in answers:
-            play.add(t, kind, **data)
-        play.close(20)
-        lines = paid(play)
-        assert (lines[0], lines[-1]) == (line, left_out(0))
-        if left == 743:
-            assert lines[1] == "9 x Bag (item 3): named 7s 38c, paid 7s 43c"
+def everything_paid(left: int) -> Play:
+    """A visit with all that can cost gold, after which so much has left the purse."""
+    play = visit(100_000)
+    play.buy(10, 10, 900)
+    play.bid(20, 7, 4_000, 4_000)
+    play.bid(30, 8, 600, 4_000)
+    play.bid(35, 9, 50, None)  # it has a starting bid only
+    play.post(40, 9, 100, BAG, range(1, 10), dep=82)
+    play.post(50, 20, 100, BOLT, [10], dep=2_700)
+    play.add(60, "cancel", id=10, cost=45)
+    play.add(61, "cancel", id=9)
+    play.add(62, "gold", gold=100_000 - left)
+    play.close(70)
+    return play
 
 
-def test_a_commodity_is_one_auction_with_one_deposit() -> None:
-    play = visit(5_000)
-    play.post(10, 20, 100, BOLT, [1], dep=2_700)
-    play.add(11, "gold", gold=2_300)
-    play.close(20)
-    assert paid(play) == ["1 posts, 1 equal, 0 different", left_out(0)]
-
-
-def test_posts_that_follow_each_other_fast_are_compared_together() -> None:
-    """The gold of the first one is told after the click of the second."""
-    play = visit(10_000)
-    play.post(1, 1, 100, SWORD, dep=100)
-    play.add(1, "post_ok", id=1)
-    play.post(1, 2, 100, BAG, dep=30)
-    play.add(2, "gold", gold=9_900)
-    for number in (2, 3):
-        play.add(2, "post_ok", id=number)
-    play.add(3, "gold", gold=9_870)
-    play.post(4, 5, 100, BOLT, [4], dep=7)
-    play.add(5, "gold", gold=9_840)
-    play.add(5, "gold", gold=9_833)
-    play.close(20)
-    assert paid(play) == ["3 posts, 3 equal, 0 different", left_out(0)]
-    play.records[-2]["gold"] = 9_832
-    assert paid(play) == [
-        "3 posts, 0 equal, 3 different",
-        "1 x Sword (item 91) and 2 more posts: named 1s 67c, paid 1s 68c",
-        left_out(0),
+def test_what_left_the_purse_is_what_the_records_say() -> None:
+    """Of nine equal pieces each has its own deposit [A6], and a lower bid costs at once."""
+    paid = 900 + 4_000 + 600 + 50 + 9 * 82 + 2_700 + 45
+    assert purse(everything_paid(paid)) == EQUAL
+    assert purse(everything_paid(paid + 5)) == [
+        "0 equal, 1 different",
+        f"{MONDAY}: purse 90s 38c, records 90s 33c (purchases 49s, bids 6s 50c, cancelling 45c,"
+        " deposits 34s 38c)",
+        "not compared: none",
     ]
 
 
-def test_the_first_post_of_a_line_is_the_one_that_does_not_fit() -> None:
-    """A player clicks as soon as the last post is through, and never makes a pause."""
+def test_a_purchase_costs_what_its_letter_says() -> None:
+    """At times that is not what the game had named."""
     play = visit(1_000)
-    for n, (item, units, dep, left) in enumerate(
-        [(SWORD, 1, 100, 900), (BAG, 1, 30, 870), (BOLT, 20, 7, 862), (SWORD, 1, 100, 762)]
-    ):
-        play.post(10 + n, units, 100, item, [n], dep=dep)
-        play.add(10 + n, "gold", gold=left)
+    play.buy(10, 10, 900)
+    play.add(12, "gold", gold=99)
     play.close(20)
-    assert paid(play) == [
-        "4 posts, 2 equal, 2 different",
-        "20 x Bolt (item 5) and 1 more posts: named 1s 7c, paid 1s 8c",
-        left_out(0),
-    ]
+    assert purse(play)[1] == f"{MONDAY}: purse 9s 1c, records 9s (purchases 9s)"
+    play.won(400, 12, 10, 901)
+    assert purse(play) == EQUAL
+
+
+def test_goods_that_the_tool_does_not_know_cost_gold_too() -> None:
+    play = visit(1_000)
+    play.buy(10, 10, 300, item=77)
+    goods = {"item": 78, "link": link(78), "name": "Unknown"}
+    play.add(20, "bid", id=7, amount=400, buyout=400, **goods)
+    play.add(21, "bid_ok", id=7)
+    play.add(30, "bid", id=8, amount=200)  # the client could not tell what it is
+    play.add(31, "bid_ok", id=8)
+    play.add(31, "gold", gold=100)
+    play.close(40)
+    assert purse(play) == EQUAL
 
 
 @pytest.mark.parametrize(
-    ("before", "after", "cost", "line"),
-    [
-        (2, 1, 100, "1 posts, 1 equal, 0 different"),
-        (2, 2, 101, "1 posts, 0 equal, 1 different"),
-        (1, 2, 100, "0 posts, 0 equal, 0 different"),
-        (1, 2, 101, "0 posts, 0 equal, 0 different"),
-        (2, 1, 101, "0 posts, 0 equal, 0 different"),
-    ],
+    "what", ["purchase", "purchase without a quote", "bid", "post", "post past the hook"]
 )
-@pytest.mark.parametrize(
-    "other",
-    [
-        lambda play, t: play.buy(t, 1, 500),
-        lambda play, t: play.bid(t, 77, 500, 900),
-        lambda play, t: play.add(t, "cancel", id=78),
-    ],
-)
-def test_where_other_gold_moves_nothing_is_said(
-    other: Callable[[Play, int], object], before: int, after: int, cost: int, line: str
-) -> None:
-    """Unless there is a pause between them, or the purse fits before the other click."""
-    play = visit(10_000)
-    other(play, 10)
-    play.add(12, "gold", gold=9_500)
-    t = 12 + before
-    play.post(t, 1, 100, SWORD, [1], dep=100)
-    play.add(t + 1, "gold", gold=9_500 - cost)
-    other(play, t + 1 + after)
-    play.add(t + 1 + after + 2, "gold", gold=8_900)
-    play.close(60)
-    assert paid(play)[0] == line
-
-
-def test_a_post_without_an_answer_to_everything() -> None:
-    """An id or the gold is missing, or the deposit was not named."""
-    whole = visit(1_000)
-    whole.post(10, 2, 100, SWORD, [1, 2], dep=100)
-    whole.add(12, "gold", gold=800)
-    whole.close(14)
-    assert paid(whole) == ["1 posts, 1 equal, 0 different", left_out(0)]
-    for gone in ("post_ok", "gold"):
-        play = visit(1_000)
-        play.records = [r for r in whole.records if r["k"] != gone or r.get("id") == 2]
-        assert paid(play) == ["0 posts, 0 equal, 0 different", left_out(1)], gone
-    for kind, field in (("post", "dep"), ("post", "qty"), ("open", "gold")):
-        play = visit()
-        play.records = [
-            {k: v for k, v in r.items() if (r["k"], k) != (kind, field)} for r in whole.records
-        ]
-        assert paid(play) == ["0 posts, 0 equal, 0 different", left_out(1)], field
-
-
-def test_a_difference_shows_after_a_pause() -> None:
-    """Until then some gold can be on its way, and after a crash nobody knows."""
+def test_what_the_records_do_not_tell(what: str) -> None:
+    """A click without an answer cost nothing, as far as they know, and neither did one without a
+    price. When gold is gone all the same, the report shows it."""
     play = visit(1_000)
-    play.post(10, 2, 100, SWORD, [1, 2], dep=100)
-    play.add(12, "gold", gold=850)
-    assert paid(play) == ["0 posts, 0 equal, 0 different", left_out(1)]
-    play.close(13)
-    assert paid(play) == ["0 posts, 0 equal, 0 different", left_out(1)]
-    play.records[-1]["t"] += 1
-    assert paid(play) == [
-        "1 posts, 0 equal, 1 different",
-        "2 x Sword (item 91): named 2s, paid 1s 50c",
-        left_out(0),
+    if what == "purchase":
+        play.buy(10, 10, 900)
+        play.records.pop()
+    elif what == "purchase without a quote":
+        play.buy(10, 10, 900)
+        del play.records[2]
+    elif what == "bid":
+        play.bid(10, 7, 900, 900)
+        play.records.pop()
+    elif what == "post":
+        play.post(10, 1, 100, SWORD, dep=900)
+    else:  # here it is the click that is missing, and with it the deposit
+        play.add(10, "post_ok", id=1)
+    play.add(14, "gold", gold=1_000)
+    play.close(20)
+    assert purse(play) == ["0 equal, 0 different", "not compared: none"]
+    play.records[-2]["gold"] = 100
+    assert purse(play) == [
+        "0 equal, 1 different",
+        f"{MONDAY}: purse 9s, records 0c (no payment)",
+        "not compared: none",
     ]
 
 
-def test_after_gold_that_was_not_told_nobody_knows_what_was_in_the_purse() -> None:
+def test_only_pieces_that_got_an_id_cost_a_deposit() -> None:
     play = visit(1_000)
-    for n, gold in enumerate((None, 800, 700)):
-        play.post(10 * n + 10, 1, 100, SWORD, [n], dep=100)
-        if gold is not None:
-            play.add(10 * n + 11, "gold", gold=gold)
-    play.close(60)
-    assert paid(play) == ["1 posts, 1 equal, 0 different", left_out(2)]
-
-
-def test_gold_that_comes_without_a_click_is_what_the_next_post_begins_with() -> None:
-    play = visit(1_000)
-    for n, gold in enumerate((900, 5_000, 4_900)):
-        if n != 1:
-            play.post(10 * n + 10, 1, 100, SWORD, [n], dep=100)
-        play.add(10 * n + 11, "gold", gold=gold)
-    play.close(60)
-    assert paid(play) == ["2 posts, 2 equal, 0 different", left_out(0)]
-
-
-def test_a_post_that_was_refused_and_one_that_was_not_recorded() -> None:
-    """As many ids as pieces, but one is that of the post nobody knows."""
-    play = visit(1_000)
-    play.post(10, 1, 100, SWORD, [1], dep=100)
-    play.post(11, 1, 100, SWORD, dep=100)
-    play.add(11, "post_no")
-    play.add(12, "post_ok", id=2)
-    play.add(12, "gold", gold=200)
+    play.post(10, 3, 100, BAG, [1, 2], dep=100)
+    play.add(12, "post_no")
+    play.add(12, "gold", gold=800)
     play.close(20)
-    assert paid(play) == ["0 posts, 0 equal, 0 different", left_out(2)]
+    assert purse(play) == EQUAL
 
 
-@pytest.mark.parametrize("first", ["gold", "post_ok"])
-def test_an_id_without_a_post(first: str) -> None:
-    """What that one cost nobody knows, so nothing is said until there was a pause."""
+@pytest.mark.parametrize(("closed", "different"), [(11, 0), (12, 0), (13, 1)])
+@pytest.mark.parametrize("how", ["close", "end"])
+def test_a_visit_that_ends_right_after_a_click(how: str, closed: int, different: int) -> None:
+    """The gold for it comes too late for the addon, so nothing is said about a difference."""
     play = visit(1_000)
-    answers: list[tuple[str, dict[str, int]]] = [("post_ok", {"id": 2}), ("gold", {"gold": 650})]
-    for kind, data in sorted(answers, key=lambda x: x[0] != first):
-        play.add(10, kind, **data)
-    for t, number, gold in ((11, 3, 550), (20, 4, 450)):
-        play.post(t, 1, 100, SWORD, [number], dep=100)
-        play.add(t, "gold", gold=gold)
-    play.close(30)
-    assert paid(play) == ["1 posts, 1 equal, 0 different", left_out(1)]
+    play.post(1, 1, 100, SWORD, [1], dep=100)
+    play.add(2, "gold", gold=900)
+    play.post(10, 1, 100, SWORD, [2], dep=100)
+    play.add(closed, "gold", gold=899)
+    play.add(closed, how)
+    lines = purse(play)
+    left_out = "none" if different else "1 closed right after the last click"
+    assert (lines[0], lines[-1]) == (f"0 equal, {different} different", f"not compared: {left_out}")
+    play.records[-2]["gold"] = 800
+    assert purse(play) == EQUAL
 
 
-def test_the_gold_of_an_earlier_visit_is_not_that_before_a_post() -> None:
-    """Between two visits the player goes to a merchant, or the game has crashed."""
+def test_every_visit_has_a_purse_of_its_own() -> None:
+    """Between two of them the player goes to a merchant, or the opening of one was lost. One
+    without a payment does not count."""
     play = visit(1_000)
-    play.post(10, 1, 100, SWORD, [1], dep=100)
+    play.buy(10, 1, 100)
+    play.add(12, "gold", gold=900)
+    play.close(20)
+    play.buy(50, 1, 100)
+    play.add(52, "gold", gold=700)
+    play.close(60)
     play.open(100)
+    play.close(110)
+    play.open(200, **BOOTY_BAY)
     play.records[-1]["gold"] = 5_000
-    play.post(110, 1, 100, SWORD, [2], dep=100)
-    play.add(111, "gold", gold=4_900)
-    play.close(120)
-    assert paid(play) == ["1 posts, 1 equal, 0 different", left_out(1)]
+    play.buy(210, 1, 100, SCALE)
+    play.add(212, "gold", gold=4_800)
+    play.close(220)
+    other = Play(300, ORK, db="BBBB0001")
+    other.open(300)
+    other.records[0]["gold"] = 50
+    other.buy(310, 1, 50)
+    other.add(312, "gold", gold=0)
+    other.close(320)
+    assert purse(play, other) == [
+        "2 equal, 1 different",
+        "2026-12-28 18:03:20 UTC, Blackwater: purse 2s, records 1s (purchases 1s)",
+        "not compared: none",
+    ]
+
+
+@pytest.mark.parametrize("later", [False, True])
+def test_the_game_can_hide_the_gold(later: bool) -> None:
+    play = visit()
+    del play.records[0]["gold"]
+    play.buy(10, 1, 100)
+    if later:
+        play.add(12, "gold", gold=900)
+    play.close(20)
+    assert purse(play) == ["0 equal, 0 different", "not compared: 1 gold not known"]
+
+
+def test_at_most_thirty_visits_have_a_line() -> None:
+    play = Play()
+    for t in range(0, 3_200, 100):
+        play.open(t)
+        play.add(t + 50, "gold", gold=7)
+    lines = purse(play)
+    assert lines[:2] == ["0 equal, 32 different", f"{MONDAY}: purse -7c, records 0c (no payment)"]
+    assert lines[31:] == ["and 2 more", "not compared: none"]
 
 
 # --- from the database ---------------------------------------------------------------------
@@ -437,26 +403,33 @@ def test_the_gold_of_an_earlier_visit_is_not_that_before_a_post() -> None:
 
 @pytest.mark.db
 def test_the_database_gives_the_gold_and_the_price_of_linen_cloth(db: psycopg.Connection) -> None:
-    """The import has no use for either."""
+    """The import has no use for either. The gold of a character that the user has switched off
+    and that of another user do not count."""
     migrate(db)
-    db.execute(
-        "INSERT INTO item (item_id, name, vendor_sell) VALUES (%s, 'Linen Cloth', 13)", (LINEN,)
-    )
+    users.create_user(db, "Bob", "")
+    prices = {LINEN: 13, SWORD: 10_000}
+    for item, price in prices.items():
+        db.execute(
+            "INSERT INTO item (item_id, name, vendor_sell) VALUES (%s, 'x', %s)", (item, price)
+        )
     one, two = visit(1_000), Play(HOUR, BERT, db="BBBB0001")
     for t in (10, 20):
         one.post(t, 1, 100, SWORD, [t], dep=100)
         one.add(t + 1, "gold", gold=1_000 - 10 * t)
     one.close(30)
-    two.open(HOUR)
-    two.add(HOUR + 1, "gold", gold=5)
+    of_bob = Play(guid=ORK, db="CCCC0001")
+    for play in (two, of_bob):
+        play.open(HOUR)
+        play.add(HOUR + 1, "gold", gold=5)
     with db.transaction():
         store.save(db, 1, parts(one, two), NOW)
         store.set_include(db, 1, BERT, False)
+        store.save(db, 2, parts(of_bob), NOW)
         source = store.load(db, 1, NOW)
         whole = deposits.load(db, 1, source)
-    expected = World(one).source()
-    assert whole.records == expected.records
-    assert whole.catalogue.vendor_sell == {LINEN: 13}
+        assert source == store.load(db, 1, NOW)
+    assert whole.records == World(one).source().records
+    assert whole.catalogue.vendor_sell == prices
     assert replace(whole, records=source.records, catalogue=source.catalogue) == source
     db.execute("UPDATE item SET vendor_sell = NULL")
     db.execute("UPDATE addon_record SET payload = NULL WHERE kind = 'gold'")

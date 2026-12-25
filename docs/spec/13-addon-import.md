@@ -10,8 +10,9 @@ from the game yet: that is session C2.
 
 Code: `fah.addon` (pure functions: `chunks` reads the upload; `interpret`, with one module per
 subject, turns records into proposals; `fill` finds missing units; `booking` makes the change of
-the ledger and takes it back; `stock` compares; `inbox` is the page's JSON; and `store` and
-`plans` for the database); `fah.api.addon`; page `/inventory/import`.
+the ledger and takes it back; `stock` compares; `inbox` is the page's JSON; `store` and `plans`
+for the database; `report`, `deposits`, `archive` and `delay` for `fah addon-check`, section 7);
+`fah.api.addon`; page `/inventory/import`.
 
 ## 1. Reading the upload
 
@@ -800,8 +801,8 @@ entry.
 
 ## 7. Other uses of the records
 
-**Sales check (spec 11 section 6).** Today it takes the 24 hours before a sale was logged. With
-the addon:
+**Sales check (spec 11 section 6).** Today it takes the 24 hours before a sale was logged, and
+what a user sold of an item at one price on one day counts as one sale. With the addon:
 
 - The time of a sale is that of its linked record (3.4): the `notice`, else the sold `own` row
   (`t + left` - 1 hour). The window is the interval between two snapshots that holds it and one on
@@ -825,27 +826,31 @@ replays the archive once and prints the table; its numbers go into FACTS.md. No 
 database and no page. The archive keeps `RAW_RETENTION_DAYS` (30 on the VPS while P18 runs, 14
 by default).
 
-**Deposits (spec 05 section 3).** Gold that left the purse around a post (`gold` records) and
-the `probe` of every visit against the formula, per duration and house. For goods that do not
-stack the deposit of `n` auctions is `n x deposit(1)` [A6]; spec 05 and its users
-(`fees.sale_plan`, `backtest/sim.py`) get that rule once our own posts confirm it.
+**Report.** `fah addon-check [--user NAME]` settles the `ASSUMED` rows of FACTS.md section 4b from
+the stored records. As if nothing had been booked yet it counts purchases seen live and in letters,
+posts with and without ids, own auctions by duration and outcome, houses by the rule that found
+them, unknown senders, sessions with and without `end`, and errors the addon recorded. Then it
+compares and lists the differences:
 
-**Vendor prices.** `sell` of every item sold to a merchant is compared with `item.vendor_sell`;
-`fah addon-check` lists the differences (item id and both prices, nothing else), because the
-vendor flip (spec 07 section 4) buys up to that price.
+- **Vendor prices.** What merchants paid against `item.vendor_sell`, because the vendor flip
+  (spec 07 section 4) buys up to that price.
+- **Deposits (spec 05 section 3).** What the game named at each post, and for 1,000 Linen Cloth at
+  each visit (`probe`), against the formula, per house and duration. For goods that do not stack
+  the deposit of `n` auctions is `n x deposit(1)` [A6]; spec 05 and its users (`fees.sale_plan`,
+  `backtest/sim.py`) get that rule once our own posts confirm it.
+- **Gold.** What left the purse at each visit (`gold`) against what the records say was paid
+  there: purchases, bids, deposits, cancelling [A29]. Where they differ, the game took another
+  price than it had named, or the addon missed something (check C8).
+- **Own auctions** [A10, A17]. Their item, bonus ids, units and price against the first of the
+  three snapshots after the post that has their id. "Never in a snapshot" is an answer, not a miss.
+- **Time to act (`STALE_FILL`, spec 07).** From `trade_advice.snapshot_ts` to a purchase linked to
+  a plan, else from the newest snapshot of the house that the tool had by then. The value of
+  `STALE_FILL` stays with `fah tune`.
 
-**Time to act (`STALE_FILL`, spec 07).** The time to the purchase, counted from
-`trade_advice.snapshot_ts` when it is linked to a plan, else from the newest processed snapshot
-of the house before it. The report shows the distribution; the value of `STALE_FILL` stays with
-`fah tune`.
-
-**Report.** `fah addon-check [--user] [--file]` prints counts: purchases seen live against
-letters, posts with and without an id, ids found in the archive, houses by which rule, unknown
-senders, own auctions by duration (sold, expired, cancelled), deposits against the formula,
-sessions with and without `end`, errors the addon recorded. It counts the records as if nothing
-had been booked yet. It settles the `ASSUMED` rows of FACTS.md section 4b. With `--file` it reads
-a saved file without a database and prints the list of purchases, postings, sales and lost
-deposits it finds, for the user to compare with the letters in the game.
+With `--file PATH` it reads a saved file without a database. It prints the sessions with their gaps
+and the purchases, postings, sales and lost deposits, for the user to compare with the letters in
+the game, then the counts, the `probe` and the gold; `--records` adds every record. Characters have
+numbers and no names, because the user shows the output to others.
 
 ## 8. Later: TSM history (not in version 1)
 

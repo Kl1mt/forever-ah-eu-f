@@ -73,6 +73,7 @@ def behind(root: Path, *plays: Play) -> dict[str, str]:
 NONE = [
     "own auctions in the snapshots: 0 looked for, 0 found, 0 equal in item, bonus ids, units"
     " and price",
+    "  with bonus ids: 0",
     "  different: none",
     "  never in a snapshot: none",
     "  not compared: none",
@@ -94,7 +95,8 @@ def test_auctions_that_the_api_lists_as_the_addon_saw_them(tmp_path: Path) -> No
     assert told(tmp_path, play) == [
         "own auctions in the snapshots: 5 looked for, 5 found, 5 equal in item, bonus ids, units"
         " and price",
-        *NONE[1:],
+        "  with bonus ids: 3",
+        *NONE[2:],
     ]
 
 
@@ -105,9 +107,10 @@ def test_the_first_of_three_snapshots_that_has_it_counts(tmp_path: Path, n: int)
     assert told(tmp_path, bag()) == [
         "own auctions in the snapshots: 1 looked for, 1 found, 0 equal in item, bonus ids, units"
         " and price",
+        NONE[1],
         "  different: 1 price",
         f"  auction 7 (item 3), Alliance, 2026-12-28 {17 + n}:59:00 UTC: price 50s, there 50s 1c",
-        *NONE[2:],
+        *NONE[3:],
     ]
 
 
@@ -136,7 +139,7 @@ def test_what_the_api_says_otherwise(tmp_path: Path, row: Row, field: str, text:
     play.post(10, 1, 5_000, TUNIC, [7], bonus=AGILITY)
     hourly(tmp_path, [row])
     lines = told(tmp_path, play)
-    assert lines[1:3] == [
+    assert lines[2:4] == [
         f"  different: 1 {field}",
         f"  auction 7 (item 9809), Alliance, 2026-12-28 18:59:00 UTC: {text}",
     ]
@@ -145,7 +148,7 @@ def test_what_the_api_says_otherwise(tmp_path: Path, row: Row, field: str, text:
 def test_all_that_is_different_stands_in_one_line(tmp_path: Path) -> None:
     hourly(tmp_path, [(7, SWORD, 3, None, HEALING)], house=117)
     lines = told(tmp_path, bag(**BOOTY_BAY))
-    assert lines[1:3] == [
+    assert lines[2:4] == [
         "  different: 1 item, 1 bonus ids, 1 units, 1 price",
         "  auction 7 (item 3), Blackwater, 2026-12-28 18:59:00 UTC: item 3, there 91;"
         " bonus ids none, there 12735; units 1, there 3; price 50s, there none",
@@ -161,26 +164,29 @@ def test_at_most_thirty_differences_and_those_in_units_alone_last(tmp_path: Path
     rows: list[Row] = [(n, BOLT, 20 - n % 2, 2_000 + n // 32, "") for n in range(1, 33)]
     hourly(tmp_path, rows, kind="commodities")
     lines = told(tmp_path, play)
-    assert lines[1] == "  different: 16 units, 1 price"
-    assert lines[2].endswith("UTC: price 20s, there 20s 1c")
-    assert len(lines) == 1 + 1 + 17 + 2
+    assert lines[2] == "  different: 16 units, 1 price"
+    assert lines[3].endswith("UTC: price 20s, there 20s 1c")
+    assert len(lines) == 3 + 17 + 2
     many = [(n, BOLT, 19, 2_000 + n // 32, "") for n in range(1, 33)]
     snapshot(tmp_path, HOUR - 60, *many, kind="commodities")
     lines = told(tmp_path, play)
-    assert lines[2].endswith("UTC: units 20, there 19; price 20s, there 20s 1c")
-    assert lines[31].startswith("  auction 29 ") and lines[32] == "  and 2 more"
+    assert lines[3].endswith("UTC: units 20, there 19; price 20s, there 20s 1c")
+    assert lines[32].startswith("  auction 29 ") and lines[33] == "  and 2 more"
 
 
-def test_goods_without_a_link_have_no_bonus_ids_to_compare(tmp_path: Path) -> None:
+@pytest.mark.parametrize("text", [None, "no item string"])
+def test_goods_whose_link_the_addon_could_not_read(tmp_path: Path, text: str | None) -> None:
     play = Play()
     play.open(0)
     play.post(10, 1, 5_000, TUNIC, [7], bonus=AGILITY)
-    for r in play.records:
-        r.pop("link", None)
+    for r in play.records[1:]:
+        r["link"] = text
     hourly(tmp_path, [(7, TUNIC, 1, 5_000, HEALING)])
-    lines = told(tmp_path, play)
-    assert lines[0].endswith("1 found, 1 equal in item, bonus ids, units and price")
-    assert lines[2] == "  bonus ids not compared: 1 without a link"
+    assert told(tmp_path, play)[1:4] == [
+        "  with bonus ids: 1",
+        "  different: 1 bonus ids",
+        "  auction 7 (item 9809), Alliance, 2026-12-28 18:59:00 UTC: bonus ids none, there 12735",
+    ]
 
 
 # --- not found -----------------------------------------------------------------------------
@@ -191,9 +197,9 @@ def test_after_three_snapshots_nobody_looks_any_more(tmp_path: Path) -> None:
     assert told(tmp_path, bag()) == [
         "own auctions in the snapshots: 1 looked for, 0 found, 0 equal in item, bonus ids, units"
         " and price",
-        NONE[1],
+        *NONE[1:3],
         "  never in a snapshot: 1 open",
-        NONE[3],
+        NONE[4],
     ]
 
 
@@ -286,7 +292,7 @@ def test_what_nobody_can_look_for(tmp_path: Path) -> None:
     play.post(110, 2, 5_000, BAG, [3, 4])
     hourly(tmp_path, *[[(n, BAG, 1, 5_000, "") for n in range(1, 5)]] * 3)
     assert told(tmp_path, play) == [
-        *NONE[:3],
+        *NONE[:4],
         "  not compared: 2 house not known, 1 posted without a record, 1 item not known",
     ]
 

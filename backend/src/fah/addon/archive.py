@@ -17,10 +17,7 @@ from typing import NamedTuple
 import polars as pl
 
 from fah.addon.model import Auction, Interpretation, Source, read_link
-from fah.addon.report import HOUSES
-from fah.addon.report import _counts as tally
-from fah.addon.report import _outcome as outcome
-from fah.addon.report import _when as when
+from fah.addon.report import HOUSES, outcome, some, tally, when
 from fah.alerts.channels import gold
 from fah.collector.archive import ArchivedSnapshot, list_snapshots
 
@@ -28,13 +25,6 @@ from fah.collector.archive import ArchivedSnapshot, list_snapshots
 # was sold by then or that snapshot was already being made.
 SNAPSHOTS = 3
 COLUMNS = ("auction_id", "item_id", "bonus_key", "qty", "unit_price")
-MOST = 30  # differences that are printed
-
-
-def some(lines: Sequence[str]) -> Iterator[str]:
-    yield from (f"  {line}" for line in lines[:MOST])
-    if len(lines) > MOST:
-        yield f"  and {len(lines) - MOST} more"
 
 
 class _Listed(NamedTuple):
@@ -65,16 +55,15 @@ def lines(source: Source, found: Interpretation, root: Path) -> Iterator[str]:
     never: Counter[str] = Counter()
     fields: Counter[str] = Counter()
     different: list[tuple[bool, str]] = []
-    n = linkless = 0
+    n = with_bonus = 0
     for (house, kind), own in sorted(streams.items()):
         for a, there in _look(list_snapshots(root, "norm", house, kind), own, left_out):
             if there is None:
                 never[outcome(a)] += 1
                 continue
             n += 1
-            bonus = "" if kind == "commodities" else _bonus_key(a)
-            linkless += bonus is None
-            other = _differences(a, there, bonus)
+            with_bonus += there.bonus != ""
+            other = _differences(a, there, "" if kind == "commodities" else _bonus_key(a))
             fields.update(other.keys())
             if other:
                 head = f"auction {a.id} (item {a.item}), {HOUSES[house]}, {when(there.ts)} UTC"
@@ -84,25 +73,24 @@ def lines(source: Source, found: Interpretation, root: Path) -> Iterator[str]:
         f"own auctions in the snapshots: {n + never.total()} looked for, {n} found,"
         f" {n - len(different)} equal in item, bonus ids, units and price"
     )
+    yield f"  with bonus ids: {with_bonus}"
     yield f"  different: {tally(fields)}"
     yield from some([text for _, text in sorted(different, key=lambda x: x[0])])
-    if linkless:
-        yield f"  bonus ids not compared: {linkless} without a link"
     yield f"  never in a snapshot: {tally(never)}"
     yield f"  not compared: {tally(left_out)}"
 
 
-def _bonus_key(a: Auction) -> str | None:
-    read = read_link(a.link) if a.link is not None else None
-    return read[1] if read else None
+def _bonus_key(a: Auction) -> str:
+    _, key = read_link(a.link or "") or (None, "")
+    return key
 
 
-def _differences(a: Auction, there: _Listed, bonus: str | None) -> dict[str, str]:
-    """By field, what the snapshot says otherwise. `bonus` None: the addon does not say."""
+def _differences(a: Auction, there: _Listed, bonus: str) -> dict[str, str]:
+    """By field, what the snapshot says otherwise."""
     out = {}
     if a.item != there.item:
         out["item"] = f"item {a.item}, there {there.item}"
-    if bonus not in (None, there.bonus):
+    if bonus != there.bonus:
         out["bonus ids"] = f"bonus ids {bonus or 'none'}, there {there.bonus or 'none'}"
     if a.units != there.units:
         out["units"] = f"units {a.units}, there {there.units}"
@@ -139,7 +127,7 @@ def _look(
         elif not broken.isdisjoint(mine):
             left_out["in a file that cannot be read"] += 1
         elif mine.start and len(mine) < SNAPSHOTS and a.end > times[-1]:
-            left_out["too new"] += 1
+            left_out["too new"] += 1  # with `start` 0 it is too old
         elif not mine:
             left_out["without a snapshot of that time"] += 1
         else:

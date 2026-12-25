@@ -4,6 +4,8 @@
 in the game and with their letters, and a session that builds or checks the addon sees what it
 recorded. `counts` shows how well the records fit together, which settles what is only assumed
 about the game (docs/plan/FACTS.md section 4b).
+
+The user shows this to others: characters have a number here, and no line has a GUID.
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ from fah.addon.where import HOUSE_NAMES, house_of_letter
 from fah.alerts.channels import gold
 
 HOUSES = {ALLIANCE: "Alliance", HORDE: "Horde", BLACKWATER: "Blackwater", None: "house not known"}
+MOST = 30  # lines below a count
 TITLES = {
     "purchase": "purchases",
     "posting": "postings",
@@ -56,12 +59,24 @@ REASONS: Mapping[Reason, str] = {  # why one of these is not booked
 }
 
 
-def _when(ts: int) -> str:
+def when(ts: int) -> str:
     return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def _counts(counter: Counter[str]) -> str:
+def tally(counter: Counter[str]) -> str:
     return ", ".join(f"{n} {name}" for name, n in counter.most_common()) or "none"
+
+
+def some(lines: Sequence[str]) -> Iterator[str]:
+    """What stands below a count, and how many more there are."""
+    yield from (f"  {line}" for line in lines[:MOST])
+    if len(lines) > MOST:
+        yield f"  and {len(lines) - MOST} more"
+
+
+def _numbered(guids: Iterable[str]) -> dict[str, str]:
+    """What the lines call each character. `guids`: those of all sessions in the order of time."""
+    return {guid: f"character {n}" for n, guid in enumerate(dict.fromkeys(guids), 1)}
 
 
 # --- a saved file, record by record ---------------------------------------------------------
@@ -69,7 +84,7 @@ def _counts(counter: Counter[str]) -> str:
 
 def _shown(record: Record) -> str:
     fields = " ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in record.data.items())
-    return f"{_when(record.ts)}  {record.session}-{record.n:<5} {record.kind:9} {fields}".rstrip()
+    return f"{when(record.ts)}  {record.session}-{record.n:<5} {record.kind:9} {fields}".rstrip()
 
 
 def describe(parts: Iterable[Part | None], *, records: bool = False) -> Iterator[str]:
@@ -93,10 +108,12 @@ def describe(parts: Iterable[Part | None], *, records: bool = False) -> Iterator
         for r in part.records:
             found.setdefault((r.db, r.session, r.n), r)
     ordered = [found[key] for key in sorted(found)]
+    times = sorted((number, db) for db, sessions in headers.items() for number in sessions)
+    names = _numbered(headers[db][number]["guid"] for number, db in times)
 
     yield f"parts: {intact} read, {damaged} damaged; addon {', '.join(sorted(versions)) or '-'}"
-    yield f"records: {len(ordered)}; skipped: {_counts(skipped)}"
-    yield f"kinds: {_counts(Counter(r.kind for r in ordered))}"
+    yield f"records: {len(ordered)}; skipped: {tally(skipped)}"
+    yield f"kinds: {tally(Counter(r.kind for r in ordered))}"
     for db, sessions in headers.items():
         numbers: dict[int, list[int]] = defaultdict(list)
         for r in ordered:
@@ -107,15 +124,14 @@ def describe(parts: Iterable[Part | None], *, records: bool = False) -> Iterator
         for number, header in sorted(sessions.items()):
             gap = f", {missing[number]} missing" if number in missing else ""
             yield (
-                f"  {_when(number)}  {header.get('name', '?')} ({header.get('faction', '?')}, "
+                f"  {when(number)}  {names[header['guid']]} ({header.get('faction', '?')}, "
                 f"{header.get('locale', '?')}): {len(numbers[number])} records{gap}"
             )
         for number in sorted(missing.keys() - sessions.keys()):
-            yield f"  {_when(number)}  a session without any record here: {missing[number]} missing"
-    names = {h["guid"]: h.get("name", "?") for s in headers.values() for h in s.values()}
-    for guid, state in states.items():  # the user shows this to others: no GUID
+            yield f"  {when(number)}  a session without any record here: {missing[number]} missing"
+    for guid, state in states.items():
         yield f"holds {names.get(guid, 'a character without a session here')}: " + "; ".join(
-            f"{name} at {_when(value['t'])}: "
+            f"{name} at {when(value['t'])}: "
             + (f"{len(value['rows'])} goods" if "rows" in value else f"{value.get('gold')} copper")
             for name, value in state.items()
         )
@@ -128,17 +144,19 @@ def describe(parts: Iterable[Part | None], *, records: bool = False) -> Iterator
 
 def source_of(parts: Iterable[Part], now: int) -> Source:
     """The records of a saved file as if they were those of a user who has booked nothing. Every
-    character counts, also one that the import would refuse, and every item that a record names."""
+    character counts, also one that the import would refuse, and every item that a record names.
+    The characters are called as `describe` calls them."""
     told: dict[str, Stored] = {}
     for part in parts:
         for r in stored(part):
             told.setdefault(r.id, r)
     ordered = sorted(told.values(), key=lambda r: r.place)
     heads = [r for r in ordered if r.kind == "session"]
+    names = _numbered(h.data["guid"] for h in heads)
     characters = {
         h.data["guid"]: Character(
             guid=h.data["guid"],
-            name=h.data.get("name", "?"),
+            name=names[h.data["guid"]],
             faction=h.data["faction"],
             home=HOME[h.data["faction"]],
             include=True,
@@ -214,7 +232,7 @@ def lists(source: Source, found: Interpretation) -> Iterator[str]:
     for kind, title in TITLES.items():
         yield f"{title}: {len(lines[kind])}"
         for ts, who, text in sorted(lines[kind]):
-            yield f"  {_when(ts)}  {who}: {text}"
+            yield f"  {when(ts)}  {who}: {text}"
 
 
 def _lines(source: Source, found: Interpretation) -> Iterator[tuple[str, int, str, str]]:
@@ -273,7 +291,7 @@ def _posting(a: Auction) -> str:
     rest = f" ({a.left} left)" if 0 < a.left < (a.units or 0) else ""
     return (
         f"{_price(a.unit, a.bid)}, {HOUSES[a.house]}, {_lasts(_hours(a))}, "
-        f"deposit {gold(a.deposit)}, {_outcome(a)}{rest}"
+        f"deposit {gold(a.deposit)}, {outcome(a)}{rest}"
     )
 
 
@@ -286,14 +304,15 @@ def _price(unit: int | None, bid: int | None) -> str:
 
 
 def counts(source: Source, found: Interpretation) -> Iterator[str]:
-    """The report of spec 13 section 7. `found` is made as if nothing had been booked and with
-    every unknown house asked: else it says what is still open, not what the addon saw."""
+    """The first part of the report (spec 13 section 7). `found` is made as if nothing had been
+    booked and with every unknown house asked: else it says what is still open, not what the
+    addon saw."""
     readings = [read(source, guid) for guid in source.records]
     records = [r for reading in readings for r in reading.records]
     bought = Counter(_seen(p) for p in found.proposals if p.kind == "purchase")
     bought.update(REASONS[n.reason] for n in found.notes if n.kind == "purchase")
-    yield f"purchases: {_counts(bought)}"
-    yield f"posts: {_counts(Counter(_ids(p) for reading in readings for p in posted(reading)))}"
+    yield f"purchases: {tally(bought)}"
+    yield f"posts: {tally(Counter(_ids(p) for reading in readings for p in posted(reading)))}"
     yield from _own_auctions(found)
     yield from _houses(readings, found)
     sessions = {(r.db, r.session) for r in records}
@@ -306,7 +325,7 @@ def counts(source: Source, found: Interpretation) -> Iterator[str]:
         if r.kind == "error"
     )
     yield f"errors: {errors.total()}"
-    yield from (f"  {n} x {text}" for text, n in errors.most_common())
+    yield from some([f"{n} x {text}" for text, n in errors.most_common()])
 
 
 def _seen(p: Proposal) -> str:
@@ -331,9 +350,9 @@ def _own_auctions(found: Interpretation) -> Iterator[str]:
     kinds: defaultdict[int, Counter[str]] = defaultdict(Counter)
     for own in found.auctions.values():
         for a in own:
-            kinds[_hours(a)][_outcome(a)] += 1
+            kinds[_hours(a)][outcome(a)] += 1
     for hours, outcomes in sorted(kinds.items()):
-        yield f"own auctions, {_lasts(hours)}: {_counts(outcomes)}"
+        yield f"own auctions, {_lasts(hours)}: {tally(outcomes)}"
 
 
 def _hours(a: Auction) -> int:
@@ -345,7 +364,7 @@ def _lasts(hours: int) -> str:
     return f"{hours} h" if hours else "posted without a record"
 
 
-def _outcome(a: Auction) -> str:
+def outcome(a: Auction) -> str:
     if a.units is not None and not a.left and not a.returned:
         return "sold"
     if a.cancelled is not None:
@@ -365,9 +384,9 @@ def _houses(readings: Sequence[Reading], found: Interpretation) -> Iterator[str]
     senders = Counter(m.data.get("from", "without a name") for m, _ in letters)
     strangers = Counter({name: n for name, n in senders.items() if name not in HOUSE_NAMES})
     visits = Counter(HOUSES[v.house] for reading in readings for v in reading.visits.visits)
-    yield f"houses of visits: {_counts(visits)}"
-    yield f"houses of letters: {_counts(rules)}"
-    yield f"senders that are none of the houses: {_counts(strangers)}"
+    yield f"houses of visits: {tally(visits)}"
+    yield f"houses of letters: {tally(rules)}"
+    yield f"senders that are none of the houses: {tally(strangers)}"
 
 
 def _rule(m: Letter, home: int, asked: bool | None) -> str:
@@ -389,7 +408,10 @@ def _vendor_prices(catalogue: Catalogue, records: Iterable[Stored]) -> Iterator[
             item, _, _, sell, *_ = r.data["row"]
             if sell and item in catalogue.vendor_sell:
                 paid.add((item, sell))
-    others = [(item, sell) for item, sell in paid if sell != catalogue.vendor_sell[item]]
+    others = [
+        f"item {item}: {gold(sell)}, in the item data {gold(catalogue.vendor_sell[item])}"
+        for item, sell in sorted(paid)
+        if sell != catalogue.vendor_sell[item]
+    ]
     yield f"prices of merchants: {len(paid)} compared, {len(others)} other than in the item data"
-    for item, sell in sorted(others):
-        yield f"  item {item}: {gold(sell)}, in the item data {gold(catalogue.vendor_sell[item])}"
+    yield from some(others)

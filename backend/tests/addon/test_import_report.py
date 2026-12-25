@@ -2,25 +2,30 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import UTC, datetime
 from itertools import takewhile
 from pathlib import Path
 from typing import Any
 
+import polars as pl
 import psycopg
 import pytest
 
 from fah import cli
-from fah.addon import store
+from fah.addon import archive, delay, deposits, store
 from fah.addon.booking import book, defaults, review
 from fah.addon.chunks import KINDS, NEEDED, read_parts
 from fah.addon.interpret import interpret
 from fah.addon.model import DAY, Source
 from fah.addon.report import counts, describe, lists, source_of
+from fah.collector.archive import archive_root, write_norm
 from fah.db import users
 from fah.db.migrate import migrate
 from fah.ledger import store as ledger
+from fah.pipeline.normalize import NORM_SCHEMA
 from tests.addon.records import (
     AGILITY,
     ALDA,
@@ -128,13 +133,13 @@ def test_the_sessions_of_two_computers_with_their_gaps() -> None:
         "records: 5; skipped: 1 unknown kind",
         "kinds: 2 open, 2 close, 1 error",
         "file AAAA0001: 3 sessions",
-        "  2026-12-28 18:00:00  Testalda Beispiel (Alliance, enUS): 2 records, 1 missing",
-        "  2026-12-28 19:01:40  Testalda Beispiel (Alliance, enUS): 1 records",
-        "  2026-12-28 20:01:40  Testalda Beispiel (Alliance, enUS): 1 records",
+        "  2026-12-28 18:00:00  character 1 (Alliance, enUS): 2 records, 1 missing",
+        "  2026-12-28 19:01:40  character 1 (Alliance, enUS): 1 records",
+        "  2026-12-28 20:01:40  character 1 (Alliance, enUS): 1 records",
         "  2026-12-28 19:00:07  a session without any record here: 4 missing",
         "  2026-12-28 20:00:08  a session without any record here: 2 missing",
         "file BBBB0001: 1 sessions",
-        "  2026-12-28 18:00:00  Testbert Beispiel (Alliance, enUS): 1 records",
+        "  2026-12-28 18:00:00  character 2 (Alliance, enUS): 1 records",
         f"2026-12-28 18:00:00  {T0}-1     open      npc=8670 maps=[1453, 1415] gold=0",
         f"2026-12-28 18:00:20  {T0}-3     open      npc=8670 maps=[1453, 1415] gold=0",
         f"2026-12-28 19:01:40  {T0 + 3_700}-1     close",
@@ -162,26 +167,26 @@ def test_an_evening_as_the_user_compares_it_with_the_letters() -> None:
     assert listed(evening()) == [
         "all times are UTC",
         "purchases: 3",
-        "  2026-12-28 18:00:12  Testalda Beispiel: 10 x Cloth (item 1), 95s, Alliance,"
+        "  2026-12-28 18:00:12  character 1: 10 x Cloth (item 1), 95s, Alliance,"
         " live and in letters",
-        "  2026-12-28 18:01:02  Testalda Beispiel: 20 x Leather (item 2), 60s, Alliance,"
+        "  2026-12-28 18:01:02  character 1: 20 x Leather (item 2), 60s, Alliance,"
         " live and partly in letters",
-        "  2026-12-28 18:01:41  Testalda Beispiel: 1 x Tunic of Agility (item 9809), 4g 50s,"
+        "  2026-12-28 18:01:41  character 1: 1 x Tunic of Agility (item 9809), 4g 50s,"
         " Alliance, live and in no letter yet",
         "postings: 4",
-        "  2026-12-28 18:03:21  Testalda Beispiel: 20 x Bolt (item 5), at 20s, Alliance, 24 h,"
+        "  2026-12-28 18:03:21  character 1: 20 x Bolt (item 5), at 20s, Alliance, 24 h,"
         " deposit 9s, open (12 left)",
-        "  2026-12-28 18:03:51  Testalda Beispiel: 1 x Bag (item 3), at 50s, Alliance, 24 h,"
+        "  2026-12-28 18:03:51  character 1: 1 x Bag (item 3), at 50s, Alliance, 24 h,"
         " deposit 50c, expired",
-        "  2026-12-28 18:03:51  Testalda Beispiel: 1 x Bag (item 3), at 50s, Alliance, 24 h,"
+        "  2026-12-28 18:03:51  character 1: 1 x Bag (item 3), at 50s, Alliance, 24 h,"
         " deposit 50c, sold",
-        "  2026-12-28 18:03:51  Testalda Beispiel: 2 times 1 x Bag (item 3), at 50s, Alliance,"
+        "  2026-12-28 18:03:51  character 1: 2 times 1 x Bag (item 3), at 50s, Alliance,"
         " 24 h, deposit 50c, open",
         "sales: 2",
-        "  2026-12-28 20:00:00  Testalda Beispiel: 1 x Bag (item 3), 50s, Alliance, cut 2s 50c",
-        "  2026-12-28 20:00:00  Testalda Beispiel: 8 x Bolt (item 5), 1g 60s, Alliance, cut 8s",
+        "  2026-12-28 20:00:00  character 1: 1 x Bag (item 3), 50s, Alliance, cut 2s 50c",
+        "  2026-12-28 20:00:00  character 1: 8 x Bolt (item 5), 1g 60s, Alliance, cut 8s",
         "lost deposits: 1",
-        "  2026-12-29 18:03:51  Testalda Beispiel: 1 x Bag (item 3), 50c, Alliance",
+        "  2026-12-29 18:03:51  character 1: 1 x Bag (item 3), 50c, Alliance",
     ]
 
 
@@ -368,8 +373,8 @@ def test_equal_postings_of_one_visit_are_one_line() -> None:
     play.post(HOUR + 10, 2, 5_000, BAG, [4, 5])
     line = "1 x Bag (item 3), at 50s, Alliance, 24 h, deposit 0c, open"
     assert [text for text in listed(play) if "Bag" in text] == [
-        f"  2026-12-28 18:00:11  Testalda Beispiel: 3 times {line}",
-        f"  2026-12-28 19:00:11  Testalda Beispiel: 2 times {line}",
+        f"  2026-12-28 18:00:11  character 1: 3 times {line}",
+        f"  2026-12-28 19:00:11  character 1: 2 times {line}",
     ]
 
 
@@ -383,9 +388,9 @@ def test_the_characters_of_a_file_together() -> None:
     lines = [text for text in listed(alda, bert, ork) if "Cloth" in text or "item 1" in text]
     end = "1 x item 1, 1s, {}, live and in no letter yet"
     assert lines == [
-        f"  2026-12-28 18:05:02  Testbert Beispiel: {end.format('Alliance')}",
-        f"  2026-12-28 18:06:42  Testork Beispiel: {end.format('Horde')}",
-        f"  2026-12-28 18:08:22  Testalda Beispiel: {end.format('Alliance')}",
+        f"  2026-12-28 18:05:02  character 2: {end.format('Alliance')}",
+        f"  2026-12-28 18:06:42  character 3: {end.format('Horde')}",
+        f"  2026-12-28 18:08:22  character 1: {end.format('Alliance')}",
     ]
 
 
@@ -421,16 +426,37 @@ def test_every_character_of_the_file_counts_and_nothing_is_booked() -> None:
     assert not (source.since or source.decisions or source.links or source.trades)
 
 
-def test_the_newest_header_names_the_character() -> None:
-    old, new = Play(0, name="Testalda"), Play(9, name="Testalda Beispiel", faction="Horde")
+def test_the_newest_header_tells_the_home_of_the_character() -> None:
+    old, new = Play(0), Play(9, faction="Horde")
     for play in (new, old):
         play.add(10, "end")
     source = source_of(parts(new, old), NOW)
-    assert (source.characters[ALDA].name, source.characters[ALDA].home) == (
-        "Testalda Beispiel",
-        114,
-    )
+    assert source.characters[ALDA].home == 114
     assert [r.session for r in source.records[ALDA]] == [T0, T0 + 9]
+
+
+def test_a_character_has_a_number_and_no_name() -> None:
+    """The user shows the output to others. The first session decides, whatever file it is in, and
+    whoever the import would refuse has a number too."""
+    late, nobody, early = Play(50), Play(9, BERT, faction="Neutral"), Play(3, ORK, db="BBBB0001")
+    for play in (late, nobody, early):
+        play.buy(100, 1, 100)
+        play.look(200, gold=5)
+    sources = parts(late, nobody, early)
+    named = [line.split(":")[2][4:] for line in describe(sources) if "enUS" in line]
+    assert named == [
+        "character 2 (Neutral, enUS)",
+        "character 3 (Alliance, enUS)",
+        "character 1 (Horde, enUS)",
+    ]
+    held = [line for line in describe(sources) if line.startswith("holds")]
+    assert [line.split(":")[0] for line in held] == [
+        "holds character 3",
+        "holds character 2",
+        "holds character 1",
+    ]
+    lines = [line for line in listed(late, nobody, early) if "1 x item 1" in line]
+    assert [line[23:34] for line in lines] == ["character 1", "character 3"]
 
 
 @pytest.mark.parametrize(
@@ -450,12 +476,6 @@ def test_equal_letters_of_sessions_that_know_each_other_are_two(
     two = Play(HOUR, **later | ({"prev": one} if "prev" in later else {}))
     two.won(HOUR + 60, 0, 5, 500)
     assert len(under("purchases", one, two)) == purchases
-
-
-def test_a_header_may_have_no_name() -> None:
-    play = evening()
-    del play.header["name"]
-    assert sum("  ?: " in line for line in listed(play)) == 10
 
 
 def test_every_item_of_the_records_is_known_by_its_variant() -> None:
@@ -635,6 +655,23 @@ def test_the_errors_of_the_addon() -> None:
     ]
 
 
+def test_at_most_thirty_lines_below_a_count() -> None:
+    play = Play()
+    for n in range(32):
+        play.add(10, "error", where="letters", text=str(n))
+    assert counted(file(play))[-2:] == ["  1 x letters: 29", "  and 2 more"]
+    items = range(1_000, 1_031)
+    play.shop(100, *((item, -1, 7, 0, 0) for item in items))
+    catalogue = replace(CATALOGUE, vendor_sell=dict.fromkeys(items, 8))
+    lines = counted(World(play, catalogue=catalogue).source())
+    at = lines.index("prices of merchants: 31 compared, 31 other than in the item data")
+    assert lines[at + 30 : at + 33] == [
+        "  item 1029: 7c, in the item data 8c",
+        "  and 1 more",
+        "errors: 32",
+    ]
+
+
 # --- any field may be missing --------------------------------------------------------------
 
 
@@ -676,7 +713,7 @@ def test_any_field_may_be_missing(kind: str, field: str) -> None:
     for r in play.records:
         if r["k"] == kind:
             r.pop(field, None)
-    assert listed(play) and counted(file(play))
+    assert listed(play) and report(file(play))
 
 
 def test_goods_of_which_the_game_told_nothing() -> None:
@@ -698,6 +735,7 @@ Run = Callable[..., tuple[int, list[str], str]]
 def check(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> Run:
     """Runs the command: its exit code, the lines it prints and what it says of an error."""
     monkeypatch.setattr("fah.cli.time.time", lambda: float(NOW))
+    monkeypatch.setattr("os.nice", lambda _: 0)  # it would last until the end of the tests
 
     def run(*args: str) -> tuple[int, list[str], str]:
         code = cli.main(["addon-check", *args])
@@ -725,20 +763,31 @@ def test_a_file_needs_no_database(
         *list(describe(parts(evening())))[1:],
         *lists(source, found),
         *counts(source, found),
+        *deposits.lines(source, found),
     ]
     assert len(check("--file", path, "--records")[1]) == len(lines) + len(evening().records)
 
 
+def test_the_output_names_neither_the_character_nor_the_file(check: Run, tmp_path: Path) -> None:
+    play = everything()
+    play.look(2 * DAY, gold=5, bags=[(BAG, 1)])
+    path = written(tmp_path / "saved.lua", saved(play))
+    text = "\n".join(check("--file", path, "--records")[1])
+    assert "character 1" in text and '"Alliance Auction House"' in text
+    assert not re.search(r"Player-|Beispiel|saved\.lua", text)
+
+
 def test_a_file_that_is_not_there(check: Run, tmp_path: Path) -> None:
-    code, lines, error = check("--file", str(tmp_path / "saved.lua"))
-    assert (code, lines) == (1, []) and error.startswith("addon-check: ")
+    """The path is not repeated: in the game's folder it names the account."""
+    said = check("--file", str(tmp_path / "saved.lua"))
+    assert said == (1, [], "addon-check: No such file or directory\n")
 
 
 def test_a_name_cannot_talk_to_the_terminal(check: Run, tmp_path: Path) -> None:
-    play = Play(name="Test\x1b[2Jalda\n")
-    play.won(HOUR, 60, 1, 500)
+    play = Play()
+    play.won(HOUR, 60, 1, 500, name="Clo\x1b[2Jth\n", goods=[])
     _, lines, _ = check("--file", written(tmp_path / "saved.lua", saved(play)))
-    assert sum("Test?[2Jalda?" in line for line in lines) == 2
+    assert sum("Clo?[2Jth?" in line for line in lines) == 1
 
 
 def test_a_character_whose_sessions_are_gone_is_not_named_by_its_guid() -> None:
@@ -756,11 +805,15 @@ def test_a_file_or_a_user() -> None:
 
 
 @pytest.fixture
-def tables(db: psycopg.Connection, db_url: str, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """The database that the command finds, with the items of the tests and a second user."""
+def tables(
+    db: psycopg.Connection, db_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Any:
+    """The database that the command finds, with the items of the tests and a second user, and an
+    empty archive."""
     migrate(db)
     users.create_user(db, "Bob", "")
     monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     for (number, bonus), sku in CATALOGUE.skus.items():
         name, commodity = called(number, bonus), number in CATALOGUE.commodities
         db.execute(
@@ -780,12 +833,23 @@ def upload(db: psycopg.Connection, uid: int, *plays: Play) -> None:
         store.save(db, uid, parts(*plays), NOW)
 
 
+def report(source: Source) -> list[str]:
+    """What the command says about these records without an archive, a snapshot or a plan."""
+    found = interpret(source)
+    return [
+        *counts(source, found),
+        *deposits.lines(source, found),
+        *archive.lines(source, found, Path("nowhere")),
+        *delay.lines(source, found, delay.Seen({}, {})),
+    ]
+
+
 @pytest.mark.db
-def test_the_counts_are_those_of_the_records_and_not_of_what_is_open(
-    check: Run, tables: psycopg.Connection
+def test_the_report_is_about_the_records_and_not_about_what_is_open(
+    check: Run, tables: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An unknown house is one, also when the user does not trade on Blackwater, and two purchases
-    are two, also when the user has logged them as one."""
+    are two, also when the user has logged them as one. What is too old to be booked counts too."""
     ledger.change(tables, 1, add=[ledger.NewTrade(trade(0, 2 * DAY, "buy", 7, 700, sku=SCALE))])
     one = evening()
     two = Play(2 * DAY, prev=one)
@@ -795,13 +859,15 @@ def test_the_counts_are_those_of_the_records_and_not_of_what_is_open(
     two.buy(2 * DAY + 20, 4, 400, SCALE)
     upload(tables, 1, one, two)
     first = check()
-    assert first == (0, counted(file(one, two)), "")
+    assert first == (0, report(file(one, two)), "")
     assert any(line.endswith("the visit, 1 not known") for line in first[1])
     with tables.transaction():
         source = store.load(tables, 1, NOW)
         opened = review(source, interpret(source))
         assert store.apply(tables, 1, source, book(opened, defaults(opened.found))) == 1
         assert not interpret(store.load(tables, 1, NOW)).proposals
+    assert check() == first
+    monkeypatch.setattr("fah.cli.time.time", lambda: float(NOW + 100 * DAY))
     assert check() == first
 
 
@@ -811,12 +877,73 @@ def test_whose_records_are_counted(check: Run, tables: psycopg.Connection) -> No
     nobody = (1, [], "addon-check: no such user with records of the addon\n")
     assert check() == nobody
     upload(tables, 2, evening())
-    assert check()[1] == counted(file(evening()))
+    assert check()[1] == report(file(evening()))
     assert check("--user", "admin") == nobody
     other = Play(guid=BERT)
     other.open(0)
     upload(tables, 1, other)
     text = "addon-check: several users have records of the addon; name one: --user NAME\n"
     assert check() == (1, [], text)
-    assert check("--user", "bob")[1] == counted(file(evening()))
-    assert check("--user", "admin")[1] == counted(file(other))
+    assert check("--user", "bob")[1] == report(file(evening()))
+    assert check("--user", "admin")[1] == report(file(other))
+
+
+@pytest.mark.db
+def test_what_only_the_server_can_say(
+    check: Run, tables: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Vendor prices, the archive, the snapshots and the plan of a booked purchase. Five more
+    purchases have no plan. The collector and the API come first."""
+    play = visit(probe=[650, 2_600, 7_800])
+    play.records[0]["gold"] = 100_000
+    for n in range(6):
+        play.buy(10 + 60 * n, 10 + n, 9_000)
+    for t, auction in ((400, 901), (500, 902)):
+        play.post(t, 1, 9_500, SWORD, [auction], dep=3_000)
+    play.add(501, "gold", gold=40_000)
+    play.close(600)
+    upload(tables, 1, play)
+    tables.execute("UPDATE item SET vendor_sell = 5000 WHERE item_id = %s", (SWORD,))
+    tables.execute("INSERT INTO item (item_id, name, vendor_sell) VALUES (2589, 'Linen Cloth', 13)")
+    at = datetime.fromtimestamp(T0, UTC)
+    tables.execute(
+        "INSERT INTO snapshot (house_id, kind, ts, fetched_at, processed_at)"
+        " VALUES (111, 'commodities', %s, %s, now())",
+        (at, at),
+    )
+    for t, rows in ((0, []), (HOUR, [(901, SWORD, "", 1, 9_500, None, 3, "")])):
+        frame = pl.DataFrame(rows, schema=NORM_SCHEMA, orient="row")
+        when = datetime.fromtimestamp(T0 + t, UTC)
+        write_norm(archive_root(tmp_path), 111, "auctions", when, frame)
+    with tables.transaction():
+        source = store.load(tables, 1, NOW)
+        opened = review(source, interpret(source))
+        store.apply(tables, 1, source, book(opened, defaults(opened.found)))
+        tables.execute(
+            "INSERT INTO trade_advice (trade_id, user_id, opp_id, strategy, snapshot_ts, qty,"
+            " buy_cost, exp_profit, cons_profit)"
+            " SELECT trade_id, 1, 1, 'flip', %s, 1, 1, 1, 1 FROM trade WHERE qty = 10",
+            (at,),
+        )
+    nice: list[int] = []
+    monkeypatch.setattr("os.nice", nice.append)
+    code, lines, _ = check()
+    assert code == 0 and nice == [19]
+    assert lines[len(counted(source)) :] == [
+        "deposits, Alliance, 24 h: 2 equal, 0 different",
+        "deposits not compared with the formula: none",
+        "deposit of 1,000 Linen Cloth, Alliance: 2 h 6s 50c, 8 h 26s, 24 h 78s;"
+        " equal to the formula; visits: 1",
+        "gold paid at each visit, purse against records: 1 equal, 0 different",
+        "  not compared: none",
+        "own auctions in the snapshots: 1 looked for, 1 found, 1 equal in item, bonus ids, units"
+        " and price",
+        "  with bonus ids: 0",
+        "  different: none",
+        "  never in a snapshot: none",
+        "  not compared: 1 too new",
+        "time from the snapshot of the plan to the purchase: too few purchases (1)",
+        "time from the newest snapshot to a purchase without a plan: 5 purchases, a quarter within"
+        " 2 min, half within 3 min, three quarters within 4 min, the longest 5 min",
+        "  not compared: none",
+    ]

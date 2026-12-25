@@ -3,6 +3,7 @@ count on `STALE_FILL` for what others buy in that time (spec 07)."""
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from statistics import quantiles
 from typing import NamedTuple
@@ -10,6 +11,7 @@ from typing import NamedTuple
 import psycopg
 
 from fah.addon.model import Interpretation, Source
+from fah.addon.report import tally
 
 FEW = 5  # purchases under which quarters say nothing
 
@@ -22,7 +24,7 @@ class Seen(NamedTuple):
     snapshots: Mapping[tuple[int, str], Sequence[tuple[int, int]]]
 
 
-def load(conn: psycopg.Connection, uid: int, source: Source) -> Seen:
+def load(conn: psycopg.Connection, uid: int) -> Seen:
     plans = conn.execute(
         "SELECT a.record_id, extract(epoch FROM d.snapshot_ts)::bigint"
         " FROM addon_trade a JOIN trade_advice d USING (trade_id)"
@@ -34,8 +36,7 @@ def load(conn: psycopg.Connection, uid: int, source: Source) -> Seen:
         # `processed_at` is that of the last `fah replay`
         "SELECT house_id, kind, extract(epoch FROM coalesce(fetched_at, processed_at))::bigint,"
         " extract(epoch FROM ts)::bigint"
-        " FROM snapshot WHERE processed_at IS NOT NULL AND ts >= to_timestamp(%s)",
-        (source.since,),
+        " FROM snapshot WHERE processed_at IS NOT NULL"
     ):
         snapshots.setdefault((house, kind), []).append((had, ts))
     return Seen(dict(plans), snapshots)
@@ -45,7 +46,7 @@ def lines(source: Source, found: Interpretation, seen: Seen) -> Iterator[str]:
     """Purchases that were seen live: letters alone do not say when the user bought."""
     by_plan: list[int] = []
     by_snapshot: list[int] = []
-    left_out = 0
+    left_out: Counter[str] = Counter()
     for p in found.proposals:
         if p.kind != "purchase" or p.seen:
             continue
@@ -55,21 +56,21 @@ def lines(source: Source, found: Interpretation, seen: Seen) -> Iterator[str]:
             continue
         [row] = p.rows
         stacks = source.catalogue.items.get(row.sku or 0) in source.catalogue.commodities
-        stream = row.house or 0, "commodities" if stacks else "auctions"
+        stream = (row.house or 0, "commodities" if stacks else "auctions")
         snapshots = seen.snapshots.get(stream, ())
         newest = max((ts for had, ts in snapshots if had <= p.ts), default=None)
         if newest is None:
-            left_out += 1
+            left_out["house or snapshot not known"] += 1
         else:
             by_snapshot.append(p.ts - newest)
     yield f"time from the snapshot of the plan to the purchase: {_quarters(by_plan)}"
     yield f"time from the newest snapshot to a purchase without a plan: {_quarters(by_snapshot)}"
-    yield f"  not compared: {left_out} purchases, house or snapshot not known"
+    yield f"  not compared: {tally(left_out)}"
 
 
 def _quarters(seconds: Sequence[int]) -> str:
     if len(seconds) < FEW:
-        return f"{len(seconds)} purchases, too few"
+        return f"too few purchases ({len(seconds)})"
     quarter, half, three = (round(s / 60) for s in quantiles(seconds, n=4, method="inclusive"))
     return (
         f"{len(seconds)} purchases, a quarter within {quarter} min, half within {half} min,"

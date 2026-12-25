@@ -575,16 +575,17 @@ def _cmd_addon_check(args: argparse.Namespace) -> int:
     now = int(time.time())
     try:
         for line in _addon_file(args, now) if args.file else _addon_records(args, now):
-            # a file made by hand can hold a name with codes that a terminal obeys
+            # a file made by hand can hold a text with codes that a terminal obeys
             print("".join(c if c.isprintable() else "?" for c in line))
     except (OSError, ValueError) as exc:
-        print(f"addon-check: {exc}", file=sys.stderr)
+        # not the path: it names the game account, and the user shows this to others
+        print(f"addon-check: {getattr(exc, 'strerror', None) or exc}", file=sys.stderr)
         return 1
     return 0
 
 
 def _addon_file(args: argparse.Namespace, now: int) -> Iterator[str]:
-    from fah.addon import chunks, report
+    from fah.addon import chunks, deposits, report
     from fah.addon.interpret import interpret
 
     parts = list(chunks.read_parts(Path(args.file).read_bytes(), now))
@@ -593,16 +594,21 @@ def _addon_file(args: argparse.Namespace, now: int) -> Iterator[str]:
     found = interpret(source)
     yield from report.lists(source, found)
     yield from report.counts(source, found)
+    yield from deposits.lines(source, found)
 
 
 def _addon_records(args: argparse.Namespace, now: int) -> Iterator[str]:
+    import os
     from dataclasses import replace
 
-    from fah.addon import report, store
+    from fah.addon import archive, delay, deposits, report, store
     from fah.addon.interpret import interpret
+    from fah.collector.archive import archive_root
     from fah.db import connect
 
-    with connect(load_settings()) as conn, conn.transaction():
+    os.nice(19)  # the collector and the API come first
+    settings = load_settings()
+    with connect(settings) as conn, conn.transaction():
         users = conn.execute(
             "SELECT user_id FROM app_user WHERE user_id IN (SELECT user_id FROM addon_character)"
             " AND (%(name)s::text IS NULL OR lower(username) = lower(%(name)s))",
@@ -614,9 +620,16 @@ def _addon_records(args: argparse.Namespace, now: int) -> Iterator[str]:
                 if users
                 else "no such user with records of the addon"
             )
-        source = store.load(conn, users[0][0], now)
-    source = replace(source, asks_house=True, decisions={}, links=(), trades={})
-    yield from report.counts(source, interpret(source))
+        [(uid,)] = users
+        source = deposits.load(conn, uid, store.load(conn, uid, now))
+        seen = delay.load(conn, uid)
+    # what the addon saw, not what is still to be booked
+    source = replace(source, since=0, asks_house=True, decisions={}, links=(), trades={})
+    found = interpret(source)
+    yield from report.counts(source, found)
+    yield from deposits.lines(source, found)
+    yield from archive.lines(source, found, archive_root(settings.data_dir))
+    yield from delay.lines(source, found, seen)
 
 
 def _cmd_backtest(args: argparse.Namespace) -> int:

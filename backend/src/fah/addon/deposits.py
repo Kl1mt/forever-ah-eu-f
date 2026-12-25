@@ -1,37 +1,37 @@
-"""Deposits against the formula of spec 05 section 3 (spec 13 section 7, "Report"): what the game
-names at a posting and at every visit, and the gold that really leaves the purse.
-
-Goods that do not stack become one auction a piece, and each deposit is rounded by itself [A6]: the
-game names that of one piece.
+"""What the auction house takes (spec 13 section 7, "Report"): the deposits that the game names
+against the formula of spec 05 section 3, and the gold that left the purse at each visit against
+what the records say was paid there.
 """
 
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Hashable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from itertools import chain
 
 import psycopg
 
-from fah.addon.archive import some
 from fah.addon.auctions import LASTS, posted
 from fah.addon.letters import read
-from fah.addon.model import ALLIANCE, BLACKWATER, HORDE, Reading, Source, Stored
-from fah.addon.report import HOUSES
-from fah.addon.report import _counts as tally
+from fah.addon.model import (
+    ALLIANCE,
+    BLACKWATER,
+    HORDE,
+    Interpretation,
+    Reading,
+    Source,
+    Stored,
+)
+from fah.addon.report import HOUSES, some, tally, when
 from fah.alerts.channels import gold
 from fah.strategy import fees
 
 MULTIPLIER = {ALLIANCE: 1, HORDE: 1, BLACKWATER: 5}  # `house.deposit_mult`; a file has no table
 LINEN_CLOTH, PROBED = 2589, 1_000  # of so many the addon asks the deposit at every visit
-
-# After these the gold in the purse can change, or nobody tells it any more.
-CLICKS = frozenset({"post", "buy", "bid", "cancel", "close"})
-QUIET = 2  # seconds without a record after which no answer is on its way
-
-# What tells equal differences apart, whether the deposit is right, and the text if it is not
-type _Post = tuple[Hashable, bool, str]
+# Seconds. The game tells of the gold a moment after the click that cost it. When a visit ends
+# sooner than this after its last click, the addon may have missed it.
+QUIET = 2
 
 
 def load(conn: psycopg.Connection, uid: int, source: Source) -> Source:
@@ -58,53 +58,54 @@ def load(conn: psycopg.Connection, uid: int, source: Source) -> Source:
     return replace(source, records=records, catalogue=catalogue)
 
 
-def lines(source: Source) -> Iterator[str]:
-    """A saved file has no vendor prices: then these are only the numbers of the game."""
+def lines(source: Source, found: Interpretation) -> Iterator[str]:
+    """A saved file has no vendor prices: then nothing is compared with the formula."""
     readings = [read(source, guid) for guid in source.records]
     yield from _named(source.catalogue.vendor_sell, readings)
     yield from _probed(source.catalogue.vendor_sell.get(LINEN_CLOTH), readings)
-    yield from _paid(readings)
+    yield from _purse(readings, found)
 
 
-def _compared(title: str, posts: Sequence[_Post]) -> Iterator[str]:
-    """The counts, and below them each difference once."""
-    different: dict[Hashable, str] = {}
-    for key, equal, text in posts:
-        if not equal:
-            different.setdefault(key, text)
-    n = sum(equal for _, equal, _ in posts)
-    yield f"{title}: {len(posts)} posts, {n} equal, {len(posts) - n} different"
-    yield from some([*different.values()])
-
-
-def _goods(units: int, name: str | None, item: int | None) -> str:
-    return f"{units} x {name or '?'} (item {item or '?'})"
+# --- the formula ---------------------------------------------------------------------------
 
 
 def _named(vendor_sell: Mapping[int, int], readings: Iterable[Reading]) -> Iterator[str]:
-    """What the game named for each posting: a commodity as a whole, of other goods one piece."""
-    posts: defaultdict[tuple[int, int], list[_Post]] = defaultdict(list)
+    """What the game named at each posting. Goods that do not stack become one auction a piece,
+    and each deposit is rounded by itself [A6]: of these it names that of one piece."""
+    equal: Counter[tuple[int, int]] = Counter()  # by house and hours, as the next two
+    different: Counter[tuple[int, int]] = Counter()
+    texts: defaultdict[tuple[int, int], dict[int, str]] = defaultdict(dict)  # one for each item
     left_out: Counter[str] = Counter()
     for post in chain.from_iterable(map(posted, readings)):
         house = post.visit.house if post.visit else None
         lasts = LASTS.get(post.data.get("dur", 0))
         item = post.goods.item
-        price = None if item is None else vendor_sell.get(item)
+        price = vendor_sell.get(item) if item else None
         if post.deposit is None or lasts is None:
             left_out["without a deposit or a duration"] += 1
-        elif house is None:
+            continue
+        if house is None:
             left_out["house not known"] += 1
-        elif price is None:
+            continue
+        if item is None or price is None:
             left_out["vendor price not known"] += 1
-        else:
-            right = fees.deposit(price, post.units, lasts // 60, MULTIPLIER[house])
-            text = (
-                f"{_goods(post.units, post.goods.name, item)}, vendor price {gold(price)}:"
-                f" formula {gold(right)}, game {gold(post.deposit)}"
-            )
-            posts[house, lasts].append((item, post.deposit == right, text))
-    for (house, lasts), mine in sorted(posts.items()):
-        yield from _compared(f"deposits, {HOUSES[house]}, {lasts // 3600} h", mine)
+            continue
+        right = fees.deposit(price, post.units, lasts // 60, MULTIPLIER[house])
+        if post.deposit == right:
+            equal[house, lasts // 3600] += 1
+            continue
+        different[house, lasts // 3600] += 1
+        texts[house, lasts // 3600].setdefault(
+            item,
+            f"{post.units} x {post.goods.name or '?'} (item {item}), vendor price {gold(price)}:"
+            f" formula {gold(right)}, game {gold(post.deposit)}",
+        )
+    for house, hours in sorted(equal.keys() | different.keys()):
+        yield (
+            f"deposits, {HOUSES[house]}, {hours} h: {equal[house, hours]} equal,"
+            f" {different[house, hours]} different"
+        )
+        yield from some([*texts[house, hours].values()])
     yield f"deposits not compared with the formula: {tally(left_out)}"
 
 
@@ -125,8 +126,8 @@ def _probed(price: int | None, readings: Iterable[Reading]) -> Iterator[str]:
             )
             verdict = "equal to the formula" if probe == right else f"formula {_hours(right)}"
         yield (
-            f"deposit of 1,000 Linen Cloth, {HOUSES[house]}, {visits} visits:"
-            f" {_hours(probe)}; {verdict}"
+            f"deposit of 1,000 Linen Cloth, {HOUSES[house]}: {_hours(probe)}; {verdict};"
+            f" visits: {visits}"
         )
 
 
@@ -135,74 +136,71 @@ def _hours(deposits: Sequence[int | None]) -> str:
     return ", ".join(f"{lasts // 3600} h {gold(copper)}" for lasts, copper in each)
 
 
-@dataclass(slots=True)
-class _Run:
-    """Posts without a pause between them, and what the game has told since the first click."""
-
-    had: int | None  # gold in the purse before the first click
-    has: int | None = None  # and what was told last since then
-    at: int = 0  # time of its newest record
-    posts: list[Stored] = field(default_factory=list)
-    named: int = 0  # deposits of all their pieces
-    waiting: int = 0  # pieces without an id
-    other: bool = False  # other gold moves too, or what a post costs is not known
-
-    def add(self, r: Stored) -> None:
-        self.at = r.ts
-        if r.kind == "post" and {"qty", "dep"} <= r.data.keys():
-            pieces = 1 if r.data.get("com") else r.data["qty"]
-            self.posts.append(r)
-            self.named += r.data["dep"] * pieces
-            self.waiting += pieces
-        elif r.kind in CLICKS or r.kind == "post_no":
-            self.other = True
-        elif r.kind == "post_ok":
-            self.waiting -= 1
-            self.other |= self.waiting < 0  # the click was not recorded
-        elif r.kind == "gold" and self.clicked:
-            self.has = r.data.get("gold")
-        elif r.kind == "gold":
-            self.had = r.data.get("gold")
-
-    @property
-    def clicked(self) -> bool:
-        return self.other or bool(self.posts)
-
-    @property
-    def paid(self) -> int | None:
-        """What left the purse, None as long as nobody knows that it was for these posts alone."""
-        if not self.posts or self.other or self.waiting or self.had is None or self.has is None:
-            return None
-        return self.had - self.has
+# --- the purse -----------------------------------------------------------------------------
 
 
-def _paid(readings: Sequence[Reading]) -> Iterator[str]:
-    """What the game named against the gold that left the purse. A quick player posts the next
-    goods before the gold for the last ones is told. So posts are compared together until the
-    purse shows what they were to cost, or a pause shows that nothing more comes."""
-    posts: list[_Post] = []
+def _purse(readings: Iterable[Reading], found: Interpretation) -> Iterator[str]:
+    """Where the two differ the addon has missed something, or the game took another price than it
+    had named."""
+    bought = {p.key: sum(row.total for row in p.rows) for p in found.proposals}
+    bought |= {n.key: n.total for n in found.notes if n.reason == "item"}
+    equal = 0
+    different: list[str] = []
+    left_out: Counter[str] = Counter()
     for reading in readings:
-        run = _Run(None)
+        paid = _paid(reading, bought)
+        purse: defaultdict[str, list[int | None]] = defaultdict(list)  # by visit, as `newest`
+        newest: dict[str, int] = {}  # record, those of the gold and of the end left out
         for r in reading.records:
-            if r.id not in reading.visits.during:
-                continue
-            if r.kind == "open":
-                run = _Run(r.data.get("gold"))
-            elif r.kind in CLICKS and run.clicked and r.ts - run.at >= QUIET:
-                if run.paid is not None:
-                    first, more = run.posts[0].data, len(run.posts) - 1
-                    text = _goods(first["qty"], first.get("name"), first.get("item"))
-                    text += f" and {more} more posts" if more else ""
-                    text += f": named {gold(run.named)}, paid {gold(run.paid)}"
-                    posts += [(text, False, text)] * len(run.posts)
-                run = _Run(run.has)
-            run.add(r)
-            if run.paid == run.named:
-                posts += [("", True, "")] * len(run.posts)
-                run = _Run(run.has)
-    yield from _compared("deposits and the gold that left the purse", posts)
-    total = sum(r.kind == "post" for reading in readings for r in reading.records)
+            if visit := reading.visits.during.get(r.id):
+                if r.kind in ("open", "gold"):
+                    purse[visit.id].append(r.data.get("gold"))
+                if r.kind not in ("gold", "close", "end"):
+                    newest[visit.id] = r.ts
+        for visit in reading.visits.visits:
+            before, after = purse[visit.id][0], purse[visit.id][-1]
+            here = paid[visit.id]
+            if before is None or after is None:
+                left_out["gold not known"] += 1
+            elif (left := before - after) == here.total():
+                equal += left > 0  # a visit without a payment proves nothing
+            elif visit.end - newest[visit.id] < QUIET:
+                left_out["closed right after the last click"] += 1
+            else:
+                names = ", ".join(f"{name} {gold(n)}" for name, n in here.items() if n)
+                different.append(
+                    f"{when(visit.start)} UTC, {HOUSES[visit.house]}: purse {gold(left)},"
+                    f" records {gold(here.total())} ({names or 'no payment'})"
+                )
     yield (
-        f"  not compared: {total - len(posts)} posts, where other gold moved or an id, the deposit"
-        " or the gold is not known"
+        f"gold paid at each visit, purse against records: {equal} equal, {len(different)} different"
     )
+    yield from some(different)
+    yield f"  not compared: {tally(left_out)}"
+
+
+def _paid(reading: Reading, bought: Mapping[str, int]) -> defaultdict[str, Counter[str]]:
+    """What was paid at each visit, as the records have it."""
+    paid: defaultdict[str, Counter[str]] = defaultdict(Counter)
+    at_buyout: dict[int, int] = {}  # auction -> bid
+    for r in reading.records:
+        visit = reading.visits.during.get(r.id)
+        if visit is None:
+            continue
+        here = paid[visit.id]
+        if r.kind == "buy_ok":
+            here["purchases"] += bought.get(f"purchase:{r.id}", 0)
+        elif r.kind == "bid":
+            amount, buyout = r.data["amount"], r.data.get("buyout")
+            if buyout and amount >= buyout:  # it buys when the answer comes, or costs nothing
+                at_buyout[r.data["id"]] = amount
+            else:
+                here["bids"] += amount
+        elif r.kind == "bid_ok":
+            here["purchases"] += at_buyout.pop(r.data["id"], 0)
+        elif r.kind == "cancel":
+            here["cancelling"] += r.data.get("cost", 0)
+    for post in posted(reading):
+        if post.visit and post.deposit:
+            paid[post.visit.id]["deposits"] += post.deposit * post.ids
+    return paid

@@ -424,9 +424,9 @@ def test_report() -> None:
         "records: 3; skipped: none",
         "kinds: 2 buy_ok, 1 buy",
     ]
-    assert lines[4] == "  2026-12-27 19:33:20  Testalda (Alliance, ?): 3 records, 1 missing"
+    assert lines[4] == "  2026-12-27 19:33:20  character 1 (Alliance, ?): 3 records, 1 missing"
     assert lines[5] == (
-        "holds Testalda: gold at 2026-12-27 19:33:20: 5 copper; "
+        "holds character 1: gold at 2026-12-27 19:33:20: 5 copper; "
         "bags at 2026-12-27 19:33:20: 0 goods"
     )
     assert lines[6].endswith("buy       item=2589 qty=10")

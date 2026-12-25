@@ -113,8 +113,8 @@ sections 3 to 8; FACTS.md section 4b and checks C6 to C12.
    the import decides: most corrections need no new version of the addon.
    A10 and A17 need the API's side: once the file is uploaded, the user runs `docker compose -f
    deploy/docker-compose.yml exec worker fah addon-check` on the VPS and sends what it prints. It
-   looks the auctions of the evening up in the archive (item, bonus ids, units, price) and compares
-   the deposits with the formula.
+   looks the auctions of the evening up in the archive (item, bonus ids, units, price), and compares
+   the deposits with the formula and the gold of every visit with the records.
 3. Its cases become fixtures with invented names and GUIDs. `tests/addon/test_privacy.py` unpacks
    every one of them and fails on a name that is not on its list.
 4. Every question the page asked: could the records have answered it? Then the rule is missing.
