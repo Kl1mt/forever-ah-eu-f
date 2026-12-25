@@ -95,7 +95,8 @@ function TooMany({ rows, list: { items, choices }, answer }: Props) {
     <div className="px-3 pb-3 md:px-4" data-testid="stock-too-many">
       <h3 className="mt-3 text-sm font-semibold">Too many in the ledger</h3>
       <p className="mt-0.5 mb-2 text-table text-muted">
-        Sent to another of your characters? Open the mailbox there first. Put into the bank right before you closed it? Open it once more.
+        Sent to another of your characters? Open the mailbox there first. Put into the bank right before you closed it? Open it once more. Played
+        on another computer? Upload its file first.
       </p>
       <Table cards>
         <Heads>
@@ -144,7 +145,7 @@ function NotInLedger({ rows, list: { items, choices, change }, answer }: Props) 
     <div data-testid="stock-unknown">
       <p className="mb-2 text-table text-muted">
         Goods from before the addon, or gathered ones. Add them with what one has cost you; empty means free. Taken out right before you closed the
-        mailbox or the bank? Open it once more.
+        mailbox or the bank? Open it once more. Played on another computer? Upload its file first.
       </p>
       {rows.length > 1 && (
         <Button size="sm" variant="secondary" className="mb-2 max-md:h-10" onClick={() => change(addAll(rows, !all))}>
@@ -174,7 +175,7 @@ function NotInLedger({ rows, list: { items, choices, change }, answer }: Props) 
                 </TableCell>
                 <TableCell wide>
                   {/* Whoever types a cost wants them added. */}
-                  <CostField of={name} value={added?.cost ?? ''} onChange={(text) => answer(r.sku_id, 'add', text)} />
+                  <CostField of={name} value={added?.cost ?? ''} onChange={(text) => answer(r.sku_id, 'add', text)} placeholder="e.g. 1g 50s" />
                 </TableCell>
               </TableRow>
             )

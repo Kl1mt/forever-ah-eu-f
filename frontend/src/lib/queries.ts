@@ -1,5 +1,5 @@
 import { keepPreviousData, type QueryClient, useMutation, type UseMutationOptions, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { type Choices, NO_CHOICES } from '@/lib/addonImport'
 import {
   type AddonInbox,
@@ -375,7 +375,10 @@ export function useAddonWrite<T, V = void>(
   { writes = true, ...then }: { writes?: boolean } & Pick<UseMutationOptions<T, Error, V>, 'onMutate' | 'onSuccess' | 'onError'> = {},
 ) {
   const qc = useQueryClient()
-  return useMutation({
+  // A button turns grey a moment after the click. The second of two quick ones would ask for what is
+  // done by then, and be refused right beside the good news.
+  const under = useRef(false)
+  const { mutate, ...mutation } = useMutation({
     ...then,
     mutationFn: async (v: V) => {
       try {
@@ -389,12 +392,22 @@ export function useAddonWrite<T, V = void>(
         // What it names is not there any more: the list on the page is an old one.
         if (e instanceof ApiError && (e.status === 404 || e.status === 409)) await renewAddonInbox(qc)
         throw e
+      } finally {
+        under.current = false
       }
     },
     scope: { id: 'addon' },
     networkMode: 'always',
     meta: OWN_ERROR,
   })
+  return {
+    ...mutation,
+    mutate: (v: V) => {
+      if (under.current) return
+      under.current = true
+      mutate(v)
+    },
+  }
 }
 
 /** The user's choices in that list and how to change them. They stand beside the list in the query

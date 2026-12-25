@@ -7,6 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { type AddonCharacter, type AddonInbox, api } from '@/lib/api'
 import { plural, problemOf, shortTime } from '@/lib/addonImport'
 import { useAddonWrite } from '@/lib/queries'
+import { cn } from '@/lib/utils'
 
 const LOOKS = [
   ['gold_ts', 'Gold'],
@@ -44,12 +45,14 @@ export function Characters({ inbox }: { inbox: AddonInbox }) {
               </TableCell>
               {/* Beside the name: in a narrow window the end of the table is out of sight. */}
               <TableCell label="Counts">
-                <label className="inline-flex cursor-pointer items-center gap-2 max-md:min-h-10">
+                <label className="inline-flex cursor-pointer items-center gap-2 max-md:min-h-10 max-md:min-w-10">
+                  {/* Not `disabled`: it would lose the focus, and the next space bar would scroll the page. */}
                   <Checkbox
                     checked={c.include}
-                    disabled={include.isPending}
+                    aria-disabled={include.isPending}
                     onChange={() => include.mutate(c)}
                     aria-label={`${c.name} counts`}
+                    className={cn(include.isPending && 'opacity-50')}
                   />
                   {!c.include && <Badge>off</Badge>}
                 </label>
@@ -81,7 +84,7 @@ export function DeleteData({ onTold }: { onTold: (told: Told) => void }) {
         className="-ml-3 max-md:h-10"
         disabled={remove.isPending}
         onClick={() => {
-          if (window.confirm('Delete all notes of the addon and your characters? Your trades stay. What you left out is asked again.')) remove.mutate()
+          if (window.confirm('Delete all notes of the addon and your characters? Your trades stay. What you left out, or deleted in the trade log, is asked again.')) remove.mutate()
         }}
       >
         <Trash2 /> Delete the addon's data

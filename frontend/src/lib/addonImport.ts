@@ -600,9 +600,10 @@ const REFUSED: Record<Exclude<AddonUpload['characters'][number]['result'], 'acce
 export function uploadTexts(u: AddonUpload): { text: string; warn?: true }[] {
   const skipped = Object.values(u.skipped).reduce((a, n) => a + n, 0)
   const told: ({ text: string; warn?: true } | false)[] = [
-    { text: u.new ? `${plural(u.new, 'new note')} from the game.` : 'Nothing new in this file.' },
+    // Of a file that was cut nobody knows whether something new was in it.
+    (u.new > 0 || !u.damaged) && { text: u.new ? `${plural(u.new, 'new note')} from the game.` : 'Nothing new in this file.' },
     u.left_over > 0 && { text: `${plural(u.left_over, 'more note')} did not fit. Book these, then upload the file again.`, warn: true },
-    u.damaged > 0 && { text: `${plural(u.damaged, 'part')} of the file could not be read.`, warn: true },
+    u.damaged > 0 && { text: `${plural(u.damaged, 'part')} of the file could not be read. Choose it again: the game may still have been writing it.`, warn: true },
     ...u.characters.map((c) => c.result !== 'accepted' && { text: `${c.name} ${REFUSED[c.result]}`, warn: true as const }),
     u.changed > 0 && { text: `${plural(u.changed, 'note')} differ${u.changed === 1 ? 's' : ''} from what is here already. The first version stays.` },
     u.too_old > 0 && { text: `${plural(u.too_old, 'note')} from more than 80 days ago ${u.too_old === 1 ? 'is' : 'are'} left out.` },

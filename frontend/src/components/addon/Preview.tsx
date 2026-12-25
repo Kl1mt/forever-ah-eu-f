@@ -84,13 +84,21 @@ function New({ row: r, items }: { row: Row; items: Items }) {
   )
 }
 
-/** A trade of the ledger before and after; without `after` it goes. */
+/** A trade of the ledger before and after; without `after` it goes. What was logged by hand often has
+ * the right numbers, and gets the game's time only. */
 function Mine({ items, before, after }: { items: Items; before: AddonTradeRef; after?: AddonTradeRef }) {
-  const numbers = (t: AddonTradeRef) => (
-    <>
-      {formatInt(t.qty)} for <GoldAmount copper={t.total} />
-    </>
-  )
+  const numbers = (t: AddonTradeRef) =>
+    t.side === 'move' ? (
+      plural(t.qty, 'unit')
+    ) : (
+      <>
+        {formatInt(t.qty)} for <GoldAmount copper={t.total} />
+      </>
+    )
+  const now = (t: AddonTradeRef) => {
+    if (t.qty !== before.qty || t.total !== before.total) return <>now {numbers(t)}</>
+    return shortTime(t.ts) === shortTime(before.ts) ? 'the numbers stay' : `now ${shortTime(t.ts)}`
+  }
   return (
     <li className="grid items-center gap-x-4 gap-y-0.5 py-1.5 text-table xl:grid-cols-[30%_minmax(0,1fr)_auto]">
       <Item items={items} sku={before.sku_id} />
@@ -98,7 +106,7 @@ function Mine({ items, before, after }: { items: Items; before: AddonTradeRef; a
         <span className="text-text">{SIDE_LABEL[before.side]}</span>, {house(before.house_id)}, {shortTime(before.ts)}
       </span>
       <span className="tabular text-muted xl:text-right">
-        {numbers(before)}, {after ? <>now {numbers(after)}</> : <span className="text-warn">it goes</span>}
+        {numbers(before)}, {after ? now(after) : <span className="text-warn">it goes</span>}
       </span>
     </li>
   )

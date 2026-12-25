@@ -9,7 +9,9 @@ export function Unknown({ unknown, items, choices, change }: { unknown: AddonUnk
     <section data-testid="addon-unknown">
       <div className="px-3 pt-6 pb-1.5 md:px-4">
         <h2 className="text-h2">No purchase known</h2>
-        <p className="mt-1 text-table text-muted">You sold or used these, but never bought them here. Leave the field empty for loot.</p>
+        <p className="mt-1 text-table text-muted">
+          You sold or used these, but never bought them here. Type what one has cost you, e.g. 20s or 1g 50s. Leave the field empty for loot.
+        </p>
       </div>
       <ul>
         {unknown.map((u) => {

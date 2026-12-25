@@ -39,7 +39,8 @@ export function BookBar({
       {problem && <Problem {...problem} />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="text-table text-muted md:mr-auto">
-          {entries > 0 && `${formatInt(ticked)} of ${plural(entries, 'entry', 'entries')} ticked`}
+          {/* Goods that are not in the ledger can be all that is left: then this is why both buttons are grey. */}
+          {entries > 0 ? `${formatInt(ticked)} of ${plural(entries, 'entry', 'entries')} ticked` : empty && !problem && 'Nothing is ticked'}
           {questions.length > 0 && (
             <button type="button" onClick={() => toQuestion(questions[0])} className="ml-3 font-medium text-warn hover:underline max-md:min-h-10">
               {plural(questions.length, 'question')}

@@ -83,13 +83,15 @@ function Cause({ ask, question: q, list }: { ask: Ask; question: AddonQuestion; 
   const names = choiceNames(list.items, q.choices)
   const sku = ask.entries[0].sku_id
   return (
-    <div className="grid gap-x-8 gap-y-3 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
+    // An item can have twenty suffixes to choose from: they must not take all the room of the question.
+    <div className="grid gap-x-8 gap-y-3 xl:grid-cols-[minmax(20rem,1fr)_auto] xl:items-center">
       <div>
         <p className="font-medium">{q.what === 'house' ? 'Which auction house was it?' : `Which item is “${q.name}”?`}</p>
         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
           {q.what === 'house' && (sku != null ? <Item items={list.items} sku={sku} /> : q.name)}
           <Seen entries={ask.entries} />
         </p>
+        {q.what === 'sku' && <p className="mt-1 text-table text-muted">If none fits, leave it out in the list below.</p>}
       </div>
       {!q.choices.length ? (
         <FindItem answer={answer && (itemName(list.items, answer.value) ?? `item ${answer.value}`)} onChoose={choose} />

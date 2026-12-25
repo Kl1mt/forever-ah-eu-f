@@ -406,7 +406,7 @@ describe('a list that cannot be loaded', () => {
 
     server.inbox = NOTHING
     click("Delete the addon's data", failed)
-    expect(confirm).toHaveBeenCalledWith('Delete all notes of the addon and your characters? Your trades stay. What you left out is asked again.')
+    expect(confirm).toHaveBeenCalledWith('Delete all notes of the addon and your characters? Your trades stay. What you left out, or deleted in the trade log, is asked again.')
     await waitFor(() => expect(screen.getByTestId('addon-told').textContent).toContain("The addon's data is deleted. Your trades are still there."))
     expect(of('DELETE /addon/data')).toHaveLength(1)
     expect(await screen.findByRole('heading', { name: 'How to get the addon' })).toBeTruthy()
@@ -458,6 +458,20 @@ describe('the characters', () => {
     expect(screen.getByRole('alert').textContent).toBe('') // that of the file
     fireEvent.click(screen.getByRole('checkbox', { name: 'Testalda Beispiel counts' }))
     expect(await screen.findByText(said)).toBeTruthy()
+  })
+
+  it('keeps the focus on the tick that is being switched, and takes no second press meanwhile', async () => {
+    const { route, answer } = underWay()
+    const { of } = await openList(inboxOf(), { on: { 'PUT /addon/characters/Player-1-0000000A': route } })
+    click(/^Characters/)
+    const box = screen.getByRole('checkbox', { name: 'Testalda Beispiel counts' })
+    fireEvent.click(box)
+    await waitFor(() => expect(box.getAttribute('aria-disabled')).toBe('true'))
+    expect(box).toHaveProperty('disabled', false) // a browser takes the focus from what is disabled
+    fireEvent.click(box)
+    answer({})
+    await waitFor(() => expect(box.getAttribute('aria-disabled')).toBe('false'))
+    expect(of('PUT /addon/characters/Player-1-0000000A')).toHaveLength(1)
   })
 
   it('deletes the data only after a question, and says when it could not', async () => {
@@ -804,6 +818,8 @@ describe('the questions', () => {
     expect(within(ask('Which auction house was it?')).getByRole('link', { name: 'Sword' })).toBeTruthy()
     expect(within(card).getAllByRole('group').map((el) => el.getAttribute('aria-label'))).toEqual(['Is it the same trade?', 'Auction house', 'Item'])
     expect(ask('Which item is “Tunic of the Owl”?').textContent).toMatch(/^Which item is “Tunic of the Owl”\?Sold /)
+    // the way out when the right one is not among them; it always was one of the houses
+    expect(['Which item is “Tunic of the Owl”?', 'Which auction house was it?'].map((name) => ask(name).textContent.includes('If none fits, leave it out in the list below.'))).toEqual([true, false])
     click('Blackwater', ask('Which auction house was it?'))
     expect(button('Blackwater', card).getAttribute('aria-pressed')).toBe('true')
     expect(button('Alliance', card).getAttribute('aria-pressed')).toBe('false')
@@ -987,6 +1003,7 @@ describe('no purchase known', () => {
     const { of } = await openList(inboxOf({ entries: [entry('a')], unknown }), { on: { 'POST /addon/book': () => ({ booking: 1, entries: 1 }) } })
     const part = screen.getByTestId('addon-unknown')
     expect(within(part).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Leather12 units · Alliance', 'Bag2 units · Alliance'])
+    expect(part.textContent).toContain('Type what one has cost you, e.g. 20s or 1g 50s.') // a number alone is gold
     const field = within(part).getByRole('textbox', { name: 'Cost of one Leather' })
     fireEvent.change(field, { target: { value: '12x' } })
     expect(field.getAttribute('aria-invalid')).toBe('true')
@@ -1040,11 +1057,14 @@ describe('stock and gold', () => {
     expect(many.textContent).toContain('Sent to another of your characters? Open the mailbox there first.')
     expect(many.textContent).toContain('Put into the bank right before you closed it? Open it once more.')
     const numbers = (inside: HTMLElement) => within(within(inside).getAllByRole('row')[1]).getAllByRole('cell').slice(1, 4).map((el) => el.textContent)
+    expect(many.textContent).toContain('Played on another computer? Upload its file first.')
     expect(numbers(many)).toEqual(['40', '27', '13'])
     expect(button('Book', bar())).toHaveProperty('disabled', true)
+    expect(bar().textContent).toBe('Nothing is tickedCheckBook')
 
     click('Lost', many)
     expect(button('Book 1 stock correction', bar())).toHaveProperty('disabled', false)
+    expect(bar().textContent).toBe('CheckBook 1 stock correction')
     click('Lost', many) // a second click takes it back
     expect(button('Book', bar())).toHaveProperty('disabled', true)
     click('Lost', many)
@@ -1053,6 +1073,8 @@ describe('stock and gold', () => {
     click(/^Not in the ledger/)
     const extra = screen.getByTestId('stock-unknown')
     expect(extra.textContent).toContain('Taken out right before you closed the mailbox or the bank? Open it once more.')
+    expect(extra.textContent).toContain('Played on another computer? Upload its file first.')
+    expect(within(extra).getAllByPlaceholderText('e.g. 1g 50s')).toHaveLength(1)
     expect(numbers(extra)).toEqual(['2', '10', '8'])
     const add = within(extra).getByRole<HTMLInputElement>('checkbox', { name: 'Add Bag' })
     fireEvent.click(add)
@@ -1228,6 +1250,20 @@ describe('check, refusal and change', () => {
     expect([...two.querySelectorAll('span')].filter((el) => !el.textContent)).toEqual([]) // no empty mark
   })
 
+  it('says what changes on a trade that keeps its numbers: mostly its time', async () => {
+    const old = example.preview.changed[0].before
+    const ts = '2026-12-23T02:24:00Z'
+    const changed = [
+      { before: old, after: { ...old, ts } },
+      { before: { ...old, trade_id: 6 }, after: { ...old, trade_id: 6 } }, // only the cut, or the link to its plan
+      { before: { ...old, trade_id: 7, side: 'move', total: 0 }, after: { ...old, trade_id: 7, side: 'move', total: 0, ts } },
+    ]
+    await openList(EXAMPLE, { on: { 'POST /addon/book?dry_run=true': () => ({ ...example.preview, rows: [], changed, unknown: [] }) } })
+    click('Check', bar())
+    const rows = within(await screen.findByTestId('preview-changed')).getAllByRole('listitem').map((l) => l.textContent.split(shortTime(old.ts))[1])
+    expect(rows).toEqual([`10 for 95s 90c, now ${shortTime(ts)}`, '10 for 95s 90c, the numbers stay', `10 units, now ${shortTime(ts)}`])
+  })
+
   const SENTENCE = 'Your ledger refuses this: the sale of 8 Cloth for 90s 00c'
   const refused = () => {
     const alert = within(bar()).getByRole('alert')
@@ -1262,6 +1298,23 @@ describe('check, refusal and change', () => {
     answer({ booking: 8, entries: 5 })
     await screen.findByText(/^Booked: /)
     expect(of('POST /addon/book')).toHaveLength(1)
+  })
+
+  it('takes the second of two quick clicks for none: it would be refused right below "Booked"', async () => {
+    const { of } = await openList(EXAMPLE, { on: { 'POST /addon/book?dry_run=true': () => example.preview, 'POST /addon/book': () => ({ booking: 8, entries: 5 }) } })
+    const twice = (name: string) => {
+      const b = button(name, bar())
+      fireEvent.click(b)
+      fireEvent.click(b)
+    }
+    twice('Check')
+    await screen.findByTestId('addon-preview')
+    twice('Book 5 entries and the gold')
+    await screen.findByText(/^Booked: /)
+    expect([of('POST /addon/book?dry_run=true').length, of('POST /addon/book').length]).toEqual([1, 1])
+    // the next one is not held back
+    click('Check', bar())
+    await waitFor(() => expect(of('POST /addon/book?dry_run=true')).toHaveLength(2))
   })
 
   it('books only when the file before it has been read, because the server does one thing at a time', async () => {

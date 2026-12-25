@@ -24,14 +24,15 @@ const bobPw = process.env.BOB_PASSWORD ?? 'bob-password-123'
 const shots = process.env.SHOTS
 const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
 
-/** Buttons, links and ticks that a finger does not hit: lower than 40 px. A link within a sentence
- * may be, and so may a tick in a label that is high enough, and the "?" that every page has. */
+/** Buttons, links and ticks that a finger does not hit: lower or narrower than 40 px. A link within a
+ * sentence may be, and so may a tick in a label that is large enough, and the "?" that every page has. */
 const small = (page) =>
   page.evaluate(() =>
     [...document.querySelectorAll('[data-testid="import"] :is(button, a, label, input:not([type="file"]))')]
       .filter((el) => el.getBoundingClientRect().height > 0 && !el.closest('p, h1') && !(el.matches('input') && el.closest('label')))
-      .filter((el) => Math.round(el.getBoundingClientRect().height) < 40)
-      .map((el) => `${el.tagName.toLowerCase()} "${el.textContent || el.getAttribute('aria-label')}": ${Math.round(el.getBoundingClientRect().height)} px`)
+      .map((el) => ({ el, size: [el.getBoundingClientRect().width, el.getBoundingClientRect().height].map(Math.round) }))
+      .filter(({ size }) => Math.min(...size) < 40)
+      .map(({ el, size }) => `${el.tagName.toLowerCase()} "${el.textContent || el.getAttribute('aria-label')}": ${size.join(' x ')} px`)
       .slice(0, 5),
   )
 
@@ -54,6 +55,17 @@ const whole = (line) =>
     const [has, needs] = [name.clientWidth, name.scrollWidth]
     copy.remove()
     return has > 0 && has >= needs
+  })
+
+/** The room a question keeps beside many answers. The item of the seed has two suffixes and others
+ * have twenty, so copies stand in for them. */
+const room = (ask) =>
+  ask.evaluate((el) => {
+    const group = el.querySelector('[role="group"]')
+    const more = Array.from({ length: 18 }, () => group.appendChild(group.lastElementChild.cloneNode(true)))
+    const { width } = el.querySelector('p').getBoundingClientRect()
+    for (const copy of more) copy.remove()
+    return width
   })
 
 ;(async () => {
@@ -200,6 +212,7 @@ const whole = (line) =>
 
     await check(`${width}: three questions, and all is ticked but what the gold does not cover`, async () => {
       await bar.getByRole('button', { name: '3 questions' }).click()
+      assert.ok((await room(ask('Which item is “Tunic of the Owl”?'))) >= 280)
       await ask('Which auction house was it?').getByRole('button', { name: 'Blackwater' }).click()
       await ask('Which item is “Tunic of the Owl”?').getByRole('button', { name: 'Tunic of Healing' }).click()
       await ask('Is this the purchase you logged yourself?').getByRole('button', { name: "The same: take the game's numbers" }).click()
@@ -280,6 +293,7 @@ const whole = (line) =>
 
     await check(`${width}: a character that does not count is not in the list`, async () => {
       await button(/^Characters/).click()
+      if (width === 390) assert.deepEqual(await small(page), []) // the tick alone, before "off" stands beside it
       const counts = page.getByRole('checkbox', { name: 'Testalda Beispiel counts' })
       await counts.click()
       await page.getByText('No trade is left to book.').waitFor()

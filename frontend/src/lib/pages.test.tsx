@@ -9,7 +9,9 @@ import { postCsv } from '@/components/CsvImport'
 import { DailyPlan } from '@/components/DailyPlan'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { PageBoundary } from '@/components/ErrorBoundary'
+import { SectionBar } from '@/components/Layout'
 import { WizardPage } from '@/components/onboarding/Wizard'
+import { Dialog } from '@/components/ui/dialog'
 import { ruleParams, type RuleForm } from '@/lib/alerts'
 import { ApiError, setUnauthorizedHandler } from '@/lib/api'
 import { USE_A_POINT } from '@/lib/format'
@@ -656,6 +658,43 @@ describe('the ledger table', () => {
     view.rerender(tree())
     expect(pencil.isConnected).toBe(true)
     expect(document.activeElement).toBe(pencil)
+  })
+})
+
+describe('the keyboard on a long page', () => {
+  it.each([false, true])('is back where it was when a dialog closes (a field of it takes the focus at once: %s)', async (atOnce) => {
+    function Page() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Edit</button>
+          {open && (
+            <Dialog title="A form" onClose={() => setOpen(false)}>
+              <input aria-label="Quantity" autoFocus={atOnce} />
+            </Dialog>
+          )}
+        </>
+      )
+    }
+    show(<Page />)
+    const edit = screen.getByRole('button', { name: 'Edit' })
+    edit.focus()
+    fireEvent.click(edit)
+    await waitFor(() => expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true))
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(document.activeElement).toBe(edit))
+  })
+
+  it('goes along when the section bar jumps to a section', () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    show(
+      <>
+        <SectionBar sections={[{ id: 'totals', label: 'Totals' }, { id: 'ledger', label: 'Ledger' }]} />
+        <section id="ledger" />
+      </>,
+    )
+    fireEvent.click(screen.getByRole('link', { name: 'Ledger' }))
+    expect(document.activeElement?.id).toBe('ledger')
   })
 })
 

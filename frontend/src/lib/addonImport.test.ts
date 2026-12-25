@@ -623,11 +623,13 @@ describe('sentences', () => {
     expect(told({ new: 34, damaged: 1, changed: 1, too_old: 2, skipped: { incomplete: 1, damaged: 2 }, left_over: 1_200 })).toEqual([
       { text: '34 new notes from the game.' },
       { text: '1,200 more notes did not fit. Book these, then upload the file again.', warn: true },
-      { text: '1 part of the file could not be read.', warn: true },
+      { text: '1 part of the file could not be read. Choose it again: the game may still have been writing it.', warn: true },
       { text: '1 note differs from what is here already. The first version stays.' },
       { text: '2 notes from more than 80 days ago are left out.' },
       { text: '3 notes could not be used.' },
     ])
+    // of a file that was cut nobody knows whether something new was in it
+    expect(told({ damaged: 2 }).map((t) => t.text)).toEqual(['2 parts of the file could not be read. Choose it again: the game may still have been writing it.'])
     expect(told({ changed: 2, too_old: 1 }).slice(1)).toEqual([
       { text: '2 notes differ from what is here already. The first version stays.' },
       { text: '1 note from more than 80 days ago is left out.' },

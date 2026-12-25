@@ -78,7 +78,19 @@ export function Choice({ chosen, onChoose, children }: { chosen: boolean; onChoo
 }
 
 /** The cost of one unit, as the user types gold everywhere. Empty is right: it cost nothing. */
-export function CostField({ value, onChange, of }: { value: string; onChange: (text: string) => void; /** The goods, for a screen reader. */ of: string }) {
+export function CostField({
+  value,
+  onChange,
+  of,
+  placeholder = 'Cost of one',
+}: {
+  value: string
+  onChange: (text: string) => void
+  /** The goods, for a screen reader. */
+  of: string
+  /** An example, where a heading says already what the field is. */
+  placeholder?: string
+}) {
   const error = costError(value)
   const id = useId()
   return (
@@ -86,7 +98,7 @@ export function CostField({ value, onChange, of }: { value: string; onChange: (t
       <Input
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Cost of one"
+        placeholder={placeholder}
         aria-label={`Cost of one ${of}`}
         aria-invalid={error != null}
         aria-describedby={error ? id : undefined}

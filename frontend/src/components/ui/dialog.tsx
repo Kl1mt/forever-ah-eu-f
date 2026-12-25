@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
 import type * as React from 'react'
+import { useState } from 'react'
 import { cn } from '@/lib/utils'
 
 /** A centred dialog over a dimmed page (a sheet from the bottom on phones). Escape, the X
@@ -20,11 +21,17 @@ export function Dialog({
   children: React.ReactNode
   className?: string
 }) {
+  // Radix gives the focus back to a trigger of its own. Here the page opens the dialog by drawing it.
+  const [opener] = useState(() => document.activeElement)
   return (
     <D.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-50 grid items-end justify-items-center overflow-auto bg-scrim md:items-center md:p-4">
           <D.Content
+            onCloseAutoFocus={(e) => {
+              e.preventDefault()
+              if (opener instanceof HTMLElement) opener.focus({ preventScroll: true })
+            }}
             className={cn(
               'w-full max-w-lg rounded-t-xl bg-surface p-4 shadow-overlay outline-none motion-safe:animate-pop md:rounded-xl md:p-6',
               className,

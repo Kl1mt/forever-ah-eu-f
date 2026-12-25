@@ -55,8 +55,9 @@ of that list until there is a new version here.
 3. Log out, close the game or type `/reload`. The game writes the file only then; when it
    crashes, what happened since the last time is lost.
 4. Press "Import" on [Inventory](/inventory) and drop the file on that page. Each game
-   account has its own file:
+   account has its own file, on each computer you play on:
    `World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/ForeverAHTrader.lua`
+   Upload them all before you answer anything under "Stock".
 5. Answer the questions at the top, look over the list, and press "Book".
 
 You can skip an evening, the file keeps what you did. Dropping the same file twice books
@@ -71,10 +72,13 @@ One line per item; open it to see its single entries. What is certain has its ti
 
 - **Questions** come first: which auction house it was, which item a letter means, or whether
   an entry is a trade that you logged yourself. The entries of an open question are not
-  booked.
+  booked. If no answer fits, leave the entry out in the list.
 - **Three answers for each entry.** "Book" puts it into your ledger. "For me" (for a sale or a
   craft "Leave out") takes it off the list without booking it. "Later" leaves it there. What
   you sold or made from a purchase that stays open waits with it.
+- **"link all / none"** above purchases or crafts: these fit a plan that the tool showed you
+  then. Link those you made because of it, and "Advice" on [Inventory](/inventory) compares
+  the plan with what they brought. The numbers of the trades stay the same.
 - **"Check"** shows every trade that "Book" would write or change, and writes nothing.
 - **Stock.** Where the ledger has more than your characters hold, say "Used by me" (no profit
   and no loss) or "Lost" (a loss). The mailbox and the bank count as you last opened them.
@@ -92,3 +96,5 @@ it on the import page, always as the cost of one:
 
 - "No purchase known", for what you have sold or used already;
 - "Not in the ledger", for what you still have.
+
+Write it as `20s` or `1g 50s`: a number alone is [gold](/help/faq#typing-gold).
