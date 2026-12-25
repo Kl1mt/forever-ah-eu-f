@@ -4,11 +4,9 @@ The user uploads the saved file of the addon (spec 12). The tool stores the reco
 ledger entries and books the ones the user confirms. `FACTS.md` section 4b is quoted as [A3], the
 four principles and the decisions of the user are in spec 12 section 1.
 
-**Status: agreed 2026-12-24.** Built so far: section 1 up to its limits (session A1:
-`fah.addon.chunks`, `fah addon-check --file`) and section 10 (session A2). The rules were run as a
-prototype with the real ledger code over simulated evenings (several characters, two computers,
-trades also logged by hand, uploads in the middle of a purchase); it lies in
-`docs/plan/p18-prototypes/` until session B2.
+**Status: agreed 2026-12-24, built 2026-12-25** (sessions A1, A2, B1, B2 and C) except the parts
+of section 7 that need weeks of records (session D) and section 8. Nothing of it has met a file
+from the game yet: that is session C2.
 
 Code: `fah.addon` (pure functions: `chunks` reads the upload; `interpret`, with one module per
 subject, turns records into proposals; `fill` finds missing units; `booking` makes the change of
@@ -47,20 +45,21 @@ with Python's `json`, not `orjson` (see `api/common.py`).
 **Storing.** The header of a session is stored as its record 0 (kind `session`), also when its
 character is refused or belongs to somebody else (then without its name, and nothing else of that
 session): the chain of `prev` (section 4) runs through it. The rows of a `shop` record are stored
-one by one (`db-session-n-i`, `i` from 1), each with the visit's fields, because each is decided
-by itself. A record already stored is not stored again; if its content differs (headers are not
-compared), the first version stays and the page says so. One whose content was dropped (see
-Memory) counts as known and stays without content. Sessions that began more than 80 days ago are
-left out (section 9).
+one by one (`db-session-n-i`, `i` from 1), each with the visit's fields, because each is decided by
+itself. A record already stored is not stored again; if its content differs (headers are not
+compared), the first version stays and the page says so; if one file holds a record twice, the
+first counts. One whose content was dropped (see Memory) counts as known and stays without content.
+Sessions that began more than 80 days ago are left out (section 9).
 
 **States.** Each part of a character's state (`gold`, `bags`, `bank`, `mail`) has its own time and
 replaces the stored one only if it is newer, because a second computer or an older file may be
 uploaded later. `state_ts` is the newest of these times.
 
 **Records missing.** When a session has a gap in its numbers, or the session before it is known by
-`prev` and `prev_n` but not complete here, the page says it: 'Records from 20 to 24 December are
-missing.' What was left out on purpose is not missing: sessions that began more than 80 days ago,
-and those of a character that is refused or belongs to somebody else.
+`prev` and `prev_n` but not complete here, the page says it: '212 notes from 20 to 24 December are
+missing.' (On the page the addon's records are its "notes".) What was left out on purpose is not
+missing: sessions that began more than 80 days ago, and those of a character that is refused or
+belongs to somebody else.
 
 **Memory.** The API process has 400 MB for all users (spec 10 section 1), and the import of
 60,000 records takes about 130 of them. So parts are unpacked and stored one by one; upload,
@@ -95,7 +94,8 @@ the sessions of the upload that brings a character counts; later uploads do not 
 | EU | not readable | missing | switched off; the user can switch it on |
 | missing | any | any | switched off; the user can switch it on |
 
-A character belongs to the first user who uploads it. For anybody else its records are left out,
+A character is listed once a session tells its name and faction; until then its records are kept
+and wait. It belongs to the first user who uploads it. For anybody else its records are left out,
 with a line that says so. The home house comes from the faction: Alliance 111, Horde 114.
 
 **House of a visit.** Blackwater (117) when one of `maps` is 1434, 1446 or 1452 or `npc` is one
@@ -345,12 +345,12 @@ no product; `extra` = 1 is the reward of a first craft: found goods, and no reas
 craft. A `cast` without a recipe in its session takes the newest older one of that spell (a craft
 can end after a /reload). Crafts belong to the character's home house.
 
-Casts that already have a decision are left out first. The others are joined as long as they are
-of one recipe, follow each other in one session, and nothing else was recorded in between
-(`recipe`, `made`, `gold`, `gone`, `notice` and `error` do not count, and neither do crafts of
-this recipe that cannot be booked: they are listed once for each reason). Each such run is one
-entry at the time of its last cast. So nothing is made after it was used or sold, and crafts that
-go on after an upload are an entry of their own.
+The casts without a decision are joined as long as they are of one recipe, follow each other in one
+session, and nothing else was recorded in between (`recipe`, `made`, `gold`, `gone`, `notice` and
+`error` do not count, and neither do crafts of this recipe that have a decision or cannot be
+booked; the latter are listed once for each reason). A craft of another recipe always ends a run,
+also one that has a decision. Each such run is one entry at the time of its last cast. So nothing
+is made after it was used or sold, and crafts that go on after an upload are an entry of their own.
 
 An entry has one `craft_in` row per reagent (`need` x crafts, less what came back; no row when
 nothing is left) and one `craft_out` row, tied by a `batch` (spec 09 section 3). Without a
@@ -364,6 +364,7 @@ listed and not booked. If the recipe names no item, `made` says what it makes.
 | 3 `cast`, no `made`, `makes` 1 | 3 crafts, 3 out |
 | bolt, bolt, bolt, bag, bolt | 3 entries: 3 bolts, 1 bag, 1 bolt |
 | 3 crafts, uploaded and booked, 2 more a minute later | a new entry of 2 |
+| bag, bag, bag, bolt, bag; the second bag and the bolt are booked already | 2 entries: 2 bags, 1 bag |
 | 3 `cast`, `made` 3, 1, 1 | 3 crafts, 5 out |
 | 3 `cast`, `made` 1, 1, 1, beside the first one another item with `extra` = 1 | 3 crafts, 3 out |
 | 3 `cast` of one recipe, the second `made` names another item | an entry of 2; the second is listed |
@@ -390,6 +391,10 @@ opens.) Goods the tool has no sku for are skipped and not listed.
 
 A purchase counts at the beginning of the visit, a sale at its end.
 
+A correction of a booked sale takes from its trades what they have more than is left of the sale,
+at most the units bought back. If the user has already taken them out of the trade, there is
+nothing to correct.
+
 **The gold decides.** `sell` and `price` are prices and no proof: the buyback list stays from
 merchant to merchant, and goods are used up or found while the window is open. `rise` and `fall`
 (spec 12 section 7) say how much can have been sold and bought. When `rise` pays for all lines
@@ -398,10 +403,12 @@ all of them were sold. Otherwise they are paid for one after the other, in the o
 as long as the gold lasts, and what is not paid for was used up. None of the visit's sales is
 ticked then, and the entry says that the gold of the visit does not cover it: an addon that sells
 and repairs at one moment can make `rise` too small, so the user decides. `fall` pays in the same
-way for the lines above 0 with a `price` (bought) or only a `sell` (bought back); what it does
-not pay for was found. A sale from which such a doubtful line takes units back keeps them and is
-not ticked; when it is booked already, the correction is not ticked. Limit: gold for grey goods
-and repairs is in `rise` and `fall` too and can hide such a case.
+way for the lines above 0 with a `price` (bought) or only a `sell` (bought back); what it does not
+pay for was found. Lines the gold pays for take back their units first, a doubtful one only from
+what is left; a line the gold pays for counts for every sale it takes units from, whatever was
+decided about one of them. A sale from which a doubtful line takes units back keeps them and is not
+ticked; when it is booked already, the correction is not ticked. Limit: gold for grey goods and
+repairs is in `rise` and `fall` too and can hide such a case.
 
 | Row, crafts in the visit | Result (where no gold is named, it is enough) |
 |---|---|
@@ -530,12 +537,12 @@ because users log a sale when they read it. Equal money goes first, then the nea
 ### 3.10 Link to a plan
 
 For a purchase without a link the page may suggest one: the newest opportunity of that house and
-sku that the user could see (their houses, their risk profile or none; spec 07 sections 4 and
-6b), generated in the two hours before the purchase (plans are made anew after every snapshot,
-and when one ended is not stored), not a craft, with a price of one unit at or under
-`max_buy_price`. For a craft: the user's newest plan of that recipe (its API id is `ability`
-[A18]) from the 24 hours before it, unless the craft used units without a known purchase and
-without a typed cost: its profit would flatter the advice.
+sku that the user could see (their houses, their risk profile or none; spec 07 sections 4 and 6b),
+generated in the two hours before the purchase (plans are made anew after every snapshot, and when
+one ended is not stored), not a craft, with a price of one unit at or under `max_buy_price`. For a
+craft: the user's newest plan of that recipe (its API id is `ability` [A18]) from the 24 hours
+before it, unless the craft used units without a known purchase: its profit would flatter the
+advice.
 
 It is never linked by itself, because the link feeds the score of the advice. Above the
 purchases stands one line: '5 purchases fit a plan that was active then: link all / none'; each
@@ -732,11 +739,11 @@ section.
 The exact fields stand in `frontend/src/lib/api.ts` (`AddonInbox` and the types around it).
 
 **Page** `/inventory/import`, opened by "Import" on the Inventory page, with the tabs "Addon" and
-"CSV file" (the import that exists). The Addon tab, from top to bottom: how to get the addon
-(closed once data has arrived), drop the saved file (the page shows where it lies [A21]),
-characters and a line to delete the data, proposals in groups (questions first, then purchases,
-sales, crafts, vendor, lost deposits, corrections, no purchase known), stock, gold, not booked,
-last bookings ('42 entries, 24 Dec 22:14', with "Undo").
+"CSV file" (the import that exists). The Addon tab, from top to bottom: how to get the addon (once
+data has arrived it is closed and stands below the characters), drop the saved file (the page shows
+where it lies [A21]), characters and a line to delete the data, proposals in groups (questions
+first, then purchases, sales, crafts, vendor, lost deposits, corrections, no purchase known),
+stock, gold, not booked, last bookings ('42 entries, 24 Dec 22:14', with "Undo").
 
 - Each group has one line per item ('Silk Cloth: 12 sales, 240 units, 8g 40s'); a click opens
   the single entries.
@@ -747,6 +754,7 @@ last bookings ('42 entries, 24 Dec 22:14', with "Undo").
 - One request books everything, because writes are limited to 60 a minute. The button names what
   it sends ('Book 42 entries, 2 stock corrections and the gold') and is there for each of the
   three alone.
+- After a booking the page says what was booked and what is still in the list.
 - What the user has chosen stays when the list comes anew (after an upload, a booking, an undo or
   a change in the trade log), as long as the list still offers it.
 - After the first upload, Dashboard and Inventory show 'Trades from the game up to 24 Dec
