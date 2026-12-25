@@ -307,9 +307,9 @@ the bags are right.
   time: what is bought back first is no longer in the list at the next event.
 - **At every** `BAG_UPDATE_DELAYED` and `MERCHANT_UPDATE` until the record is written it counts
   again and reads both lists again (the prices are kept until the visit ends, also when the entry
-  has left the list), but the merchant's goods only while his own window is open: after that they
-  can be those of the next one. A buyback entry without a link or with price 0 has not loaded yet
-  and is skipped [A26].
+  has left the list), but the merchant's goods only while the merchant's window is open: after that
+  they can be those of the next one. A buyback entry without a link or with price 0 has not loaded
+  yet and is skipped [A26].
 - **One second after the closing**, because the last goods can arrive late, or as soon as another
   visit begins, it counts for the last time and writes the record, if any number changed during the
   visit. A new window can open before the merchant's closes: the client opens the mailbox or the
