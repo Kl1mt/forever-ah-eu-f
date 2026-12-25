@@ -88,7 +88,7 @@ Each phase is one session. Kickoff prompt for every session:
 | P15 | Complete code and logic review (on Claude Fable) | P14 | start the sessions on Fable; read the summary; agree a replay if one is needed |
 | P16 | Backtest and calibration | P15, three weeks of data | deploy |
 | P17 | Closing pass (capacity, backtest review, open checks, clean-up) | P16, two months of data for the retention check | open checks on the VPS |
-| P18 | In-game companion addon and trade import (six sessions; all but the last can run next to P16) | P10; the last session also P16 | agree the scope; try one line in TSM; install the addon; one evening of play with it, then its file into sessions B1 and B2; deploy three times; three commands on the VPS (one for B1, two for D) |
+| P18 | In-game companion addon and trade import (sessions A1, then A2 to C in one, C2 after the first evening of play, D; all but D can run next to P16) | P10; the last session also P16 | agree the scope; try one line in TSM; install the addon; one evening of play with it, then its file into session C2; deploy three times; three commands on the VPS (one for C2, two for D) |
 
 **Renumbered on 2026-12-17.** P12, P14, P15 and P17 are new. The backtest was P12 and is
 now P16; the addon was P14 and is now P18; hardening keeps P13 but moved in front of the
