@@ -300,18 +300,19 @@ any price from that on, up to its buyout), units left, posted at most 27 hours b
 (24 hours of duration, one for the letter, two in reserve). Only if none of those fits, at most
 31 days before it, because a letter may be dated when the mailbox is opened (check C7). Of several
 that fit, those with exactly this price come before those with a starting bid, and the newest
-first, as the game sells commodities of one price (FACTS section 1, check C4). A letter may take
-units from several; one of unknown size (3.3) gives all that are still missing.
+first, as the game sells commodities of one price (FACTS section 1, check C4); one posted after the
+sale, which was made an hour before its letter came [A13], comes last. A letter may take units from
+several; one of unknown size (3.3) gives all that are still missing.
 
 If those that fit differ in house or sku, the letter waits until all others, those of returned
 goods too, have taken their units: often only one auction is left then. If several are, and the
 letters that wait take everything these auctions still hold, it does not matter which letter is
 which, and nobody is asked. Otherwise the page asks.
 
-Letters are worked through in order of arrival, a sale as if its letter had come when it was made,
-an hour earlier [A13]; each takes its units from the auctions, one that is booked first from those
-of its trade's item and house. One row per letter, with the letter's cut: three sales of 33 copper
-cost 1 + 1 + 1 = 3, one of 99 costs 4.
+Letters are worked through in order of arrival, that of a sale as if it had come when the sale was
+made; each takes its units from the auctions, one that is booked first from those of its trade's
+item and house. One row per letter, with the letter's cut: three sales of 33 copper cost
+1 + 1 + 1 = 3, one of 99 costs 4.
 
 Worked example, faction house: 20 units posted at 2,000 each for 24 h, vendor price 75, so the
 deposit is 900. A sale letter: 8 units, `bid` 16,000, `cut` 800, `dep` 360. Booked: `sell` 8,

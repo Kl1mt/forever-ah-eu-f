@@ -701,7 +701,7 @@ class Player:
         if dropped:
             opened = self.tool.open(now)
         self.taken, self.replaced = set(), []
-        answers = {}
+        answers, before = {}, (set(self.left), dict(self.kept))
         for p in opened.found.proposals:
             left = set(self.left)
             answer = self._decide(p, final=final, hurry=hurry)
@@ -715,6 +715,7 @@ class Player:
             self.bookings.append(self.tool.book(opened, answers, now))
         except core.LedgerError as error:
             self.tool.problems.append(f"refused: {error}")
+            self.left, self.kept = before
             return
         for trade in self.replaced:
             if trade in trades and not self._delete(trade):

@@ -176,14 +176,18 @@ class _Own:
     def fitting(self, sale: _Sale) -> list[Auction]:
         """Those that the letter of a sale can be about: those at this price before those with a
         starting bid, and the newest first, as the game sells commodities of one price (FACTS
-        section 1, check C4)."""
+        section 1, check C4). One that was posted after the sale comes last."""
         at, price = sale.letter.at, sale.total // sale.units
+
+        def order(a: Auction) -> tuple[bool, bool, int, int]:
+            return a.posted > at - LETTER, a.unit != price, -a.posted, -a.id
+
         houses = (self.home, BLACKWATER, None) if sale.house is None else (sale.house, None)
         keys = [(sale.name, unit, house) for unit in (price, None) for house in houses]
         lines = [self.named[key] for key in keys if key in self.named]
         for long in (SOON, LATE):
             near = (a for line in lines for _, a in line.between(at - long, at) if sale.pays(a))
-            if found := sorted(near, key=lambda a: (a.unit != price, -a.posted, -a.id)):
+            if found := sorted(near, key=order):
                 return found
         return []
 

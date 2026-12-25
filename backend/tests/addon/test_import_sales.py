@@ -466,6 +466,29 @@ def test_one_at_this_price_goes_before_a_newer_one_that_takes_bids() -> None:
     assert units_left(World(play)) == {7: 0, 8: 1}
 
 
+@pytest.mark.parametrize(
+    ("came", "units", "left"),
+    [(5_600, 4, {7: 1, 8: 20}), (5_600, 8, {7: 0, 8: 17}), (5_601, 4, {7: 5, 8: 16})],
+)
+def test_one_that_was_posted_after_the_sale_comes_last(
+    came: int, units: int, left: dict[int, int]
+) -> None:
+    """The sale was made an hour before its letter came."""
+    play = Play()
+    up(play, 0, 7, 5)
+    up(play, 2_000, 8, 20)
+    play.sold(LATE, came, units, units * 2_000)
+    assert units_left(World(play)) == left
+
+
+def test_one_that_takes_bids_goes_before_one_that_was_posted_after_the_sale() -> None:
+    play = Play()
+    up(play, 0, 7, 1, 9_000, SWORD, bid=500)
+    up(play, 2_000, 8, 1, 5_000, SWORD)
+    play.sold(LATE, 5_600, 1, 5_000, item=SWORD)
+    assert units_left(World(play)) == {7: 0, 8: 1}
+
+
 def test_an_auction_that_tells_no_price_fits_no_letter() -> None:
     play = Play()
     play.open(0, **BOOTY_BAY)
