@@ -416,13 +416,12 @@ class _Entries:
             return None, [self._question("house", sale, m.first.id, both)]
         known = sale.house or next(iter(houses), None)
         visit = auctions[0].visit if auctions else None
-        return decide_house(self.reading, known, m.at, sale.name, visit, m.first.id)
+        return decide_house(self.reading, known, sale.name, visit, m.first.id)
 
     def _question(
         self, what: Literal["house", "sku"], sale: _Sale, cause: str, choices: Sequence[int]
     ) -> Question:
-        given = self.who.guid, sale.letter.at, sale.name
-        return Question(f"{what}:{cause}", what, tuple(choices), *given)
+        return Question(f"{what}:{cause}", what, tuple(choices), sale.name)
 
     def _returned(self, m: Letter, what: str) -> None:
         """Goods that came back: what is lost is their share of the deposit."""
@@ -444,7 +443,7 @@ class _Entries:
         if not lost:
             return
         known = house or a.house
-        house, asked = decide_house(self.reading, known, m.at, name, a.visit, m.first.id)
+        house, asked = decide_house(self.reading, known, name, a.visit, m.first.id)
         self._add("lost", m, Row(m.at, house, m.sku, "deposit_lost", units, lost), name, asked)
 
     def _add(

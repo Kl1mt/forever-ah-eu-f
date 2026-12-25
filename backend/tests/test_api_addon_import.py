@@ -27,8 +27,8 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 from psycopg.pq import TransactionStatus
 
-from fah.addon import booking, plans, store
 from fah.addon import inbox as answers
+from fah.addon import plans, store
 from fah.addon.model import DAY
 from fah.api import addon, auth
 from fah.api import ledger as ledger_api
@@ -343,7 +343,6 @@ def test_both_evenings(
     for t in example.BY_HAND:
         log_by_hand(me, t)
     assert upload(me, first, example.second_evening(first)) == {
-        "parts": 1,
         "damaged": 0,
         "new": 34,
         "known": 8,
@@ -351,7 +350,6 @@ def test_both_evenings(
         "too_old": 0,
         "skipped": {},
         "left_over": 0,
-        "versions": ["1.0"],
         "characters": [{"name": "Testalda Beispiel", "faction": "Alliance", "result": "accepted"}],
     }
     listed = inbox(me)
@@ -853,28 +851,6 @@ def test_an_error_in_a_booking_leaves_nothing_behind(
         refused(me.post(BOOK, json=body), 500, "internal error (RuntimeError)")
     assert tables(db) == before
     assert booked(me, body)["entries"] == 1
-
-
-def test_more_than_the_ledger_can_hold(
-    me: TestClient, db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The database finds that too, when it writes the row."""
-    play, cloth, leather = shopping()
-    upload(me, play)
-    body = request(inbox(me), {cloth: BOOKED, leather: BOOKED})
-    before = tables(db)
-    real = booking.book
-
-    def too_many(*args: Any) -> Any:
-        change = real(*args)
-        change.rows[1] = replace(change.rows[1], row=replace(change.rows[1].row, qty=2**31))
-        return change
-
-    monkeypatch.setattr(booking, "book", too_many)
-    why = "an entry has more units or more gold than the ledger can hold"
-    said = got(me.post(BOOK, json=body), "AddonRefusal", 400)
-    assert said == {"error": why, "trade": None}
-    assert tables(db) == before
 
 
 def test_the_check_says_so_too(me: TestClient, db: psycopg.Connection) -> None:

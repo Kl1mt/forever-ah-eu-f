@@ -196,7 +196,7 @@ def test_thread_that_crafts_used_in_the_visit_was_bought_too() -> None:
     record = play.shop(100, (THREAD, 5, 0, 10, 1), (BAG, 3, 0, 0, 0)) + "-1"
     seen = read(World(play))
     # at the beginning of the visit, so before the crafts that used it
-    assert seen.bought == [ShopBuy(record, ALDA, 111, T0 + 40, THREAD, 20, 200)]
+    assert seen.bought == [ShopBuy(record, 111, T0 + 40, THREAD, 20, 200)]
     assert seen.found == Found()  # the bags were made and not found
 
 

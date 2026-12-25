@@ -126,8 +126,6 @@ def test_a_visit_holds_every_record_from_its_open_to_its_close() -> None:
     assert all(found.during[r] is visit for r in (first, during, last))
     assert before not in found.during
     assert after not in found.during
-    assert found.house(during) == ALLIANCE
-    assert found.house(after) is None
 
 
 @pytest.mark.parametrize(
@@ -176,7 +174,7 @@ def test_a_later_open_begins_another_visit() -> None:
     play.close(20)
     found = visits(play)
     assert spans(found) == [(5, 15, ALLIANCE), (15, 20, BLACKWATER)]
-    assert found.house(second) == BLACKWATER
+    assert found.during[second].house == BLACKWATER
 
 
 def test_a_visit_ends_with_its_session() -> None:

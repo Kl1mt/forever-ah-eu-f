@@ -86,7 +86,6 @@ def agree[T](a: T | None, b: T | None) -> bool:
 def decide_house(
     reading: Reading,
     house: int | None,
-    ts: int,
     name: str | None,
     visit: Visit | None,
     record: str,
@@ -99,7 +98,7 @@ def decide_house(
         return house or who.home, []
     cause = visit.id if visit else f"{who.guid}:{name.lower()}" if name else record
     choices = (who.home, BLACKWATER)
-    return None, [Question(f"house:{cause}", "house", choices, who.guid, ts, name)]
+    return None, [Question(f"house:{cause}", "house", choices, name)]
 
 
 def visits_of(records: Sequence[Stored], home: int) -> Visits:

@@ -1387,7 +1387,6 @@ export type AddonKind = 'purchase' | 'sale' | 'craft' | 'merchant' | 'lost' | 'c
 
 /** `POST /api/addon/upload`, whose body is the saved file. The headers of sessions are not counted. */
 export interface AddonUpload {
-  parts: number
   /** Parts that could not be read. */
   damaged: number
   new: number
@@ -1400,8 +1399,6 @@ export interface AddonUpload {
   skipped: Record<string, number>
   /** New records that did not fit into this upload: "Book these, then upload the file again." */
   left_over: number
-  /** Versions of the addon that wrote the file, the newest first. */
-  versions: string[]
   /** Every character of the file. Only `accepted` and `off` were stored. */
   characters: { name: string; faction: string; result: 'accepted' | 'off' | 'region' | 'ruleset' | 'other_user' }[]
 }
@@ -1411,7 +1408,6 @@ export interface AddonCharacter {
   guid: string
   name: string
   faction: string
-  house_id: number
   include: boolean
   gold_ts: string | null
   bags_ts: string | null
@@ -1437,8 +1433,6 @@ export interface AddonQuestion {
   what: 'house' | 'sku'
   /** Houses or skus to choose from. Empty: the user searches for the item. */
   choices: number[]
-  guid: string
-  ts: string
   /** The item as the letter names it. */
   name: string | null
 }
@@ -1513,12 +1507,10 @@ export interface AddonNotBooked {
   key: string
   reason: AddonReason
   kind: AddonKind
-  guid: string
   ts: string
   sku_id: number | null
   name: string | null
   qty: number
-  total: number
 }
 
 /** Units in the ledger against units in the game. */
@@ -1532,8 +1524,6 @@ export interface AddonStockRow {
 
 export interface AddonGold {
   copper: number
-  /** Time the entry gets: the newest look at gold or mailbox. */
-  ts: string
   characters: { guid: string; ts: string | null; gold: number; letters: number; deposits: number }[]
 }
 
@@ -1638,9 +1628,6 @@ export interface AddonPreview {
     sku_id: number
     qty: number
     total: number
-    cut?: number
-    /** Its entry; left out for rows that bring units to a trade of the ledger, and for the stock table. */
-    key?: string
     /** Left out: a row of the entry itself. */
     why?: 'move' | 'merchant' | 'vendor' | 'unknown' | 'stock'
   }[]

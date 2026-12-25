@@ -82,6 +82,37 @@ def test_a_damaged_part_costs_only_itself() -> None:
         assert [p is None for p in parts] == [False, True, False]
 
 
+@pytest.mark.parametrize(
+    ("changes", "skipped"),
+    [
+        ({"s": []}, {"no session": 1}),
+        ({"s": {"x": HEADER, "\u00b2": HEADER, "1" * 11: HEADER}}, {"no session": 1}),
+        ({"s": {str(S): 7}}, {"no session": 1}),
+        ({"r": [1, None, "x", [], record(1)]}, {"damaged": 4}),
+        ({"st": [1]}, {}),
+        ({"st": {GUID: []}}, {}),
+    ],
+)
+def test_a_part_of_another_form_raises_nothing(
+    changes: dict[str, Any], skipped: dict[str, int]
+) -> None:
+    part = only(saved(pack(body([record(1)], **changes))))
+    assert (part.skipped, part.states) == (skipped, {})
+    known = "no session" not in skipped
+    assert (len(part.records), part.sessions) == ((1, {S: HEADER}) if known else (0, {}))
+
+
+@pytest.mark.parametrize("word", [b"NaN", b"Infinity", b"-Infinity"])
+def test_a_number_that_json_does_not_know_costs_the_part(word: bytes) -> None:
+    """The database would refuse the whole upload because of it."""
+    text = json.dumps(body([record(1, "quote", unit=959)])).encode().replace(b"959", word)
+    assert read(saved(pack(text), pack(body([record(2)]))))[0] is None
+
+
+def test_records_that_are_no_list_cost_the_part() -> None:
+    assert read(saved(pack(body([], r={"1": record(1)})))) == [None]
+
+
 def test_a_single_wrong_bit_never_changes_a_record() -> None:
     """The reason for zlib: raw Deflate accepts most wrong bits (spec 12 section 9)."""
     text = json.dumps(body([record(1, "quote", unit=959, total=9590)])).encode()

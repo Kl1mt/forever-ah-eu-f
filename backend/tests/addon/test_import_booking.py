@@ -179,7 +179,7 @@ class Evening:
     ) -> str:
         """Goods bought at a merchant; returns the record."""
         record = f"{self.plays[guid].shop(t + 60, (sku, units, 0, total, units))}-1"
-        self.bought.append(ShopBuy(record, guid, HOMES[guid], T0 + t, sku, units, total))
+        self.bought.append(ShopBuy(record, HOMES[guid], T0 + t, sku, units, total))
         self.upload()
         return record
 
@@ -320,7 +320,7 @@ def record_of(key: str) -> str:
 
 
 def asks(what: str, *choices: int) -> Question:
-    return Question(f"{what}:x", "house" if what == "house" else "sku", choices, ALDA, T0, None)
+    return Question(f"{what}:x", "house" if what == "house" else "sku", choices, None)
 
 
 # --- later news (3.2) ---------------------------------------------------------------------
@@ -670,7 +670,7 @@ def test_a_line_that_reads_otherwise_now_is_made_again_from_what_it_says() -> No
     evening.sale(200, 7, 900)
     evening.book()
     first, sale = evening.picture(), evening.sold.pop(record)
-    evening.bought.append(ShopBuy(record, ALDA, 111, T0 + 50, CLOTH, 2, 20))
+    evening.bought.append(ShopBuy(record, 111, T0 + 50, CLOTH, 2, 20))
     evening.book()
     assert evening.ledger()[1:] == [(50, "buy", 111, 2, 20), (200, "sell", 111, 7, 900)]
     evening.bought.clear()

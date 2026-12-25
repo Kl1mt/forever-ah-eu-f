@@ -81,7 +81,7 @@ def merchant(
             r, n = x.record, paid.get(x.record.id, 0)
             if n and x.price:
                 total = (2 * n * x.price + x.pack) // (2 * x.pack)
-                buy = ShopBuy(r.id, who.guid, who.home, visit["from"], x.sku, n, total)
+                buy = ShopBuy(r.id, who.home, visit["from"], x.sku, n, total)
                 bought.append(buy)
                 if source.state([r.id]) == "deleted":
                     row = Row(buy.ts, who.home, x.sku, "buy", n, total)

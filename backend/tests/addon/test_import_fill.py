@@ -47,7 +47,7 @@ def bought(
     name: str, t: int, units: int, total: int, *, sku: int = THREAD, home: int = 111
 ) -> Goods:
     """A purchase at a merchant that nothing uses yet."""
-    return ShopBuy(name, ALDA, home, T0 + t, sku, units, total), None
+    return ShopBuy(name, home, T0 + t, sku, units, total), None
 
 
 def filled(
@@ -115,6 +115,18 @@ def test_nothing_moves_between_the_factions(home: int, house: int, holds: int) -
     world = World(trades=[trade(1, 0, "buy", 4, 400, house=holds)])
     rows = filled(world, new("sale", 100, "sell", 3, 900, house=house, home=home))
     assert seen(rows) == [(99, "adjust", house, 3, 0), (100, "sell", house, 3, 900)]
+
+
+@pytest.mark.parametrize(
+    ("home_house", "plays", "home"),
+    [(111, [ORK], 111), (114, [ALDA], 114), (117, [ORK], 114), (117, [ALDA], 111), (117, [], 111)],
+)
+def test_a_trade_on_blackwater_without_a_record_belongs_to_the_home_house_of_the_user(
+    home_house: int, plays: list[str], home: int
+) -> None:
+    """Goods do not come from Blackwater alone: with it as the user's home the character counts."""
+    world = World(*(Play(guid=guid) for guid in plays), home_house=home_house)
+    assert world.source().home == home
 
 
 def test_a_trade_on_blackwater_belongs_to_the_house_of_its_character() -> None:

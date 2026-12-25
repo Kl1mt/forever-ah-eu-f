@@ -304,12 +304,12 @@ trade_advice(trade_id BIGINT PK FK trade ON DELETE CASCADE,
              -- P10: the opportunity as the user saw it when logging "I bought this";
              -- the realized side comes from the ledger (advice scoring, P16)
 addon_character(guid TEXT PK, user_id INT FK app_user ON DELETE CASCADE, name TEXT,
-                faction TEXT, house_id SMALLINT, include BOOL, state JSONB NULL,
-                state_ts timestamptz NULL)               -- P18; index (user_id)
+                faction TEXT, house_id SMALLINT, include BOOL,
+                state JSONB NULL)                        -- P18; index (user_id)
 addon_record(user_id INT FK app_user ON DELETE CASCADE, record_id TEXT, guid TEXT,
              ts timestamptz, kind TEXT, payload JSONB NULL,
              decision TEXT NULL CHECK (decision IN ('booked','left')),
-             imported_at timestamptz, PRIMARY KEY (user_id, record_id))   -- P18; index (user_id, ts)
+             PRIMARY KEY (user_id, record_id))           -- P18; index (user_id, ts)
 addon_trade(trade_id BIGINT FK trade ON DELETE CASCADE,
             user_id INT FK app_user ON DELETE CASCADE, record_id TEXT, booking INT,
             booked_at timestamptz, before JSONB NULL,
@@ -372,8 +372,7 @@ Migration 0023 (P18) creates the three tables of the in-game addon; spec 13 has 
 
 - `addon_character`: a character belongs to the first user who uploads it. `house_id` is its home
   house (111 or 114). With `include` false its records are kept and not read. `state` is what it
-  held when the addon last looked (`gold`, `bags`, `bank`, `mail`), each part with its own time;
-  `state_ts` is the newest of these.
+  held when the addon last looked (`gold`, `bags`, `bank`, `mail`), each part with its own time.
 - `addon_record`: one row per record of the addon, and per line of a visit to a merchant.
   `record_id` is `<file>-<session>-<number>`, for such a line with its place behind it; a session
   is known by the second in which it began. Its header is record 0, kind `session`, and all that

@@ -264,7 +264,7 @@ def test_headers_that_go_round_in_a_circle_end_somewhere(
     sales(two, 9_000, 5_000)
     source = World(one, two).source()
     headers = {
-        (s.db, s.number): Session(s.db, s.number, ALDA, prev, 0, "enUS", "1.0")
+        (s.db, s.number): Session(s.db, s.number, ALDA, prev, "enUS", "1.0")
         for s, prev in zip(source.sessions.values(), before, strict=True)
     }
     assert len(read(replace(source, sessions=headers), ALDA).letters) == count

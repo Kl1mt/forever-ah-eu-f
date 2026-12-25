@@ -501,7 +501,7 @@ class _Entries:
     def _purchase(self, sku: int | None, g: _Group, records: list[str]) -> Proposal:
         who, visit = self.who, self._visit(sku, g)
         known = g.house or (visit.house if visit else None)
-        house, asked = decide_house(self.reading, known, g.ts, g.name, visit, records[0])
+        house, asked = decide_house(self.reading, known, g.name, visit, records[0])
         return Proposal(
             key=f"purchase:{records[0]}",
             kind="purchase",

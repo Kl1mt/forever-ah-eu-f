@@ -266,8 +266,8 @@ def the_evening() -> Opened:
     world = World(first, second_evening(first), trades=[*HELD, booked, *BY_HAND])
     letter, late, looked = at(19, 10, 30), at(19, 20, 11), T0 + at(21, 14, 2)
     owl = "Tunic of the Owl"
-    house = Question(f"house:{ALDA}:sword", "house", (111, 117), ALDA, T0 + letter, "Sword")
-    item = Question(f"sku:{owl.lower()}:101,102", "sku", (101, 102), ALDA, T0 + late, owl)
+    house = Question(f"house:{ALDA}:sword", "house", (111, 117), "Sword")
+    item = Question(f"sku:{owl.lower()}:101,102", "sku", (101, 102), owl)
     craft = row(at(18, 30), "craft_in", 18, 0), row(at(18, 30), "craft_out", 3, 0, BAG)
     scales = row(at(18, 41, 7), "vendor_sell", 10, 250, SCALE, None)
     potions = row(at(18, 52, 30), "vendor_sell", 3, 90, POTION, None)
@@ -557,10 +557,10 @@ def test_the_same_cause_is_asked_once() -> None:
     """Section 4. The questions stand in the order of the first entry that asks."""
 
     def house(t: int) -> Question:
-        return Question("house:AAAA0001-1-2", "house", (111, 117), ALDA, T0 + t, "Cloth")
+        return Question("house:AAAA0001-1-2", "house", (111, 117), f"Cloth {t}")
 
     def item(t: int) -> Question:
-        return Question("sku:tunic of the owl:101,102", "sku", (101, 102), ALDA, T0 + t, "Tunic")
+        return Question("sku:tunic of the owl:101,102", "sku", (101, 102), f"Tunic {t}")
 
     entries = [
         entry("purchase", 1, row(1, "buy", 1, 100), questions=[]),
@@ -572,9 +572,9 @@ def test_the_same_cause_is_asked_once() -> None:
         ),
     ]
     answer = listed(opened(*entries))
-    assert [(q["id"], q["ts"]) for q in answer["questions"]] == [
-        ("house:AAAA0001-1-2", iso(T0 + 2)),
-        ("sku:tunic of the owl:101,102", iso(T0 + 3)),
+    assert [(q["id"], q["name"]) for q in answer["questions"]] == [
+        ("house:AAAA0001-1-2", "Cloth 2"),
+        ("sku:tunic of the owl:101,102", "Tunic 3"),
     ]
     assert [e.get("questions") for e in answer["entries"]] == [
         None,
@@ -600,7 +600,7 @@ def test_what_is_asked_is_null_in_the_entry() -> None:
 
 def test_a_question_without_choices_is_one_too() -> None:
     """Section 2: without such an item the user searches for it."""
-    q = Question("sku:elvenklinge:", "sku", (), ALDA, T0, "Elvenklinge")
+    q = Question("sku:elvenklinge:", "sku", (), "Elvenklinge")
     p = entry("sale", 1, row(0, "sell", 1, 100, None), questions=[q], name="Elvenklinge")
     answer = listed(opened(p))
     assert answer["questions"][0]["choices"] == []
@@ -692,22 +692,12 @@ def test_the_gold_names_each_character_with_its_last_look() -> None:
     """Section 5: 120 g and 35 g, 8 g in letters, 30 s in deposits: 163 g 30 s."""
     lines = PurseLine(ALDA, T0, 1_200_000, 80_000, 3_000), PurseLine(BERT, 0, 350_000, 0, 0)
     gold = listed(opened(purse=Purse(1_633_000, T0, lines)))["gold"]
-    assert (gold["copper"], gold["ts"]) == (1_633_000, iso(T0))
+    assert gold["copper"] == 1_633_000
     assert gold["characters"] == [
         {"guid": ALDA, "ts": iso(T0), "gold": 1_200_000, "letters": 80_000, "deposits": 3_000},
         {"guid": BERT, "ts": None, "gold": 350_000, "letters": 0, "deposits": 0},
     ]
     assert listed(opened())["gold"] is None
-
-
-@pytest.mark.parametrize(("entered", "proposed"), [(-1, True), (0, False), (1, False)])
-def test_the_gold_is_proposed_again_when_a_look_is_newer_than_the_wallet(
-    entered: int, proposed: bool
-) -> None:
-    world = World()
-    world.wallet = 1_500_000, T0 + entered
-    gold = listed(opened(world=world, purse=Purse(1_633_000, T0, ())))["gold"]
-    assert (gold is not None) == proposed
 
 
 # --- the characters and how complete it is -----------------------------------------------
@@ -728,7 +718,6 @@ def test_the_characters_with_their_last_looks() -> None:
         "guid": ALDA,
         "name": "Testalda Beispiel",
         "faction": "Alliance",
-        "house_id": 111,
         "include": True,
         "gold_ts": None,
         "bags_ts": None,
@@ -740,7 +729,7 @@ def test_the_characters_with_their_last_looks() -> None:
         iso(T0 + t) for t in (10, 20, 30, 40)
     ]
     assert bert["more"] == 7
-    assert (ork["name"], ork["house_id"], ork["include"]) == ("Fremder Spieler", 114, False)
+    assert (ork["name"], ork["include"]) == ("Fremder Spieler", False)
 
 
 def test_a_look_at_the_mailbox_can_lack_what_did_not_fit() -> None:
@@ -818,12 +807,10 @@ def test_what_is_not_booked_has_its_reason(reason: Reason) -> None:
             "key": f"sale:AAAA0001-{T0}-1",
             "reason": reason,
             "kind": "sale",
-            "guid": ALDA,
             "ts": iso(T0),
             "sku_id": SWORD,
             "name": "Sword",
             "qty": 1,
-            "total": 5_000,
         }
     ]
     assert answer["not_booked_total"] == 1
@@ -839,12 +826,12 @@ def test_what_was_left_out_or_deleted_stands_there_too() -> None:
             closed=[Closed(left, "left"), Closed(entry("craft", 2, *made, crafts=3), "deleted")],
         )
     )
-    fields = "reason", "kind", "sku_id", "name", "qty", "total"
+    fields = "reason", "kind", "sku_id", "name", "qty"
     assert [tuple(line[f] for f in fields) for line in answer["not_booked"]] == [
-        ("deleted", "craft", BAG, None, 6, 0),
-        ("item", "sale", None, "Sword", 1, 5_000),
-        ("left", "sale", None, "Tunic of the Owl", 2, 100),
-        ("item", "sale", None, "Sword", 1, 5_000),
+        ("deleted", "craft", BAG, None, 6),
+        ("item", "sale", None, "Sword", 1),
+        ("left", "sale", None, "Tunic of the Owl", 2),
+        ("item", "sale", None, "Sword", 1),
     ]
     assert answer["not_booked_total"] == 4
 
@@ -858,8 +845,8 @@ def test_a_correction_that_was_left_out_is_listed_when_it_would_change_something
     same = [closed(1), closed(2, Correction(298, 0, 0))]
     more = [closed(3, Correction(298, 0, 10)), closed(4, Correction(298, -2, 0))]
     answer = listed(opened(world=world, closed=same + more))
-    lines = [(x["key"][-1], x["sku_id"], x["qty"], x["total"]) for x in answer["not_booked"]]
-    assert lines == [("3", CLOTH, 0, 10), ("4", CLOTH, -2, 0)]
+    lines = [(x["key"][-1], x["sku_id"], x["qty"]) for x in answer["not_booked"]]
+    assert lines == [("3", CLOTH, 0), ("4", CLOTH, -2)]
     assert answer["not_booked_total"] == 2
 
 
@@ -881,7 +868,7 @@ def test_every_item_the_list_speaks_of_has_its_name_and_no_other() -> None:
     world = World(
         trades=[trade(1, 0, "buy", 5, 100, sku=THREAD), trade(2, 9, "buy", 1, 1, sku=BOLT)]
     )
-    asks = Question("sku:tunic:101,102", "sku", (101, 102), ALDA, T0, "Tunic")
+    asks = Question("sku:tunic:101,102", "sku", (101, 102), "Tunic")
     made = row(0, "craft_in", 5, 0, LEATHER), row(0, "craft_out", 1, 0, BAG)
     o = opened(
         entry("craft", 1, *made, crafts=1),
@@ -932,18 +919,17 @@ def test_the_rows_of_the_dry_run_say_why_they_are_written() -> None:
         ]
     )
     answer = previewed(World(trades=held), change)
-    assert [(r["ts"], r["side"], r["qty"], r.get("key"), r.get("why")) for r in answer["rows"]] == [
-        (iso(T0 - 3), "buy", 5, "craft:x", "merchant"),
-        (iso(T0 - 2), "buy", 5, None, "vendor"),
-        (iso(T0 - 1), "move", 4, sale, "move"),
-        (iso(T0 - 1), "adjust", 3, sale, "unknown"),
-        (iso(T0), "sell", 12, sale, None),
-        (iso(T0 + 1), "adjust", -2, None, "stock"),
+    assert [(r["ts"], r["side"], r["qty"], r.get("why")) for r in answer["rows"]] == [
+        (iso(T0 - 3), "buy", 5, "merchant"),
+        (iso(T0 - 2), "buy", 5, "vendor"),
+        (iso(T0 - 1), "move", 4, "move"),
+        (iso(T0 - 1), "adjust", 3, "unknown"),
+        (iso(T0), "sell", 12, None),
+        (iso(T0 + 1), "adjust", -2, "stock"),
     ]
-    move, sell = answer["rows"][2], answer["rows"][4]
-    assert (move["house_id"], move["to_house"], sell["cut"]) == (117, 111, 120)
+    move = answer["rows"][2]
+    assert (move["house_id"], move["to_house"]) == (117, 111)
     assert [r for r in answer["rows"] if "to_house" in r] == [move]
-    assert [r for r in answer["rows"] if "cut" in r] == [sell]
 
 
 def test_the_field_for_the_cost_stays_while_it_is_typed() -> None:

@@ -156,7 +156,6 @@ def test_an_upload_is_stored_record_by_record(db: psycopg.Connection) -> None:
         won: (ALDA, 70, "letter", letter, None),
     }
     assert got == Saved(
-        parts=1,
         damaged=0,
         new=2,
         known=0,
@@ -164,7 +163,6 @@ def test_an_upload_is_stored_record_by_record(db: psycopg.Connection) -> None:
         too_old=0,
         skipped={},
         left_over=0,
-        versions=["1.0"],
         characters=[Uploaded("Testalda Beispiel", "Alliance", "accepted")],
     )
 
@@ -193,16 +191,8 @@ def test_the_answer_counts_damaged_parts_and_records_that_the_reader_left_out(
     one, two = parts(clicks(0, 3), clicks(DAY, 2, db="BBBB0001"))
     one.skipped["damaged"], one.skipped["unknown kind"], two.skipped["damaged"] = 1, 2, 3
     got = store.save(db, ME, [one, None, two, None], NOW)
-    assert (got.parts, got.damaged, got.new) == (4, 2, 5)
+    assert (got.damaged, got.new) == (2, 5)
     assert got.skipped == {"damaged": 4, "unknown kind": 2}
-
-
-def test_the_newest_version_of_the_addon_comes_first(db: psycopg.Connection) -> None:
-    """The newest is the one of the newest session: its name does not tell."""
-    first, old, middle, new = parts(*[clicks(d * DAY, 1, db=f"AAAA000{d}") for d in range(4)])
-    first.version, old.version, middle.version, new.version = "1.9", "1.10", "", "1.9"
-    assert store.save(db, ME, [new, middle, old, first], NOW).versions == ["1.9", "1.10"]
-    assert store.save(db, ME, [first, old, middle, new], NOW).versions == ["1.9", "1.10"]
 
 
 def test_a_part_is_stored_before_the_next_one_is_unpacked(db: psycopg.Connection) -> None:
@@ -316,13 +306,9 @@ def test_sessions_that_began_more_than_80_days_ago_are_left_out(db: psycopg.Conn
 
 def state(db: psycopg.Connection, guid: str = ALDA) -> tuple[dict[str, Any], int]:
     """What a character holds, and the time of it after `T0`."""
-    row = db.execute(
-        "SELECT state, extract(epoch FROM state_ts)::bigint - %s FROM addon_character"
-        " WHERE guid = %s",
-        (T0, guid),
-    ).fetchone()
+    row = db.execute("SELECT state FROM addon_character WHERE guid = %s", (guid,)).fetchone()
     assert row is not None
-    return row[0], row[1]
+    return row[0], max(part["t"] for part in row[0].values()) - T0
 
 
 def gold(t: int, copper: int) -> dict[str, dict[str, int]]:

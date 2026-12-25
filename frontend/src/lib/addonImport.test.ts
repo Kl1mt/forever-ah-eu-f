@@ -617,7 +617,7 @@ describe('sentences', () => {
   })
 
   it('tells what an upload brought', () => {
-    const upload: AddonUpload = { parts: 3, damaged: 0, new: 0, known: 9, changed: 0, too_old: 0, skipped: {}, left_over: 0, versions: ['1.0'], characters: [] }
+    const upload: AddonUpload = { damaged: 0, new: 0, known: 9, changed: 0, too_old: 0, skipped: {}, left_over: 0, characters: [] }
     const told = (more: Partial<AddonUpload>) => uploadTexts({ ...upload, ...more })
     expect(told({})).toEqual([{ text: 'Nothing new in this file.' }])
     expect(told({ new: 34, damaged: 1, changed: 1, too_old: 2, skipped: { incomplete: 1, damaged: 2 }, left_over: 1_200 })).toEqual([

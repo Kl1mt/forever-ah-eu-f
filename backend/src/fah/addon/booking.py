@@ -72,8 +72,9 @@ def review(source: Source, found: Interpretation) -> Opened:
         if (p.key not in written if first else p.rows[0].sku not in source.held)
     )
     lines, purse = stock.compare(source, found, hidden), stock.purse(source, found)
-    gold = purse if purse and purse.ts > source.wallet_ts else None  # only then it is offered
-    rev = sha256(repr((found.proposals, lines, gold)).encode()).hexdigest()[:16]
+    if purse and purse.ts <= source.wallet_ts:
+        purse = None  # the user's wallet is newer
+    rev = sha256(repr((found.proposals, lines, purse)).encode()).hexdigest()[:16]
     return Opened(source, found, first, refused, hidden, lines, purse, rev)
 
 
@@ -86,7 +87,7 @@ def book(opened: Opened, request: Request) -> LedgerChange:
         more = line.ledger - line.game if line else 0
         if more == 0 or (more > 0) != (said.do != "add"):
             raise AnswerError(str(sku), "the ledger and the game agree on this item")
-    if request.wallet and (purse is None or purse.ts <= source.wallet_ts):
+    if request.wallet and purse is None:
         raise AnswerError("", "there is no gold to enter")
     change, after = _booked(source, opened.found, request)
     for sku, said in request.stock.items():

@@ -101,7 +101,6 @@ class Session:
     number: int  # the server's time when it began
     guid: str
     prev: int | None  # the session before it, as the saved file knew it
-    prev_n: int  # number of that session's last record
     locale: str | None
     version: str | None  # of the addon
 
@@ -112,7 +111,6 @@ class Session:
             number=number,
             guid=header["guid"],
             prev=header.get("prev"),
-            prev_n=header.get("prev_n", 0),
             locale=header.get("locale"),
             version=header.get("addon"),
         )
@@ -312,10 +310,6 @@ class Visits:
     visits: Sequence[Visit]  # in the order of time
     during: Mapping[str, Visit]  # the visit in which a record was written
 
-    def house(self, record: str) -> int | None:
-        visit = self.during.get(record)
-        return visit.house if visit else None
-
 
 @dataclass(slots=True)
 class Letter:
@@ -386,7 +380,6 @@ class ShopBuy:
     """Goods bought at a merchant. Booked only when a sale or a craft needs them (3.8)."""
 
     record: str
-    guid: str
     home: int
     ts: int  # the beginning of the visit
     sku: int
@@ -474,8 +467,6 @@ class Question:
     id: str  # made of what is asked, the cause (a visit, else the name) and the choices
     what: Literal["house", "sku"]
     choices: tuple[int, ...]  # houses or skus; no sku: the user searches for the item
-    guid: str
-    ts: int
     name: str | None  # the item as the letter names it
 
 

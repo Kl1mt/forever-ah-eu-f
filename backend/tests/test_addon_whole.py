@@ -110,7 +110,6 @@ def test_two_evenings(me: TestClient, db: psycopg.Connection, clock: Clock) -> N
     first_evening(t)
     clock(T0 + t.now)
     assert upload(me, t) == {
-        "parts": 1,
         "damaged": 0,
         "new": 45,
         "known": 0,
@@ -118,7 +117,6 @@ def test_two_evenings(me: TestClient, db: psycopg.Connection, clock: Clock) -> N
         "too_old": 0,
         "skipped": {},
         "left_over": 0,
-        "versions": [t.game.version],
         "characters": [ALDA_PLAYS],
     }
     listed = inbox(me)

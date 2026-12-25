@@ -530,9 +530,9 @@ def test_a_visit_of_an_unknown_house_is_one_question() -> None:
     play.sold(LATE, 6_000, 1, 500, 0, LEATHER)
     world = World(play)
     [one, two] = proposed(world)
-    asked = Question(f"house:{first}", "house", (111, 117), ALDA, T0 + 5_000, "Cloth")
+    asked = Question(f"house:{first}", "house", (111, 117), "Cloth")
     assert (one.questions, one.rows[0].house, one.name) == ([asked], None, None)
-    assert two.questions == [replace(asked, ts=T0 + 6_000, name="Leather")]
+    assert two.questions == [replace(asked, name="Leather")]
     world.asks_house = False  # a user who does not trade on Blackwater
     assert [(p.questions, p.rows[0].house) for p in proposed(world)] == [([], ALLIANCE)] * 2
 
@@ -552,7 +552,7 @@ def test_without_a_posting_the_name_is_the_cause_of_the_question() -> None:
     world = World(play)
     [entry] = settle(world, ORK)[0].proposals
     choices = (HORDE, BLACKWATER)
-    want = Question(f"house:{ORK}:cloth", "house", choices, ORK, T0 + 5_000, "Cloth")
+    want = Question(f"house:{ORK}:cloth", "house", choices, "Cloth")
     assert entry.questions == [want]
 
 
@@ -593,9 +593,9 @@ def test_a_name_that_does_not_tell_the_item_is_a_question(
     play.sold(LATE, 6_000, 1, 40_000, name=name)
     [one, two] = proposed(World(play, catalogue=TWINS))
     cause = f"sku:{name.lower()}:{','.join(map(str, choices))}"
-    asked = Question(cause, "sku", choices, ALDA, T0 + 5_000, name)
+    asked = Question(cause, "sku", choices, name)
     assert (one.questions, one.rows[0].sku, one.name) == ([asked], None, name)
-    assert two.questions == [replace(asked, ts=T0 + 6_000)]
+    assert two.questions == [asked]
 
 
 def test_a_sale_of_an_unknown_item_and_house_asks_for_both() -> None:
@@ -661,7 +661,7 @@ def test_with_more_auctions_than_letters_every_letter_asks() -> None:
     entries = proposed(World(play, catalogue=TWINS))
     name = "Tunic of Agility"
     assert [p.questions for p in entries] == [
-        [Question(f"sku:{letter}", "sku", (101, 103), ALDA, T0 + came, name)]
+        [Question(f"sku:{letter}", "sku", (101, 103), name)]
         for letter, came in zip(letters, (8_000, 19_000), strict=True)
     ]
     assert [(p.rows[0].sku, p.rows[0].house, p.name) for p in entries] == [(None, 111, name)] * 2
@@ -711,7 +711,7 @@ def test_the_same_with_two_houses() -> None:
     letter = play.sold(9_000, 8_000, 1, 6, 0)
     world = World(play, trades=HELD)
     entry = only(world)
-    want = Question(f"house:{letter}", "house", (111, 117), ALDA, T0 + 8_000, "Cloth")
+    want = Question(f"house:{letter}", "house", (111, 117), "Cloth")
     assert (entry.questions, entry.rows[0].house, entry.rows[0].sku) == ([want], None, CLOTH)
     assert entry.name is None  # the item is known
     world.asks_house = False  # both houses were used, whatever the setting says
@@ -1569,7 +1569,7 @@ def test_a_lost_deposit_whose_house_nobody_knows_is_asked() -> None:
     world = World(play)
     entry = only(world)
     choices = (ALLIANCE, BLACKWATER)
-    want = Question(f"house:{visit}", "house", choices, ALDA, T0 + 6 + DAY, "Cloth")
+    want = Question(f"house:{visit}", "house", choices, "Cloth")
     assert (entry.questions, entry.rows[0].house, entry.name) == ([want], None, None)
     world.asks_house = False
     assert lost(world) == [(20, 900, ALLIANCE)]

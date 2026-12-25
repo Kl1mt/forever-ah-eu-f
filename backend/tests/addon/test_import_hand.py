@@ -73,9 +73,9 @@ def one(
     home = HORDE if guid == ORK else HOME
     asked = []
     if house is None and kind != "merchant":
-        asked.append(Question("house:a", "house", (home, BLACKWATER), guid, T0 + t, None))
+        asked.append(Question("house:a", "house", (home, BLACKWATER), None))
     if sku is None:
-        asked.append(Question("sku:a", "sku", choices, guid, T0 + t, None))
+        asked.append(Question("sku:a", "sku", choices, None))
     row = Row(T0 + t, house, sku, SIDE[kind], qty, total, cut)
     first_seen = T0 + seen if seen else 0
     return entry(kind, next(NUMBER), row, seen=first_seen, questions=asked, **fields)

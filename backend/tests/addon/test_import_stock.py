@@ -154,8 +154,8 @@ def test_what_neither_side_holds_has_no_line() -> None:
 def test_an_item_of_an_open_entry_offers_no_difference() -> None:
     skus = (CLOTH, LEATHER, BAG, 4, 5, 90, 117)  # the last one has the number of a house
     trades = [trade(i, 0, "buy", 5, 50, sku=sku) for i, sku in enumerate(skus, 1)]
-    choice = Question("sku:x", "sku", (LEATHER, BAG), ALDA, T0, "Bag")
-    house = Question("house:x", "house", (111, 117), ALDA, T0, None)
+    choice = Question("sku:x", "sku", (LEATHER, BAG), "Bag")
+    house = Question("house:x", "house", (111, 117), None)
     unknown = Row(T0, None, None, "sell", 1, 90)
     proposals = [
         entry("sale", 1, Row(T0, 111, CLOTH, "sell", 1, 90), Row(T0, 111, 77, "sell", 1, 90)),

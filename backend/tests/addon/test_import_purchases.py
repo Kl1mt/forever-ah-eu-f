@@ -874,8 +874,8 @@ def test_a_visit_of_an_unknown_house_is_one_question() -> None:
     entries = found(World(play)).proposals
     assert [p.rows[0].house for p in entries] == [None] * 3
     assert {q.id for p in entries for q in p.questions} == {f"house:{visit}"}
-    asked = {(q.what, q.choices, q.guid, q.ts == p.ts) for p in entries for q in p.questions}
-    assert asked == {("house", (ALLIANCE, BLACKWATER), ALDA, True)}
+    asked = {(q.what, q.choices) for p in entries for q in p.questions}
+    assert asked == {("house", (ALLIANCE, BLACKWATER))}
     assert {q.name for p in entries for q in p.questions} == {None, "Leather", "Bag"}
     assert not any(p.ticked for p in entries)
 

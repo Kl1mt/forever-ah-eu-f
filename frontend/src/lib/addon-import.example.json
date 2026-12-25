@@ -1,6 +1,5 @@
 {
  "upload": {
-  "parts": 1,
   "damaged": 0,
   "new": 34,
   "known": 0,
@@ -10,9 +9,6 @@
    "incomplete": 1
   },
   "left_over": 0,
-  "versions": [
-   "1.0"
-  ],
   "characters": [
    {
     "name": "Testalda Beispiel",
@@ -38,7 +34,6 @@
     "guid": "Player-1-0000000A",
     "name": "Testalda Beispiel",
     "faction": "Alliance",
-    "house_id": 111,
     "include": true,
     "gold_ts": "2026-12-28T21:14:02Z",
     "bags_ts": "2026-12-28T21:13:55Z",
@@ -146,8 +141,6 @@
      111,
      117
     ],
-    "guid": "Player-1-0000000A",
-    "ts": "2026-12-28T19:10:30Z",
     "name": "Sword"
    },
    {
@@ -157,8 +150,6 @@
      101,
      102
     ],
-    "guid": "Player-1-0000000A",
-    "ts": "2026-12-28T19:20:11Z",
     "name": "Tunic of the Owl"
    }
   ],
@@ -380,7 +371,6 @@
   "stock_equal": 1,
   "gold": {
    "copper": 1669280,
-   "ts": "2026-12-28T21:14:02Z",
    "characters": [
     {
      "guid": "Player-1-0000000A",
@@ -396,23 +386,19 @@
     "key": "lost:AAAA0001-1798480800-29",
     "reason": "deposit",
     "kind": "lost",
-    "guid": "Player-1-0000000A",
     "ts": "2026-12-28T20:00:00Z",
     "sku_id": 3,
     "name": "Bag",
-    "qty": 5,
-    "total": 0
+    "qty": 5
    },
    {
     "key": "purchase:AAAA0001-1798394400-3",
     "reason": "left",
     "kind": "purchase",
-    "guid": "Player-1-0000000A",
     "ts": "2026-12-27T18:22:41Z",
     "sku_id": 101,
     "name": null,
-    "qty": 1,
-    "total": 45000
+    "qty": 1
    }
   ],
   "not_booked_total": 2,
@@ -482,8 +468,7 @@
     "house_id": 111,
     "sku_id": 5,
     "qty": 10,
-    "total": 9590,
-    "key": "purchase:AAAA0001-1798480800-6"
+    "total": 9590
    },
    {
     "ts": "2026-12-28T18:29:59Z",
@@ -492,7 +477,6 @@
     "sku_id": 1,
     "qty": 1,
     "total": 0,
-    "key": "craft:AAAA0001-1798480800-18",
     "why": "unknown"
    },
    {
@@ -501,8 +485,7 @@
     "house_id": 111,
     "sku_id": 1,
     "qty": 18,
-    "total": 0,
-    "key": "craft:AAAA0001-1798480800-18"
+    "total": 0
    },
    {
     "ts": "2026-12-28T18:30:00Z",
@@ -510,8 +493,7 @@
     "house_id": 111,
     "sku_id": 3,
     "qty": 3,
-    "total": 0,
-    "key": "craft:AAAA0001-1798480800-18"
+    "total": 0
    },
    {
     "ts": "2026-12-28T18:41:07Z",
@@ -519,8 +501,7 @@
     "house_id": 111,
     "sku_id": 4,
     "qty": 6,
-    "total": 150,
-    "key": "merchant:AAAA0001-1798480800-24-1"
+    "total": 150
    },
    {
     "ts": "2026-12-28T19:02:39Z",
@@ -529,7 +510,6 @@
     "sku_id": 2,
     "qty": 12,
     "total": 240,
-    "key": "sale:AAAA0001-1798480800-26",
     "why": "unknown"
    },
    {
@@ -538,9 +518,7 @@
     "house_id": 111,
     "sku_id": 2,
     "qty": 12,
-    "total": 2400,
-    "cut": 120,
-    "key": "sale:AAAA0001-1798480800-26"
+    "total": 2400
    },
    {
     "ts": "2026-12-28T19:10:30Z",
@@ -548,8 +526,7 @@
     "house_id": 117,
     "sku_id": 91,
     "qty": 1,
-    "total": 45000,
-    "key": "purchase:AAAA0001-1798480800-27"
+    "total": 45000
    },
    {
     "ts": "2026-12-28T19:20:10Z",
@@ -558,7 +535,6 @@
     "sku_id": 101,
     "qty": 1,
     "total": 0,
-    "key": "sale:AAAA0001-1798480800-28",
     "why": "unknown"
    },
    {
@@ -567,9 +543,7 @@
     "house_id": 111,
     "sku_id": 101,
     "qty": 1,
-    "total": 120000,
-    "cut": 6000,
-    "key": "sale:AAAA0001-1798480800-28"
+    "total": 120000
    },
    {
     "ts": "2026-12-28T21:13:55Z",

@@ -55,7 +55,7 @@ Sessions that began more than 80 days ago are left out (section 9).
 
 **States.** Each part of a character's state (`gold`, `bags`, `bank`, `mail`) has its own time and
 replaces the stored one only if it is newer, because a second computer or an older file may be
-uploaded later. `state_ts` is the newest of these times.
+uploaded later.
 
 **Records missing.** When a session has a gap in its numbers, or the session before it is known by
 `prev` and `prev_n` but not complete here, the page says it: '212 notes from 20 to 24 December are
@@ -657,13 +657,13 @@ sale or purchase; a line of buying back on which no row rests any more is open a
 CREATE TABLE addon_character (
     guid TEXT PRIMARY KEY, user_id INT NOT NULL REFERENCES app_user ON DELETE CASCADE,
     name TEXT NOT NULL, faction TEXT NOT NULL, house_id SMALLINT NOT NULL, include BOOL NOT NULL,
-    state JSONB, state_ts timestamptz);
+    state JSONB);
 CREATE TABLE addon_record (
     user_id INT NOT NULL REFERENCES app_user ON DELETE CASCADE, record_id TEXT NOT NULL,
     guid TEXT NOT NULL, ts timestamptz NOT NULL, kind TEXT NOT NULL,
     payload JSONB,                                          -- NULL: content dropped (section 1)
     decision TEXT CHECK (decision IN ('booked', 'left')),   -- NULL: open
-    imported_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (user_id, record_id));
+    PRIMARY KEY (user_id, record_id));
 CREATE TABLE addon_trade (
     trade_id BIGINT NOT NULL REFERENCES trade ON DELETE CASCADE,
     user_id INT NOT NULL REFERENCES app_user ON DELETE CASCADE, record_id TEXT NOT NULL,
@@ -784,7 +784,7 @@ section.
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /api/addon/upload` | body: the saved file; stores records and states; answers counts (new, known, changed, skipped, too old, left over, damaged parts), characters, versions |
+| `POST /api/addon/upload` | body: the saved file; stores records and states; answers counts (new, known, changed, skipped, too old, left over, damaged parts), characters |
 | `GET /api/addon/inbox` | `rev`, characters, missing records and the time since when they are complete (section 1), proposals, not booked, stock, gold, last bookings |
 | `GET /api/plan`, `GET /api/positions` | new field `addon_ts`: time of the user's newest record, for the line on Dashboard and Inventory; null without one and with `?user=` |
 | `POST /api/addon/book` | section 4; with `?dry_run=true` nothing is written |

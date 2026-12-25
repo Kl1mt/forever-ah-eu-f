@@ -109,8 +109,6 @@ def _list(opened: Opened, plans: Mapping[str, Plan]) -> dict[str, Any]:
                 "id": q.id,
                 "what": q.what,
                 "choices": list(q.choices),
-                "guid": q.guid,
-                "ts": _time(q.ts),
                 "name": q.name,
             }
             for q in questions.values()
@@ -207,33 +205,27 @@ def _not_booked(opened: Opened) -> tuple[list[dict[str, Any]], int]:
     entry waits for is never cut: the user would look for it."""
     found = opened.found
     awaited = {key for p in found.proposals for key in p.after}
-    lines = [
-        (n.ts, n.key in awaited, _line(n, n.reason, n.sku, n.qty, n.total)) for n in found.notes
-    ]
+    lines = [(n.ts, n.key in awaited, _line(n, n.reason, n.sku, n.qty)) for n in found.notes]
     for closed in found.closed:
         p = closed.proposal
         if p.kind == "correction" and not any(c.qty or c.total for c in p.changes):
             continue  # it would change nothing; only an undo asks for it
-        _, sku, qty, total = _about(p, opened.source.trades)
-        lines.append((p.ts, True, _line(p, closed.state, sku, qty, total)))
+        _, sku, qty, _ = _about(p, opened.source.trades)
+        lines.append((p.ts, True, _line(p, closed.state, sku, qty)))
     lines.sort(key=lambda line: line[0], reverse=True)
     listed = [line for i, (_, stays, line) in enumerate(lines) if stays or i < NOT_BOOKED]
     return listed, len(lines)
 
 
-def _line(
-    what: Note | Proposal, reason: str, sku: int | None, qty: int, total: int
-) -> dict[str, Any]:
+def _line(what: Note | Proposal, reason: str, sku: int | None, qty: int) -> dict[str, Any]:
     return {
         "key": what.key,
         "reason": reason,
         "kind": what.kind,
-        "guid": what.guid,
         "ts": _time(what.ts),
         "sku_id": sku,
         "name": what.name,
         "qty": qty,
-        "total": total,
     }
 
 
@@ -249,7 +241,6 @@ def _character(who: Character) -> dict[str, Any]:
         "guid": who.guid,
         "name": who.name,
         "faction": who.faction,
-        "house_id": who.home,
         "include": who.include,
         "gold_ts": _time(who.seen("gold")),
         "bags_ts": _time(who.seen("bags")),
@@ -260,13 +251,12 @@ def _character(who: Character) -> dict[str, Any]:
 
 
 def _gold(opened: Opened) -> dict[str, Any] | None:
-    """`AddonGold`, only while it says something newer than the user's wallet."""
+    """`AddonGold`."""
     purse = opened.purse
-    if purse is None or purse.ts <= opened.source.wallet_ts:
+    if purse is None:
         return None
     return {
         "copper": purse.copper,
-        "ts": _time(purse.ts),
         "characters": [
             {
                 "guid": line.guid,
@@ -338,8 +328,6 @@ def _row(new: NewRow) -> dict[str, Any]:
     row = new.row
     optional = {
         "to_house": row.to_house,
-        "cut": row.cut if row.side == "sell" else None,
-        "key": new.key or None,
         "why": new.why or None,
     }
     return {

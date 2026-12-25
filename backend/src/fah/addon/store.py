@@ -1,7 +1,7 @@
 """Database side of the import (spec 13): stores an upload, loads what the rules need, writes a
 booking. All SQL of the tables `addon_character`, `addon_record` and `addon_trade` is here, except
-what `fah addon-check` reads for itself (`deposits`, `delay`). Every function wants an open
-transaction.
+what `fah addon-check` reads for itself (`deposits`, `delay`) and which trades are one sale to a
+merchant (`fah.api.ledger`). Every function wants an open transaction.
 """
 
 from __future__ import annotations
@@ -65,7 +65,6 @@ class Uploaded:
 class Saved:
     """What an upload brought. The headers of sessions are not counted."""
 
-    parts: int  # the damaged ones too
     damaged: int  # parts that could not be read
     new: int
     known: int
@@ -73,7 +72,6 @@ class Saved:
     too_old: int  # of sessions that began more than 80 days ago
     skipped: Mapping[str, int]  # left out by the reader: reason -> records
     left_over: int  # new, and too many for one upload
-    versions: list[str]  # of the addon, the newest first
     characters: list[Uploaded]  # every one of the file
 
 
@@ -124,11 +122,9 @@ def _one(conn: psycopg.Connection, query: str, params: Sequence[Any] | Mapping[s
 class _File:
     """What the parts of an upload say beside their records."""
 
-    parts: int = 0
     damaged: int = 0
     too_old: int = 0
     skipped: Counter[str] = field(default_factory=Counter)
-    versions: dict[str, int] = field(default_factory=dict)  # -> the newest session it wrote
     # By file and session. A header stands in every part with records of its session.
     headers: dict[tuple[str, int], Mapping[str, Any]] = field(default_factory=dict)
     states: dict[str, dict[str, Any]] = field(default_factory=dict)  # by character
@@ -143,7 +139,6 @@ def save(conn: psycopg.Connection, uid: int, parts: Iterable[Part | None], now: 
     )
     file = _File()
     for part in parts:
-        file.parts += 1
         if part is None:
             file.damaged += 1
         else:
@@ -169,7 +164,6 @@ def save(conn: psycopg.Connection, uid: int, parts: Iterable[Part | None], now: 
     _update_states(conn, uid, file.states)
     conn.execute("DROP TABLE tmp_upload")  # the caller's transaction may hold a second upload
     return Saved(
-        parts=file.parts,
         damaged=file.damaged,
         new=new,
         known=known,
@@ -177,7 +171,6 @@ def save(conn: psycopg.Connection, uid: int, parts: Iterable[Part | None], now: 
         too_old=file.too_old,
         skipped=dict(file.skipped),
         left_over=left_over,
-        versions=sorted(file.versions, key=file.versions.__getitem__, reverse=True),
         characters=sorted(characters.values(), key=lambda c: (c.name, c.faction)),
     )
 
@@ -186,9 +179,6 @@ def _receive(conn: psycopg.Connection, file: _File, part: Part, first: int) -> N
     """Puts the records of a part into the table `tmp_upload`, those of sessions that began before
     `first` aside, and the rest of it into `file`."""
     file.skipped += part.skipped
-    if part.version:
-        newest = max(part.sessions, default=0)
-        file.versions[part.version] = max(newest, file.versions.get(part.version, 0))
     for guid, state in part.states.items():
         _take_newer(file.states.setdefault(guid, {}), state)
     known = {number for number in part.sessions if (part.db, number) in file.headers}
@@ -368,8 +358,7 @@ def _update_states(
         state = before or {}
         if _take_newer(state, states[guid]):
             conn.execute(
-                "UPDATE addon_character SET state = %s, state_ts = %s WHERE guid = %s",
-                (Jsonb(state), _time(max(part["t"] for part in state.values())), guid),
+                "UPDATE addon_character SET state = %s WHERE guid = %s", (Jsonb(state), guid)
             )
     (size,) = _one(
         conn,
