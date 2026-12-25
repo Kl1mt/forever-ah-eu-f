@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -18,6 +19,7 @@ from fastapi import Query, Request
 from fastapi.responses import Response
 from psycopg.rows import dict_row
 
+from fah.addon import store as addon_store
 from fah.api.common import JSON, ApiError
 from fah.api.market import _ITEM_COLS, _st, _uid
 from fah.api.routes import Conn, private
@@ -96,7 +98,7 @@ def _rows(
     reach: tuple[int, ...],
     strategy: str | None = None,
     house: int | None = None,
-    sku: int | None = None,
+    skus: Collection[int] | None = None,
 ) -> list[dict[str, Any]]:
     """Stored candidates for one user: flips of the user's profile (vendor flips fit
     every profile) and the crafts of the user's crafting owner, on the houses the user
@@ -120,9 +122,9 @@ def _rows(
     if house is not None:
         where.append("(o.buy_house = %s OR o.sell_house = %s)")
         args += [house, house]
-    if sku is not None:
-        where.append("o.sku_id = %s")
-        args.append(sku)
+    if skus is not None:
+        where.append("o.sku_id = ANY(%s)")
+        args.append(list(skus))
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
             f"SELECT {_OPP_COLS}, {_ITEM_COLS}"  # noqa: S608 - fixed column lists
@@ -341,7 +343,8 @@ def opportunities(
     if house is not None and house not in houses:
         raise ApiError(400, f"house must be one of: {', '.join(map(str, houses))}")
     uid = _uid(request)
-    adv = user_advice(conn, uid, strategy=strategy, house=house, min_conf=min_conf, sku=sku)
+    skus = None if sku is None else [sku]
+    adv = user_advice(conn, uid, strategy=strategy, house=house, min_conf=min_conf, skus=skus)
     rows = adv.rows[:MAX_ROWS]
     add_track(conn, settings_view(adv.settings), rows)
     others = other_plans(conn, houses, uid)
@@ -388,14 +391,18 @@ def plan(request: Request, conn: Conn) -> Response:
     """The daily plan: the opportunities that fit the budget (spec 07 section 6). Craft
     opportunities (P09) share the budget and are listed under `crafts`; sells (P10) are
     empty until that phase. P09B: the session user's rows, budget and profile, and on each
-    row the number of other active users whose plan has it."""
-    return JSON(plan_with_others(conn, _st(request).settings.houses, _uid(request)))
+    row the number of other active users whose plan has it. `addon_ts`: the time of the
+    newest record of the user's addon, also when nothing of it is booked yet (spec 13)."""
+    uid = _uid(request)
+    body = plan_with_others(conn, _st(request).settings.houses, uid)
+    body["addon_ts"] = addon_store.newest(conn, uid)
+    return JSON(body)
 
 
 def plan_with_others(conn: psycopg.Connection, houses: tuple[int, ...], uid: int) -> dict[str, Any]:
     """The user's plan with the counter of other plans on each row (also the admin's
-    read-only view of it)."""
-    body = build_plan(conn, houses, uid)
+    read-only view of it, which shows nothing of the addon)."""
+    body = {**build_plan(conn, houses, uid), "addon_ts": None}
     add_track(conn, body["settings"], body["buys"] + body["crafts"])
     others = other_plans(conn, houses, uid)
     for r in body["buys"] + body["crafts"]:

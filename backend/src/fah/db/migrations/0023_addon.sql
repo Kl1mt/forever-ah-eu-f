@@ -28,7 +28,7 @@ CREATE TABLE addon_record (
     imported_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (user_id, record_id)
 );
-CREATE INDEX addon_record_ts ON addon_record (ts);  -- the daily delete
+CREATE INDEX addon_record_ts ON addon_record (user_id, ts);  -- the newest one, the daily delete
 
 -- Which records a trade rests on. No foreign key to the record: the trade outlives it.
 -- `before` is for "Undo": NULL when the booking wrote the trade; `{}` when it only linked a

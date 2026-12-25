@@ -29,7 +29,8 @@ part by itself; it runs no Lua. (In the file every part is a string of its own i
 
 **Limits.** 8,000,000 bytes; 400 parts; 2 MB per part and 60 MB together after unpacking
 (unpacking stops there); 200,000 records, where every row of a `shop` counts as one; 10,000
-sessions; 100 characters with a state: a file with more is a 400 that says so. Lists of at most
+sessions; 100 characters with a state, all states together 5 MB as text (the addon writes them in
+one part): a file with more is a 400 that says so. Lists of at most
 500 entries, the goods in a letter 16, `need`, `back` and `maps` 30, in a character's state 3,000
 (a value of a row the game did not give is `null`); texts of at most 300 characters without NUL
 and without half a surrogate pair; units from 1 to 10,000,000 (`count` of a letter also 0, in the
@@ -64,13 +65,16 @@ and those of a character that is refused or belongs to somebody else.
 **Memory.** The API process has 400 MB for all users (spec 10 section 1), and the import of
 60,000 records takes about 130 of them. So parts are unpacked and stored one by one; upload,
 inbox, booking and undo run one at a time for all users (who has waited 25 seconds gets a 503 and
-tries again); and the server keeps at most 60,000 records with content per user. Above that the
-oldest sessions lose their `payload` (id, kind, time and decision stay), and the page names the
-time since when the records are complete. If an upload brings more than 30,000 new records, only
-the oldest 30,000 of them are stored, and the page says: 'Book these, then upload the file
-again.' So nothing loses its content before it was shown, and letters still find the purchases
-and postings of the step before. More than 20,000 sessions or 1,000,000 records of one user, with
-or without content, are a 400: the user deletes the data (section 6) and uploads the file again.
+tries again); and the server keeps at most 60,000 records with content per user, and at most 10 MB
+of it as text: 60,000 records of a trader have 5, but as many letters with 16 goods each would need
+600 MB here. Above either the oldest sessions lose their `payload` (id, kind, time and decision
+stay), and the page names the time since when the records are complete. If an upload brings more
+than 30,000 new records, only the oldest 30,000 of them are stored, and the page says: 'Book these,
+then upload the file again.' So what one computer writes does not lose its content before it was
+shown, and letters still find the purchases and postings of the step before. (An old file of a
+second computer can: when 60,000 newer records are here already, its own are the oldest.) More than
+20,000 sessions, 1,000,000 records, with or without content, or 5 MB of states of one user are a
+400: the user deletes the data (section 6) and uploads the file again.
 
 ## 2. Whose, where, what
 
@@ -606,7 +610,7 @@ CREATE TABLE addon_trade (
                                     -- linked it; else its old time, units, unit price, total, cut
     PRIMARY KEY (trade_id, record_id));
 CREATE INDEX ON addon_character (user_id);
-CREATE INDEX ON addon_record (ts);
+CREATE INDEX ON addon_record (user_id, ts);
 CREATE INDEX ON addon_trade (user_id, record_id);
 ```
 

@@ -15,6 +15,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
 
+from fah.addon.chunks import MAX_FILE
 from fah.alerts import timer
 from fah.api import (
     addon,
@@ -39,9 +40,11 @@ from fah.db import users
 
 log = logging.getLogger(__name__)
 SLOW_MS = 300.0
-# Largest request body accepted (P13): the trades CSV import allows 5 MB. Caddy limits
-# bodies too (deploy/Caddyfile), also those sent without a Content-Length.
+# Largest request body accepted (P13): the trades CSV import allows 5 MB, the addon's file has
+# a limit of its own (P18). Caddy limits bodies too (deploy/Caddyfile), also those sent without
+# a Content-Length.
 MAX_BODY_BYTES = 6 * 1024 * 1024
+MAX_BODIES = {"/api/addon/upload": MAX_FILE}
 
 
 def _configure(conn: psycopg.Connection) -> None:
@@ -114,7 +117,8 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
         # Every state-changing API call, the login included (P09B task 8, spec 10).
         if request.url.path.startswith("/api/"):
             size = request.headers.get("content-length", "")
-            if size.isdigit() and int(size) > MAX_BODY_BYTES:
+            most = MAX_BODIES.get(request.url.path, MAX_BODY_BYTES)
+            if size.isdigit() and int(size) > most:
                 return error_response(413, "request body too large")
             problem = auth.csrf_problem(request)
             if problem is not None:

@@ -1,13 +1,19 @@
-"""Ledger endpoints (P10 task 2): trades, CSV, positions, profit, net worth, wallet."""
+"""Ledger endpoints (P10 task 2): trades, CSV, positions, profit, net worth, wallet; what they
+do with the trades of the addon's import (P18)."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from fah.api import opportunities
+from fah.api.ledger import advice_for
+from fah.ledger import core, store
 from tests.test_users import two  # noqa: F401 - the fixture: admin, bob, a P08 house
 
 Two = tuple[TestClient, TestClient, psycopg.Connection]
@@ -319,3 +325,165 @@ def test_a_buy_logged_against_another_deal_does_not_touch_it(pair: Two) -> None:
     assert r.status_code == 200, r.text
     dip = bobs_dip()
     assert dip["qty"] == opp[1] and "taken" not in dip
+
+
+# -- P18: the trades of the addon's import, and its newest record ----------------------------
+
+NOON = datetime(2026, 12, 10, 12, tzinfo=UTC)
+
+
+def _imported(
+    db: psycopg.Connection, side: str, qty: int, *records: str, user: int = 1, **kw: Any
+) -> int:
+    """Writes a trade as the import does, tied to these records of the addon."""
+    row = {"ts": NOON, "house_id": 111, "sku_id": 1, "source": "addon", **kw}
+    trade = core.Trade(0, side=side, qty=qty, unit_price=25, total=25 * qty, **row)
+    (trade_id,) = store.change(db, user, add=[store.NewTrade(trade)])
+    for record in records:
+        db.execute(
+            "INSERT INTO addon_trade (trade_id, user_id, record_id, booking)"
+            " VALUES (%s, %s, %s, 1)",
+            (trade_id, user, f"AAAA0001-1796900000-{record}"),
+        )
+    return trade_id
+
+
+def _links(db: psycopg.Connection) -> list[tuple[int, str]]:
+    rows = db.execute("SELECT trade_id, record_id FROM addon_trade ORDER BY trade_id, record_id")
+    return [(trade_id, record.removeprefix("AAAA0001-1796900000-")) for trade_id, record in rows]
+
+
+def test_a_trade_of_the_addon_that_is_edited_becomes_the_users_word(pair: Two) -> None:
+    """Spec 13 section 3.8: with `form` no import makes it again. Its link stays: the record is
+    booked."""
+    a, _, db = pair
+    after = {"addon": "form", "addon-fill": "form", "form": "form", "csv": "csv", "craft": "craft"}
+    ids = {source: _imported(db, "buy", 10, "6", source=source) for source in after}
+    for trade_id in ids.values():
+        r = a.put(f"/api/trades/{trade_id}", json=_trade("buy", 9, 100))
+        assert r.status_code == 200, r.text
+    items = _get(a, "/api/trades")["items"]
+    assert {t["trade_id"]: (t["source"], t["qty"]) for t in items} == {
+        ids[source]: (now, 9) for source, now in after.items()
+    }
+    assert _links(db) == [(trade_id, "6") for trade_id in ids.values()]
+
+
+def test_a_trade_of_the_addon_that_is_deleted_takes_its_links_along(pair: Two) -> None:
+    a, _, db = pair
+    gone = _imported(db, "buy", 10, "6", "7")
+    stays = _imported(db, "buy", 5, "7")
+    assert a.delete(f"/api/trades/{gone}").json() == {"deleted": [gone]}
+    assert _links(db) == [(stays, "7")]
+
+
+@pytest.fixture
+def deleted(pair: Two) -> Callable[[int], list[int]]:
+    """Deletes a trade of the admin, who holds 50 units on both houses; says what went with it."""
+    a, _, db = pair
+    for house in (111, 117):
+        _imported(db, "buy", 50, house_id=house, ts=NOON - timedelta(hours=1))
+
+    def delete(trade_id: int) -> list[int]:
+        ids: list[int] = a.delete(f"/api/trades/{trade_id}").json()["deleted"]
+        return ids
+
+    return delete
+
+
+def test_a_sale_to_a_merchant_out_of_two_houses_is_deleted_as_one(
+    pair: Two, deleted: Callable[[int], list[int]]
+) -> None:
+    """Spec 13 section 3.7: 10 units sold with 6 held at home are two rows."""
+    _, _, db = pair
+    home = _imported(db, "vendor_sell", 6, "24-1", "30-1")
+    away = _imported(db, "vendor_sell", 4, "24-1", "30-1", house_id=117)
+    # What was bought back later (30-1) came from this sale and from the one before it.
+    earlier = _imported(db, "vendor_sell", 3, "20-1", "30-1", ts=NOON - timedelta(minutes=1))
+    _imported(db, "buy", 6, user=2, ts=NOON - timedelta(hours=1))
+    bobs = _imported(db, "vendor_sell", 6, "24-1", "30-1", user=2)
+    assert deleted(away) == [home, away]
+    assert {trade_id for trade_id, _ in _links(db)} == {earlier, bobs}
+
+    # Other rows that rest on one record are not one: a guess and the sale that needed it.
+    guess = _imported(db, "adjust", 4, "33", source="addon-fill")
+    _imported(db, "sell", 4, "33")
+    assert deleted(guess) == [guess]
+
+
+def test_a_row_of_such_a_sale_that_was_edited_stays_and_takes_the_other_along(
+    pair: Two, deleted: Callable[[int], list[int]]
+) -> None:
+    """It is the user's word. But once it is gone, the next booking would make the whole sale
+    again from the row that is left (spec 13 section 3.8)."""
+    a, _, db = pair
+    edited = _imported(db, "vendor_sell", 4, "24-1", house_id=117)
+    body = _trade("vendor_sell", 3, 25, house_id=117, ts="2026-12-10T13:00:00Z")
+    assert a.put(f"/api/trades/{edited}", json=body).status_code == 200
+    home = _imported(db, "vendor_sell", 6, "24-1")
+    assert deleted(home) == [home]
+    # A line of buying back came since then: only the row of the addon rests on it.
+    home = _imported(db, "vendor_sell", 5, "24-1", "30-1")
+    assert deleted(edited) == [edited, home]
+
+
+def test_each_plan_is_kept_as_the_user_saw_it(pair: Two, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`advice_for` of several plans (spec 13 section 3.10): bob's cap of 20,000 copper is enough
+    for 32 of the 60 units of the dip and for 16 of the 20 of the route. One question is enough
+    for all, because each replays the whole ledger, and none for a plan that is over."""
+    _, b, db = pair
+    settings = {"budget": 200_000, "risk_profile": "conservative", "trade_blackwater": True}
+    assert b.put("/api/settings", json=settings).status_code == 200
+    plans = {
+        (strategy, profile): opp_id
+        for opp_id, strategy, profile in db.execute(
+            "SELECT opp_id, strategy, profile FROM opportunity"
+        )
+    }
+    dip, route = plans["dip", "conservative"], plans["route", "conservative"]
+    other = plans["dip", "balanced"]  # of another profile: as it is stored
+    over = plans["route", "balanced"]
+    db.execute("UPDATE opportunity SET active = false WHERE opp_id = %s", (over,))
+    asked = []
+    advice = opportunities.user_advice
+
+    def user_advice(conn: psycopg.Connection, uid: int, skus: set[int]) -> opportunities.Advice:
+        asked.append(skus)
+        return advice(conn, uid, skus=skus)
+
+    monkeypatch.setattr(opportunities, "user_advice", user_advice)
+    found = advice_for(db, 2, [dip, route, over, other, 10**9])
+    assert {i: (a["qty"], a["buy_cost"], a["exp_profit"]) for i, a in found.items()} == {
+        dip: (32, 30 * 600 + 2 * 700, 10_912),
+        other: (60, 39_000, 17_853),
+        route: (16, 16 * 1_200, 21_540),
+        over: (20, 24_000, 26_863),
+    }
+    assert asked == [{1, 6}]
+    assert advice_for(db, 2, [other]).keys() == {other}
+    assert advice_for(db, 2, [over]) == {over: found[over]}
+    assert asked == [{1, 6}, {1}]
+
+
+def test_the_newest_record_of_the_addon_is_named_to_its_user_alone(pair: Two) -> None:
+    """Spec 13 section 6: `addon_ts`, booked or not."""
+    a, b, db = pair
+    bodies = "/api/positions", "/api/plan"
+    assert [_get(b, url)["addon_ts"] for url in bodies] == [None, None]
+    for user, hour in ((1, 20), (2, 21)):
+        guid = f"Player-6112-0000000{user}"
+        db.execute(
+            "INSERT INTO addon_character (guid, user_id, name, faction, house_id, include)"
+            " VALUES (%s, %s, 'Testalda Beispiel', 'Alliance', 111, true)",
+            (guid, user),
+        )
+        db.execute(
+            "INSERT INTO addon_record (user_id, record_id, guid, ts, kind, payload)"
+            " VALUES (%s, 'AAAA0001-1796900000-6', %s, %s, 'buy', '{}')",
+            (user, guid, datetime(2026, 12, 28, hour, 14, 2, tzinfo=UTC)),
+        )
+    assert {_get(b, url)["addon_ts"] for url in bodies} == {"2026-12-28T21:14:02Z"}
+    assert {_get(a, url)["addon_ts"] for url in bodies} == {"2026-12-28T20:14:02Z"}
+    # the admin's view of bob
+    assert _get(a, "/api/positions?user=2")["addon_ts"] is None
+    assert _get(a, "/api/admin/users/2")["plan"]["addon_ts"] is None

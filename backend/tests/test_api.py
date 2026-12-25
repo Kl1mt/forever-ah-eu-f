@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +16,7 @@ from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from fah.addon.chunks import MAX_FILE
 from fah.api import auth, routes, usersettings
 from fah.api.app import create_app, make_pool
 from fah.api.common import ApiError, Page, to_json
@@ -394,6 +397,37 @@ def test_login_body_checks_need_no_database(nodb_client: TestClient) -> None:
     # P13: a body over the limit is refused before it is read
     big = c.post("/api/login", content=b"[" * 16, headers={"content-length": str(7 * 1024 * 1024)})
     assert big.status_code == 413 and big.json() == {"error": "request body too large"}
+
+
+def test_only_the_file_of_the_addon_may_be_larger(nodb_client: TestClient) -> None:
+    """P18: up to 8,000,000 bytes, the trades CSV and every other body 6 MB."""
+
+    def refused(path: str, size: int) -> bool:
+        r = nodb_client.post(path, content=b"x", headers={"content-length": str(size)})
+        return r.status_code == 413
+
+    assert refused("/api/addon/upload", 8_000_001)
+    assert not refused("/api/addon/upload", 8_000_000)
+    assert refused("/api/addon/book", 7 * 1024 * 1024)
+
+
+def test_caddy_lets_the_file_of_the_addon_through() -> None:
+    """P18: every `request_body` that matches a request limits it, so the smallest one wins."""
+    text = (Path(__file__).resolve().parents[2] / "deploy" / "Caddyfile").read_text()
+    named = dict(re.findall(r"^\t(@\w+) \{\n(.*?)^\t\}", text, re.M | re.S))
+    rules = re.findall(r"^\trequest_body (\S+) \{\n\t\tmax_size (\d+)([KM])B\n\t\}", text, re.M)
+
+    def limit(path: str) -> int:
+        sizes = []
+        for matcher, size, unit in rules:
+            paths = re.findall(r"(not )?path (\S+)", named.get(matcher, f"path {matcher}"))
+            if all(fnmatch(path, pattern) != bool(no) for no, pattern in paths):
+                sizes.append(int(size) * {"K": 1_000, "M": 1_000_000}[unit])
+        return min(sizes)
+
+    assert limit("/api/addon/upload") == MAX_FILE == 8_000_000
+    assert limit("/api/login") == 16_000
+    assert {limit(path) for path in ("/api/addon/book", "/api/trades/import")} == {6_000_000}
 
 
 def test_unknown_api_path_is_json_404(nodb_client: TestClient) -> None:

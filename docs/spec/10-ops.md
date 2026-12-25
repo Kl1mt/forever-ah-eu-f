@@ -289,7 +289,9 @@ maintenance; retried an hour after a failure, never every cycle):
   to 14 days, spec 01 section 3), deletes the
   rows of `job_run`, `diagnostic` and `alert_event` older than 90 days (P15; spec 02
   section 7 lists the rows it keeps; the counts are in the job's detail as
-  `logs_pruned`), vacuums, records table sizes and disk use in `diagnostic`.
+  `logs_pruned`) and what the in-game addon recorded in sessions that began more than 90
+  days ago (P18, spec 13 section 9; `addon_records_pruned`), vacuums, records table sizes
+  and disk use in `diagnostic`.
 - Built-in alerts go to the admins' Discord channel (`DISCORD_ADMIN_WEBHOOK_URL`) and
   to no user's channel. Without it they appear only in the app, for admins; the System
   page shows a banner for any active built-in alert. `fah discord-test` (in the `api` or
@@ -356,6 +358,12 @@ values in its environment. Never ask the user to paste a secret into the chat.
 - No secret in the repository, the images or the logs. `.env` is mode 600.
 - Session cookie flags as in spec 09; login rate limit; argon2 hash; CSRF header and
   origin check on writes; rate limits per user (P09B).
+- The size of a request's body is limited by Caddy and again by the api, which reads a
+  body whole (P13): 6 MB, and 8 MB for the saved file of the in-game addon
+  (`POST /api/addon/upload`, P18). Caddy lets 16 KB through for a login.
+- The import of that file needs much of the api's 400 MB, so upload, inbox, booking and
+  undo work on one request at a time over all users (P18, spec 13 section 1, "Memory");
+  whoever has waited 25 seconds gets a 503.
 - The login lock (spec 09 section 1) is kept in the api's memory: five wrong passwords
   in 15 minutes, or twenty in a day, per username and per address. A locked user is let
   in again with `fah users unlock <name>` (no restart, P15); a restart of the api

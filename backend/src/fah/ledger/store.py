@@ -5,7 +5,7 @@ whole ledger with it, wallet entries, prices for valuation. Thin: the rules are 
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -84,15 +84,17 @@ def change(
     add: list[NewTrade] | None = None,
     update: dict[int, core.Trade] | None = None,
     delete: set[int] | None = None,
+    trades: Collection[core.Trade] | None = None,
 ) -> list[int]:
     """Apply a change to a user's ledger in one transaction, after replaying the whole
     ledger with it (`core.LedgerError` when it would not hold; nothing is written then).
     Returns the ids of the inserted trades. Unknown ids in `update` or `delete` raise
-    `KeyError`."""
+    `KeyError`. `trades`: the user's ledger, from a caller who took the lock and loaded it in
+    this transaction, because years of trades should not be in memory twice."""
     add, update, delete = add or [], update or {}, delete or set()
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (LEDGER_LOCK, uid))
-        existing = load_trades(conn, uid)
+        existing = load_trades(conn, uid) if trades is None else trades
         ids = {t.trade_id for t in existing}
         unknown = (set(update) | delete) - ids
         if unknown:

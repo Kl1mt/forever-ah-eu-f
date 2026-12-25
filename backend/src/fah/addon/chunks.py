@@ -16,6 +16,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from itertools import islice
 from typing import Any
 
 FORMAT = 1  # the newest format this server reads
@@ -25,9 +26,14 @@ MAX_FILE = 8_000_000  # 300 parts of a gear trader are about 5 million bytes
 MAX_PARTS = 400
 MAX_PART = 2_000_000  # unpacked
 MAX_TOTAL = 60_000_000  # all parts of a file, unpacked
-MAX_RECORDS = 200_000
+MAX_RECORDS = 200_000  # every line of a visit to a merchant counts as one
+MAX_SESSIONS = 10_000  # of one file, as the next one
+MAX_CHARACTERS = 100  # with a state
+MAX_STATE_SIZE = 5_000_000  # all states as text; the addon writes those of a file in one part
 MAX_TEXT = 300
-MAX_LIST = 500  # entries of a list in a record
+MAX_LINES = 500  # of a visit to a merchant
+MAX_GOODS = 16  # in one letter: the mailbox has no more places
+MAX_LIST = 30  # reagents, maps
 MAX_STATE_LIST = 3_000  # goods of one character: bags, bank or letters
 MAX_UNITS = 10_000_000
 MAX_NUMBER = 10**15
@@ -92,7 +98,7 @@ def _days_left(v: Any) -> bool:
     return type(v) in (int, float) and 0 <= v <= 31
 
 
-def _list(check: Check, limit: int = MAX_LIST) -> Check:
+def _list(check: Check, limit: int) -> Check:
     return lambda v: type(v) is list and len(v) <= limit and all(check(x) for x in v)
 
 
@@ -138,7 +144,7 @@ KINDS: dict[str, dict[str, Check]] = {
     "open": {
         "npc": WHOLE,
         "fac": _text,
-        "maps": _list(WHOLE),
+        "maps": _list(WHOLE, MAX_LIST),
         "gold": WHOLE,
         "probe": _row(WHOLE, WHOLE, WHOLE),
     },
@@ -176,7 +182,7 @@ KINDS: dict[str, dict[str, Check]] = {
         "gold": WHOLE,
         "seen": TIME,
         "left": _days_left,
-        "att": _list(_row(WHOLE, _text, UNITS, _text)),
+        "att": _list(_row(WHOLE, _text, UNITS, _text), MAX_GOODS),
         "part": FLAG,
     },
     "taken": {"of": _matches(OTHER)},
@@ -184,7 +190,7 @@ KINDS: dict[str, dict[str, Check]] = {
         "from": TIME,
         "after": WHOLE,
         "npc": WHOLE,
-        "rows": _list(_row(WHOLE, _text, CHANGE, WHOLE, WHOLE, COUNT)),
+        "rows": _list(_row(WHOLE, _text, CHANGE, WHOLE, WHOLE, COUNT), MAX_LINES),
         "rise": WHOLE,
         "fall": WHOLE,
     },
@@ -193,7 +199,7 @@ KINDS: dict[str, dict[str, Check]] = {
         "ability": WHOLE,
         "item": WHOLE,
         "makes": UNITS,
-        "need": _list(_row(WHOLE, UNITS)),
+        "need": _list(_row(WHOLE, UNITS), MAX_LIST),
     },
     "cast": {"spell": WHOLE},
     "made": {
@@ -201,7 +207,7 @@ KINDS: dict[str, dict[str, Check]] = {
         "link": _text,
         "qty": UNITS,
         "op": WHOLE,
-        "back": _list(_row(WHOLE, UNITS)),
+        "back": _list(_row(WHOLE, UNITS), MAX_LIST),
         "ench": FLAG,
         "extra": FLAG,
     },
@@ -224,7 +230,7 @@ NEEDED: dict[str, tuple[str, ...]] = {
     "gold": ("gold",),
     "letter": ("seen", "left"),
     "taken": ("of",),
-    "shop": ("from", "rows"),
+    "shop": ("from", "after", "rise", "fall", "rows"),
     "recipe": ("spell",),
     "cast": ("spell",),
     "made": ("item", "qty"),
@@ -302,6 +308,10 @@ def _sessions(raw: Any) -> dict[int, dict[str, Any]]:
             continue
         # a value we did not expect costs only itself here, never a whole evening
         fields = {k: header[k] for k, check in HEADER.items() if k in header and check(header[k])}
+        if "prev" in fields and fields["prev"] >= int(number):
+            # whoever follows `prev` from session to session must come to an end
+            del fields["prev"]
+            fields.pop("prev_n", None)
         if "guid" in fields:
             out[int(number)] = fields
     return out
@@ -350,52 +360,68 @@ def _record(
     return None
 
 
+def _part(body: dict[str, Any], latest: int) -> Part | None:
+    """The part in an unpacked object, None when the addon cannot have written it."""
+    db, records, version = body.get("db"), body.get("r"), body.get("a")
+    if type(body.get("f")) is not int or type(db) is not str or not FILE_ID.fullmatch(db):
+        return None
+    if not isinstance(records, list):
+        return None
+    skipped: Counter[str] = Counter()
+    sessions = _sessions(body.get("s"))
+    checked = (_record(r, db, sessions, latest, skipped) for r in records)
+    return Part(
+        db=db,
+        version=version if isinstance(version, str) and _text(version) else "",
+        sessions=sessions,
+        records=[r for r in checked if r is not None],
+        states=_states(body.get("st")),
+        skipped=skipped,
+    )
+
+
+def _weight(part: Part) -> int:
+    """How many records of `MAX_RECORDS` a part uses up, those that were skipped included."""
+    lines = (len(r.data["rows"]) for r in part.records if r.kind == "shop")
+    return len(part.records) + part.skipped.total() + sum(max(n - 1, 0) for n in lines)
+
+
 def read_parts(raw: bytes, now: int) -> Iterator[Part | None]:
     """The parts of an upload one by one, None for a damaged one, so that a caller can store
     and drop each before the next is unpacked. `now` is the server's time in Unix seconds.
     Raises `UploadError` when there is nothing to read or the file is over a limit."""
     if len(raw) > MAX_FILE:
         raise UploadError("this file is too large to be the addon's saved file")
-    marks = [m.span(1) for m in MARK.finditer(raw)]
+    marks = [m.span(1) for m in islice(MARK.finditer(raw), MAX_PARTS + 1)]
     if not marks:
         raise UploadError("no data of the addon found in this file")
     if len(marks) > MAX_PARTS:
         raise UploadError("this file holds more parts than the addon writes")
-    total = count = 0
+    size = records = states = 0
+    sessions: set[tuple[str, int]] = set()
+    characters: set[str] = set()
     for start, end in marks:
-        body, size = _unpack(raw[start:end])
-        total += size
-        if total > MAX_TOTAL:
+        body, unpacked = _unpack(raw[start:end])
+        size += unpacked
+        if size > MAX_TOTAL:
             raise UploadError("this file is too large to be the addon's saved file")
         form = body.get("f") if body else None
         if type(form) is int and form > FORMAT:
             raise UploadError("this file comes from a newer version of the addon")
-        db = body.get("db") if body else None
-        if (
-            body is None
-            or type(form) is not int
-            or type(db) is not str
-            or not FILE_ID.fullmatch(db)
-            or not isinstance(body.get("r"), list)
-        ):
-            yield None
-            continue
-        records = body["r"]
-        count += len(records)
-        if count > MAX_RECORDS:
-            raise UploadError("this file holds more records than the addon keeps")
-        version = body.get("a")
-        skipped: Counter[str] = Counter()
-        sessions = _sessions(body.get("s"))
-        checked = (_record(r, db, sessions, now + CLOCK_SLACK, skipped) for r in records)
-        yield Part(
-            db=db,
-            version=version if isinstance(version, str) and _text(version) else "",
-            sessions=sessions,
-            records=[r for r in checked if r is not None],
-            states=_states(body.get("st")),
-            skipped=skipped,
-        )
+        part = _part(body, now + CLOCK_SLACK) if body else None
+        if part is not None:
+            records += _weight(part)
+            sessions.update((part.db, number) for number in part.sessions)
+            characters.update(part.states)
+            states += len(json.dumps(part.states))
+        if records > MAX_RECORDS:
+            raise UploadError("this file holds more notes than the addon keeps")
+        if len(sessions) > MAX_SESSIONS:
+            raise UploadError("this file holds notes from more logins than the addon keeps")
+        if len(characters) > MAX_CHARACTERS or states > MAX_STATE_SIZE:
+            raise UploadError("this file holds more characters than the addon keeps")
+        yield part
+        del body, part  # two parts are never in memory at once
 
 
 def missing_numbers(

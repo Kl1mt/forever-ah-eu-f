@@ -6,6 +6,8 @@ import base64
 import contextlib
 import json
 import random
+import tracemalloc
+import weakref
 import zlib
 from typing import Any
 
@@ -92,6 +94,12 @@ def test_a_single_wrong_bit_never_changes_a_record() -> None:
         packed[i // 8] ^= 1 << (i % 8)
 
 
+@pytest.mark.parametrize("version", [None, 7, "1.0\x00", "1" * 301])
+def test_a_version_that_is_no_text(version: Any) -> None:
+    part = only(pack(body([record(1)], a=version)))
+    assert part.version == "" and len(part.records) == 1
+
+
 def test_a_newer_format_is_refused_as_a_whole() -> None:
     with pytest.raises(UploadError, match="newer version"):
         read(saved(pack(body([record(1)])), pack(body([record(2)], f=2))))
@@ -143,14 +151,46 @@ def test_a_byte_that_is_no_text_costs_one_record() -> None:
     assert [r.data["name"] for r in part.records] == ["Tom"]
 
 
-def test_lists_and_rows() -> None:
-    row = [2589, "item:2589", -300, 33, 0, 0]
-    shop = record(1, "shop", **{"from": S}, rows=[row, [4306, None, 0, 5000, 0, 0]])
-    part = only(pack(body([shop, shop | {"n": 2, "rows": [row] * 501}])))
-    assert part.records[0].data["rows"] == [row, [4306, None, 0, 5000, 0, 0]]
+SOLD = [2589, "item:2589", -300, 33, 0, 0]  # a line of a visit to a merchant
+
+
+def shop(n: int, *rows: list[Any], **fields: Any) -> dict[str, Any]:
+    visit = {"from": S, "after": 0, "npc": 5, "rise": 9_900, "fall": 0, "rows": list(rows)}
+    return record(n, "shop", **(visit | fields))
+
+
+def test_a_row_has_a_fixed_length_and_may_hold_null() -> None:
+    part = only(pack(body([shop(1, SOLD, [4306, None, 0, 5000, 0, 0]), shop(2, SOLD[:2])])))
+    assert [r.data["rows"] for r in part.records] == [[SOLD, [4306, None, 0, 5000, 0, 0]]]
     assert part.skipped == {"value out of range": 1}
-    short = shop | {"rows": [[2589, "item:2589"]]}
-    assert only(pack(body([short]))).skipped == {"value out of range": 1}
+
+
+@pytest.mark.parametrize("field", ["from", "after", "rise", "fall", "rows"])
+def test_a_visit_to_a_merchant_without_one_of_these_says_nothing(field: str) -> None:
+    """The gold decides what was sold, and `after` which crafts belong to the visit (3.7)."""
+    part = only(pack(body([shop(1, SOLD), shop(2, SOLD, **{field: None})])))
+    assert [r.n for r in part.records] == [1] and part.skipped == {"incomplete": 1}
+    assert len(only(pack(body([shop(1, SOLD, npc=None)]))).records) == 1
+
+
+@pytest.mark.parametrize(
+    ("whole", "field", "entry", "most"),
+    [
+        (record(1, "letter", seen=S, left=29.5), "att", [2589, "item:2589", 5, "Linen Cloth"], 16),
+        (record(1, "recipe", spell=3915), "need", [2589, 5], 30),
+        (record(1, "made", item=4344, qty=1), "back", [2589, 5], 30),
+        (record(1, "open"), "maps", 1453, 30),
+        (shop(1), "rows", SOLD, 500),
+    ],
+    ids=lambda v: v if isinstance(v, str) else "",
+)
+def test_the_longest_lists(whole: dict[str, Any], field: str, entry: Any, most: int) -> None:
+    """The addon never writes a longer one, and a few bytes of a file must not become minutes of
+    work for the import."""
+    longer = whole | {"n": 2, field: [entry] * (most + 1)}
+    part = only(pack(body([whole | {field: [entry] * most}, longer])))
+    assert [len(r.data[field]) for r in part.records] == [most]
+    assert part.skipped == {"value out of range": 1}
 
 
 @pytest.mark.parametrize(
@@ -185,9 +225,9 @@ def test_a_record_names_another_one() -> None:
 
 
 def test_a_header_needs_only_its_character() -> None:
-    header = HEADER | {"region": 3, "pvp": True, "prev": S - 1}
+    header = HEADER | {"region": 3, "pvp": True, "prev": 10**10, "prev_n": 6}
     part = only(pack(body([record(1)], s={str(S): header, str(S - 1): {"name": "Testalda"}})))
-    wanted = {k: v for k, v in header.items() if k not in ("region", "pvp")}
+    wanted = {k: v for k, v in header.items() if k not in ("region", "pvp", "prev")}
     assert part.sessions == {S: wanted} and len(part.records) == 1
 
 
@@ -195,13 +235,21 @@ def test_a_header_needs_only_its_character() -> None:
 def test_a_time_that_is_no_date(time: int) -> None:
     """Whoever makes a date of it later may rely on it."""
     letter = record(1, "letter", seen=time, left=29.5)
-    shop = record(2, "shop", rows=[], **{"from": time})
+    visit = shop(2, **{"from": time})
     state = {GUID: {"gold": {"t": time, "gold": 5}, "mail": {"t": S, "more": 0}}}
-    header = HEADER | {"prev": time if time < 10**10 else 10**10}
-    part = only(pack(body([letter, shop, record(3)], s={str(S): header}, st=state)))
+    part = only(pack(body([letter, visit, record(3)], st=state)))
     assert [r.n for r in part.records] == [3] and part.skipped == {"value out of range": 2}
-    assert part.sessions[S].get("prev") == (time if time < 10**10 else None)
     assert part.states == {GUID: {"mail": {"t": S, "more": 0}}}
+
+
+@pytest.mark.parametrize(("prev", "kept"), [(1, True), (S - 1, True), (S, False), (S + 1, False)])
+def test_the_session_before_has_a_smaller_number(prev: int, kept: bool) -> None:
+    """The readers follow `prev` from session to session. One that names itself, or two that name
+    each other, would lead them round in a circle."""
+    header = HEADER | {"prev": prev, "prev_n": 6}
+    part = only(pack(body([record(1)], s={str(S): header, str(S + 1): HEADER | {"prev": S}})))
+    assert part.sessions[S] == (header if kept else HEADER)
+    assert part.sessions[S + 1]["prev"] == S and len(part.records) == 1
 
 
 def test_what_a_character_holds() -> None:
@@ -210,6 +258,7 @@ def test_what_a_character_holds() -> None:
         GUID: {
             "gold": {"t": S, "gold": 1_200_000},
             "bags": {"t": S, "rows": goods * 501},
+            "bank": {"rows": goods},  # nobody knows when this was
             "mail": {"t": "late", "rows": goods},
             "auctions": {"t": S},
         },
@@ -218,24 +267,116 @@ def test_what_a_character_holds() -> None:
     part = only(pack(body([], st=state)))
     assert set(part.states) == {GUID} and set(part.states[GUID]) == {"gold", "bags"}
     assert len(part.states[GUID]["bags"]["rows"]) == 501
-    more = {GUID: {"bags": {"t": S, "rows": goods * 3000}, "bank": {"t": S, "rows": goods * 3001}}}
-    assert set(only(pack(body([], st=more))).states[GUID]) == {"bags"}
+    for name in ("bags", "bank", "mail"):
+        most, more = ({name: {"t": S, "rows": goods * n}} for n in (3_000, 3_001))
+        assert only(pack(body([], st={GUID: most}))).states == {GUID: most}
+        assert only(pack(body([], st={GUID: more}))).states == {GUID: {}}
 
 
 def test_limits_of_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
     limits = (chunks.MAX_FILE, chunks.MAX_PARTS, chunks.MAX_TOTAL, chunks.MAX_RECORDS)
     assert limits == (8_000_000, 400, 60_000_000, 200_000)
+    assert (chunks.MAX_SESSIONS, chunks.MAX_CHARACTERS) == (10_000, 100)
     part = pack(body([record(1)]))
     with pytest.raises(UploadError, match="too large"):
         read(part + b" " * chunks.MAX_FILE)
     with pytest.raises(UploadError, match="more parts"):
         read(saved(*[part] * 401))
     monkeypatch.setattr(chunks, "MAX_RECORDS", 2)
-    with pytest.raises(UploadError, match="more records"):
+    with pytest.raises(UploadError, match="more notes"):
         read(saved(part, part, part))
     monkeypatch.setattr(chunks, "MAX_TOTAL", 500)
     with pytest.raises(UploadError, match="too large"):
         read(saved(part, part, part))
+
+
+def test_every_line_of_a_visit_counts_as_a_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    """They are stored one by one (section 1): without this a file could hold 7,800 visits of
+    500 lines. What is skipped counts too, because reading it took the same time."""
+    visits = pack(body([shop(1, SOLD, SOLD, SOLD), record(2), record(3, "dance"), shop(4)]))
+    monkeypatch.setattr(chunks, "MAX_RECORDS", 6)
+    assert len(only(visits).records) == 3
+    for raw in (saved(visits, pack(body([record(5)]))), pack(body([shop(1, *[SOLD] * 7)]))):
+        with pytest.raises(UploadError, match="more notes than the addon keeps"):
+            read(raw)
+
+
+def test_at_most_ten_thousand_sessions_in_a_file() -> None:
+    """The header of a session stands in every part that holds records of it."""
+    many = {str(S + i): HEADER for i in range(10_000)}
+    first, again = pack(body([], s=many)), pack(body([record(1)]))
+    assert len(read(saved(first, again))) == 2
+    for more in (body([], s={str(S - 1): HEADER}), body([], db="ab12CD35")):
+        with pytest.raises(UploadError, match="more logins than the addon keeps"):
+            read(saved(first, again, pack(more)))
+
+
+def test_at_most_a_hundred_characters_with_a_state_in_a_file() -> None:
+    def states(first: int, last: int) -> bytes:
+        gold = {"gold": {"t": S, "gold": 1}}
+        return pack(body([], st={f"Player-1-{i:08X}": gold for i in range(first, last + 1)}))
+
+    assert len(read(saved(states(1, 60), states(50, 100)))) == 2
+    with pytest.raises(UploadError, match="more characters than the addon keeps"):
+        read(saved(states(1, 60), states(50, 101)))
+
+
+def test_the_states_of_a_file_are_at_most_five_million_characters_of_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """All of them are in memory together: 100 characters with 9,000 goods each were 6 MB of file
+    and 200 MB of memory. The addon writes them in one part, so they have two million at most."""
+    assert chunks.MAX_STATE_SIZE == 5_000_000
+    states = {GUID: {"bags": {"t": S, "rows": [[2589, "item:2589", 20]] * 3}}}
+    part = pack(body([], st=states))
+    monkeypatch.setattr(chunks, "MAX_STATE_SIZE", 2 * len(json.dumps(states)))
+    assert len(read(saved(part, part))) == 2
+    with pytest.raises(UploadError, match="more characters than the addon keeps"):
+        read(saved(part, part, part))
+
+
+def test_two_parts_are_never_in_memory_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The process has 400 MB for all users, and 2 MB of text are many times that as objects."""
+
+    class Body(dict[str, Any]):
+        """A dictionary that can be watched."""
+
+    class Watched(Part):
+        __slots__ = ("__weakref__",)
+
+    alive: list[weakref.ref[Any]] = []
+    unpack = chunks._unpack
+
+    def unpacked(packed: bytes) -> tuple[Body, int]:
+        assert [ref() for ref in alive] == [None] * len(alive)
+        found, size = unpack(packed)
+        out = Body(found or {})
+        alive.append(weakref.ref(out))
+        return out, size
+
+    def part(**fields: Any) -> Part:
+        out = Watched(**fields)
+        alive.append(weakref.ref(out))
+        return out
+
+    monkeypatch.setattr(chunks, "_unpack", unpacked)
+    monkeypatch.setattr(chunks, "Part", part)
+    for found in read_parts(saved(*[pack(body([record(n)])) for n in (1, 2, 3)]), NOW):
+        assert found is not None
+        del found
+    assert len(alive) == 6
+
+
+def test_a_file_full_of_marks_is_not_listed() -> None:
+    """A million tiny parts: only as many are looked for as a file may hold."""
+    raw = b"FAHT1!A" * 1_000_000
+    tracemalloc.start()
+    try:
+        with pytest.raises(UploadError, match="more parts"):
+            read(raw)
+        assert tracemalloc.get_traced_memory()[1] < 1_000_000
+    finally:
+        tracemalloc.stop()
 
 
 def test_a_part_of_two_million_bytes() -> None:

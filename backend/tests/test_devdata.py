@@ -76,7 +76,8 @@ def test_export_import_round_trip(db: psycopg.Connection, tmp_path: Path) -> Non
 
 
 def test_export_has_no_user_data(db: psycopg.Connection, tmp_path: Path) -> None:
-    """P10 acceptance: no `trade`, `setting`, `watchlist` or `alert` rows in the export."""
+    """P10 acceptance: no `trade`, `setting`, `watchlist` or `alert` rows in the export, and
+    nothing that the in-game addon recorded (P18)."""
     migrate(db)
     data = tmp_path / "data"
     body = orjson.dumps({"auctions": COM["auctions"]})
@@ -96,6 +97,22 @@ def test_export_has_no_user_data(db: psycopg.Connection, tmp_path: Path) -> None
         (sku, marker),
     )
     db.execute("INSERT INTO wallet_log (user_id, ts, copper) VALUES (1, %s, 123456789)", (TS,))
+    db.execute(
+        "INSERT INTO addon_character (guid, user_id, name, faction, house_id, include)"
+        " VALUES ('Player-1-0000000A', 1, %s, 'Alliance', 111, true)",
+        (marker,),
+    )
+    db.execute(
+        "INSERT INTO addon_record (user_id, record_id, guid, ts, kind, payload)"
+        " VALUES (1, 'AAAA0001-1-1', 'Player-1-0000000A', %s, 'letter',"
+        " jsonb_build_object('name', %s::text))",
+        (TS, marker),
+    )
+    db.execute(
+        "INSERT INTO addon_trade (trade_id, user_id, record_id, booking)"
+        " SELECT trade_id, 1, %s, 1 FROM trade",
+        (marker,),
+    )
     devdata.export_dev(db, data, days=21, top=5, now=TS + timedelta(hours=1))
     out = data / "export" / "dev"
     names = {p.stem for p in out.glob("*.parquet")}
@@ -109,7 +126,8 @@ def test_export_has_no_user_data(db: psycopg.Connection, tmp_path: Path) -> None
         "sku_day",
     }
     assert not any(
-        n.startswith(("trade", "setting", "watchlist", "alert", "wallet", "user")) for n in names
+        n.startswith(("trade", "setting", "watchlist", "alert", "wallet", "user", "addon"))
+        for n in names
     )
     for p in out.rglob("*"):
         if p.is_file():
