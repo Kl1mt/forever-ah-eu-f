@@ -109,6 +109,55 @@ Repeated right after the 17:03 UTC snapshot (with fast polling on the VPS): in g
 | Unknown ids answer HTTP 404 with `{"error": "Entity not found"}` (or `"ID is out of range"`). | MEASURED 2026-12-15 (P03) |
 | Blizzard: `GET /data/wow/media/item/{id}` gives the icon as `render.worldofwarcraft.com/forever-eu/icons/56/{file_data_id}.jpg` (no icon name). `GET /data/wow/search/item?name.en_US=...` works on `static-forever` (fuzzy match, pages of up to 100, documents include prices). The item document has no stack size. `purchase_price` is for a bundle of `purchase_quantity` (Empty Vial 20 for 5); per unit it is about 4x `sell_price` on all 31 vendor entries, and `sell_price` equals Wowhead's on the ten checked. | MEASURED 2026-12-15 (P03) |
 
+## 4b. The game client, seen by an addon (P18)
+
+Collected 2026-12-24 for the addon (specs 12 and 13). Nothing here was tried in the game by us
+yet; the checks C6 to C13 in section 5 do that. One more status tag is used:
+
+- `CLIENT` — read in Blizzard's own interface code for Forever, build 1.60.1.71619
+  (mirror <https://github.com/Gethe/wow-ui-source>, branch `forever`). True for the code,
+  not seen running.
+
+`COMMUNITY` means here: measured in the running game by the author of an addon for Forever,
+mostly <https://github.com/matejkadlec/forever-addons> (`docs/forever-api-notes.md`), and
+<https://github.com/jlnunezfv/auction-forever>, <https://github.com/velibkolay/CraftWise>,
+<https://github.com/jkc-be/goldbook>, <https://github.com/mooreatv/AuctionDB>,
+<https://github.com/dookers-code/midas> (A12), <https://github.com/ericosg/wow-forever-addons>
+(A7, A9, A20), <https://github.com/chsko/better-ah> (A22), <https://github.com/Tuhis/scry> (A18),
+<https://github.com/TylerHampton/aux-forever> (A12, A24; `docs/tsm-research-4.15.md`,
+`docs/forever-auction-house.md`).
+
+| # | Fact | Status |
+|---|---|---|
+| A1 | The client is 1.60.1, interface number 16001; the test realm runs 1.60.2, number 16002. The auction house is the modern `C_AuctionHouse`. Addons may use hooks (`hooksecurefunc`), events and saved variables. | CLIENT; numbers COMMUNITY |
+| A2 | Seven auction functions answer an addon only inside the player's own click or key press: `StartCommoditiesPurchase`, `PlaceBid`, `PostItem`, `PostCommodity`, `ConfirmPostItem`, `ConfirmPostCommodity`, `CancelAuction`. Watching them with a hook is allowed. That the hook also sees calls of other addons is ASSUMED (check C8): a copy of the function made before our hook escapes it. Reading is free, and so is asking for the own auctions (`QueryOwnedAuctions`). | CLIENT; COMMUNITY for the click |
+| A3 | Buying a commodity: `StartCommoditiesPurchase(item, quantity)`, the server's quote `COMMODITY_PRICE_UPDATED(unit, total)`, `ConfirmCommoditiesPurchase(item, quantity)`, then `COMMODITY_PURCHASE_SUCCEEDED` (no content) or `COMMODITY_PURCHASE_FAILED`. The quoted unit price is the total divided by the units, rounded down; **the total is what is paid** (1,441 of 1,465 purchases matched one letter in units and total). From start to success 1.1 s in the middle and 4.2 s at most, when an addon confirms at once. A purchase started later takes the place of the one that waits. `COMMODITY_PURCHASED` and `ITEM_PURCHASED` are documented and never came in 30 purchases. A commodity purchase also sends `AUCTION_HOUSE_PURCHASE_COMPLETED` with the id 0; that `AUCTION_CANCELED` comes with the id 0 too is ASSUMED. | CLIENT for the calls, COMMUNITY for the rest |
+| A4 | Buying one auction of a single item: `PlaceBid(auction id, amount)`; `AUCTION_HOUSE_PURCHASE_COMPLETED(auction id)` says it was bought. An amount below the buyout is a bid. 4 of 18 calls vanished without an answer and without cost. | CLIENT; COMMUNITY for the 4 of 18 |
+| A5 | Posting: `PostCommodity(place in the bag, duration, quantity, unit price)` makes one auction; `PostItem(place, duration, quantity, bid, buyout)` makes one auction per unit, prices per unit. Duration 1, 2, 3 = 2, 8, 24 h. Some posts ask first (`AUCTION_HOUSE_POST_WARNING`) and are repeated with `ConfirmPost...`: still one post. The warning says that the auction would still be up at the weekly maintenance, is then returned early and loses its deposit. `AUCTION_HOUSE_AUCTION_CREATED(auction id)` follows for each auction; that it comes once per auction of a post of several units is ASSUMED (check C6). The event names only the id, not the post it belongs to, so quick posts can be mixed up. Closing the sell window breaks a series off. | CLIENT; COMMUNITY |
+| A6 | Deposits on the faction houses fit spec 05 section 3 (5, 20, 60% of the vendor price, rounded down, at least 1 copper) on 1,732 posts with the gold really paid. **Goods that do not stack: every auction is rounded on its own**, so n auctions cost n times the deposit of one. Vendor price 413, 9 pieces, 8 h: 738 paid, not 743; vendor price 1, 7 pieces: 7, not 1. A minimum of 1 silver per post existed until 2026-11-18. Blackwater: not in this sample (rates in section 1). | COMMUNITY |
+| A7 | `AUCTION_CANCELED(auction id)` also comes when an auction sells, when a part of it sells, or when it expires (832 of 983). Alone it does not mean "cancelled". | COMMUNITY |
+| A8 | `AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION(kind, text, auction id)` reports a sale (kind 4) or an expiry (5), with the id in 847 of 847 cases, without units or money. It can come late (one came a second after a /reload, for an auction sold before). Whether it reaches a player who is not at the auction house: ASSUMED (check C7). | CLIENT; COMMUNITY |
+| A9 | The list of own auctions: a running commodity auction shows the price of one unit and the units left; a sold row shows the total of that sale, one row per sale with the same auction id, and `timeLeftSeconds` until its letter. No deposit in it. Buyout and highest bid are two fields, and either can be missing; whether the bid is there before anybody has bid is not known. Blizzard's window asks for the list only on its Auctions tab. Read while the window closes, it is empty: an empty list never means "nothing is up". | CLIENT; COMMUNITY |
+| A10 | **The auction id in the game is the API's `id`.** One project found 200 of 323 ids of own posts in the API with the same item, suffix, quantity, price and time; 6 differed in quantity only, 117 were never in an hourly snapshot, none was in two houses. | ASSUMED, strongly supported (check C6) |
+| A11 | Auction letters: `GetInboxInvoiceInfo(i)` gives type (`seller`, `buyer`, `seller_temp_invoice` = not paid out yet), item name, other player, `bid` (the **total**), `buyout` (on commodities the number of units), deposit returned, `consignment` (= the cut) and as 11th value the units (if that is 0 or missing, the units inside the letter count). Money received = bid + deposit - cut. It can be read without opening the letter. The other player's name comes late or never. | CLIENT; COMMUNITY |
+| A12 | A sale letter has no item id, link or auction id, only the item's name in the client's language, with the suffix. **Its sender is the auction house by name** ("Alliance Auction House" seen; neutral and German text unknown, checks C10 and C13). What `canReply` says for it: nobody has reported it. Letters of expired, cancelled and bought auctions carry the item itself; one stack can come in several slots (24 = 10 + 10 + 4). **The subject of a returned stack ends with its units** ("Auction expired: Linen Cloth (20)"; the client's text is `AUCTION_MAIL_ITEM_STACK`). | CLIENT; COMMUNITY |
+| A13 | Times: a letter lives 30 days and tells the days left as a fraction. An expiry letter is dated at the auction's end (180 of 184 within a minute), a purchase letter in the minute of the purchase (1,416 of 1,441; 24 a minute later), a sale letter about an hour after the sale; 19 of 144 came 0.4 to 1.6 hours later than that. Some sale letters never come (Blizzard knows it). Open (check C7): whether the letter of a commodity is dated an hour after the sale or when the mailbox is opened, and whether a waiting letter grows when more units sell. | COMMUNITY |
+| A14 | Letters and auctions are many to many: one sale letter can hold several auctions, one auction can sell in several letters, and a purchase of more than 16 stacks comes in several letters of the same minute (480 = 320 + 160). | COMMUNITY |
+| A15 | Known bug: the letter of a returned auction can carry the text of another one ("Auction won: other item"). The item inside is right. | COMMUNITY (Blizzard forum threads 2415051, 2429779) |
+| A16 | The auction window does not name the house; the sender of its letters does [A12]. Hints at the window: the map (1434 Stranglethorn, 1446 Tanaris, 1452 Winterspring hold the neutral auctioneers), the auctioneer's number (neutral 15677, 9858, 15681, 8661; Alliance 8670, 8669) and its faction. What a neutral auctioneer's faction reads as: unknown (check C10). | CLIENT; numbers COMMUNITY |
+| A17 | An item link holds the bonus ids: field 13 (the item id is field 1) is their number, the ids follow. That they are the numbers of the API's `bonus_lists` is ASSUMED, strongly supported (check C6). 3524 marks a preview link and is dropped. `itemSuffix` of an `ItemKey` is another number and cannot be converted. | COMMUNITY |
+| A18 | Crafting: `TRADE_SKILL_CRAFT_BEGIN(recipe spell id)`, `UNIT_SPELLCAST_SUCCEEDED` for each finished craft, `TRADE_SKILL_ITEM_CRAFTED_RESULT` with item, link and units (without the recipe). The recipe's schematic names the product and the reagents. That `GetRecipeInfo(spell).skillLineAbilityID` is Blizzard's API recipe id is ASSUMED (one recipe compared: spell 7421 = recipe 4291; check C11). | CLIENT; COMMUNITY |
+| A19 | **The sell price in the game's item data is wrong for some items**: 2865 says 962 copper, vendors pay 577; 4390 says 500, they pay 125. For 7734 Blizzard's item API says 15,495, they pay 12,002. Wowhead's Forever tooltip has the paid price in all three cases (looked up 2026-12-24). Which price the deposit follows: unknown. | COMMUNITY |
+| A20 | When the player quits, bags can read empty and gold 0 at the last event (`PLAYER_LOGOUT`); after /reload they are right. | COMMUNITY |
+| A21 | Saved variables: `World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/<Addon>.lua`, one file per game account, written at /reload, logout and exit, not in a crash. A file with 262,143 or more different values cannot be loaded and is then lost. Numbers are written with 16 digits, so a fraction can come back changed in the last one. An addon cannot write to the clipboard; the player can copy from a text box (16,384 characters tried). | COMMUNITY |
+| A22 | The realm name is empty since 2026-11-20. The ruleset shows in `C_GameRules.IsGameRuleActive` (`Enum.GameRule.PvPRuleset`, `RPRuleset`, `HardcoreRuleset`; none on = Normal) and `GetCurrentGameModeRecordID()` (15 Normal, 14 PvP; the client's own numbers, not the ruleset ids of the API in section 2). A character's GUID is stable and readable. | COMMUNITY |
+| A23 | The client can hide values from addons ("secret" values, for example a unit's GUID). A hidden value must not be compared or stored; `issecretvalue` tells. | CLIENT |
+| A24 | TradeSkillMaster 4.15 runs on Forever and keeps sales and purchases in `TradeSkillMasterDB` (`r@Normal@internalData@csvSales`, `csvBuys`): item, units, price per unit (**sales: after the cut**), time (Unix, arrival of the letter), kind. No house, cut, deposit or craft; postings only as hints for 33 days (`auctionSaleHints`). Rows exist only for letters TSM saw being taken; equal rows within five minutes are merged. Columns: `itemString,stackSize,quantity,price,otherPlayer,player,time,source`; `quantity` is the total; items read `i:2589`, with a suffix `i:15110::1:12718`. | COMMUNITY |
+| A25 | Blizzard's mailbox shows up to 100 letters and asks for a new list while more are waiting; some addon authors saw lists of 50. So a letter can be hidden behind newer ones. Whether the days left stand still while the client keeps a list or go on is open: one source saw the first, another the second (check C12; the addon's rules are right in both cases). Whether the list survives a /reload, and whether its texts then load again: unknown (check C12). After the close the list reads empty, perhaps already when `MAIL_CLOSED` comes (seen by an addon author). In the old game a letter had three days left once it was read, until patch 2.1.3; whether that is so here is unknown (check C12). The addon would then still know the others, but record that one a second time. | CLIENT; COMMUNITY |
+| A26 | The buyback list of a merchant holds the last 12 sales, the newest last, with item, units and the gold really paid, and stays from merchant to merchant; any place can be bought back. "Sell all junk" does not enter it. Right after the window opens it can read short, empty, or without link and price. | CLIENT; COMMUNITY |
+| A27 | TSM's Shopping box takes `i:<item>/<limit>/x<units>`, entries joined with `;`. One price is the highest price of one unit, inclusive. An empty or unreadable entry refuses the whole text. Read in version 4.14.68; Forever runs 4.15. | ASSUMED (check C8) |
+| A28 | `C_EncodingUtil.CompressString(text, Enum.CompressionMethod.Zlib)` compresses with zlib; without the second value it is raw Deflate. `C_EncodingUtil.EncodeBase64(text)` writes standard Base64. Both may return nothing. | CLIENT |
+
 ## 5. In-game checks for the user (about ten minutes, once)
 
 These settle the `ASSUMED` rows. P02 asks for C3; P04 asks for C1, C2, C4, C5.
@@ -124,6 +173,42 @@ These settle the `ASSUMED` rows. P02 asks for C3; P04 asks for C1, C2, C4, C5.
   game say which sells first (newest or oldest)? If the UI does not say, answer "unknown".
 - **C5 Reset day and addon support.** Which weekday do raid lockouts reset? Do you use
   auction addons (Auctionator, TSM), and is the addon interface enabled in Forever?
+
+For the addon (P18). The addon writes down what it sees, so most checks answer themselves when its
+file is read. One evening of ordinary play is enough for C6, C8, C9, C11 and C12 (about an hour,
+a few silver); C7 answers itself from later play, C10 when somebody trades on Blackwater, C13 only
+if somebody plays with a German client.
+
+- **C6 Ids and links.** At least ten minutes before the hourly snapshot, on the home house:
+  post one stack of a commodity with an odd number and price, three equal pieces of
+  something that does not stack, and one piece of gear with a suffix ("of the ..."). After
+  the next snapshot cancel one of them. Settles A5, A6, A10, A17.
+- **C7 A sale while away.** Units of one stack sell in several steps, some while you stand far
+  from the auction house, some while you are logged out (a friend can buy them). Open the
+  mailbox for the first time some hours after the first sale and leave that letter in it while
+  the rest sells: does a second letter come, or does the first hold more units? If it holds
+  more, the larger letter must take the place of the smaller one (spec 12 section 6, spec 13
+  section 3.4): as written, 8 and later 12 units would be booked as 20. Settles A8, A13, A14.
+- **C8 Other addons.** Buy, post and take letters with TSM (and Auctionator, if used). Do the
+  last entries of `/fah` show them? Paste `i:2589/12s50c/x200;i:4306/1g20s/x100` into TSM's
+  Shopping box: does it search for two items and show nothing above the limits? (This line can
+  be tried before the addon exists.) Settles A2 and A27.
+- **C9 Saving.** /reload, normal logout, Alt+F4: does the file's time change each time? Keep
+  the file of that evening.
+- **C10 Blackwater, only if you trade there.** Open the auction house at home and in Booty Bay;
+  the addon notes the auctioneer, the map and the deposits by itself. Settles A16, the sender
+  of A12 and the Blackwater deposit.
+- **C11 Crafting.** Craft three of a cheap recipe in one go, and one recipe that makes
+  several pieces. Settles A18.
+- **C12 Merchant and mailbox.** With a letter in the box type `/dump (select(7,
+  GetInboxHeaderInfo(1)))` twice, ten seconds apart: the same number, or a smaller one? Click on
+  the first letter without taking anything and type it once more: did the number drop? (This can
+  be tried before the addon exists.) Sell three equal things and one grey thing one by one,
+  repair, buy the second one back, close, open again. With sale letters lying in the box: open it,
+  wait three minutes, /reload, open it and take one at once. The records show what is missing or
+  double. Settles A25 and A26.
+- **C13 German client, only if somebody uses one.** Open the mailbox with one sold and one
+  expired letter. Settles the sender's text (A12).
 
 ## 6. Diagnostics the tool runs on its own data
 

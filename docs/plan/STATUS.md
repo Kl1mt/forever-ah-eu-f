@@ -65,7 +65,10 @@ Updated by every session. Newest notes at the top of each section.
   tuning, factors, findings; see the Resume note of session 2**
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
   backtest or older data, a review of the backtest, the open real-data checks)
-- [ ] P18 Optional: in-game companion addon (was P14)
+- [ ] P18 In-game companion addon and trade import (was P14). Researched, planned and agreed
+  with the user 2026-12-24 (`docs/spec/12-addon.md`, `docs/spec/13-addon-import.md`, facts in
+  `FACTS.md` section 4b). Six sessions: **A1 done 2026-12-25** (recorder: auction house and
+  letters); **next: A2** (the rest of the recorder, the download, first deploy); then B1, B2, C, D
 
 **Phase numbers changed on 2026-12-17.** Old P12 (backtest) is P16 and old P14 (addon) is
 P18; P13 is still hardening. Every reference in the code, specs, phase files and the
@@ -88,7 +91,8 @@ Finished phases kept their numbers, P09B included.
   `HOURLY_RETENTION_DAYS` stays 70 (first hourly drop 2027-03-12). The first archive day
   (2026-12-15) is deleted about 2027-01-14, so a replay reaches the whole history until
   about 2027-01-13, and P16 finds its 21 days on 2027-01-05. About 1.25 GB more disk
-  than option A below (69% at 3 months, 85% at 12). It can go back to 14 after P16.
+  than option A below (69% at 3 months, 85% at 12). It can go back to 14 after P16 and
+  after session D of P18, which follows the user's own auctions through the archive.
 - **Retention since P13 (user, 2026-12-17, option A): `HOURLY_RETENTION_DAYS=70`,
   `RAW_RETENTION_DAYS=14`, Docker build cache capped at 1 GB**, and `sku_hour` in week
   pieces (migration 0016), so the database holds at most 77 days of hourly rows. 70
@@ -141,6 +145,16 @@ Finished phases kept their numbers, P09B included.
 
 ## User answers
 
+- **P18 scope (2026-12-24), four answers, all as recommended** (asked in a dialog once the plan
+  stood):
+  - Version 1 of the addon writes down **everything**: purchases, postings, sales, expired and
+    cancelled auctions, crafts, goods sold to merchants, stock and gold.
+  - Goods that were not bought cost **0, or what the user types** when the page asks.
+  - What TSM has recorded since launch is **not read in now** (possible until about mid-February;
+    spec 13 section 8).
+  - **Lua** for the addon, `lupa` and `luacheck` for its tests only, never on the server: **yes**.
+  - Told without an objection: the user uploads the file by hand; friends get the addon as a
+    download from the tool, not from CurseForge; `RAW_RETENTION_DAYS` stays 30 until session D.
 - **P14 decisions (2026-12-18, session 1).** Reference sites: "do all", so each mockup is
   steered to its own family (trading terminal: TradingView and broker terminals; modern
   fintech: Linear, Stripe, Vercel; Warcraft-flavoured: Wowhead, TradeSkillMaster,
@@ -605,11 +619,72 @@ files puts it back). `exec`, `logs`, `ps` and `run` work with the main file alon
 Deploy files and first install: `deploy/README.md`.
 CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQL 17.
 
+In-game addon (P18):
+
+```bash
+cd backend && uv run pytest tests/addon         # the addon in a fake client, Lua 5.1 (about 30 s)
+uv run python -m tests.addon.test_mailbox 1 3   # long mailbox simulation, two seeds (about 3 min)
+uv run fah addon-check --file ForeverAHTrader.lua [--records]   # what a saved file holds
+cd ../addon && luacheck .                       # Ubuntu package lua-check
+```
+
 ## Hand-off notes
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-25, P18 session A1: the addon's recorder for the auction house and the letters.**
+  Branch `claude/tender-sagan-jwz8qq`. No migration, no page changed, **nothing to deploy**: the
+  server image does not hold the addon yet, the download comes with A2.
+  - **Built.** `addon/ForeverAHTrader/`: `Core.lua` (hooks, events, timers and visits, each under
+    a guard, so an error in the addon never reaches the game), `Store.lua` (records, sessions,
+    parts, saved file), `Auction.lua` (purchases, bids, postings, cancellations, own auctions),
+    `Mail.lua` (letters). The reader `fah.addon.chunks` with every limit of spec 13 section 1, and
+    `fah addon-check --file`. Tests in `backend/tests/addon/` with a fake client; `luacheck` in CI.
+  - **How it was checked.** Every table of spec 12 up to section 6 is a test. The mailbox is
+    simulated in 21 settings: of 294,442 letters 29 were lost, 28 recorded twice and 325 recorded
+    only in part (`part` = 1: taken before the game had loaded them). Four reviewers read the code
+    (26 findings). The rules for the letters were rewritten after that, and three more checked
+    them, the spec against the code, and whether A2 can be built from its text (18 findings). All
+    are built in or named in the spec. Nearly every rule of the addon was then taken out once to
+    see that a test fails.
+  - **Not checked: anything in the running game.** Two things nobody could tell us are handled
+    either way: whether the days left of a letter stand still while the client keeps its list, and
+    whether its texts load again after a /reload (check C12).
+  - **For A2.** The user's answers (phase file, end of A1) come with the first message. If the days
+    left of a letter drop once it is clicked, every auction letter that is read before it is taken
+    would be recorded twice: then change rule 1 of spec 12 section 6 before anything else.
+    `ns.setState(name, fields)` exists and is tested, nothing calls it yet. A new file goes into
+    `ForeverAHTrader.toc`; the tests read the list from there. A new function of the game is looked
+    up and added to `addon/.luacheckrc`, a new event to `EVENTS` in
+    `backend/tests/addon/client/game.lua`.
+  - **For B1.** Uploads: request bodies are limited to 6 MB in `deploy/Caddyfile` and in
+    `api/app.py` (`MAX_BODY_BYTES`), a saved file may have 8 MB. If many `own` rows of the real
+    evening have no name, the addon can ask for it with `C_Item.RequestLoadItemDataByID`.
+- **2026-12-24, P18 planning: researched, designed, checked and agreed; no code.** Same branch.
+  No migration, nothing to deploy.
+  - **Viable.** An addon can read every purchase, posting, sale, fee and expiry in the
+    running game. Facts and sources: `FACTS.md` section 4b (A1 to A28), checks C6 to C13 in
+    section 5. The user agreed the scope the same day ("User answers").
+  - **How it was checked.** Five readers looked for errors, two others tried to refute what
+    they found: 106 findings, all of them built in. The rewritten specs went through a second
+    round (111 findings, among them that two sessions could not have been built from the
+    text they were told to read). Prototypes of the letter rule (now the simulated mailbox in
+    `backend/tests/addon/`) and of the import (simulated evenings with the real ledger code,
+    in `docs/plan/p18-prototypes/`) stand behind the rules. The merchant rule (spec 12
+    section 7, spec 13 section 3.7) replaced one that followed the buyback list and still
+    lost 0.6 to 4% of the sales.
+  - **Not checked:** anything in the game. No other addon for Forever joins purchase,
+    house, deposit and craft, so there is no example to compare with.
+  - **Found on the way, not part of P18: for some items merchants pay less than the item data
+    says** (`FACTS.md` A19, reported by three addon authors). Example: Blizzard's API said
+    15,495 copper for item 7734, merchants pay 12,002, and Wowhead shows 12,002. We take
+    Blizzard's price first (`metadata/parse.py`), and the vendor flip buys up to that price,
+    so a wrong one costs gold. How many items it concerns is unknown. To see what we store:
+    `SELECT item_id, name, source, vendor_sell, fetched_at FROM item WHERE item_id IN (2865,
+    4390, 7734);` (paid: 577, 125, 12,002). Once the addon runs, it shows the gold really paid
+    (spec 13 section 7). Open question for the user: should the lower of the two prices count
+    until then?
 - **2026-12-23, outside the phases: the backend suite has no warning and no expected
   failure any more.** Branch `claude/laughing-ptolemy-g9wwk1`. No migration, no page
   changed, `PIPELINE_VERSION` stays 4: no replay.
@@ -691,7 +766,8 @@ what the next session must know, open problems.
        user's call); an age limit for `job_failed`; the tick on craft and sell rows (the
        user's call); four wording points on the pages; `schema: behind` in `/api/health`;
        a deadline for the icon download.
-    8. Close the phase: tick it, run date for the next backtest, retention back to 14.
+    8. Close the phase: tick it, run date for the next backtest. Retention back to 14 only
+       when session D of P18 is done too.
   - **Built.** `fah tune` (`backtest/tune.py`), `fah track-record` (`backtest/track.py`),
     the sales check (`backtest/truth.py`), `GET /api/backtests`, `/api/backtests/{id}`,
     `/api/model-quality` (`api/backtests.py`), the Model page, the record of its strategy

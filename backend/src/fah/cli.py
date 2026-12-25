@@ -570,6 +570,19 @@ def _cmd_diagnostics(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_addon_check(args: argparse.Namespace) -> int:
+    from fah.addon import chunks, report
+
+    try:
+        parts = chunks.read_parts(Path(args.file).read_bytes(), int(time.time()))
+        for line in report.describe(parts, records=args.records):
+            print(line)
+    except (OSError, chunks.UploadError) as exc:
+        print(f"addon-check: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _cmd_backtest(args: argparse.Namespace) -> int:
     import os
     from dataclasses import replace
@@ -911,6 +924,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--days", type=int, default=3)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_cmd_diagnostics)
+
+    p = sub.add_parser("addon-check", help="what a saved file of the in-game addon holds")
+    p.add_argument("--file", required=True, help="ForeverAHTrader.lua of a game account")
+    p.add_argument("--records", action="store_true", help="also print every record")
+    p.set_defaults(func=_cmd_addon_check)
 
     p = sub.add_parser("backtest", help="replay the recorded market with the tool's advice")
     p.add_argument("--all", action="store_true", help="the default: everything recorded")

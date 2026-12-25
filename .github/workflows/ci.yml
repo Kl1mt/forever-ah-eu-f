@@ -43,6 +43,8 @@ jobs:
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run mypy
+      - name: luacheck for the in-game addon
+        run: sudo apt-get install -y lua-check && cd ../addon && luacheck .
       - name: dev dataset for the P06 page comparison (branch dev-data)
         run: |
           git fetch --depth 1 origin dev-data

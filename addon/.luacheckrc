@@ -1,0 +1,44 @@
+-- What the addon may use of the game; `luacheck .` in this folder reports every other name. Each
+-- one was looked up in Blizzard's own files of client 1.60.1.71619 (mirror named in
+-- docs/plan/FACTS.md section 4b): in the API documentation, or, for the old functions that are
+-- missing there, in the windows that call them (only files that a .toc loads for game type
+-- `camelot` or its family `mainline`). Look a new name up there before you add it.
+max_line_length = 120
+globals = { "ForeverAHTraderDB" }
+
+local function fields(names)
+  local out = {}
+  for name in names:gmatch("%w+") do out[name] = {} end
+  return { fields = out }
+end
+
+-- The game's Lua is 5.1 without io, os, require, dofile and loadfile.
+local any = { other_fields = true }
+stds.game = {
+  read_globals = {
+    "_G", "error", "ipairs", "next", "pairs", "pcall", "select", "tonumber", "tostring", "type", "unpack",
+    math = any, string = any, table = any,
+  },
+}
+std = "game"
+
+read_globals = {
+  C_AddOns = fields("GetAddOnMetadata"),
+  C_AuctionHouse = fields([[
+    CalculateCommodityDeposit CalculateItemDeposit GetAuctionInfoByID GetNumOwnedAuctions
+    GetOwnedAuctionInfo IsThrottledMessageSystemReady QueryOwnedAuctions
+  ]]),
+  C_Container = fields("GetContainerItemInfo"),
+  C_EncodingUtil = fields("CompressString EncodeBase64"),
+  C_EventUtils = fields("IsEventValid"),
+  C_GameRules = fields("GetCurrentGameModeRecordID IsGameRuleActive"),
+  C_Item = fields("GetItemNameByID"),
+  C_Map = fields("GetBestMapForUnit GetMapInfo"),
+  C_Timer = fields("After"),
+  NameUtil = fields("GetUnmodifiedUnitFullName"),
+  Enum = { fields = { AuctionStatus = fields("Sold"), CompressionMethod = fields("Zlib"), GameRule = any } },
+  "ATTACHMENTS_MAX_RECEIVE", "AUCTION_MAIL_ITEM_STACK", "CreateFrame", "GetBuildInfo", "GetCurrentRegionName",
+  "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "GetInboxItem", "GetInboxItemLink", "GetInboxNumItems", "GetLocale",
+  "GetMoney", "GetServerTime", "GetTime", "HasInboxItem", "RETRIEVING_DATA", "RETRIEVING_ITEM_INFO",
+  "UnitFactionGroup", "UnitGUID", "hooksecurefunc", "issecretvalue",
+}
