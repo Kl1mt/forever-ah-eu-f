@@ -8,6 +8,8 @@ Changes you can see, newest first.
   before: choose the CSV file, "Check" it, then import it. After an import the page says how
   many trades came in and starts again from the beginning, so that a second click cannot add
   them twice.
+- **Pick an item without the mouse.** Where you search for an item (logging a trade, an alert
+  rule), the arrow keys mark a hit and Enter takes it.
 
 ## 2026-12-24 · Blackwater is off, and Blinding Powder is no vendor flip
 
