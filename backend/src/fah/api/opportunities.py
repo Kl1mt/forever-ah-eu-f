@@ -275,6 +275,7 @@ def sell_list(conn: psycopg.Connection, uid: int) -> list[dict[str, Any]]:
     return rows
 
 
+@store.one_at_a_time
 def position_costs(conn: psycopg.Connection, uid: int) -> dict[int, int]:
     """Cost basis of the user's open positions per sku, on every house (spec 07 section 2
     step 4; P10)."""

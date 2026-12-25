@@ -4,10 +4,12 @@ whole ledger with it, wallet entries, prices for valuation. Thin: the rules are 
 
 from __future__ import annotations
 
+import threading
 from bisect import bisect_right
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
+from functools import wraps
 from typing import Any
 
 import psycopg
@@ -16,6 +18,7 @@ from psycopg.rows import dict_row
 from fah.ledger import core
 
 LEDGER_LOCK = 7310  # advisory lock class: one ledger write per user at a time
+_one = threading.RLock()  # one ledger in memory at a time
 CARRY_DAYS = 7  # a position's last daily price counts this long
 PROVISIONAL = 2**62  # ids of trades not yet inserted sort after every stored one
 
@@ -65,6 +68,19 @@ def load_trades(conn: psycopg.Connection, uid: int) -> list[core.Trade]:
     query = f"SELECT {TRADE_COLS} FROM trade WHERE user_id = %s ORDER BY ts, trade_id"  # noqa: S608
     with conn.cursor() as cur:
         return [to_trade(r) for r in cur.stream(query, (uid,), size=1_000)]
+
+
+def one_at_a_time[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """For a function that loads the ledger to answer something small about it. A page asks for
+    several of them at once: one after the other they take as long, and the memory is needed only
+    once."""
+
+    @wraps(view)
+    def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        with _one:
+            return view(*args, **kwargs)
+
+    return run
 
 
 def cut_map(conn: psycopg.Connection) -> dict[int, int]:

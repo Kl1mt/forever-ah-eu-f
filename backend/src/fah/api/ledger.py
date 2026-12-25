@@ -266,6 +266,7 @@ def advice_for(
 
 
 @private.get("/trades")
+@store.one_at_a_time
 def list_trades(
     request: Request,
     conn: Conn,
@@ -814,6 +815,7 @@ def advise_positions(
     return out
 
 
+@store.one_at_a_time
 def positions_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
     led = core.replay(store.load_trades(conn, uid))
     opens = led.open_positions()
@@ -902,6 +904,7 @@ def _range(first: date | None, last: date | None, days: int) -> tuple[date, date
     return first, last
 
 
+@store.one_at_a_time
 def pnl_body(
     conn: psycopg.Connection, uid: int, group: str, first: date, last: date
 ) -> dict[str, Any]:
@@ -949,6 +952,7 @@ def pnl(
     return JSON(pnl_body(conn, target_user(request, user), group, first, last))
 
 
+@store.one_at_a_time
 def advice_scores_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
     """Acted-on opportunities (trades logged with `opp_id`): the prediction kept at "I
     bought this" (`trade_advice`, the first per opportunity) against the realized profit
@@ -1017,6 +1021,7 @@ def advice_scores(request: Request, conn: Conn, user: int | None = Query(None)) 
     return JSON(advice_scores_body(conn, target_user(request, user)))
 
 
+@store.one_at_a_time
 def networth_body(
     conn: psycopg.Connection, uid: int, first: date | None, last: date | None
 ) -> dict[str, Any]:

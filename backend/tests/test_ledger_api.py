@@ -4,6 +4,7 @@ do with the trades of the addon's import (P18)."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -101,6 +102,20 @@ def test_trades_positions_and_profit(pair: Two) -> None:
     _post(b, "/api/trades", _trade("buy", 2, 50))
     assert _get(a, "/api/positions?user=2")["items"][0]["qty"] == 2
     assert b.delete(f"/api/trades/{sale}").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "view", ["trades", "positions", "pnl", "networth", "advice-scores", "opportunities"]
+)
+def test_one_ledger_is_in_memory_at_a_time(pair: Two, view: str) -> None:
+    """The Dashboard asks for four views at once, the Inventory page for seven, and each loads all
+    trades. Those of a year would not fit into the memory of the API four times."""
+    with ThreadPoolExecutor(1) as pool:
+        with store._one:
+            answer = pool.submit(_get, pair[0], f"/api/{view}")
+            with pytest.raises(TimeoutError):
+                answer.result(0.2)
+        answer.result()
 
 
 def test_form_validation(pair: Two) -> None:
