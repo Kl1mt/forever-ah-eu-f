@@ -209,7 +209,7 @@ class _Evidence:
     """Records that show when an auction sold. Each of them is about one sale."""
 
     def __init__(self, reading: Reading) -> None:
-        self.used = {link.record_id for link in reading.source.links}
+        self.linked, self.used = reading.source.linked, set[str]()
         marks: list[tuple[tuple[object, ...], int, str]] = []
         for r in reading.records:
             if r.kind == "notice" and r.data["what"] == SOLD and r.ts - r.session > OLD_NEWS:
@@ -218,7 +218,7 @@ class _Evidence:
                 number, due = r.data["id"], r.ts + r.data["left"]
                 marks.append(((number, r.data["qty"], r.data.get("price")), due, r.id))
                 marks.append(((number,), due, r.id))
-        self.lines = _lines(marks, self.used.__contains__)
+        self.lines = _lines(marks, lambda record: record in self.used or record in self.linked)
 
     def of(self, sale: _Sale, auctions: Sequence[Auction]) -> list[str]:
         """The record of a sale out of these auctions, the nearest in time: a notice, else a row of

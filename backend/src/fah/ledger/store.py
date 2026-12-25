@@ -60,11 +60,11 @@ def to_trade(r: dict[str, Any] | tuple[Any, ...]) -> core.Trade:
 
 
 def load_trades(conn: psycopg.Connection, uid: int) -> list[core.Trade]:
-    rows = conn.execute(
-        f"SELECT {TRADE_COLS} FROM trade WHERE user_id = %s ORDER BY ts, trade_id",  # noqa: S608
-        (uid,),
-    ).fetchall()
-    return [to_trade(r) for r in rows]
+    """All trades of a user in the order of the replay. They come a few at a time, because the rows
+    of a ledger of years take more memory than its trades."""
+    query = f"SELECT {TRADE_COLS} FROM trade WHERE user_id = %s ORDER BY ts, trade_id"  # noqa: S608
+    with conn.cursor() as cur:
+        return [to_trade(r) for r in cur.stream(query, (uid,), size=1_000)]
 
 
 def cut_map(conn: psycopg.Connection) -> dict[int, int]:

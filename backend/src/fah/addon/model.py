@@ -232,6 +232,11 @@ class Source:
         return out
 
     @cached_property
+    def linked(self) -> Collection[str]:
+        """The records that belong to a trade."""
+        return {link.record_id for link in self.links}
+
+    @cached_property
     def by_hand(self) -> Collection[int]:
         """The trades that the user logged: no record belongs to them, and `fill` did not write
         them. As far back as `links` reaches."""

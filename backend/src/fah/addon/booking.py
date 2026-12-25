@@ -656,6 +656,8 @@ def _replay(source: Source, change: LedgerChange) -> _After:
     try:
         for t in core.order(trades):
             core.apply(ledger, t, costs, finished)
+            ledger.realized.clear()  # of a ledger of years these two are as large as the trades
+            ledger.cash.clear()
             last[t.sku_id] = t
             if t.trade_id >= first and t.side == "deposit_lost":
                 position = ledger.positions[t.house_id, t.sku_id]

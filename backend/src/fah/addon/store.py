@@ -25,6 +25,7 @@ from fah.addon.model import (
     HOME,
     Catalogue,
     Character,
+    Decision,
     LedgerChange,
     Link,
     Session,
@@ -408,14 +409,7 @@ def load(conn: psycopg.Connection, uid: int, now: int) -> Source:
         characters=characters,
         sessions=_sessions(conn, uid),
         records=records,
-        decisions=dict(
-            _many(
-                conn,
-                "SELECT record_id, decision FROM addon_record"
-                " WHERE user_id = %s AND decision IS NOT NULL",
-                (uid,),
-            )
-        ),
+        decisions=_decisions(conn, uid),
         links=_links(conn, uid, since),
         trades=trades,
         catalogue=_catalogue(conn, records, characters, trades.values()),
@@ -469,6 +463,16 @@ def _complete_since(conn: psycopg.Connection, uid: int, now: int) -> int:
     return max(now - UPLOAD_DAYS * DAY, (dropped or 0) + 1)
 
 
+def _decisions(conn: psycopg.Connection, uid: int) -> dict[str, Decision]:
+    rows = _many(
+        conn,
+        "SELECT record_id, decision FROM addon_record WHERE user_id = %s AND decision IS NOT NULL",
+        (uid,),
+    )
+    once: dict[str, Decision] = {}  # as in `_links`
+    return {record: once.setdefault(decision, decision) for record, decision in rows}
+
+
 def _links(conn: psycopg.Connection, uid: int, since: int) -> list[Link]:
     """The links of every stored record, and of the trades that `Source.by_hand` looks at. The
     others would be those of years."""
@@ -481,7 +485,14 @@ def _links(conn: psycopg.Connection, uid: int, since: int) -> list[Link]:
         " ORDER BY a.trade_id, a.record_id",
         (uid, _time(since - 2 * DAY)),
     )
-    return [Link(*row) for row in rows]
+    # Characters, kinds, bookings and their times are few, but in every link they come as new
+    # objects.
+    held: dict[Any, Any] = {}
+    once = held.setdefault
+    return [
+        Link(trade, record, once(guid, guid), once(kind, kind), once(n, n), once(at, at), before)
+        for trade, record, guid, kind, n, at, before in rows
+    ]
 
 
 def _catalogue(
@@ -612,6 +623,9 @@ def apply(
             delete=change.delete,
             trades=source.trades.values(),
         )
+        if change.wallet is not None:
+            copper, ts = change.wallet
+            ledger.set_wallet(conn, uid, copper, _time(ts))
     except psycopg.errors.NumericValueOutOfRange:  # each number is checked, their sum is not
         raise core.LedgerError(
             None, "an entry has more units or more gold than the ledger can hold"
@@ -638,9 +652,6 @@ def apply(
         " WHERE r.user_id = %s AND r.record_id = d.record_id",
         (list(change.decisions), list(change.decisions.values()), uid),
     )
-    if change.wallet is not None:
-        copper, ts = change.wallet
-        ledger.set_wallet(conn, uid, copper, _time(ts))
     return number if any(tie.booking is None for _, tie in ties) else None
 
 

@@ -10,6 +10,7 @@ everything after it.
 
 from __future__ import annotations
 
+from bisect import insort
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
@@ -208,11 +209,16 @@ def order(trades: Iterable[Trade]) -> list[Trade]:
 
 def _take(pos: Position, n: int, t: Trade) -> list[Lot]:
     """Remove `n` units first in, first out; the pieces taken, each with its cost."""
-    if n > pos.qty:
+    held = 0
+    for lot in pos.lots:  # not `pos.qty`: a sale of one unit would count thousands of lots
+        held += lot.qty
+        if held >= n:
+            break
+    else:
         raise LedgerError(
             t.trade_id,
             f"{t.side} of {n} units of sku {t.sku_id} on house {t.house_id} on "
-            f"{t.ts:%Y-%m-%d %H:%M} UTC, but only {pos.qty} are held then",
+            f"{t.ts:%Y-%m-%d %H:%M} UTC, but only {held} are held then",
         )
     out: list[Lot] = []
     while n > 0:
@@ -319,8 +325,8 @@ def apply(led: Ledger, t: Trade, batches: dict[int, int], batch_out: set[int]) -
         assert t.to_house is not None
         pieces = _take(pos, t.qty, t)
         dest = led.positions.setdefault((t.to_house, t.sku_id), Position(t.to_house, t.sku_id))
-        dest.lots.extend(pieces)
-        dest.lots.sort(key=lambda lot: (lot.ts, lot.trade_id))
+        for piece in pieces:  # the oldest first, as all lots of a position
+            insort(dest.lots, piece, key=lambda lot: (lot.ts, lot.trade_id))
 
 
 def validate(trades: Iterable[Trade]) -> Ledger:

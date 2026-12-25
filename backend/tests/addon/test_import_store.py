@@ -1164,18 +1164,22 @@ def test_a_booking_does_not_load_the_ledger_again(
 
 
 @pytest.mark.parametrize(
-    "row",
+    ("row", "purse"),
     [
-        Row(T0 + 9, 111, CLOTH, "sell", 1, 100),  # not there
-        Row(T0 + 9, 111, CLOTH, "buy", 2**31, 100),  # the lines of a forged file added up
-        Row(T0 + 9, 111, CLOTH, "buy", 1, 2**63),
+        (Row(T0 + 9, 111, CLOTH, "sell", 1, 100), 5),  # not there
+        (Row(T0 + 9, 111, CLOTH, "buy", 2**31, 100), 5),  # the lines of a forged file added up
+        (Row(T0 + 9, 111, CLOTH, "buy", 1, 2**63), 5),
+        (Row(T0 + 9, 111, CLOTH, "buy", 1, 100), 2**63),  # the deposits of its auctions
     ],
 )
-def test_a_booking_that_the_ledger_refuses_writes_nothing(db: psycopg.Connection, row: Row) -> None:
+def test_a_booking_that_the_ledger_refuses_writes_nothing(
+    db: psycopg.Connection, row: Row, purse: int
+) -> None:
     play = clicks(0, 1)
     upload(db, play)
     record = f"AAAA0001-{T0}-1"
-    change = LedgerChange(rows=[new(row, record)], decisions={record: "booked"}, wallet=(5, T0))
+    decisions: dict[str, Decision | None] = {record: "booked"}
+    change = LedgerChange(rows=[new(row, record)], decisions=decisions, wallet=(purse, T0))
     with pytest.raises(core.LedgerError), db.transaction():
         store.apply(db, ME, loaded(db), change)
     after = loaded(db)
