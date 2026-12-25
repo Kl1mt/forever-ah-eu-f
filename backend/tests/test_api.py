@@ -399,6 +399,14 @@ def test_login_body_checks_need_no_database(nodb_client: TestClient) -> None:
     assert big.status_code == 413 and big.json() == {"error": "request body too large"}
 
 
+def test_an_address_cannot_steer_the_terminal_that_shows_the_log(
+    nodb_client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    r = nodb_client.post("/api/%1b%5B31mred", headers={auth.CSRF_HEADER: ""})
+    assert r.status_code == 403
+    assert "red" in caplog.text and "\x1b" not in caplog.text
+
+
 def test_only_the_file_of_the_addon_may_be_larger(nodb_client: TestClient) -> None:
     """P18: up to 8,000,000 bytes, the trades CSV and every other body 6 MB."""
 

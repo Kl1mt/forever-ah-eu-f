@@ -122,7 +122,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
                 return error_response(413, "request body too large")
             problem = auth.csrf_problem(request)
             if problem is not None:
-                log.warning("refused %s %s: %s", request.method, request.url.path, problem)
+                log.warning("refused %s %r: %s", request.method, request.url.path, problem)
                 return error_response(403, "request refused: " + problem)
             refusal = query_refusal(request)
             if refusal is not None:
@@ -142,7 +142,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
             request.app.state.route_times.record(request.method, route, ms)
         if request.url.path.startswith("/api/") and ms > SLOW_MS:
             path, status = request.url.path, response.status_code
-            log.info("slow %s %s %d %.0f ms", request.method, path, status, ms)
+            log.info("slow %s %r %d %.0f ms", request.method, path, status, ms)
         return response
 
     app.state.settings = settings
