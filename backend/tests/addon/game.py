@@ -10,6 +10,8 @@ from typing import Any
 
 from lupa.lua51 import LuaRuntime
 
+from fah.addon.chunks import Part, read_parts
+
 ADDON = Path(__file__).parents[3] / "addon" / "ForeverAHTrader"
 CLIENT = Path(__file__).parent / "client"
 
@@ -25,6 +27,11 @@ def items(table: Any) -> list[Any]:
     return [table[i] for i in range(1, len(table) + 1)]
 
 
+def link(item: int, bonus: int | None = None) -> str:
+    """The item string of goods in the fake client."""
+    return f"item:{item}::::::::29:1485::{f'1:1:{bonus}' if bonus else ''}:::::"
+
+
 class Game:
     """One client with the addon loaded and the player logged in.
 
@@ -37,6 +44,8 @@ class Game:
         )
         self.state = load((CLIENT / "game.lua").read_bytes(), b"@game.lua")
         self.mail = load((CLIENT / "mailbox.lua").read_bytes(), b"@mailbox.lua", self.state)
+        for name in ("merchant.lua", "crafts.lua"):
+            load((CLIENT / name).read_bytes(), f"@{name}".encode(), self.state)
         self._lua.globals()[b"C_EncodingUtil"] = self._lua.table_from(
             {b"CompressString": _compress, b"EncodeBase64": base64.b64encode}
         )
@@ -79,6 +88,23 @@ class Game:
     def errors(self) -> list[str]:
         """Errors nobody caught, and calls an addon must not make."""
         return [text.decode() for text in items(self.state[b"errors"])]
+
+    @property
+    def chat(self) -> list[str]:
+        """Every line the player has seen in the chat."""
+        return [text.decode() for text in items(self.state[b"chat"])]
+
+    def upload(self) -> list[Part]:
+        """What the server reads out of the saved file. It must take every record."""
+        parts = [part for part in read_parts(self.saved, self.now) if part is not None]
+        assert not any(part.skipped for part in parts)
+        return parts
+
+    def holds(self) -> dict[str, dict[str, Any]]:
+        """What every character holds, by GUID, as the server reads it after a /reload."""
+        self.do("game.reload()")
+        [states] = [part.states for part in self.upload() if part.states]
+        return states
 
     def records(self, *kinds: str) -> list[dict[str, Any]]:
         """What the addon has recorded so far, the oldest first."""

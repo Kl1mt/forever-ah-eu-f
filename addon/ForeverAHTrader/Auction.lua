@@ -18,11 +18,10 @@ local function askDeposit(calculate, ...)
   return ok and known(copper) or nil
 end
 
--- What tells the server which auction house this is; `complete` when nothing is missing.
+-- What tells the server which auction house this is; `complete` when nothing is missing that the
+-- client may still be loading. Who the auctioneer is can be hidden from addons for good.
 local function describeHouse()
-  local guid = known(UnitGUID("npc"))
-  local npc = guid and tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
-  local faction = known((UnitFactionGroup("npc")))
+  local npc, faction = ns.npc(), known((UnitFactionGroup("npc")))
   local maps, map = { n = 0 }, known(C_Map.GetBestMapForUnit("player"))
   while map and map > 0 and maps.n < 4 do
     maps.n = maps.n + 1
@@ -35,7 +34,7 @@ local function describeHouse()
   for duration = 1, 3 do
     probe[duration] = askDeposit(AH.CalculateCommodityDeposit, LINEN_CLOTH, duration, 1000)
   end
-  local complete = npc and faction and maps.n > 0 and probe[1] and probe[2] and probe[3]
+  local complete = maps.n > 0 and probe[1] and probe[2] and probe[3]
   return complete, npc, faction, maps, probe
 end
 
@@ -193,7 +192,8 @@ ns.on("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", function(what, _, id)
   record("notice", "what", what, "id", id)
 end)
 ns.on("PLAYER_MONEY", function()
-  if ns.visit.auction then record("gold", "gold", GetMoney()) end
+  local gold = ns.visit.auction and ns.gold()
+  if gold then record("gold", "gold", gold) end
 end)
 
 -- Own auctions ----------------------------------------------------------------------------

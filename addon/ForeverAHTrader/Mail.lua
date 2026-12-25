@@ -1,6 +1,7 @@
 -- The auction letters: sales, purchases, expired and cancelled auctions, refunds of bids
 -- (docs/spec/12-addon.md section 6). They name the exact money. A letter has no number in the
--- game, so this file has to know a letter again when it sees it a second time.
+-- game, so this file has to know a letter again when it sees it a second time. What lies in all
+-- the letters is part of what the character holds (section 8).
 --
 -- Per character it remembers
 --   letters  what it has written: `ends` (end of life, 30 days after the letter was sent), `list`
@@ -11,7 +12,7 @@
 --   still    that the days left stand still while the client keeps a list, once this was seen
 --   updated  the time of the last update, when the list could not be read then
 local _, ns = ...
-local known, allKnown, record = ns.known, ns.allKnown, ns.record
+local allKnown, record = ns.allKnown, ns.record
 
 local DAY = 86400
 local SAME = 0.25 -- seconds: the same end of life; the client's numbers move in steps of 0.16
@@ -61,14 +62,16 @@ local function readHeader(index)
   local _, _, sender, subject, money, payment, left, goods, _, returned, _, canReply =
     allKnown(GetInboxHeaderInfo(index))
   if LOADING[subject] then subject = nil end
+  payment = payment or 0
   return {
     sender = sender,
     subject = subject,
     money = money,
     left = left,
-    goods = goods or 0, -- how many slots are filled
+    -- how many slots are filled; goods that wait for a payment are not the character's yet
+    goods = payment == 0 and goods or 0,
     -- only the game writes letters nobody can answer; a player's letter is never ours
-    fromGame = not canReply and not returned and (payment or 0) == 0,
+    fromGame = not canReply and not returned and payment == 0,
   }
 end
 
@@ -76,8 +79,9 @@ local function readGoods(index, count)
   local goods, complete = { n = 0 }, true
   for slot = 1, count > 0 and ATTACHMENTS_MAX_RECEIVE or 0 do
     if HasInboxItem(index, slot) then
-      local _, item, _, quantity = allKnown(GetInboxItem(index, slot))
+      local _, item, _, quantity, _, _, isCurrency = allKnown(GetInboxItem(index, slot))
       local link, name = ns.splitLink(GetInboxItemLink(index, slot))
+      if isCurrency then item = nil end -- the number of a currency
       if not name then complete = false end
       goods.n = goods.n + 1
       goods[goods.n] = { n = 4, item, link, quantity, name }
@@ -327,27 +331,41 @@ local function lookLater()
   timer = true
   ns.after(1, "letters", function()
     timer = false
-    look()
+    look(true)
   end)
 end
 
-function look()
+function look(later)
   ns.char.letters = ns.char.letters or {}
-  local visit, count = ns.visit.mail, known((GetInboxNumItems())) or 0
-  -- An empty list may not have come yet, and a mailbox that closes or is closed reads empty. Each
-  -- letter that is taken brings an update of its own, so only the last one can leave it empty.
-  if count == 0 and not (visit and visit.shown and #ns.char.box.lefts <= 1) then return end
+  local visit, count, total = ns.visit.mail, allKnown(GetInboxNumItems())
+  count = count or 0
 
   local letters, lefts, ours = {}, {}, {}
+  local goods, gold = ns.newGoods(), 0
   for i = 1, count do
     local header = readHeader(i)
     local letter = readLetter(i, header)
     lefts[#lefts + 1] = header.left
+    for _, row in ipairs(letter and letter.goods or (readGoods(i, header.goods))) do
+      ns.addGoods(goods, row[1], row[2], row[3])
+    end
     if letter then
+      if not letter.unsure then gold = gold + (letter.money or 0) end
       letters[#letters + 1] = letter
       ours[#ours + 1] = letter.left or error("a letter without days left", 0)
     end
   end
+  -- An empty list may not have come yet, and a mailbox that closes or is closed reads empty. Each
+  -- letter that is taken brings an update of its own, so only the last one can leave it empty.
+  local emptied = count == 0 and visit and visit.shown and #ns.char.box.lefts <= 1
+  -- That there was no letter at all is only sure when the client has told so in this visit and the
+  -- mailbox is still open a second later.
+  if count > 0 or emptied or later and visit and visit.told then
+    local more = math.max((total or count) - count, 0) -- letters behind those of the list
+    ns.setState("mail", { t = GetServerTime(), rows = goods, gold = gold, more = more })
+  end
+  if count == 0 and not emptied then return end
+
   local box = lookAtList(lefts, ours)
   ns.char.updated = nil
   if visit then visit.shown = true end
@@ -370,6 +388,7 @@ local function begin()
 end
 ns.on("MAIL_INBOX_UPDATE", function()
   ns.char.updated = GetServerTime()
+  if ns.visit.mail then ns.visit.mail.told = true end
   begin()
 end)
 ns.onVisit("mail", begin) -- the client may still have the list of the visit before

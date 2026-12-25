@@ -146,7 +146,7 @@ mostly <https://github.com/matejkadlec/forever-addons> (`docs/forever-api-notes.
 | A15 | Known bug: the letter of a returned auction can carry the text of another one ("Auction won: other item"). The item inside is right. | COMMUNITY (Blizzard forum threads 2415051, 2429779) |
 | A16 | The auction window does not name the house; the sender of its letters does [A12]. Hints at the window: the map (1434 Stranglethorn, 1446 Tanaris, 1452 Winterspring hold the neutral auctioneers), the auctioneer's number (neutral 15677, 9858, 15681, 8661; Alliance 8670, 8669) and its faction. What a neutral auctioneer's faction reads as: unknown (check C10). | CLIENT; numbers COMMUNITY |
 | A17 | An item link holds the bonus ids: field 13 (the item id is field 1) is their number, the ids follow. That they are the numbers of the API's `bonus_lists` is ASSUMED, strongly supported (check C6). 3524 marks a preview link and is dropped. `itemSuffix` of an `ItemKey` is another number and cannot be converted. | COMMUNITY |
-| A18 | Crafting: `TRADE_SKILL_CRAFT_BEGIN(recipe spell id)`, `UNIT_SPELLCAST_SUCCEEDED` for each finished craft, `TRADE_SKILL_ITEM_CRAFTED_RESULT` with item, link and units (without the recipe). The recipe's schematic names the product and the reagents. That `GetRecipeInfo(spell).skillLineAbilityID` is Blizzard's API recipe id is ASSUMED (one recipe compared: spell 7421 = recipe 4291; check C11). | CLIENT; COMMUNITY |
+| A18 | Crafting: `TRADE_SKILL_CRAFT_BEGIN(recipe spell id)`, `UNIT_SPELLCAST_SUCCEEDED` for each finished craft, `TRADE_SKILL_ITEM_CRAFTED_RESULT` with item, link and units (without the recipe), and whether it was an enchantment (`isEnchant`) or the reward of a first craft (`firstCraftReward`). The recipe's schematic names the product and the reagents. Which of the last two events comes first is unknown; the import takes either order. That `GetRecipeInfo(spell).skillLineAbilityID` is Blizzard's API recipe id is ASSUMED (one recipe compared: spell 7421 = recipe 4291). Check C11. | CLIENT; COMMUNITY |
 | A19 | **The sell price in the game's item data is wrong for some items**: 2865 says 962 copper, vendors pay 577; 4390 says 500, they pay 125. For 7734 Blizzard's item API says 15,495, they pay 12,002. Wowhead's Forever tooltip has the paid price in all three cases (looked up 2026-12-24). Which price the deposit follows: unknown. | COMMUNITY |
 | A20 | When the player quits, bags can read empty and gold 0 at the last event (`PLAYER_LOGOUT`); after /reload they are right. | COMMUNITY |
 | A21 | Saved variables: `World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/<Addon>.lua`, one file per game account, written at /reload, logout and exit, not in a crash. A file with 262,143 or more different values cannot be loaded and is then lost. Numbers are written with 16 digits, so a fraction can come back changed in the last one. An addon cannot write to the clipboard; the player can copy from a text box (16,384 characters tried). | COMMUNITY |
@@ -199,14 +199,18 @@ if somebody plays with a German client.
   the addon notes the auctioneer, the map and the deposits by itself. Settles A16, the sender
   of A12 and the Blackwater deposit.
 - **C11 Crafting.** Craft three of a cheap recipe in one go, and one recipe that makes
-  several pieces. Settles A18.
+  several pieces. Type /reload once in the middle of several crafts. If you can: enchant
+  something you wear. Settles A18.
 - **C12 Merchant and mailbox.** With a letter in the box type `/dump (select(7,
   GetInboxHeaderInfo(1)))` twice, ten seconds apart: the same number, or a smaller one? Click on
   the first letter without taking anything and type it once more: did the number drop? (This can
   be tried before the addon exists.) Sell three equal things and one grey thing one by one,
   repair, buy the second one back, close, open again. With sale letters lying in the box: open it,
   wait three minutes, /reload, open it and take one at once. The records show what is missing or
-  double. Settles A25 and A26.
+  double. At a merchant type `/dump C_Secrets.HasSecretRestrictions(),
+  C_Secrets.ShouldUnitIdentityBeSecret("npc")`, then open the mailbox while his window is still
+  open. Put something into the bank, close it and type `/dump C_Container.GetContainerItemInfo(6,
+  1)`: does the game still answer? Settles A23, A25 and A26.
 - **C13 German client, only if somebody uses one.** Open the mailbox with one sold and one
   expired letter. Settles the sender's text (A12).
 

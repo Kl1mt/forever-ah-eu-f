@@ -6,20 +6,13 @@ import json
 
 import pytest
 
-from fah.addon.chunks import MAX_FILE, Part, Record, read_parts
+from fah.addon.chunks import MAX_FILE, Record
 from tests.addon.game import Game
-
-
-def upload(game: Game) -> list[Part]:
-    """What the server reads out of the saved file."""
-    parts = [part for part in read_parts(game.saved, game.now) if part is not None]
-    assert not any(part.skipped for part in parts)
-    return parts
 
 
 def uploaded(game: Game) -> list[Record]:
     """Every record of the saved file once, in its order."""
-    found = {(r.session, r.n): r for part in upload(game) for r in part.records}
+    found = {(r.session, r.n): r for part in game.upload() for r in part.records}
     return [found[key] for key in sorted(found)]
 
 
@@ -39,7 +32,7 @@ def test_what_the_server_reads_is_what_the_addon_wrote(game: Game) -> None:
 
 def test_the_header_of_a_session(game: Game) -> None:
     game.do("game.rules[Enum.GameRule.HardcoreRuleset] = true game.reload() game.reload()")
-    [first, second] = upload(game)[-1].sessions.values()
+    [first, second] = game.upload()[-1].sessions.values()
     assert first == {
         "guid": "Player-4711-0ABCDEF1",
         "name": "Testalda Beispiel",
@@ -72,7 +65,7 @@ def test_the_header_of_a_session(game: Game) -> None:
 def test_a_function_a_patch_has_dropped_costs_only_its_own_answer(dropped: str, field: str) -> None:
     game = Game(f"{dropped} = nil")
     game.do("game.fire('COMMODITY_PURCHASE_SUCCEEDED') game.reload()")
-    [part] = upload(game)
+    [part] = game.upload()
     [header] = part.sessions.values()
     assert field not in header and header["guid"] == "Player-4711-0ABCDEF1"
     assert [r.kind for r in part.records if r.kind != "error"] == ["buy_ok", "end"]
@@ -124,7 +117,7 @@ def test_every_file_has_an_id_of_its_own() -> None:
 def test_two_characters_share_the_file(game: Game) -> None:
     game.do("game.reload() game.logout() game.player.guid = 'Player-4711-0ABCDEF2' game.run(9)")
     game.do("game.start() game.logout()")
-    last = upload(game)[-1]
+    last = game.upload()[-1]
     assert [h["guid"][-1] for h in last.sessions.values()] == ["1", "1", "2"]
     assert len({r.db for r in last.records}) == 1
 
@@ -195,6 +188,18 @@ def test_an_error_stops_only_its_own_handler() -> None:
     assert game.errors == []
 
 
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [("('x'):rep(199) .. 'ä'", "x" * 199 + "?"), ("'Größe\\n\\0 5'", "Gr????e?? 5")],
+)
+def test_the_reader_takes_the_text_of_every_error(text: str, kept: str) -> None:
+    """It refuses half a letter, which the cut after 200 bytes could leave."""
+    game = Game()
+    game.do(f"C_Map.GetBestMapForUnit = function() error({text}, 0) end")
+    game.do("game.open('auction') game.reload()")
+    assert [r.data["text"] for r in uploaded(game) if r.kind == "error"] == [kept]
+
+
 def test_an_error_in_a_hook_or_a_timer_becomes_a_record() -> None:
     game = Game()
     game.do("C_AuctionHouse.IsThrottledMessageSystemReady = function() error('broken') end")
@@ -223,15 +228,34 @@ def test_a_visit_begins_and_ends_once(game: Game, tells: str) -> None:
     assert [r["k"] for r in game.fields()] == ["open", "close"]
 
 
+WINDOWS = ["auction", "bank", "mail", "merchant"]
+
+
+@pytest.mark.parametrize("kind", WINDOWS)
 @pytest.mark.parametrize("tells", ["interaction", "own"])
-def test_the_mailbox_opens_and_closes_either_way(tells: str) -> None:
+def test_a_window_opens_and_closes_either_way(kind: str, tells: str) -> None:
     """One addon waited for MAIL_SHOW alone and never saw it."""
     game = Game(f"game.tells = '{tells}'")
-    open_now = "return game.addon.visit.mail ~= nil"
-    assert [game.do(f"mail.{call}() {open_now}") for call in ("open", "close")] == [True, False]
+    is_open = f"return game.addon.visit.{kind} ~= nil"
+    assert game.do(f"game.open('{kind}') {is_open}")
+    assert not game.do(f"game.close('{kind}') {is_open}")
 
 
-def test_leaving_the_world_ends_every_visit(game: Game) -> None:
+@pytest.mark.parametrize("number", [8, 67, 68])
+def test_the_three_kinds_of_a_banker(game: Game, number: int) -> None:
+    is_open = "return game.addon.visit.bank ~= nil"
+    assert game.do(f"game.fire('PLAYER_INTERACTION_MANAGER_FRAME_SHOW', {number}) {is_open}")
+    assert not game.do(f"game.fire('PLAYER_INTERACTION_MANAGER_FRAME_HIDE', {number}) {is_open}")
+
+
+@pytest.mark.parametrize("kind", WINDOWS)
+def test_no_window_stays_open_when_the_world_is_left(game: Game, kind: str) -> None:
+    """From elsewhere the bank and the letters read empty."""
+    game.do(f"game.open('{kind}') game.travel(5)")
+    assert game.do(f"return game.addon.visit.{kind} == nil")
+
+
+def test_leaving_the_world_ends_a_visit_once(game: Game) -> None:
     game.do("game.item(2589, 'Linen Cloth', 13) game.open('auction') game.run(5)")
     game.do("game.fire('PLAYER_LEAVING_WORLD')")
     assert [r["k"] for r in game.fields()] == ["open", "close"]
@@ -253,7 +277,7 @@ def test_nothing_is_lost_without_an_upload(game: Game) -> None:
     assert len(records) == 600
     assert len({r.session for r in records}) == 5
     assert len(game.db[b"parts"]) == 1 and len(game.db[b"open"]) == 100
-    [last, part] = sorted(upload(game), key=lambda p: len(p.records))
+    [last, part] = sorted(game.upload(), key=lambda p: len(p.records))
     assert len(part.records) == 500 and len(part.sessions) == 5
     assert len(last.records) == 100 and set(last.sessions) == {max(part.sessions)}
 
@@ -264,7 +288,7 @@ def test_what_a_character_holds_is_in_the_last_part_only() -> None:
     game.do("game.addon.setState('gold', { t = game.now - 0.25, gold = 7 }) game.logout()")
     game.do("game.player.guid = 'Player-4711-0B' game.start()")
     game.do("for i = 1, 500 do game.fire('COMMODITY_PURCHASE_SUCCEEDED') end game.logout()")
-    states = [part.states for part in upload(game)]
+    states = [part.states for part in game.upload()]
     gold = {"gold": {"t": 1798300000, "gold": 7}}
     assert sorted(states, key=len) == [{}, {}, {"Player-4711-0ABCDEF1": gold, "Player-4711-0B": {}}]
 

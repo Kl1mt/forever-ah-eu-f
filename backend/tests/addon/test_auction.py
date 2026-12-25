@@ -70,13 +70,37 @@ def test_a_place_without_a_map() -> None:
     assert "maps" not in game.fields("open")[0]
 
 
-def test_the_opening_is_recorded_again_when_something_was_missing() -> None:
-    game = Game(SETUP + "game.items[2589] = nil")
-    game.do("game.open('auction') game.item(2589, 'Linen Cloth', 13) game.run(5)")
-    assert [r["probe"] for r in game.fields("open")] == [[None, None, None], [650, 2600, 7800]]
-    game.do("game.close('auction') game.items[2589] = nil game.open('auction')")
+@pytest.mark.parametrize(
+    ("missing", "loads", "field", "first", "second"),
+    [
+        (
+            "game.items[2589] = nil",
+            "game.item(2589, 'Linen Cloth', 13)",
+            "probe",
+            [None, None, None],
+            [650, 2600, 7800],
+        ),
+        ("game.map = nil", "game.map = 1453", "maps", None, [1453, 1415, 947, 946]),
+    ],
+)
+def test_the_opening_is_recorded_again_when_something_was_missing(
+    missing: str, loads: str, field: str, first: Any, second: Any
+) -> None:
+    game = Game(SETUP + missing)
+    game.do(f"game.open('auction') {loads} game.run(5)")
+    assert [r.get(field) for r in game.fields("open")] == [first, second]
+    game.do(f"game.close('auction') {missing} game.open('auction')")
     game.do("game.close('auction') game.run(5)")
     assert len(game.fields("open")) == 3
+
+
+@pytest.mark.parametrize("nothing", ["nil", "game.secret"])
+def test_an_auctioneer_the_client_does_not_name(nothing: str) -> None:
+    """It may hide the GUID of everybody who is no player [A23], so a second look brings nothing."""
+    game = Game(SETUP + f"game.npc.guid, game.npc.faction = {nothing}, {nothing}")
+    game.do("game.open('auction') game.run(5)")
+    [opening] = game.fields("open")
+    assert opening.keys() == {"k", "maps", "gold", "probe"}
 
 
 # --- purchases ---------------------------------------------------------------------------------
@@ -280,6 +304,12 @@ def test_gold_is_recorded_only_at_the_auction_house(game: Game) -> None:
     game.do("game.setGold(999) game.close('auction') game.setGold(5) game.open('mail')")
     game.do("game.setGold(6)")
     assert seen(game) == [{"k": "gold", "gold": 999}, {"k": "close"}]
+
+
+def test_hidden_gold_is_not_recorded(game: Game) -> None:
+    """The reader refuses a record of gold without gold."""
+    game.do("game.setGold(game.secret)")
+    assert seen(game) == []
 
 
 # --- own auctions ----------------------------------------------------------------------------

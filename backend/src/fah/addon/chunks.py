@@ -182,6 +182,7 @@ KINDS: dict[str, dict[str, Check]] = {
     "taken": {"of": _matches(OTHER)},
     "shop": {
         "from": TIME,
+        "after": WHOLE,
         "npc": WHOLE,
         "rows": _list(_row(WHOLE, _text, CHANGE, WHOLE, WHOLE, COUNT)),
         "rise": WHOLE,
@@ -201,6 +202,8 @@ KINDS: dict[str, dict[str, Check]] = {
         "qty": UNITS,
         "op": WHOLE,
         "back": _list(_row(WHOLE, UNITS)),
+        "ench": FLAG,
+        "extra": FLAG,
     },
     "end": {},
     "error": {"where": _text, "text": _text},

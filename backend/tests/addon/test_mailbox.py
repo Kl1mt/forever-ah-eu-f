@@ -43,6 +43,7 @@ SETTINGS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     "lists of 50, the days left count down": (LYING, {"listed": 50, "countsDown": True}),
     "a new list every 15 seconds": ({}, {"pause": 15}),
     "a closed mailbox reads empty": (LYING, SLOW | {"readsEmpty": True}),
+    "the list is gone after the closing": (LYING, {"readsEmpty": True, "dropsList": True}),
     "many a /reload": (LYING | {"reloads": 0.6, "soon": 40}, {}),
     "the list is gone after a /reload": (LYING | {"reloads": 0.6}, {"keepsList": False}),
     "the texts load again after a /reload": (

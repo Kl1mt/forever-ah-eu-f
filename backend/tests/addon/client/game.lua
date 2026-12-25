@@ -4,7 +4,8 @@
 -- The tests play the player and the server through the table `game` that this file returns.
 local floor = math.floor
 local game = {
-  now = 1798300000.25, -- Unix seconds
+  now = 1798300000.25, -- Unix seconds: 2026-12-26 15:46:40 UTC
+  zone = 3600, -- seconds by which the player's clock is ahead of UTC
   errors = {}, -- errors no handler caught, and calls an addon must not make
   refused = {}, -- events the addon asked for and this client does not know
 }
@@ -52,6 +53,9 @@ end
 function GetServerTime() return floor(game.now) end
 function GetTime() return game.now - 1798000000 end
 
+local osDate = os.date
+function date(format, time) return osDate("!" .. format, floor(time or game.now) + game.zone) end
+
 -- Events and hooks --------------------------------------------------------------------------
 
 local EVENTS = {}
@@ -59,18 +63,19 @@ for event in ([[
   ADDON_LOADED AUCTION_CANCELED AUCTION_HOUSE_AUCTION_CREATED AUCTION_HOUSE_CLOSED
   AUCTION_HOUSE_POST_ERROR AUCTION_HOUSE_POST_WARNING AUCTION_HOUSE_PURCHASE_COMPLETED
   AUCTION_HOUSE_SHOW AUCTION_HOUSE_SHOW_ERROR AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION
-  AUCTION_HOUSE_THROTTLED_MESSAGE_SENT AUCTION_MULTISELL_FAILURE BANKFRAME_CLOSED
-  BANKFRAME_OPENED COMMODITY_PRICE_UNAVAILABLE COMMODITY_PRICE_UPDATED COMMODITY_PURCHASE_FAILED
-  COMMODITY_PURCHASE_SUCCEEDED MAIL_CLOSED MAIL_INBOX_UPDATE MAIL_SHOW MERCHANT_CLOSED
-  MERCHANT_SHOW OWNED_AUCTIONS_UPDATED PLAYER_ENTERING_WORLD
+  AUCTION_HOUSE_THROTTLED_MESSAGE_SENT AUCTION_MULTISELL_FAILURE BAG_UPDATE_DELAYED
+  BANKFRAME_CLOSED BANKFRAME_OPENED COMMODITY_PRICE_UNAVAILABLE COMMODITY_PRICE_UPDATED
+  COMMODITY_PURCHASE_FAILED COMMODITY_PURCHASE_SUCCEEDED MAIL_CLOSED MAIL_INBOX_UPDATE MAIL_SHOW
+  MERCHANT_CLOSED MERCHANT_SHOW MERCHANT_UPDATE OWNED_AUCTIONS_UPDATED PLAYER_ENTERING_WORLD
   PLAYER_INTERACTION_MANAGER_FRAME_HIDE PLAYER_INTERACTION_MANAGER_FRAME_SHOW
-  PLAYER_LEAVING_WORLD PLAYER_LOGIN PLAYER_LOGOUT PLAYER_MONEY
+  PLAYER_LEAVING_WORLD PLAYER_LOGIN PLAYER_LOGOUT PLAYER_MONEY TRADE_SKILL_CRAFT_BEGIN
+  TRADE_SKILL_ITEM_CRAFTED_RESULT UNIT_SPELLCAST_SUCCEEDED
 ]]):gmatch("%S+") do
   EVENTS[event] = true
 end
 
 -- A client after a patch that dropped this event.
-function game.dropEvent(event) EVENTS[event] = nil end
+function game.dropEvent(event) EVENTS[event] = false end
 
 C_EventUtils = {}
 function C_EventUtils.IsEventValid(event)
@@ -91,7 +96,8 @@ function CreateFrame()
 end
 
 function game.fire(event, ...)
-  assert(EVENTS[event], event)
+  assert(EVENTS[event] ~= nil, event)
+  if not EVENTS[event] then return end
   for _, frame in ipairs(frames) do
     if frame.events[event] then call(event, frame.scripts.OnEvent, frame, event, ...) end
   end
@@ -148,12 +154,16 @@ game.npc = { guid = "Creature-0-4711-0-1-8670-000012AB", faction = "Alliance" }
 game.map, game.maps = 1453, { [1453] = 1415, [1434] = 1415, [1415] = 947, [947] = 946, [946] = 0 }
 game.locale, game.rules = "enUS", {}
 
--- A value the client hides from addons: touching it is an error.
+-- A value the client hides from addons: touching it is an error. Lua 5.1 does not notice when it is
+-- compared with a value of another type, tested, or used as a key. For these there is
+-- `game.hide(value)`: the addon gets the value itself, and the client only says that it is hidden.
 local function touched() error("attempt to use a secret value") end
 game.secret = setmetatable({}, {
   __index = touched, __eq = touched, __lt = touched, __le = touched, __concat = touched, __tostring = touched,
 })
-function issecretvalue(value) return rawequal(value, game.secret) end
+local hidden = {}
+function game.hide(value) hidden[value] = true end
+function issecretvalue(value) return rawequal(value, game.secret) or hidden[value] == true end
 
 local function unit(who) return who == "player" and game.player or who == "npc" and game.npc or {} end
 function UnitGUID(who) return unit(who).guid end
@@ -163,15 +173,19 @@ NameUtil = {
   end,
 }
 function UnitFactionGroup(who) return unit(who).faction, "in the client's language" end
-function GetMoney() return game.quitting and 0 or game.player.gold end
+-- `game.away`: the character is not in the world, and bags and gold read empty.
+function GetMoney() return game.away and 0 or game.player.gold end
 function GetLocale() return game.locale end
 function GetBuildInfo() return "1.60.1", "71619", "Dec 10 2026", 16001 end
 function GetCurrentRegionName() return "EU" end
 
 Enum = {
   AuctionStatus = { Active = 0, Sold = 1 },
+  BankType = { Character = 0, Guild = 1, Account = 2 },
   CompressionMethod = { Deflate = 0, Zlib = 1, Gzip = 2 },
+  CraftingReagentType = { Modifying = 0, Basic = 1, Finishing = 2, Automatic = 3 },
   GameRule = { PvPRuleset = 213, RPRuleset = 214, HardcoreRuleset = 10 },
+  ItemQuality = { Poor = 0, Common = 1, Uncommon = 2, Rare = 3, Epic = 4 },
 }
 C_GameRules = {}
 function C_GameRules.IsGameRuleActive(rule) return game.rules[rule] == true end
@@ -188,8 +202,11 @@ end
 
 -- Items and bags ------------------------------------------------------------------------------
 
-game.items = {} -- id -> { name, price } (price: what the deposit is made of)
-function game.item(id, name, price) game.items[id] = { name = name, price = price } end
+-- id -> { name, price, quality }; `price` is what a merchant pays, and what deposits are made of
+game.items = {}
+function game.item(id, name, price, quality)
+  game.items[id] = { name = name, price = price, quality = quality or Enum.ItemQuality.Common }
+end
 
 -- In the client's language; nil while the client has not loaded the item.
 function game.itemName(id)
@@ -198,25 +215,54 @@ function game.itemName(id)
   return (game.locale == "deDE" and "Deutsch: " or "") .. item.name
 end
 
-C_Item = { GetItemNameByID = game.itemName }
+C_Item = {}
+function C_Item.GetItemNameByID(id) return game.itemName(assert(id, "bad argument #1 to 'GetItemNameByID'")) end
 
--- `bonus` and `suffix` for goods with one ("of the Bear").
+-- `bonus` and `suffix` for goods with one ("of the Bear"). `bonus` is an id or, as a text, all fields
+-- from the number of the ids on.
 function game.link(id, bonus, suffix)
   local name = game.itemName(id)
+  if type(bonus) == "number" then bonus = "1:" .. bonus end
   return ("|cffffffff|Hitem:%d::::::::29:1485::%s:::::|h[%s]|h|r"):format(
     id,
-    bonus and "1:1:" .. bonus or "",
+    bonus and "1:" .. bonus or "",
     name and name .. (suffix or "") or ""
   )
 end
 
-game.bags = { [0] = {}, {}, {}, {}, {}, {} } -- bag -> slot -> { id, quantity, bonus, suffix }
+-- bag -> slot -> { id, quantity, bonus, suffix }, with `bound`, and with `hidden`, the name of a
+-- field the client does not tell. Bags 6 to 14 are the tabs of the bank.
+game.bags = {}
+for bag = 0, 14 do game.bags[bag] = {} end
+game.slots = { [0] = 16, 16, 16, 16, 16, 28, 28, 0, 0, 0, 0, 0, 0, 0, 0 } -- bag -> its size
 C_Container = {}
+function C_Container.GetContainerNumSlots(bag) return game.slots[bag] end
 function C_Container.GetContainerItemInfo(bag, slot)
-  local stack = not game.quitting and game.bags[bag] and game.bags[bag][slot]
-  if not stack then return end
+  local elsewhere = bag > 5 and not (game.window.bank and game.bankType == Enum.BankType.Character)
+  local stack = game.bags[bag][slot]
+  if game.away or elsewhere or not stack or not stack[1] then return end
   local id, quantity, bonus, suffix = unpack(stack, 1, 4)
-  return { itemID = id, stackCount = quantity, hyperlink = game.link(id, bonus, suffix) }
+  local item = game.items[id] or {}
+  local info = {
+    iconFileID = 134400, stackCount = quantity, isLocked = false, isReadable = false, hasLoot = false,
+    isFiltered = false, hasNoValue = false, isBound = stack.bound == true,
+    itemID = id, hyperlink = game.link(id, bonus, suffix), itemName = game.itemName(id) or "",
+  }
+  if not item.loading then info.quality = item.quality end
+  if stack.hidden then info[stack.hidden] = game.secret end
+  return info
+end
+
+-- The account's bank can be opened alone; then nothing can be read of the character's. What the
+-- function says while no bank is open is not documented.
+game.bankType = Enum.BankType.Character
+C_Bank = {}
+function C_Bank.CanViewBank(kind) return game.bankType == kind end
+
+-- What another addon, a quest or the player's own hands do to a bag; nil empties the slot.
+function game.put(bag, slot, stack)
+  game.bags[bag][slot] = stack
+  game.fire("BAG_UPDATE_DELAYED")
 end
 
 -- Windows -------------------------------------------------------------------------------------
@@ -283,6 +329,28 @@ function C_AuctionHouse.CalculateItemDeposit(place, duration, quantity)
   return info and quantity * deposit(info.itemID, duration, 1) or nil
 end
 
+-- Chat -------------------------------------------------------------------------------------------
+
+game.chat = {} -- every line the player has seen
+function print(...)
+  local words = {}
+  for i = 1, select("#", ...) do words[i] = tostring((select(i, ...))) end
+  table.insert(game.chat, table.concat(words, " "))
+end
+
+-- What the client does with a line that begins with a slash.
+function game.type(line)
+  local command, rest = line:match("^(/%S+)%s*(.-)%s*$")
+  for name, handler in pairs(SlashCmdList) do
+    local i = 1
+    while _G["SLASH_" .. name .. i] do
+      if _G["SLASH_" .. name .. i]:upper() == command:upper() then return call(command, handler, rest, {}) end
+      i = i + 1
+    end
+  end
+  print("Type '/help' for a listing of a few commands.")
+end
+
 -- Saved file --------------------------------------------------------------------------------------
 
 local function write(value, out)
@@ -330,7 +398,7 @@ function C_AddOns.GetAddOnMetadata(addon, field)
 end
 
 function game.start()
-  ForeverAHTraderDB, game.quitting = nil, false
+  ForeverAHTraderDB, SlashCmdList, game.away = nil, {}, true
   game.setTexts() -- mailbox.lua
   game.addon = {} -- the table the addon's files share
   for _, file in ipairs(game.files) do
@@ -340,6 +408,8 @@ function game.start()
   if game.saved ~= "" then assert(loadstring(game.saved))() end
   game.fire("ADDON_LOADED", "ForeverAHTrader")
   game.fire("PLAYER_LOGIN")
+  game.fire("BAG_UPDATE_DELAYED")
+  game.away = false
   game.fire("PLAYER_ENTERING_WORLD", true, false)
 end
 
@@ -350,9 +420,24 @@ local function stop()
   game.window = {}
 end
 
-local function leave(quitting)
+-- Bags and gold may read empty from here on, and the client may still say that they changed.
+local function leaveWorld(empty)
+  game.away = empty
   game.fire("PLAYER_LEAVING_WORLD")
-  game.quitting = quitting -- bags and gold read empty from here on
+  game.fire("BAG_UPDATE_DELAYED")
+  game.fire("PLAYER_MONEY")
+end
+
+-- Through a portal, `seconds` long.
+function game.travel(seconds)
+  leaveWorld(true)
+  game.run(seconds)
+  game.away = false
+  game.fire("PLAYER_ENTERING_WORLD", false, false)
+end
+
+local function leave(quitting)
+  leaveWorld(quitting)
   game.fire("PLAYER_LOGOUT")
   game.saved = savedFile()
   stop()
