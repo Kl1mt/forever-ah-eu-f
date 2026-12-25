@@ -22,9 +22,10 @@ export function StrategyBadge({ o }: { o: Opportunity }) {
   return (
     <Chip variant="accent">
       {STRATEGY_LABEL[o.strategy]}
+      {o.buy_house !== o.sell_house && ':'}
       {o.buy_house !== o.sell_house && (
         <span className="inline-flex items-center gap-0.5">
-          : {houseName(o.buy_house)} <ArrowRight className="size-3" /> {houseName(o.sell_house)}
+          {houseName(o.buy_house)} <ArrowRight className="size-3" /> {houseName(o.sell_house)}
         </span>
       )}
     </Chip>

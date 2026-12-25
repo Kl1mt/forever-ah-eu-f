@@ -10,6 +10,9 @@ Changes you can see, newest first.
   them twice.
 - **Pick an item without the mouse.** Where you search for an item (logging a trade, an alert
   rule), the arrow keys mark a hit and Enter takes it.
+- **A shorter sell list on the Dashboard.** It shows the ten goods that should earn the most;
+  "Show all" opens the rest. "To do" counts at most ten sales a day, so with full bags you
+  can still finish the list.
 
 ## 2026-12-24 · Blackwater is off, and Blinding Powder is no vendor flip
 
