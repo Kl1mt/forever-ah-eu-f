@@ -4,6 +4,7 @@ import { focusManager, onlineManager } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { Link, Route, Routes } from 'react-router'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GameTrades } from '@/components/addon/GameTrades'
 import { type AddonBookRequest, type AddonEntry, type AddonInbox, type AddonReason, type AddonStockRow, api, OWN_ERROR } from '@/lib/api'
@@ -176,6 +177,19 @@ describe('who sees what', () => {
     for (const b of remove) fireEvent.click(b)
     const asked = confirm.mock.calls.map((c) => (c as unknown as string[])[0].split('?')[0])
     expect(asked).toEqual(['Delete this sale to a vendor (on every house it was booked for)', 'Delete this trade', 'Delete this trade'])
+  })
+
+  it('says how many trades went, because the user cannot see that an edited sale has a second half', async () => {
+    const trade = { trade_id: 7, ts: TS, sku_id: 1, house_id: 111, side: 'vendor_sell', qty: 6, unit_price: 25, total: 150, cut: 0, strategy: null, opp_id: null, note: null, batch: null, to_house: null, source: 'form', name: 'Cloth', quality: 1, icon: null, suffix_name: null, bonus_key: '', profit: null }
+    const deleted = [[7, 8], [7]]
+    serve({ trades: [trade], on: { 'DELETE /trades/7': () => ({ deleted: deleted.shift() }) } })
+    await open(<InventoryPage />)
+    confirm.mockReturnValue(true)
+    const success = vi.spyOn(toast, 'success')
+    for (const said of ['Deleted 2 trades', 'Deleted']) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete trade' }))
+      await waitFor(() => expect(success).toHaveBeenLastCalledWith(said))
+    }
   })
 })
 
@@ -1054,6 +1068,22 @@ describe('stock and gold', () => {
     // the answers are used up: a difference in the next list is another one
     expect(button('Used by me', many).getAttribute('aria-pressed')).toBe('false')
     expect(button('Book', bar())).toHaveProperty('disabled', true)
+  })
+
+  it('adds everything that the ledger does not know with one click, and keeps the costs that were typed', async () => {
+    const stock = [1, 2, 3].map((sku_id) => ({ sku_id, ledger: 0, game: 10 * sku_id }))
+    await openList(inboxOf({ stock }))
+    const extra = screen.getByTestId('stock-unknown')
+    const ticks = () => within(extra).getAllByRole<HTMLInputElement>('checkbox').map((el) => el.checked)
+    const cost = () => within(extra).getAllByRole<HTMLInputElement>('textbox').map((el) => el.value)
+    fireEvent.change(within(extra).getAllByRole('textbox')[1], { target: { value: '2s' } })
+    expect(ticks()).toEqual([false, true, false])
+    click('Add all 3', extra)
+    expect([ticks(), cost()]).toEqual([[true, true, true], ['', '2s', '']])
+    expect(button('Book 3 stock corrections', bar())).toHaveProperty('disabled', false)
+    click('Add none', extra)
+    expect([ticks(), cost()]).toEqual([[false, false, false], ['', '', '']])
+    expect(button('Add all 3', extra)).toBeTruthy()
   })
 
   it('says that "Undo" does not take stock corrections back', async () => {

@@ -509,7 +509,7 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
   // mutation's result object is a new one each time. With the object as a dependency the
   // columns were rebuilt on every render and React replaced every cell, the buttons a user
   // was about to click (or had the focus on) included.
-  const { mutate: remove } = useLedgerWrite((id: number) => api(`/trades/${id}`, { method: 'DELETE' }))
+  const { mutate: remove } = useLedgerWrite((id: number) => api<{ deleted: number[] }>(`/trades/${id}`, { method: 'DELETE' }))
   const columns = useMemo<ColumnDef<Trade, unknown>[]>(
     () => [
       { id: 'ts', header: 'Time', accessorKey: 'ts', cell: (c) => formatTime(c.getValue() as string) },
@@ -573,7 +573,7 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
                             ? 'this sale to a vendor (on every house it was booked for)'
                             : 'this trade'
                       if (window.confirm(`Delete ${what}? Profit and positions after it are recomputed.`))
-                        remove(t.trade_id, { onSuccess: () => toast.success('Deleted') })
+                        remove(t.trade_id, { onSuccess: ({ deleted: n }) => toast.success(n.length > 1 ? `Deleted ${n.length} trades` : 'Deleted') })
                     }}
                   >
                     <Trash2 className="size-4" />

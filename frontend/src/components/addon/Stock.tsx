@@ -2,7 +2,7 @@ import { CostField, Fold, Item, type List, useMore } from '@/components/addon/pa
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { itemName, plural, sameText, stockLists } from '@/lib/addonImport'
+import { type Choices, itemName, plural, sameText, stockLists } from '@/lib/addonImport'
 import type { AddonStockAnswer, AddonStockRow } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 
@@ -13,6 +13,17 @@ interface Props {
   list: List
   /** Null takes the answer back. */
   answer: (sku: number, what: Do | null, cost?: string) => void
+}
+
+/** Everything in "Not in the ledger" at once: after the first upload that can be a hundred items.
+ * Costs that were typed stay. */
+const addAll = (rows: AddonStockRow[], add: boolean) => (now: Choices): Choices => {
+  const stock = { ...now.stock }
+  for (const { sku_id } of rows) {
+    if (add) stock[sku_id] ??= { do: 'add', cost: '' }
+    else delete stock[sku_id]
+  }
+  return { ...now, stock }
 }
 
 /** Where the ledger and the game differ. Nothing is ticked beforehand: goods can be on their way. */
@@ -126,14 +137,20 @@ function TooMany({ rows, list: { items, choices }, answer }: Props) {
   )
 }
 
-function NotInLedger({ rows, list: { items, choices }, answer }: Props) {
+function NotInLedger({ rows, list: { items, choices, change }, answer }: Props) {
   const [shown, more] = useMore(rows)
+  const all = rows.every((r) => choices.stock[r.sku_id])
   return (
     <div data-testid="stock-unknown">
       <p className="mb-2 text-table text-muted">
         Goods from before the addon, or gathered ones. Add them with what one has cost you; empty means free. Taken out right before you closed the
         mailbox or the bank? Open it once more.
       </p>
+      {rows.length > 1 && (
+        <Button size="sm" variant="secondary" className="mb-2 max-md:h-10" onClick={() => change(addAll(rows, !all))}>
+          {all ? 'Add none' : `Add all ${formatInt(rows.length)}`}
+        </Button>
+      )}
       <Table cards>
         <Heads>
           <TableHead className="w-32 text-right">More</TableHead>
