@@ -344,6 +344,12 @@ class _Posts:
             return other, other or p.unit != unit, p.refused
 
         post = min(self._ready(r.ts), key=misfit, default=None)  # the oldest of the best
+        if post and goods.item and post.goods.item not in (None, goods.item):
+            # `correct` puts it right when such goods were posted just before. Else they went past
+            # our hook [A2].
+            lately = (p for p in self.all[-MANY:] if r.ts - p.last <= MIXED)
+            if not any(p.goods.same(goods) for p in lately):
+                post = None
         if post:
             post.ids, post.last = post.ids + 1, r.ts
             post.goods = post.goods.otherwise(goods)

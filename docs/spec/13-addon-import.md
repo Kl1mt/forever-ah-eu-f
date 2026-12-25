@@ -252,10 +252,11 @@ end (time + 2, 8 or 24 h), deposit, house of the visit.
   end, also in the next visit: the one to the last click can be on its way when the window closes.
   What is missing then was not created; those units stay in stock.
 - A `post_ok` that names item and price goes to the oldest waiting post with both, then of that
-  item, otherwise to the oldest waiting post. A `refused` (spec 12 section 4) marks the oldest post
-  without a mark that waits without an id and whose last event is at most five seconds old, because
-  most posts the server refuses end that way, without a `post_no`. Of posts that fit an id equally
-  well, one with a mark or a `post_no` gets it last.
+  item, otherwise to the oldest waiting post; one that names goods which nobody posted in the last
+  minute belongs to no post, another addon posted them past our hook [A2]. A `refused` (spec 12
+  section 4) marks the oldest post without a mark that waits without an id and whose last event is
+  at most five seconds old, because most posts the server refuses end that way, without a
+  `post_no`. Of posts that fit an id equally well, one with a mark or a `post_no` gets it last.
 - `post_ask` belongs to a `post` up to two seconds before or after it; together with `post_yes`
   they are one post. Without `post_yes` nothing was posted.
 - An `own` row of a running auction, or without one a `post_ok`, that shows another item or another

@@ -364,11 +364,13 @@ def test_an_id_goes_to_the_post_whose_item_and_price_it_names() -> None:
         ({**goods(LEATHER), "unit": 600}, 3),  # item and price
         ({**goods(LEATHER), "unit": 999}, 2),  # the oldest with this item
         ({**goods(LEATHER)}, 2),
-        ({**goods(SCALE := 4), "unit": 600}, 1),  # the oldest of all
+        ({**goods(SCALE := 4), "unit": 600}, None),  # nobody recorded its post
         ({}, 1),
     ],
 )
-def test_an_id_goes_to_the_oldest_post_that_fits_best(named: dict[str, Any], deposit: int) -> None:
+def test_an_id_goes_to_the_oldest_post_that_fits_best(
+    named: dict[str, Any], deposit: int | None
+) -> None:
     play = Play()
     play.open(0)
     for n, (item, unit) in enumerate([(CLOTH, 2_000), (LEATHER, 500), (LEATHER, 600)], 1):
@@ -683,11 +685,18 @@ def test_what_a_post_names_itself_stays() -> None:
     assert only(play).name == "Cloth"
 
 
-def test_other_goods_tell_nothing_about_those_of_a_post() -> None:
+def test_an_id_of_goods_that_nobody_posted_is_of_no_post() -> None:
+    """Another addon can post past our hook [A2]. The post still waits for its own ids."""
     play = visit((5, "post", {"item": TUNIC, "qty": 2, "unit": 9, "dep": 30}))
     play.add(6, "post_ok", id=7, **goods(BAG), unit=9)
-    [found] = up(play)
-    assert (found.item, found.link, found.sku, found.name) == (TUNIC, None, None, None)
+    assert [(a.id, a.item, a.deposit, a.recorded) for a in up(play)] == [(7, BAG, None, False)]
+    for number in (8, 9):
+        play.add(7, "post_ok", id=number)
+    assert [(a.id, a.item, a.deposit, a.recorded) for a in up(play)] == [
+        (7, BAG, None, False),
+        (8, TUNIC, 30, True),
+        (9, TUNIC, 30, True),
+    ]
 
 
 def test_goods_that_nothing_names_are_an_auction_all_the_same() -> None:
