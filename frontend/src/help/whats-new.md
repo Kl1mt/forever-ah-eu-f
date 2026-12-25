@@ -13,6 +13,9 @@ Changes you can see, newest first.
 - **A shorter sell list on the Dashboard.** It shows the ten goods that should earn the most;
   "Show all" opens the rest. "To do" counts at most ten sales a day, so with full bags you
   can still finish the list.
+- **A purchase and its move belong together.** "I bought this" on a plan that sells in the
+  other house logs both. If you edit or delete the purchase on [Inventory](/inventory), the
+  move now follows; before, it stayed behind and later sales were refused.
 
 ## 2026-12-24 · Blackwater is off, and Blinding Powder is no vendor flip
 
