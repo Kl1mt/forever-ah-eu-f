@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import time
 from collections.abc import Sequence
 from dataclasses import replace
@@ -9,6 +10,8 @@ from typing import Any
 
 import pytest
 
+from fah.addon import booking
+from fah.addon.interpret import interpret
 from fah.addon.letters import read
 from fah.addon.model import (
     ALLIANCE,
@@ -40,7 +43,7 @@ from tests.addon.records import (
     link,
 )
 
-TWO = "BBBB0002"  # the saved file of a second computer
+ONE, TWO = "AAAA0001", "BBBB0002"  # the saved files of two computers
 UNKNOWN = 777  # an item the tool has never seen
 NEUTRAL: dict[str, Any] = {"npc": 15677, "maps": (1434, 1415)}  # Booty Bay
 NOBODY = 99_999  # an auctioneer nobody knows
@@ -129,6 +132,11 @@ def book(world: World, *keys: str) -> None:
 
 def leave(world: World, *records: str) -> None:
     world.apply(LedgerChange(decisions=dict.fromkeys(records, "left")))
+
+
+def edit(world: World, number: int, **fields: Any) -> None:
+    """The user changes a trade in the trade log. It is not the addon's any more then."""
+    world.trades[number] = replace(world.trades[number], source="form", **fields)
 
 
 # --- the table of 3.1 ---------------------------------------------------------------------
@@ -1073,7 +1081,7 @@ def test_only_the_difference_is_proposed() -> None:
 
 def test_an_edited_trade_keeps_the_rest() -> None:
     play, _, world = booked_live()
-    world.trades[1] = replace(world.trades[1], qty=8, total=7_000, unit_price=875)
+    edit(world, 1, qty=8, total=7_000, unit_price=875)
     play.won(9_000, 103, 10, 9_600)
     world.add(play)
     book(world)
@@ -1082,7 +1090,7 @@ def test_an_edited_trade_keeps_the_rest() -> None:
 
 def test_an_edited_trade_stays_when_the_letter_confirms_the_purchase() -> None:
     play, record, world = booked_live()
-    world.trades[1] = replace(world.trades[1], qty=8, total=7_000, unit_price=875)
+    edit(world, 1, qty=8, total=7_000, unit_price=875)
     letter = play.won(9_000, 103, 10, 9_590)
     world.add(play)
     assert found(world) == Found(shares={letter: record})
@@ -1090,7 +1098,7 @@ def test_an_edited_trade_stays_when_the_letter_confirms_the_purchase() -> None:
 
 def test_a_trade_that_the_user_made_a_sale_of_is_not_corrected() -> None:
     play, record, world = booked_live()
-    world.trades[1] = replace(world.trades[1], side="sell")
+    edit(world, 1, side="sell")
     letter = play.won(9_000, 103, 10, 9_600)
     world.add(play)
     assert found(world) == Found(shares={letter: record})
@@ -1098,7 +1106,7 @@ def test_a_trade_that_the_user_made_a_sale_of_is_not_corrected() -> None:
 
 def test_a_trade_that_is_right_already_is_left_alone() -> None:
     play, record, world = booked_live()
-    world.trades[1] = replace(world.trades[1], qty=10, total=9_600, unit_price=960)
+    edit(world, 1, qty=10, total=9_600, unit_price=960)
     letter = play.won(9_000, 103, 10, 9_600)
     world.add(play)
     assert found(world) == Found(shares={letter: record})
@@ -1111,7 +1119,7 @@ def test_trades_that_are_right_together_are_left_alone() -> None:
     play.buy(200, 5, 4_700)
     world = World(play)
     book(world)
-    world.trades[2] = replace(world.trades[2], total=4_710, unit_price=942)
+    edit(world, 2, total=4_710, unit_price=942)
     letter = play.won(9_000, 260, 15, 14_300)  # one for both
     world.add(play)
     assert found(world) == Found(shares={letter: record})
@@ -1136,12 +1144,15 @@ def test_a_part_was_booked_from_its_letter_before_the_purchase_was_there() -> No
     assert part in world.decisions
 
 
-def test_the_copy_of_a_booked_letter_is_no_part_of_a_correction() -> None:
+@pytest.mark.parametrize("edited", [False, True])
+def test_the_copy_of_a_booked_letter_is_no_part_of_a_correction(edited: bool) -> None:
     """The second computer saw one letter of a purchase, the first one the purchase and both."""
     two = Play(40_000, db=TWO)
     booked = two.won(41_000, 103, 320, 32_000, **FROM_ALLIANCE)
     world = World(two)
     book(world)
+    if edited:  # the difference stays the same
+        edit(world, 1, total=32_500)
     play = Play()
     play.open(0)
     record = play.buy(100, 480, 48_000)
@@ -1177,7 +1188,7 @@ def test_of_several_trades_the_oldest_is_corrected() -> None:
     world.add(early)
     assert only(world).changes == [Correction(1, 10, 1_000)]
     # The user has made one of them the whole purchase, and forgot the other one.
-    world.trades[1] = replace(world.trades[1], qty=480, total=48_000)
+    edit(world, 1, qty=480, total=48_000)
     assert found(world) == Found(shares={record: first})
 
 
@@ -1199,20 +1210,22 @@ def test_a_difference_that_is_more_than_the_oldest_trade_goes_on_to_the_next() -
 
 
 @pytest.mark.parametrize(
-    ("oldest", "total", "changes"),
+    ("edited", "total", "changes"),
     [
         # 14 for 1,400 is 10 for 1,000: the oldest trade goes. That the other one alone is right
-        # says nothing as long as both are what was booked.
+        # says nothing as long as both are what was booked,
+        (None, 600, [Correction(1, -4, -400)]),
+        # also when the user has edited the first one, but neither its units nor its money.
         ((4, 400), 600, [Correction(1, -4, -400)]),
         # 10 for 990: and 10 copper of the other one
-        ((4, 400), 590, [Correction(1, -4, -400), Correction(2, 0, -10)]),
-        ((4, 400), 610, [Correction(1, -4, -400), Correction(2, 0, 10)]),
-        # the user has changed the oldest one: it lacks two of the four units that are too many
+        (None, 590, [Correction(1, -4, -400), Correction(2, 0, -10)]),
+        (None, 610, [Correction(1, -4, -400), Correction(2, 0, 10)]),
+        # The user has made the oldest one 2 for 390: it lacks two of the four units too many.
         ((2, 390), 610, [Correction(1, -2, -390), Correction(2, -2, 0)]),
     ],
 )
 def test_a_trade_of_which_nothing_is_left_takes_its_money_along(
-    oldest: Purchase, total: int, changes: list[Correction]
+    edited: Purchase | None, total: int, changes: list[Correction]
 ) -> None:
     """Two purchases of 4 and of 10 units, until a letter between them shows that they were one."""
     late = Play(1_000, db=TWO)
@@ -1225,10 +1238,210 @@ def test_a_trade_of_which_nothing_is_left_takes_its_money_along(
     world.add(early)
     book(world)
     assert world.held() == {(ALLIANCE, CLOTH): (14, 1_400)}
-    world.trades[1] = replace(world.trades[1], qty=oldest[0], total=oldest[1])
+    if edited:
+        edit(world, 1, qty=edited[0], total=edited[1])
     late.won(2_001, 450, 6, total, **FROM_ALLIANCE)
     world.add(late)
     assert only(world).changes == changes
+
+
+def test_a_late_letter_shows_that_what_was_booked_as_one_purchase_were_two() -> None:
+    """Two purchases at home, three minutes apart, and an upload after the first. Its letter is
+    taken at home, so the laptop sees that of the second alone, and its file comes first."""
+    home = Play()
+    home.open(0)
+    home.buy(100, 2, 200)
+    world = World(home)
+    book(world)
+    laptop = Play(5_000, db=TWO)
+    laptop.won(5_010, 282, 4, 480, **FROM_ALLIANCE)
+    world.add(laptop)
+    assert only(world).changes == [Correction(1, 2, 280)]  # nothing says yet that it is another
+    book(world)
+    letter = home.won(150, 102, 2, 200, **FROM_ALLIANCE)
+    second = home.buy(280, 4, 480)
+    world.add(home)
+    entry = only(world)
+    assert (entry.key, entry.ts) == (f"correction:{second}", T0 + 102)
+    assert (entry.records, entry.changes) == ([second, letter], [Correction(1, 2, 200)])
+    book(world)
+    assert world.held() == {(ALLIANCE, CLOTH): (6, 680)}
+    assert found(world) == Found()
+
+
+def test_a_booked_purchase_can_become_smaller_without_a_record_of_its_own() -> None:
+    """The window did not show the purchase of 14. Its letter counts for the 2 that were bought
+    after it, until the next ones come: the letters are too few now, and the 2 are 2 again. The
+    trade is right as soon as their own letter is there."""
+    play = Play()
+    play.won(60, 30, 14, 1_470)
+    play.open(200)
+    play.buy(250, 2, 216)
+    world = World(play)
+    assert only(world).rows[0].qty == 14
+    book(world)
+    play.buy(550, 29, 2_998)
+    world.add(play)
+    assert [(p.kind, p.rows[0].qty) for p in found(world).proposals] == [("purchase", 29)]
+    book(world)
+    play.won(700, 252, 2, 216)
+    play.won(700, 552, 29, 2_998)
+    world.add(play)
+    assert only(world).changes == [Correction(1, 2, 216)]
+    book(world)
+    assert world.held() == {(ALLIANCE, CLOTH): (14 + 2 + 29, 1_470 + 216 + 2_998)}
+
+
+def test_a_purchase_that_rests_on_two_trades_with_others() -> None:
+    """Twice a purchase was booked with the letter of another one. Both letters belong to a third
+    purchase, as the file from home shows with the right letters of the two."""
+    home, laptop = Play(), Play(5_000, db=TWO)
+    home.open(0)
+    home.buy(100, 2, 200)
+    home.buy(590, 3, 300)
+    world = World(home)
+    book(world)
+    laptop.won(5_010, 282, 4, 480, **FROM_ALLIANCE)
+    laptop.won(5_010, 772, 5, 600, **FROM_ALLIANCE)
+    world.add(laptop)
+    book(world)
+    assert [(t.qty, t.total) for t in world.trades.values()] == [(4, 480), (5, 600)]
+    home.buy(500, 9, 1_080)
+    home.won(800, 102, 2, 200, **FROM_ALLIANCE)
+    home.won(800, 592, 3, 300, **FROM_ALLIANCE)
+    world.add(home)
+    assert only(world).changes == [Correction(1, 5, 500)]
+    book(world)
+    assert world.held() == {(ALLIANCE, CLOTH): (2 + 3 + 9, 200 + 300 + 1_080)}
+
+
+def test_letters_of_a_part_lead_to_their_trades_too() -> None:
+    """The laptop's letters were booked with the purchase of 2 and by itself. The file from home
+    shows that they are 7 of 10 others."""
+    home, laptop = Play(), Play(5_000, db=TWO)
+    home.open(0)
+    home.buy(100, 2, 200)
+    world = World(home)
+    book(world)
+    laptop.won(5_010, 282, 3, 300, **FROM_ALLIANCE)
+    laptop.won(5_010, 700, 4, 400, **FROM_ALLIANCE)
+    world.add(laptop)
+    book(world)
+    assert [(t.qty, t.total) for t in world.trades.values()] == [(3, 300), (4, 400)]
+    home.buy(500, 10, 1_000)
+    home.won(800, 102, 2, 200, **FROM_ALLIANCE)
+    world.add(home)
+    assert only(world).changes == [Correction(1, 5, 500)]
+    book(world)
+    assert world.held() == {(ALLIANCE, CLOTH): (2 + 10, 200 + 1_000)}
+
+
+def test_a_trade_of_the_user_can_stand_for_two_purchases() -> None:
+    """Each letter changes it by its own difference, and the rest stays."""
+    play = Play()
+    play.open(0)
+    first, second = play.buy(100, 10, 9_590), play.buy(200, 5, 4_700)
+    world = World(play)
+    book(world)
+    world.apply(LedgerChange(delete={2}, ties=[(1, Tie(second))], decisions={second: "booked"}))
+    edit(world, 1, qty=16, total=15_000)
+    letters = [play.won(9_000, 103, 10, 9_600), play.won(9_000, 203, 5, 4_720)]
+    world.add(play)
+    entries = found(world).proposals
+    assert [p.records for p in entries] == [[letter] for letter in letters]
+    assert [p.changes for p in entries] == [[Correction(1, 0, 10)], [Correction(1, 0, 20)]]
+    assert first in world.decisions
+
+
+def test_a_difference_that_was_left_out_is_not_part_of_the_next_one() -> None:
+    play, _, world = booked_live()
+    letter = play.won(9_000, 240, 12, 11_000)
+    world.add(play)
+    assert only(world).changes == [Correction(1, 2, 1_410)]
+    leave(world, letter)
+    play.won(9_000, 300, 1, 95)
+    world.add(play)
+    assert only(world).changes == [Correction(1, 1, 95)]
+    [closed] = found(world).closed
+    assert (closed.proposal.records, closed.proposal.changes) == (
+        [letter],
+        [Correction(1, 2, 1_410)],
+    )
+
+
+def test_a_purchase_becomes_smaller_after_a_difference_was_left_out() -> None:
+    """No record is new in it, so there is nothing that an entry could rest on."""
+    play = Play()
+    play.won(60, 30, 14, 1_470)
+    play.open(200)
+    play.buy(250, 2, 216)
+    world = World(play)
+    book(world)
+    letter = play.won(300, 20, 1, 95)
+    world.add(play)
+    assert only(world).changes == [Correction(1, 1, 95)]
+    leave(world, letter)
+    play.buy(550, 29, 2_998)
+    world.add(play)
+    assert [(p.kind, p.rows[0].qty) for p in found(world).proposals] == [("purchase", 29)]
+    assert [c.proposal.records for c in found(world).closed] == [[letter]]
+
+
+def two_computers(seed: int) -> tuple[Purchase, Purchase]:
+    """What a character has bought in an evening, and what the ledger holds of it. He changes
+    between two computers. The mailbox shows the letters that nobody has taken yet. Now and then
+    the file of one computer is uploaded, and everything on the page is booked."""
+    rng, world, t = random.Random(seed), World(asks_house=False), 0
+    files: dict[str, list[Play]] = {ONE: [], TWO: []}
+    known: dict[str, dict[int, str]] = {ONE: {}, TWO: {}}  # the letters that each file has
+    mail: dict[int, tuple[int, int, int]] = {}  # when it came, units, total
+    units = total = letters = 0
+
+    def upload(db: str) -> None:
+        world.add(*files[db])
+        source = world.source()
+        opened = booking.review(source, interpret(source))
+        world.apply(booking.book(opened, booking.defaults(opened.found)))
+
+    def log_in(db: str) -> Play:
+        files[db].append(Play(t, db=db, prev=files[db][-1] if files[db] else None))
+        return files[db][-1]
+
+    play = log_in(ONE)
+    todo = rng.choices(["buy", "mailbox", "log in", "upload"], [4, 1, 1, 1], k=30)
+    for what in (*todo, "mailbox"):
+        t += rng.choice([5, 60, 170, 280])
+        if what == "log in":
+            play = log_in(rng.choice([ONE, TWO]))
+        elif what == "upload":
+            upload(play.db)
+        elif what == "buy":
+            parts = rng.sample(range(1, 30), rng.choice([1, 2]))
+            prices = [n * rng.randint(90, 110) for n in parts]
+            if rng.random() < 0.8:  # else the window did not show it
+                play.open(t)
+                play.buy(t, sum(parts), sum(prices))
+                play.close(t + 2)
+            units, total, t = units + sum(parts), total + sum(prices), t + 2
+            for qty, price in zip(parts, prices, strict=True):
+                letters += 1
+                mail[letters] = t, qty, price
+        else:
+            for i, letter in mail.items():
+                if i not in known[play.db]:
+                    known[play.db][i] = play.won(t, *letter)
+            for i in [i for i in mail if rng.random() < 0.7]:
+                play.taken(t, known[play.db][i])
+                del mail[i]
+    upload(TWO)
+    upload(ONE)
+    return (units, total), world.held()[ALLIANCE, CLOTH]
+
+
+def test_whenever_a_file_is_uploaded_the_ledger_ends_with_what_was_bought() -> None:
+    for seed in range(150):
+        bought, held = two_computers(seed)
+        assert held == bought, seed
 
 
 def test_two_letters_that_were_booked_alone_are_the_whole_purchase() -> None:
@@ -1243,6 +1456,22 @@ def test_two_letters_that_were_booked_alone_are_the_whole_purchase() -> None:
     world.add(early)
     assert found(world) == Found(shares={record: first})
     assert world.held() == {(ALLIANCE, CLOTH): (480, 48_000)}
+
+
+def test_units_of_a_trade_that_the_user_has_deleted_do_not_come_back() -> None:
+    """Two letters were booked as purchases of their own. One trade is gone when the purchase
+    comes to which both belong."""
+    late = Play(1_000, db=TWO)
+    first = late.won(2_000, 103, 320, 32_000, **FROM_ALLIANCE)
+    late.won(2_000, 104, 160, 16_000, **FROM_ALLIANCE)
+    world = World(late)
+    book(world)
+    world.apply(LedgerChange(delete={2}))
+    early = Play()
+    early.open(0)
+    record = early.buy(100, 480, 48_000)
+    world.add(early)
+    assert found(world) == Found(shares={record: first})
 
 
 def test_units_of_a_booked_purchase_that_no_letter_has_shown() -> None:

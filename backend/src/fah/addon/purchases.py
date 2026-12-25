@@ -97,7 +97,6 @@ class _Group:
     total: int
     missing: int = 0  # units that no letter has shown
     partly: list[_Won] = field(default_factory=list)  # the letters that show the others
-    booked: tuple[int, int] = (0, 0)  # units and money that the trades of these records stand for
 
     @property
     def won(self) -> Sequence[_Won]:
@@ -145,7 +144,7 @@ def purchases(reading: Reading) -> tuple[Found, list[Unseen]]:
                 entries.unseen.append(Unseen(reading.who.guid, goods[0], g.missing, g.ts))
             if not g.lives:
                 alone[goods, g.units].append(g.ts)
-        for g in _as_booked(groups, reading.source):
+        for g in _by_trade(groups, reading.source):
             entries.add(goods[0], g)
     for goods, note in silent:
         times = alone.get((goods, note.qty), ())
@@ -403,19 +402,9 @@ def _fill(seen: Sequence[_Live], letters: Sequence[_Won]) -> list[_Group]:
     return groups
 
 
-def _as_booked(groups: list[_Group], source: Source) -> list[_Group]:
-    """Says what is booked of each group. A letter that comes late can show that what was booked
-    as one purchase were several: their trade stands for all of them, so they become one group."""
-    at = {
-        r: n
-        for n, g in enumerate(groups)
-        for r in g.records(source.decisions)
-        if r in source.trades_of
-    }
-    lives = [p for g in groups for p in g.lives if p.record.id in at]
-    letters = [m for g in groups for m in g.won if any(i in at for i in m.letter.ids)]
-    before = _match(lives, letters)
-    parts = [[at[r] for r in g.records(source.decisions) if r in at] for g in before]
+def _by_trade(groups: list[_Group], source: Source) -> list[_Group]:
+    """A letter that comes late can show that what was booked as one purchase were several. The
+    trade stands for all of them, so they become one group, unless the user has edited it."""
     first = list(range(len(groups)))  # of those that become one
 
     def of(n: int) -> int:
@@ -423,17 +412,16 @@ def _as_booked(groups: list[_Group], source: Source) -> list[_Group]:
             first[n] = n = first[first[n]]
         return n
 
-    for some in parts:
-        for n in some:
-            first[of(n)] = of(some[0])
+    at: dict[int, int] = {}  # trade -> a group that rests on it
+    for n, g in enumerate(groups):
+        for r in g.records(source.decisions):
+            for i in source.trades_of.get(r, ()):
+                if source.trades[i].source == "addon":
+                    first[of(n)] = of(at.setdefault(i, n))
     together: dict[int, list[_Group]] = defaultdict(list)
     for n, g in enumerate(groups):
         together[of(n)].append(g)
-    out = {n: _joined(some) for n, some in together.items()}
-    for g, some in zip(before, parts, strict=True):
-        now = out[of(some[0])]
-        now.booked = now.booked[0] + g.units, now.booked[1] + g.total
-    return list(out.values())
+    return [_joined(some) for some in together.values()]
 
 
 def _joined(groups: Sequence[_Group]) -> _Group:
@@ -526,7 +514,7 @@ class _Entries:
             return False
         ids = {i for r in records for i in source.trades_of.get(r, ())}
         trades = [source.trades[i] for i in sorted(ids) if source.trades[i].side == "buy"]
-        today, known = (g.units, g.total), g.booked
+        today, known = (g.units, g.total), g.only(lambda r: r in decisions)
 
         def correction(some: list[str], now: tuple[int, int], old: tuple[int, int]) -> Proposal:
             return Proposal(
@@ -542,15 +530,18 @@ class _Entries:
             )
 
         if left:
-            decided = g.only(lambda r: r in decisions)
-            without = g.only(lambda r: decisions.get(r) == "booked")
-            self.found.closed.append(Closed(correction(left, decided, without), "left"))
-            known = tuple(k + d - w for k, d, w in zip(known, decided, without, strict=True))
+            booked = g.only(lambda r: decisions.get(r) == "booked")
+            self.found.closed.append(Closed(correction(left, known, booked), "left"))
+        held = sum(t.qty for t in trades), sum(t.total for t in trades)
+        if all(t.source == "addon" for t in trades):
+            # Nobody has edited them, so they hold what was booked, whatever was known then. What
+            # was left out or deleted is known too.
+            stand = g.only(lambda r: r in source.trades_of)
+            known = held[0] + known[0] - stand[0], held[1] + known[1] - stand[1]
         # The user can have corrected the trades already: all of them, or one alone, hold what is
         # known today. As long as they hold what was booked nobody has, and one is right by chance.
-        all_of_them = sum(t.qty for t in trades), sum(t.total for t in trades)
-        right = today in [all_of_them, *((t.qty, t.total) for t in trades)]
-        if not new or not trades or today == known or (right and all_of_them != known):
+        right = today in [held, *((t.qty, t.total) for t in trades)]
+        if not new or not trades or today == known or (right and held != known):
             return False
         self.found.proposals.append(correction(new, today, known))
         return True

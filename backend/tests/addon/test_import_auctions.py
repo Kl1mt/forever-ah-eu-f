@@ -274,6 +274,16 @@ def test_the_answer_to_the_last_click_may_come_late(
     assert (found.deposit, found.recorded) == (deposit, deposit is not None)
 
 
+def test_the_first_end_of_a_post_counts() -> None:
+    play = Play()
+    play.open(0)
+    play.post(5, 20, 2_000, dep=900)
+    play.add(6, "post_no")
+    play.close(12)
+    play.add(17, "post_ok", id=7, **goods(CLOTH), unit=2_000)
+    assert only(play).recorded is False
+
+
 @pytest.mark.parametrize(
     "records",
     [
@@ -307,6 +317,15 @@ def test_an_answer_that_comes_in_the_next_visit() -> None:
         (7, 20, 1, 111),
         (8, 30, 2, 117),
     ]
+
+
+def test_a_row_of_the_list_is_no_post() -> None:
+    play = Play()
+    play.open(0)
+    play.own(5, 7, 20, 2_000, 1_000)
+    play.post(9, 30, 1_000, dep=900)
+    play.add(10, "post_ok", id=8)
+    assert short(play) == [(7, 20, 2_000, None), (8, 30, 1_000, 900)]
 
 
 def test_a_post_that_tells_no_units_is_no_post() -> None:
