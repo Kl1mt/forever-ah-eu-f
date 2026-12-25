@@ -571,7 +571,9 @@ export function LedgerTable({ user, sku, onEdit }: { user?: number; sku?: number
                           ? 'this whole craft (every reagent and the product)'
                           : t.side === 'vendor_sell' && t.source === 'addon'
                             ? 'this sale to a vendor (on every house it was booked for)'
-                            : 'this trade'
+                            : t.side === 'buy' && t.strategy === 'route'
+                              ? 'this purchase (and the move to the other house that was logged with it)'
+                              : 'this trade'
                       if (window.confirm(`Delete ${what}? Profit and positions after it are recomputed.`))
                         remove(t.trade_id, { onSuccess: ({ deleted: n }) => toast.success(n.length > 1 ? `Deleted ${n.length} trades` : 'Deleted') })
                     }}

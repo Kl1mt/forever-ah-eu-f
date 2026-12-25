@@ -427,6 +427,81 @@ def test_a_row_of_such_a_sale_that_was_edited_stays_and_takes_the_other_along(
     assert deleted(edited) == [edited, home]
 
 
+@pytest.fixture(params=["the Dashboard", "the import"])
+def carried(pair: Two, request: pytest.FixtureRequest) -> tuple[int, int]:
+    """Beside 20 older units 12 were bought and carried to Blackwater, where the plan sells them:
+    the purchase and its move."""
+    a, _, db = pair
+    _imported(db, "buy", 20, ts=NOON - timedelta(hours=1))
+    if request.param == "the import":
+        return _imported(db, "buy", 12, "7"), _imported(db, "move", 12, "7", to_house=117)
+    bought, move = _post(a, "/api/trades", _trade("buy", 12, 100, move_to=117))["trade_ids"]
+    return bought, move
+
+
+def _held(a: TestClient) -> dict[int, int]:
+    return {p["house_id"]: p["qty"] for p in _get(a, "/api/positions")["items"]}
+
+
+def test_a_purchase_is_deleted_with_the_move_that_was_logged_with_it(
+    pair: Two, carried: tuple[int, int]
+) -> None:
+    """Spec 13 section 3.10. Left behind it would carry the older units away."""
+    a, _, _ = pair
+    bought, move = carried
+    assert _held(a) == {111: 20, 117: 12}
+    assert a.delete(f"/api/trades/{bought}").json() == {"deleted": [bought, move]}
+    assert _held(a) == {111: 20}
+
+
+def test_a_move_is_deleted_alone(pair: Two, carried: tuple[int, int]) -> None:
+    a, _, _ = pair
+    _, move = carried
+    assert a.delete(f"/api/trades/{move}").json() == {"deleted": [move]}
+    assert _held(a) == {111: 32}
+
+
+def test_the_move_follows_the_purchase_that_is_edited(pair: Two, carried: tuple[int, int]) -> None:
+    a, _, _ = pair
+    bought, move = carried
+
+    def edit(**new: Any) -> dict[int, tuple[str, str, int, str | None]]:
+        body = _trade("buy", new.pop("qty", 14), 100, ts="2026-12-10T13:00:00Z", **new)
+        assert a.put(f"/api/trades/{bought}", json=body).status_code == 200
+        items = {t["trade_id"]: t for t in _get(a, "/api/trades")["items"]}
+        return {
+            i: (t["side"], t["ts"], t["qty"], t["strategy"])
+            for i, t in items.items()
+            if i in carried
+        }
+
+    at = "2026-12-10T13:00:00Z"
+    assert edit(strategy="route") == {
+        bought: ("buy", at, 14, "route"),
+        move: ("move", at, 14, "route"),
+    }
+    assert _held(a) == {111: 20, 117: 14}
+    sources = {t["trade_id"]: t["source"] for t in _get(a, "/api/trades")["items"]}
+    assert sources[bought] == sources[move] == "form"
+    # The item was another one.
+    assert edit(sku_id=2) == {bought: ("buy", at, 14, None), move: ("move", at, 14, None)}
+    # In truth it was bought where the goods are sold, so nothing had to be carried there.
+    assert edit(house_id=117) == {bought: ("buy", at, 14, None)}
+    assert _held(a) == {111: 20, 117: 14}
+
+
+def test_a_purchase_whose_units_are_sold_there_cannot_lose_its_move(
+    pair: Two, carried: tuple[int, int]
+) -> None:
+    a, _, _ = pair
+    bought, _ = carried
+    _post(a, "/api/trades", _trade("sell", 12, 150, house_id=117, ts="2026-12-10T14:00:00Z"))
+    before = _get(a, "/api/trades")
+    assert a.delete(f"/api/trades/{bought}").status_code == 400
+    assert a.put(f"/api/trades/{bought}", json=_trade("buy", 11, 100)).status_code == 400
+    assert _get(a, "/api/trades") == before
+
+
 def test_each_plan_is_kept_as_the_user_saw_it(pair: Two, monkeypatch: pytest.MonkeyPatch) -> None:
     """`advice_for` of several plans (spec 13 section 3.10): bob's cap of 20,000 copper is enough
     for 32 of the 60 units of the dip and for 16 of the 20 of the route. One question is enough

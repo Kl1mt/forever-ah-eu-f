@@ -220,6 +220,28 @@ def test_only_plans_that_the_user_could_see(
     assert offered(db, bought(house=house)) == [there if seen else None]
 
 
+def test_the_best_of_the_newest_plans_counts_as_on_the_dashboard(db: psycopg.Connection) -> None:
+    """The plans for Blackwater are made after those for the home house, so they are always the
+    newer ones. Taken for that, they would carry goods away that the user sells at home."""
+    users.write_settings(db, ME, BW)
+    plan(db, 40 * 60, score=9.0)
+    dip = plan(db, 31 * 60, score=0.42)
+    route = plan(db, 30 * 60, strategy="route", sell_house=BLACKWATER, score=0.25)
+    assert offered(db, bought()) == [dip]
+    plan(db, 10 * 60, score=0.24)
+    assert offered(db, bought()) == [route]
+
+
+def test_goods_go_only_where_their_character_can_carry_them(db: psycopg.Connection) -> None:
+    users.write_settings(db, ME, BW)
+    route = plan(db, strategy="route", buy_house=BLACKWATER, sell_house=111)
+    row = bought(house=BLACKWATER).rows[0]
+    assert offered(db, entry("purchase", 1, row), entry("purchase", 2, row, guid=ORK)) == [
+        route,
+        None,
+    ]
+
+
 # --- crafts ------------------------------------------------------------------------------
 
 
@@ -247,7 +269,7 @@ def test_the_newest_plan_of_the_same_recipe_counts(db: psycopg.Connection) -> No
 def test_the_number_of_a_recipe_can_be_any_that_the_file_says(db: psycopg.Connection) -> None:
     """The reader lets more through than the column of the recipes holds."""
     there = craft_plan(db)
-    assert offered(db, crafted(ability=10**15), crafted(n=10)) == [None, there]
+    assert offered(db, crafted(ability=10**14), crafted(n=10)) == [None, there]
 
 
 def test_units_and_money_can_be_as_much_as_the_letters_of_a_purchase_add_up_to(

@@ -11,7 +11,8 @@ trade" (on this page and the Item page) takes the item, the type, the house, the
 and the price (each or in total; [how to type gold](/help/faq#typing-gold)). The cut is computed when left empty; the time is now when
 left empty. When you edit a sale, the cut follows the new price and quantity unless you
 typed your own cut. An edit keeps the trade's time unless you change it, and it keeps the
-plan the trade was logged from. Types:
+plan the trade was logged from. A purchase from a cross-house plan is logged together with the
+move to the other house: when you edit or delete the purchase, the move follows. Types:
 
 - **Buy**, **Sale**, **Vendor sale**;
 - **Craft** (the product of a craft), **Lost deposit** (a listing that expired);

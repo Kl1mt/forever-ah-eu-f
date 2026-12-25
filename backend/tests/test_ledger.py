@@ -184,6 +184,21 @@ def test_move_carries_lots_at_cost() -> None:
         core.validate([tr("buy", 1, 1), tr("move", 1, 0, to_house=H, hours=1)])
 
 
+def test_a_purchase_knows_the_move_that_was_logged_with_it() -> None:
+    route, away = tr("buy", 10, 100), tr("move", 10, 0, to_house=BW)
+    twin, also = tr("buy", 10, 120), tr("move", 10, 0, to_house=BW)
+    alone = tr("buy", 10, 130)  # one move belongs to one purchase
+    others = [
+        tr("move", 9, 0, to_house=BW),
+        tr("move", 10, 0, house=BW, to_house=H),
+        tr("move", 10, 0, to_house=BW, sku=2),
+        tr("move", 10, 0, to_house=BW, hours=1),
+        tr("sell", 10, 150),
+    ]
+    trades = [*others, also, away, alone, twin, route]
+    assert core.carried(trades) == {route.trade_id: away, twin.trade_id: also}
+
+
 @pytest.mark.parametrize("side", ["sell", "move"])
 def test_thousands_of_lots_of_one_item_are_no_loop_inside_a_loop(side: str) -> None:
     """A booking of the addon's records can write thousands of purchases of one item in one second

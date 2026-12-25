@@ -554,13 +554,17 @@ because users log a sale when they read it. Equal money goes first, then the nea
 
 ### 3.10 Link to a plan
 
-For a purchase without a link the page may suggest one: the newest opportunity of that house and
-sku that the user could see (their houses, their risk profile or none; spec 07 sections 4 and 6b),
+For a purchase without a link the page may suggest one: an opportunity of that house and sku that
+the user could see (their houses, their risk profile or none; spec 07 sections 4 and 6b),
 generated in the two hours before the purchase (plans are made anew after every snapshot, and when
-one ended is not stored), not a craft, with a price of one unit at or under `max_buy_price`. For a
-craft: the user's newest plan of that recipe (its API id is `ability` [A18]) from the 24 hours
-before it, unless the craft used units without a known purchase: its profit would flatter the
-advice. (A link that was sent along stays when the user has typed a cost for those units.)
+one ended is not stored), not a craft, with a price of one unit at or under `max_buy_price`, and
+that sells where the character can carry the goods: there, on its home house or on Blackwater. Of
+several the newest of each strategy and sell house counts, and of these the one with the best
+`score`, as on the Dashboard: the newest of all would always be the route to Blackwater, whose
+plans are made last. For a craft: the user's newest plan of that recipe (its API id is `ability`
+[A18]) from the 24 hours before it, unless the craft used units without a known purchase: its
+profit would flatter the advice. (A link that was sent along stays when the user has typed a cost
+for those units.)
 
 It is never linked by itself, because the link feeds the score of the advice. Above the
 purchases stands one line: '5 purchases fit a plan that was active then: link all / none'; each
@@ -568,7 +572,9 @@ row can be changed. A ticked link writes `opp_id`, the plan's `strategy` and the
 row, as `POST /api/trades` does. If the plan sells in another house, the purchase is followed by
 the `move` there, in the same second and at cost, as with the Dashboard's tick: the advice on
 what is held is then that of the house where the goods are to be sold. News that changes the
-units of the purchase (3.2) changes its move too. Sold at home after all, 3.8 brings them back.
+units of the purchase (3.2) changes its move too. So does the user who edits the purchase in the
+trade log, after the Dashboard's tick alike; deleting it deletes both, and one that was in truth
+bought where the goods are sold keeps no move. Sold at home after all, 3.8 brings them back.
 
 ### 3.11 What is not booked
 

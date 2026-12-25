@@ -362,10 +362,12 @@ def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> R
     an edit that dropped the link would empty the deal's score). A body without `ts`
     keeps the trade's time: the ledger is ordered by time, so an edit of a note must not
     move the trade ("now" is the default of a new trade only). A trade of the addon becomes
-    the user's own word (`form`): no import makes it again (spec 13 section 3.8)."""
+    the user's own word (`form`): no import makes it again (spec 13 section 3.8). The move
+    that was logged with a purchase follows it; bought where it leads to, there is none."""
     body = _body(raw)
     uid = _uid(request)
-    old = next((t for t in store.load_trades(conn, uid) if t.trade_id == trade_id), None)
+    trades = store.load_trades(conn, uid)
+    old = next((t for t in trades if t.trade_id == trade_id), None)
     if old is None:
         raise ApiError(404, "no such trade")
     t = parse_trade(
@@ -375,18 +377,37 @@ def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> R
         store.cut_map(conn),
         trade_id=trade_id,
         batch=old.batch,
-        source="form" if old.source in ("addon", GUESS) else old.source,
+        source=_own(old),
     )
     t = replace(t, opp_id=old.opp_id, ts=old.ts if body.get("ts") in (None, "") else t.ts)
     if old.batch is not None and t.side != old.side:
         raise ApiError(400, "a craft row keeps its side; delete the craft instead")
+    update, delete = {trade_id: t}, set()
+    move = _move_of(old, trades) if t.side == "buy" else None
+    if move and move.to_house == t.house_id:
+        delete = {move.trade_id}
+    elif move:
+        same = {name: getattr(t, name) for name in ("ts", "house_id", "sku_id", "qty", "strategy")}
+        update[move.trade_id] = replace(move, **same, source=_own(move))
     try:
-        store.change(conn, uid, update={trade_id: t})
+        store.change(conn, uid, update=update, delete=delete)
     except core.LedgerError as exc:
         raise _ledger_error(exc) from exc
     except KeyError as exc:  # deleted by another request since it was read above
         raise ApiError(404, "no such trade") from exc
     return JSON({"trade_id": trade_id})
+
+
+def _own(t: core.Trade) -> str:
+    """The `source` of a trade that the user has edited."""
+    return "form" if t.source in ("addon", GUESS) else t.source
+
+
+def _move_of(buy: core.Trade, trades: list[core.Trade]) -> core.Trade | None:
+    """The move that was logged with a purchase: by `move_to`, or by the import for a plan that
+    sells on another house (spec 13 section 3.10)."""
+    mine = [t for t in trades if t.sku_id == buy.sku_id and t.source != GUESS]
+    return core.carried(mine).get(buy.trade_id)
 
 
 def _merchant_sale(conn: psycopg.Connection, trade_id: int) -> set[int]:
@@ -408,8 +429,9 @@ def _merchant_sale(conn: psycopg.Connection, trade_id: int) -> set[int]:
 
 @private.delete("/trades/{trade_id}")
 def delete_trade(request: Request, conn: Conn, trade_id: int) -> Response:
-    """Delete a trade; a craft row deletes its whole craft (the `batch`), a sale to a merchant
-    what the import wrote for it on the other house."""
+    """Delete a trade; a craft row deletes its whole craft (the `batch`), a purchase the move
+    that was logged with it, a sale to a merchant what the import wrote for it on the other
+    house."""
     uid = _uid(request)
     trades = store.load_trades(conn, uid)
     old = next((t for t in trades if t.trade_id == trade_id), None)
@@ -418,6 +440,8 @@ def delete_trade(request: Request, conn: Conn, trade_id: int) -> Response:
     ids = {trade_id} | _merchant_sale(conn, trade_id)
     if old.batch is not None:
         ids |= {t.trade_id for t in trades if t.batch == old.batch}
+    if move := _move_of(old, trades):
+        ids.add(move.trade_id)
     try:
         store.change(conn, uid, delete=ids)
     except core.LedgerError as exc:

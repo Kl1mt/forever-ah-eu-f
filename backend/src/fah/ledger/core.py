@@ -11,7 +11,8 @@ everything after it.
 from __future__ import annotations
 
 from bisect import insort
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections import defaultdict, deque
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
@@ -148,6 +149,25 @@ def cash_flow(t: Trade) -> int:
     if t.side == "deposit_lost":
         return -t.total
     return 0  # crafts, adjustments and moves do not touch the wallet
+
+
+def carried(trades: Collection[Trade]) -> dict[int, Trade]:
+    """By the id of a purchase the move that was logged with it, because its units are to be sold
+    on another house: of the same second, item, house and units."""
+
+    def moment(t: Trade) -> tuple[int, int, int, int]:
+        return int(t.ts.timestamp()), t.sku_id, t.house_id, t.qty
+
+    moves: defaultdict[tuple[int, int, int, int], deque[Trade]] = defaultdict(deque)
+    in_turn = sorted(trades, key=lambda t: t.trade_id)
+    for t in in_turn:
+        if t.side == "move":
+            moves[moment(t)].append(t)
+    return {
+        t.trade_id: moves[moment(t)].popleft()
+        for t in in_turn
+        if t.side == "buy" and moves.get(moment(t))
+    }
 
 
 def check_shape(t: Trade) -> None:

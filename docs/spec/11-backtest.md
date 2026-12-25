@@ -230,6 +230,10 @@ As built (`truth.check`, computed at every request):
 
 - All users' auction sales of the last 60 days count together; 30 of one user would take
   months. Only the number is shown until there are 30.
+- What a user sold of an item in one house at one price on one realm day counts as one sale,
+  with the time of the last (P18). The addon's import writes one for every letter: a posting
+  that sold in 40 letters would fill the 30 alone, and each letter for itself is so few units
+  that the tool always seems to have seen them.
 - **The window is the 24 hours before the logged time, not one interval.** A sale is logged
   when the mail is opened: about an hour after it (`FACTS.md`, sale proceeds) or much
   later. A sale whose window has fewer than 12 processed

@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 
 import psycopg
 
-from fah.addon.model import Opened, Plan, Proposal
+from fah.addon.model import BLACKWATER, Opened, Plan, Proposal
 from fah.strategy import craft_job, generate, personal
 from fah.strategy.strategies import Opportunity
 
@@ -25,18 +25,27 @@ CRAFT = timedelta(hours=24)
 # In both queries the time stands twice: beside each entry, and once for all of them, because
 # only the second one can use the index on `generated_at`. Units and money are NUMERIC: those of
 # many letters can be one purchase.
+# Of the plans for one purchase the newest of each kind counts, and of these the best, as on the
+# Dashboard. The goods can only be carried to the home house of the character or to Blackwater.
 _PURCHASES = """
-SELECT DISTINCT ON (k.key) k.key, o.opp_id, o.strategy, nullif(o.sell_house, o.buy_house)
-FROM unnest(%(key)s::text[], %(ts)s::timestamptz[], %(house)s::int[], %(sku)s::int[],
-            %(qty)s::numeric[], %(total)s::numeric[]) AS k(key, ts, house, sku, qty, total)
-JOIN opportunity o ON o.sku_id = k.sku AND o.buy_house = k.house
- AND o.generated_at > k.ts - %(window)s AND o.generated_at <= k.ts
- AND o.max_buy_price * k.qty >= k.total
-WHERE o.generated_at > %(first)s - %(window)s AND o.generated_at <= %(last)s
-  AND o.strategy <> 'craft' AND (o.profile IS NULL OR o.profile = %(profile)s)
-  AND o.buy_house = ANY(%(houses)s) AND o.sell_house = ANY(%(houses)s)
-  AND (o.strategy NOT IN ('dip', 'cycle') OR o.buy_house = %(home)s)
-ORDER BY k.key, o.generated_at DESC, o.opp_id DESC
+SELECT DISTINCT ON (key) key, opp_id, strategy, nullif(sell_house, buy_house)
+FROM (
+  SELECT DISTINCT ON (k.key, o.strategy, o.sell_house)
+         k.key, o.opp_id, o.strategy, o.buy_house, o.sell_house, o.score, o.generated_at
+  FROM unnest(%(key)s::text[], %(ts)s::timestamptz[], %(home)s::int[], %(house)s::int[],
+              %(sku)s::int[], %(qty)s::numeric[], %(total)s::numeric[])
+    AS k(key, ts, home, house, sku, qty, total)
+  JOIN opportunity o ON o.sku_id = k.sku AND o.buy_house = k.house
+   AND o.sell_house IN (o.buy_house, k.home, %(neutral)s)
+   AND o.generated_at > k.ts - %(window)s AND o.generated_at <= k.ts
+   AND o.max_buy_price * k.qty >= k.total
+  WHERE o.generated_at > %(first)s - %(window)s AND o.generated_at <= %(last)s
+    AND o.strategy <> 'craft' AND (o.profile IS NULL OR o.profile = %(profile)s)
+    AND o.buy_house = ANY(%(houses)s) AND o.sell_house = ANY(%(houses)s)
+    AND (o.strategy NOT IN ('dip', 'cycle') OR o.buy_house = %(home_house)s)
+  ORDER BY k.key, o.strategy, o.sell_house, o.generated_at DESC, o.opp_id DESC
+) newest
+ORDER BY key, score DESC, generated_at DESC, opp_id DESC
 """
 # The columns of an `Opportunity`, in the order of its fields.
 _OPPORTUNITY = ", ".join(f"o.{f.name}" for f in fields(Opportunity) if f.name != "details")
@@ -53,12 +62,13 @@ ORDER BY o.generated_at, o.opp_id
 
 
 def fitting(conn: psycopg.Connection, uid: int, opened: Opened) -> dict[str, Plan]:
-    """The newest plan before each open purchase and craft, by the key of the entry. None for an
-    entry that a trade logged by hand may be: that trade keeps the link it has."""
+    """The plan that each open purchase and craft may have followed, by the key of the entry. None
+    for an entry that a trade logged by hand may be: that trade keeps the link it has."""
     settings = generate.load_settings(conn, uid)
     user = {
         "profile": settings.profile,
-        "home": settings.home_house,
+        "home_house": settings.home_house,
+        "neutral": BLACKWATER,
         "houses": list(generate.trade_houses(settings, generate.load_houses(conn))),
         "owner": craft_job.craft_owner(craft_job.load_craft_settings(conn, uid), uid),
     }
@@ -72,6 +82,7 @@ def fitting(conn: psycopg.Connection, uid: int, opened: Opened) -> dict[str, Pla
     for group in _together(purchases, PURCHASE):
         rows = [p.rows[0] for p in group]  # a house or an item that is asked is NULL: no plan
         goods = {
+            "home": [p.home for p in group],
             "house": [r.house for r in rows],
             "sku": [r.sku for r in rows],
             "qty": [r.qty for r in rows],

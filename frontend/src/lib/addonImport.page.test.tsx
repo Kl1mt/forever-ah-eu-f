@@ -167,16 +167,22 @@ describe('who sees what', () => {
     expect(show(<GameTrades ts={ts} />).container.textContent).toBe('')
   })
 
-  it('leads from Inventory to the import, and says there that a sale to a vendor goes on every house', async () => {
+  it('leads from Inventory to the import, and says there what goes together with a trade', async () => {
     const trade = { trade_id: 5, ts: TS, sku_id: 1, house_id: 111, qty: 6, unit_price: 25, total: 150, cut: 0, strategy: null, opp_id: null, note: null, batch: null, to_house: null, source: 'addon', name: 'Cloth', quality: 1, icon: null, suffix_name: null, bonus_key: '', profit: null }
-    serve({ trades: [{ ...trade, side: 'vendor_sell' }, { ...trade, trade_id: 6, side: 'sell' }, { ...trade, trade_id: 7, side: 'vendor_sell', source: 'form' }] })
+    serve({ trades: [{ ...trade, side: 'vendor_sell' }, { ...trade, trade_id: 6, side: 'sell' }, { ...trade, trade_id: 7, side: 'vendor_sell', source: 'form' }, { ...trade, trade_id: 8, side: 'buy', strategy: 'route' }, { ...trade, trade_id: 9, side: 'buy', strategy: 'dip' }] })
     await open(<InventoryPage />)
     expect(within(button('Log trade').parentElement!).getByRole('link', { name: 'Import' }).getAttribute('href')).toBe('/inventory/import')
     const remove = await screen.findAllByRole('button', { name: 'Delete trade' })
     confirm.mockReturnValue(false)
     for (const b of remove) fireEvent.click(b)
     const asked = confirm.mock.calls.map((c) => (c as unknown as string[])[0].split('?')[0])
-    expect(asked).toEqual(['Delete this sale to a vendor (on every house it was booked for)', 'Delete this trade', 'Delete this trade'])
+    expect(asked).toEqual([
+      'Delete this sale to a vendor (on every house it was booked for)',
+      'Delete this trade',
+      'Delete this trade',
+      'Delete this purchase (and the move to the other house that was logged with it)',
+      'Delete this trade',
+    ])
   })
 
   it('says how many trades went, because the user cannot see that an edited sale has a second half', async () => {

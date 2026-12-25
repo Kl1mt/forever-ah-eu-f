@@ -567,16 +567,8 @@ class _Change:
 
     @cached_property
     def _moves(self) -> dict[int, Trade]:
-        """Each purchase that was written with the move to the house where it is to be sold."""
-        moves: defaultdict[object, list[Trade]] = defaultdict(list)
-        for _, t in sorted(self.source.trades.items(), reverse=True):
-            if t.side == "move" and t.source != GUESS:
-                moves[_moment(t)].append(t)
-        return {
-            i: moves[_moment(t)].pop()
-            for i, t in sorted(self.source.trades.items())
-            if t.side == "buy" and moves.get(_moment(t))
-        }
+        """By the id of a purchase the move that was written with it."""
+        return core.carried([t for t in self.source.trades.values() if t.source != GUESS])
 
     @cached_property
     def _batches(self) -> dict[int, list[int]]:
@@ -603,11 +595,6 @@ def _kept(link: Link) -> Tie:
 
 def _worth(t: Trade, qty: int, total: int, **other: Any) -> Trade:
     return replace(t, qty=qty, total=total, unit_price=(2 * total + qty) // (2 * qty), **other)
-
-
-def _moment(t: Trade) -> tuple[int, int, int, int]:
-    """What a purchase and the move that was written with it have in common."""
-    return int(t.ts.timestamp()), t.sku_id, t.qty, t.house_id
 
 
 def _rests_on(p: Proposal) -> list[str]:
