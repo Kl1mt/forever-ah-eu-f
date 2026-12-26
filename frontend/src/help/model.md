@@ -19,9 +19,9 @@ changes a recommendation.
 - **Unsold at the end**: what the stock left would fetch if it were sold at once. Compare it
   with what it cost: a run can show a fine realized profit and sit on a pile nobody buys.
 - **Trades that made money**: of the finished trades and the ones that never sold in time.
-  A trade counts as never sold when units are left after twice the planned time, and after
-  two days at least, unless what did sell has already paid for all of it. The tables call
-  these "late".
+  A trade counts as never sold when units are still left at the end of the run, after more
+  than twice the planned time and more than two days, unless what did sell has already paid
+  for all of it. The tables call these "late".
 - **Listings that expired**: each one cost its deposit.
 
 Most sales the tool counts are estimates. When a run exists that counts only the sales that
@@ -41,8 +41,8 @@ snapshots (for example the weekly maintenance), when the sales estimate is less 
 "Still there" is the share of a planned purchase that was still listed an hour later. It is
 low for vendor flips, because every player can see that profit.
 
-Rows with fewer than {{backtest_min_trades}} finished or late trades say "too few" in place of a
-percentage.
+Rows with fewer than {{backtest_min_trades}} finished or late trades say "too few" in place of the
+share that made money. The return and the days to sell need {{backtest_min_trades}} finished ones.
 
 The simulated player trades on Blackwater only if you do, see
 [Trades on Blackwater](/help/flips#blackwater); the list of backtests also has the other

@@ -317,7 +317,7 @@ function Header({
             </Fact>
             {it.vendor_buy != null && (
               <Fact label="Vendors sell it for">
-                <span title="Without limit, so the tool never recommends reselling or crafting it at this price or above.">
+                <span title="Without limit, so the tool plans no flip and no craft that sells it at this price or above.">
                   <GoldAmount copper={it.vendor_buy} />
                 </span>
               </Fact>

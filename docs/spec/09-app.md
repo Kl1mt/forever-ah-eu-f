@@ -360,7 +360,8 @@ shows the same card on hover of its icon and title.
 As built in P09: Crafting (`/crafting`) keeps `house`, `profession`, `mine`, `profitable`,
 `min_sold` and `q` in the URL; columns recipe (with the product link), profession, cost of
 one craft, sells for, profit per craft, crafts (`best_qty`), total profit, sold per day
-(est.), flags (no market, incomplete, cooldown, floods market); sorted by total profit.
+(est.), flags (no market, incomplete, cooldown, vendors sell it, floods market); sorted by
+total profit.
 The recipe page (`/crafting/:id?house=`) shows the product (list price, fair value, tier,
 sold per day, lowest listed, units ahead, listing length, sale chance, days to sell), the
 profit figures with the stop reason in words, the active craft opportunity or why there is
@@ -564,13 +565,16 @@ strategy and tier, for the reported part, the whole window or without pauses, wi
 that a simulation cannot show whether items sell on Blackwater; predicted against realized
 (profit, sale chance, days to sell, and by listing length); the track record in use; the
 sales estimate against logged sales; the weekly forecast check; what the simulation assumes
-with the settings in effect. A run under 21 days says "Preliminary". A share over fewer
-than 30 finished trades or orders reads "too few"; a calibration group under 10 trades is
-drawn pale, in the listing-length table it reads "too few". Predicted is orange and realized
+with the settings in effect. A run under 21 days says "Preliminary". The share of trades that
+made money needs 30 finished or late ones (spec 11 section 3), every other figure 30 finished
+trades or orders; under that it reads "too few". Without a run for the profile the page says
+so, and that older ones are hidden when the API counts some as `outdated`. A calibration
+group under 10 trades is drawn pale, in the listing-length table it reads "too few". Predicted is orange and realized
 purple in every chart: the theme's purple and blue are not told apart by colour-blind
 readers. **Flips, Dashboard, Item:** an opened plan names the record of its strategy and
 tier among the reasons ("In the backtest: 64% of 212 such trades made money", with
-"(preliminary, 8 days)" when it is, or "only 4 such trades finished, too few to judge").
+"(preliminary, 8 days)" when it is, or "only 4 such trades finished, too few to judge"; late
+ones are named beside it and count, "200 never sold in time").
 Rows of `/api/opportunities` and `/api/plan` carry it as `track`; `min_conf` filters after
 the track-record factor.
 

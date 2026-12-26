@@ -53,8 +53,10 @@ price, and fewer units if fewer are there.
   flip* buys below what a vendor pays. A *cycle trade* buys in the cheap hours of a daily
   or weekly price pattern and sells in the dear hours.
 - **Daily plan.** On the Dashboard the best plans by score are taken until the budget is
-  used, each item once and no item class over {{class_share}} of the budget. A plan that
-  does not fit is recalculated with the quantity that fits.
+  used, each item once and no item class over {{class_share}} of the budget. A flip that
+  does not fit is recalculated with the quantity that fits; a craft that does not fit is
+  left out. Of the [big transmutes](/help/crafting#transmutes) only the one that earns most
+  per hour of cooldown is taken.
 
 ## What confidence means {#confidence}
 

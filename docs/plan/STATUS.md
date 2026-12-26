@@ -61,16 +61,17 @@ Updated by every session. Newest notes at the top of each section.
 - [ ] P16 Backtest and calibration (was P12; needs 21 days of data, from 2027-01-05).
   Session 1 (2026-12-23): tasks 1 to 4 and the metrics of task 5. Session 2 (2026-12-23):
   everything that can be built before the data is there (tuning command, track record,
-  sales check, endpoints, Model page, help). **Left: the runs on the VPS from 2027-01-05,
-  tuning, factors, findings; see the Resume note of session 2**
+  sales check, endpoints, Model page, help), and what the first backtest on the VPS taught
+  (PR 65, merged 2026-12-26). **Left: the runs on the VPS from 2027-01-05, tuning, factors,
+  findings; see the Resume note of session 2**
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
   backtest or older data, a review of the backtest, the open real-data checks)
 - [ ] P18 In-game companion addon and trade import (was P14). Agreed with the user 2026-12-24
   (`docs/spec/12-addon.md`, `docs/spec/13-addon-import.md`, facts in `FACTS.md` section 4b).
-  **Sessions A1, A2, B1, B2 and C are built (2026-12-25)**: the recorder, its download, "Copy for
-  TSM" and the import with its page, all for the admin only, because nothing has run in the game
-  yet. **Next: the user's evening of play, then session C2** (what the evening shows; the addon for
-  every user), later D
+  **Sessions A1, A2, B1, B2 and C are built (2026-12-25; PR 67, merged 2026-12-26)**: the
+  recorder, its download, "Copy for TSM" and the import with its page, all for the admin only,
+  because nothing has run in the game yet. **Next: the user's evening of play, then session C2**
+  (what the evening shows; the addon for every user), later D
 
 **Phase numbers changed on 2026-12-17.** Old P12 (backtest) is P16 and old P14 (addon) is
 P18; P13 is still hardening. Every reference in the code, specs, phase files and the
@@ -645,6 +646,34 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-26, PR 67 (P18) and PR 65 (P16) merged. One deploy brings both**; the migration
+  of P18 runs by itself.
+  - **After the deploy, in this order:**
+    1. `docker compose -f deploy/docker-compose.yml logs worker | grep "vendor list"` says
+       "vendor list loaded: 35 items". Tried on 2026-12-26 with the real API: every name is
+       known exactly once, and the new three cost 8s (Spinefin Halibut), 50c (Thunder Ale) and
+       3s 40c (Cherry Grog) by the API's list prices.
+    2. The backtest again, because `SIM_VERSION` 4 hides every run before (until then the Model
+       page says so): `docker compose -f deploy/docker-compose.yml run --rm --no-deps worker fah
+       backtest --all`. 34 minutes for 8.9 days of data, more by now. Its output goes to the next
+       P16 session.
+    3. The user's evening of play (P18, session C2).
+  - **PR 65 was reviewed on top of P18 before the merge**, by three reviewers and three who
+    tried to refute them. The order of the daily plan equals an independent reading of spec 07
+    section 6 on 60,000 random plans. Repaired: the simulator forgot the hour a cycle trade had
+    waited for once its first listing had expired, so far too many of them counted as overdue
+    (spec 11 section 3); a flip dropped out of the plan behind a transmute of the same product
+    that the plan then left out (spec 07 section 6; seen in no recorded hour); the crafting table
+    did not mark goods that vendors sell; an opened plan counted the late trades twice; and
+    sentences on the pages and in the help that said more than is built.
+  - Noticed, older, left as it is: spec 07 section 6 step 2 cuts a plan to the quantity that
+    fits the budget. The code does that for flips only; a craft that does not fit is left out
+    (`Replanner.replan`). The help now says so. For P17 to decide: build it or change the spec.
+  - **Open, the user's call: the sell advice does not know the vendor's price.** For Rune Thread
+    in the bags it can say 65s although vendors sell it for 50s, and the backtest lists such goods
+    again above that price once a listing has expired. If the ceiling should hold there, too, spec
+    07 section 5 has to say what the advice is then (one copper below the vendor?). It changes
+    the simulator's numbers, so it fits before the runs of 2027-01-05.
 - **2026-12-25, P18 sessions A2, B1, B2 and C in one go: the whole addon and the import of its
   records.** Branch `claude/p18-addon-import`. Migration 0023 (three tables), `PIPELINE_VERSION`
   stays 4: no replay. The user wished to have everything built before testing, so **nothing of it
@@ -868,7 +897,8 @@ what the next session must know, open problems.
     Grog added to `vendor_items.yaml` on the word of web databases for Forever, not checked
     in game; Flash Powder left out, nothing found (`FACTS.md` section 1). The list loads
     when the worker starts. **Check after the deploy** that its log has "vendor list
-    loaded: 35 items": a name the API does not know exactly once keeps the old list.
+    loaded: 35 items": a name the API does not know exactly once keeps the old list. The
+    backtest has to run again, too (the entry of 2026-12-26 has both commands).
 - **2026-12-24, P16 session 2, after the merge of PR 63: Blinding Powder is not
   vendorable.** The user knows it from the game (`FACTS.md`). Nearly all vendor-flip profit
   of the first VPS run (+75 to +84 g) was this item. New list

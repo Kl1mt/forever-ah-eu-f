@@ -30,7 +30,7 @@ off, those reagents are bought. Recipes with a cooldown are marked, with the pro
 cooldown.
 
 A product that vendors sell without limit is recommended only below the vendor's price. The
-recipe's page says so.
+table still lists it, marked "vendors sell it".
 
 ### Transmutes {#transmutes}
 
@@ -39,6 +39,9 @@ one of them, all of them wait. So the daily plan names one, the one that earns m
 of cooldown. The others stay on the Crafting page to compare. Iron to Gold and Mithril to
 Truesilver each have an hour of their own. The tool does not know what you have already cast
 today; look at your spellbook. If the game shows you something else, report it.
+
+Every alchemist has a cooldown of their own, and the plan counts on all of yours. When the
+market takes fewer than they can make, the Crafting page shows what the others could cast.
 
 ## A recipe's page
 

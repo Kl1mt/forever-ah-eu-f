@@ -44,7 +44,7 @@ function Share({ g, min, value }: { g: { closed: number; overdue?: number }; min
   const n = g.closed + (g.overdue ?? 0)
   if (n >= min) return <>{value}</>
   return (
-    <span className="text-muted" title={`Needs ${min} finished trades; this has ${n}`}>
+    <span className="text-muted" title={`Needs ${min} finished${g.overdue ? ' or late' : ''} trades; this has ${n}`}>
       too few
     </span>
   )
@@ -355,8 +355,8 @@ function TrackCard({ q }: { q: ModelQuality }) {
       <CardContent>
         {!applied ? (
           <p className="max-w-3xl text-sm text-muted">
-            Not used yet: every strategy counts the same. It takes a backtest over {q.track.min_days} days or more, and {q.track.min_trades} finished trades for each strategy and
-            tier.
+            Not used yet: every strategy counts the same. It takes a backtest over {q.track.min_days} days or more, and {q.track.min_trades} finished or late trades for each strategy
+            and tier.
           </p>
         ) : (
           <>
@@ -370,7 +370,7 @@ function TrackCard({ q }: { q: ModelQuality }) {
                   {f.off ? (
                     <Badge variant="bad">switched off: lost money</Badge>
                   ) : f.closed + f.overdue < q.track.min_trades ? (
-                    <Badge variant="outline">unchanged: {f.closed + f.overdue} finished trades</Badge>
+                    <Badge variant="outline">unchanged: {f.closed + f.overdue} finished{f.overdue > 0 && ' or late'} trades</Badge>
                   ) : (
                     <Badge variant="outline">
                       confidence × {f.factor.toFixed(2)}, {formatPct(f.hits / (f.closed + f.overdue), 0)} of {f.closed + f.overdue} made money
@@ -590,6 +590,7 @@ export function ModelPage() {
           <Card data-testid="model-empty">
             <CardContent className="pt-6 text-sm text-muted">
               No backtest for the {PROFILE_LABEL[profile].toLowerCase()} profile{q ? ` on ${houseName(q.home_house)}${q.trade_blackwater ? ' with trades on Blackwater' : ''}` : ''} yet. The admin starts one on the server.
+              {list.data && list.data.outdated > 0 && ' Older ones are hidden, because the simulation has changed since they ran.'}
             </CardContent>
           </Card>
         )}

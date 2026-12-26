@@ -330,7 +330,8 @@ override. Loader rules:
   599 is dropped with a vendor price of 599 and stays with 600. Vendor flips and the use as a
   reagent stay. Spinefin Halibut, Thunder Ale and Cherry Grog are listed for this reason
   alone, on the word of databases for Forever (FACTS.md section 1). Applies at the next
-  hourly run; `generate.vendor_undersells`.
+  hourly run; `generate.vendor_undersells`. The sell advice for goods already held (spec 07
+  section 5) does not look at the vendor's price: it can name one above it.
 - The UI marks vendor-sourced costs so the user can report a wrong entry.
 
 **Items no vendor takes** (`metadata/vendor_refuses.py`, by item id). An item can have a sell

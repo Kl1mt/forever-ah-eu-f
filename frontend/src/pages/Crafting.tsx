@@ -25,11 +25,12 @@ import { flagLabel, houseName } from '@/lib/opportunities'
 import { useCrafting } from '@/lib/queries'
 
 /** Flags worth a badge in the table; the rest show on the recipe page. */
-const TABLE_FLAGS = new Set(['no_market', 'incomplete', 'cooldown', 'cap_below_one_craft'])
+const TABLE_FLAGS = new Set(['no_market', 'incomplete', 'cooldown', 'vendor_sold', 'cap_below_one_craft'])
 const FLAG_SHORT: Record<string, string> = {
   no_market: 'no market',
   incomplete: 'incomplete',
   cooldown: 'cooldown',
+  vendor_sold: 'vendors sell it',
   cap_below_one_craft: 'floods market',
 }
 

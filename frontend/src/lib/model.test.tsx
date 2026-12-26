@@ -3,7 +3,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Backtest, BacktestListRow, BacktestTotals, ModelQuality } from '@/lib/api'
 import { certainOnly, chanceRange, daysRange, keyName, newestStandard, runLabel } from '@/lib/model'
-import { trackText } from '@/lib/opportunities'
+import { trackNote, trackText } from '@/lib/opportunities'
 import { mockApi, show } from '@/lib/testing'
 import { ModelPage } from '@/pages/Model'
 
@@ -32,6 +32,7 @@ const run = (over: Partial<BacktestListRow> = {}): Backtest => {
     { strategy: 'route' as const, tier: 'A', ...totals({ closed: 37, hits: 34, hit_rate: 34 / 37 }) },
     { strategy: 'route' as const, tier: 'B', ...totals({ closed: 4, hits: 4, hit_rate: 1, orders: 7, fill_share: 0.86 }) },
     { strategy: 'craft' as const, tier: 'C', ...totals({ closed: 1, hits: 1, open: 50, overdue: 47, hit_rate: 1 / 48 }) },
+    { strategy: 'dip' as const, tier: 'C', ...totals({ closed: 1, hits: 1, open: 30, overdue: 28, hit_rate: 1 / 29 }) },
   ]
   const part = { total: all, groups }
   return {
@@ -98,14 +99,19 @@ describe('the track record of a plan', () => {
     expect(trackText({ ...t, closed: 4, hits: 4, enough: false })).toBe('In the backtest: only 4 such trades finished, too few to judge')
     expect(trackText({ ...t, closed: 100, hits: 30, overdue: 200 })).toBe('In the backtest: 10% of 300 such trades made money, 200 never sold in time')
     expect(trackText({ ...t, closed: 0, hits: 0, enough: false })).toBe('In the backtest: no such trade finished yet')
+    expect(trackText({ ...t, closed: 1, hits: 1, open: 28, overdue: 28, enough: false })).toBe('In the backtest: only 29 such trades finished or never sold in time, too few to judge')
     expect(trackText(null)).toBeNull()
+  })
+  it('names the unsold trades once: the late ones are counted in the sentence', () => {
+    expect(trackNote(t)).toContain(' 9 more were still unsold at the end.')
+    expect(trackNote({ ...t, closed: 100, hits: 30, open: 209, overdue: 200 })).toContain(' 9 more were still unsold at the end.')
   })
 })
 
 describe('the page', () => {
-  const serve = (list: BacktestListRow[], q = quality()) =>
+  const serve = (list: BacktestListRow[], q = quality(), outdated = 0) =>
     mockApi((url) => {
-      if (url === '/api/backtests') return { rows: list, outdated: 0 }
+      if (url === '/api/backtests') return { rows: list, outdated }
       if (url.startsWith('/api/backtests/')) return run(list.find((r) => url.endsWith(`/${r.run_id}`)))
       return url === '/api/model-quality' ? q : {}
     })
@@ -124,6 +130,9 @@ describe('the page', () => {
     const unsold = groups.getAllByText('Crafting, tier C')[0].closest('tr')!.textContent!
     expect(unsold).toContain('50 (47 late)2%')
     expect(unsold.match(/too few/g)).toHaveLength(2)
+    const few = within(groups.getAllByText('Dip buy, tier C')[0].closest('tr')!)
+    expect(few.getByTitle('Needs 30 finished or late trades; this has 29').textContent).toBe('too few')
+    expect(few.getAllByTitle('Needs 30 finished trades; this has 1')).toHaveLength(2) // return, days to sell
     const lengths = within(screen.getByTestId('model-calibration'))
     expect(lengths.getByText('12 h').closest('tr')!.textContent).toBe('12 h4too few')
     expect(lengths.getByText('24 h').closest('tr')!.textContent).toContain('61%')
@@ -139,11 +148,19 @@ describe('the page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Aggressive' }))
     await waitFor(() => expect(calls.some((c) => c.url === '/api/backtests/7')).toBe(true))
     fireEvent.click(screen.getByRole('button', { name: 'Conservative' }))
-    expect((await screen.findByTestId('model-empty')).textContent).toContain('No backtest for the conservative profile on Alliance yet')
+    const empty = (await screen.findByTestId('model-empty')).textContent
+    expect(empty).toContain('No backtest for the conservative profile on Alliance yet')
+    expect(empty).not.toContain('hidden')
+  })
+
+  it('says that runs of an older simulation are hidden', async () => {
+    serve([], quality(), 6)
+    show(<ModelPage />, { path: '/model' })
+    expect((await screen.findByTestId('model-empty')).textContent).toContain('Older ones are hidden, because the simulation has changed')
   })
 
   it('shows the factors in use and the check against logged sales', async () => {
-    const factors = { 'dip:A': { closed: 40, overdue: 0, hits: 12, roi: -0.02, factor: 0.5, off: true }, 'route:A': { closed: 60, overdue: 0, hits: 45, roi: 0.3, factor: 1.2, off: false }, 'route:B': { closed: 9, overdue: 0, hits: 9, roi: 1, factor: 1, off: false } }
+    const factors = { 'dip:A': { closed: 40, overdue: 0, hits: 12, roi: -0.02, factor: 0.5, off: true }, 'route:A': { closed: 60, overdue: 0, hits: 45, roi: 0.3, factor: 1.2, off: false }, 'route:B': { closed: 9, overdue: 0, hits: 9, roi: 1, factor: 1, off: false }, 'dip:C': { closed: 1, overdue: 28, hits: 1, roi: 0.1, factor: 1, off: false } }
     serve([], quality({
       track: { applied: { balanced: { run_id: 3, days: 22.1, applied_at: '2027-01-06T10:00:00Z', factors } }, min_trades: 30, min_days: 21 },
       sales_check: { n: 40, needed: 30, enough: true, matched: 0.7, low: 0.25, verdicts: { match: 28, too_dear: 4, too_cheap: 1, not_sold: 5, nothing: 2 } },
@@ -153,6 +170,7 @@ describe('the page', () => {
     expect(track.textContent).toContain('Dip buy, tier Aswitched off: lost money')
     expect(track.textContent).toContain('confidence × 1.20, 75% of 60 made money')
     expect(track.textContent).toContain('unchanged: 9 finished trades')
+    expect(track.textContent).toContain('unchanged: 29 finished or late trades')
     expect(screen.getByTestId('model-sales').textContent).toContain('70% of 40 logged sales')
   })
 })

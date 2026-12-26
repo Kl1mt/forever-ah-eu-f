@@ -28,6 +28,7 @@ On a phone the table is a list of cards, one per row. "Filters" opens the filter
 - **Vendor goods** such as spices, thread or Spinefin Halibut are listed for resale only below
   the price a vendor asks, because everybody can buy them there without limit. The Item page
   shows that price. If the tool wants to resell something a vendor sells for less, report it.
+  The sell advice for goods you already hold looks at the auction house alone.
 - **Crafting**: recipes whose product sells for more than the reagents cost. See
   [Crafting](/help/crafting).
 
@@ -89,7 +90,10 @@ highest price for one unit and the number of units. Paste it into the search box
 Shopping tab. It only searches; you do the buying. When the rows buy on more than one
 house, each house has its own button: use the one of the house you are at.
 
-- What a vendor sells is not in the text.
+- Reagents that a vendor sells are not in the text.
+- The big transmutes [share one cooldown](/help/crafting#transmutes), yet each one in the
+  table adds its reagents. The buttons on the [Dashboard](/help/dashboard#plan) copy only
+  what the plan takes.
 - Gear with a suffix ("of the Bear") is left out, and a message says how many items that
   were: the text names items by number, which is the same for every suffix.
 - "The specified item was not found" means that the game has not loaded one of the items yet.
