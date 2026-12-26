@@ -231,7 +231,7 @@ export function RecipePage() {
       ) : (
         <>
           <SectionBar sections={SECTIONS} />
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Card id="rec-product" className="scroll-mt-28">
               <CardHeader>
                 <CardTitle>Product</CardTitle>
@@ -385,7 +385,7 @@ export function RecipePage() {
             </CardContent>
           </Card>
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Card id="rec-curve" className="scroll-mt-28">
               <CardHeader>
                 <CardTitle

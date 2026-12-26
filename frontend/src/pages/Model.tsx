@@ -288,7 +288,7 @@ function Calibration({ run }: { run: Backtest }) {
             <GoldAmount copper={c.profit.realized} signed />
           </Figure>
         </div>
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <section>
             <h3 className="mb-1 text-sm font-medium">Units sold by the first listing, by predicted sale chance</h3>
             <Pairs rows={chances} unit="%" tip={pctTip} />
