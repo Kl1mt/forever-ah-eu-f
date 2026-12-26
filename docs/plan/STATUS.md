@@ -670,15 +670,17 @@ what the next session must know, open problems.
     fits the budget. The code does that for flips only; a craft that does not fit is left out
     (`Replanner.replan`). The help now says so. For P17 to decide: build it or change the spec.
   - **Decided by the user (2026-12-26): the sell advice stays as it is**, without the vendor's
-    price as a limit; nothing is left to do. On Blackwater players pay more than vendors ask,
-    because hardly anything cheaper is listed there (`FACTS.md` section 1). Measured on the dev
-    dataset (8.1 days, so preliminary):
+    price as a limit; nothing is left to do. On Blackwater players pay more than vendors ask:
+    hardly anything cheaper is listed there, and why they do not go to a vendor is not known
+    (`FACTS.md` section 1). Measured on the dev dataset (8.1 days, so preliminary):
     - *Example:* 40 Rune Thread on Blackwater, 2026-12-23 16:14 UTC, 50s at a vendor, the
       cheapest listing 59s 88c. The advice is 65s 69c for 24 h, expected 21.53 g after fees in
       1.1 days. One copper under the vendor, 49s 99c for 8 h: 16.89 g in 0.3 days. On Alliance
       the advice was 43s 47c, under the vendor's price anyway.
     - *Simulated:* goods in the bags on Blackwater, sold for up to 72 hours; 31 starts, four
-      hours apart; what is left at the end counts as nothing. Gold after fees, on average:
+      hours apart; what is left at the end counts as nothing. The length of a listing comes
+      from the sale plan of its price, with the limit as soon as a sales rate is known;
+      otherwise it is 24 hours. Gold after fees, on average:
 
       | Goods | sold by | all estimated sales | certain sales only |
       |---|---|---|---|
@@ -692,14 +694,16 @@ what the next session must know, open problems.
       With all estimated sales the advice beats the limit in 27 and 28 of the 31 starts. With
       certain sales only (a floor: a listing bought whole is not among them) in 16 for both,
       but a bad start costs more than a good one brings, so **there the limit is ahead on
-      average**. The cause is the length of the listings, not their price: one that expires
-      loses Blackwater's deposit, for Rune Thread 7.68 g a start against 1.29 g with the limit.
-      With 2-hour listings the advice is ahead there, too, as long as somebody lists again
-      every two hours. That belongs to S1 and S2 (P16, RESUME).
-    - In 20 of the 31 starts the record was too short for statistics. The advice is then one
-      copper under the cheapest listing, and the simulator takes 24 hours for it. In the other
-      11, with certain sales only, the advice is ahead of the limit for Rune Thread (16.52 g
-      against 14.03 g) and behind it for the vials (3.87 g against 7.02 g).
+      average**. The cause is a dear price in a long listing, both together: it expires more
+      often and then loses Blackwater's deposit, for Rune Thread 7.68 g a start against 1.29 g
+      with the limit. With 24 hours for every listing the limit is far ahead (Rune Thread
+      17.00 g against 12.17 g), with 2 hours the advice (16.77 g against 12.97 g), as long as
+      somebody lists again every two hours, day and night. That belongs to S1 and S2 (P16,
+      RESUME).
+    - In 20 of the 31 starts the record was too short for a fair value; the advice is then one
+      copper under the cheapest listing. The other 11, with certain sales only: Rune Thread
+      16.52 g by the advice, 14.03 g with the limit, 17.65 g with 2-hour listings; the vials
+      3.87 g, 7.02 g and 5.37 g.
   - **The rule for new plans stays, too: the session's choice, not the user's.** It drops a
     resale at or over the vendor's price (spec 01 section 6). Backtests with trades on
     Blackwater, with the rule and without it: three profiles, 100 g and 1,000 g, all sales and
@@ -707,22 +711,27 @@ what the next session must know, open problems.
 
     | Without the rule | home Alliance | home Horde |
     |---|---|---|
-    | account (cash and stock) lower, the same, higher | 8, 3, 1 | 5, 2, 5 |
-    | the 12 accounts together | 427 g less | 56 g more |
+    | cash and stock at the end: lower, the same, higher | 8, 3, 1 | 5, 2, 5 |
+    | the 12 runs together | 427 g less | 56 g more |
+    | gain (spec 11 section 4): lower, the same, higher | 6, 3, 3 | 2, 2, 8 |
+    | the 12 runs together | 262 g less | 227 g more |
     | Crystal Vials bought, sold, realized | 8,643, 3,262, -87 g | 6,167, 2,240, -105 g |
     | Rune Thread bought, sold, realized | 305, 246, +22 g | 1,140, 725, +4 g |
 
-    So lifting it brings no gain to count on, and the vials lost gold in 12 of the 14 runs that
-    bought any.
+    The end value counts the deposits of listings still up as lost, the gain as returned; the
+    truth lies between. So an Alliance account does worse without the rule by both measures;
+    for Horde it depends on the measure.
     - **Limits:** the accounts traded only in the last 2.7 days, because a plan needs 5 days of
-      history; for Alliance 24 of the 29 purchases of vials fell on 2026-12-22. The two goods
-      are the only vendor goods recorded on Blackwater, and the dataset has no recipes, so
-      there is no craft in these runs.
-    - To repeat it (optional): in a copy of the code, with a database of its own, because on
+      history; for Alliance 27 of the 29 purchases of vials, for Horde all 21, fell on
+      2026-12-22; 63% of the vials were still unsold at the end. The two goods are the only
+      vendor goods recorded on Blackwater, and the dataset has no recipes, so there is no craft
+      in these runs.
+    - To repeat it (optional): in a copy of `backend`, with a database of its own, because on
       the server such a run would count as the newest one. Let `generate.vendor_undersells`
       return False and, for crafts, take the comparison with `inp.vendor` out of
-      `craft_job.calculate`. Then `fah backtest --all --fresh --blackwater`, also with
-      `--budget 1000`, `--certain` and `--home 114`.
+      `craft_job.calculate`. Then, in the copy, `uv run fah backtest --all --fresh
+      --blackwater`, also with `--budget 1000`, `--certain` and `--home 114` (a `.venv/bin/fah`
+      copied along would run the original code).
 - **2026-12-25, P18 sessions A2, B1, B2 and C in one go: the whole addon and the import of its
   records.** Branch `claude/p18-addon-import`. Migration 0023 (three tables), `PIPELINE_VERSION`
   stays 4: no replay. The user wished to have everything built before testing, so **nothing of it
@@ -992,14 +1001,16 @@ what the next session must know, open problems.
     5. Task 10: the findings in plain words, from the reported part.
     6. **S1 and S2** (sale chance and days per listing length): decide with the table
        "Listing length" on the Model page (`calibration.duration`). First sight on 8.1 days,
-       balanced: 2-hour listings predicted 83%, realized 43% (31 trades); 8-hour listings
-       97% and 59% (18). Both sell only half to two thirds as often as predicted, so
-       `COMPETITION` or the sale-chance formula is off, not one length. It costs most on
-       Blackwater, where an expired listing loses five times the deposit. In the backtests of
-       2026-12-26 (with the rule, all sales) the plans for Blackwater expected 84% (home
+       balanced, with trades on Blackwater: 2-hour listings predicted 83%, realized 43% (31
+       trades); 8-hour listings 97% and 59% (18). Both sell only half to two thirds as often as
+       predicted, so `COMPETITION` or the sale-chance formula is off, not one length. It costs
+       most on Blackwater, where an expired listing loses five times the deposit. In the
+       backtests of 2026-12-26 (all sales) the plans for Blackwater expected 84% (home
        Alliance) and 93% (home Horde) of a first listing to sell; 42% and 41% did. With certain
-       sales only, 2-hour listings did better there than the advised ones (table in the entry
-       of 2026-12-26). **S6** (the tier's gold threshold): untouched, needs the same runs.
+       sales only, 2-hour listings did better there than the advised ones (entry of
+       2026-12-26). **The commands of step 1 do not trade on Blackwater**, so for that house run
+       `fah backtest --all --blackwater`, also with `--certain`, in the session on the new dev
+       export. **S6** (the tier's gold threshold): untouched, needs the same runs.
     7. The other points the review left for this phase, none started: a plan used up in a
        craft stays "open" in "Advice against outcome"; a cap on logins in progress (the
        user's call); an age limit for `job_failed`; the tick on craft and sell rows (the
