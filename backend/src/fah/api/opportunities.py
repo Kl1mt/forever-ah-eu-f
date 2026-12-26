@@ -25,8 +25,8 @@ from fah.api.market import _ITEM_COLS, _st, _uid
 from fah.api.routes import Conn, private
 from fah.backtest import track
 from fah.ledger import core, store
-from fah.strategy import craft_job, generate, personal
-from fah.strategy.allocator import allocate
+from fah.strategy import cooldowns, craft_job, generate, personal
+from fah.strategy.allocator import allocate, cooldown_key
 from fah.strategy.settings import StrategySettings, track_key
 from fah.strategy.strategies import Opportunity
 
@@ -145,6 +145,21 @@ class Advice:
     replanner: generate.Replanner
     held: dict[int, int]  # cost basis of open positions per sku (P10)
     houses: tuple[int, ...]  # where this user trades
+    cooldowns: list[dict[str, Any]]  # those that hold a craft back (`cooldown_view`)
+
+
+def cooldown_view(o: Opportunity, w: cooldowns.Waiting | None) -> dict[str, Any]:
+    """Who waits for the cooldown of the craft `o`: how many of the characters who can make it,
+    when the next of them is free again, and the user's newest craft that started it."""
+    n = personal.characters(o)
+    return {
+        "characters": n,
+        "waiting": min(n, len(w.ends)) if w else 0,
+        "ready_at": w.ready_at(n) if w else None,
+        "cast_at": w.last.ts if w else None,
+        "recipe": w.last.recipe.name if w else None,
+        "shared": bool(o.details.get("cooldown_group")),
+    }
 
 
 def user_settings(conn: psycopg.Connection, uid: int) -> tuple[StrategySettings, int]:
@@ -171,13 +186,26 @@ def user_advice(
     rp = generate.Replanner(conn)
     picked: list[tuple[dict[str, Any], Opportunity]] = []
     cands: list[tuple[dict[str, Any], Opportunity]] = []
+    waits: dict[str, cooldowns.Waiting] | None = None  # read when the first craft needs it
+    held_back: dict[str, dict[str, Any]] = {}
     for r in rows:
         o = _to_opp(r)
         if o.strategy == "craft":
             mine = personal.craft_for(o, (r["details"] or {}).get("tier"), settings)
-            mine = mine and personal.castable(mine)
             if mine is None:
                 continue
+            if (key := cooldown_key(mine)) is not None:
+                if waits is None:
+                    waits = cooldowns.load(conn, uid, datetime.now(UTC))
+                seen = cooldown_view(mine, waits.get(key))
+                r = {**r, "cooldown": seen}
+                # of a group the recipe that most characters can make speaks for all
+                old = held_back.get(key)
+                if seen["waiting"] and (not old or seen["characters"] > old["characters"]):
+                    held_back[key] = seen
+                mine = personal.castable(mine, seen["waiting"])
+                if mine is None:
+                    continue
             r, o = {**r, **_numbers(mine)}, mine
         cands.append((r, o))
     # a cycle trade is advice while its buy window is open, for every user alike (h2-9)
@@ -216,7 +244,10 @@ def user_advice(
             picked.append((r, sized))
     picked.sort(key=lambda p: (-p[1].score, p[0]["opp_id"]))
     _name_shopping(conn, [r for r, _ in picked])
-    return Advice(settings, [r for r, _ in picked], [o for _, o in picked], rp, held, reach)
+    waiting = sorted(held_back.values(), key=lambda c: (c["ready_at"], c["recipe"]))
+    return Advice(
+        settings, [r for r, _ in picked], [o for _, o in picked], rp, held, reach, waiting
+    )
 
 
 def taken_by_others(
@@ -422,6 +453,7 @@ def build_plan(
         "settings": settings_view(settings),
         "snapshots": snapshots(conn, houses),
         "crafts": [],
+        "cooldowns": [],
         "sells": sell_list(conn, user_id) if with_sells else [],
     }
     if not settings.budget:
@@ -462,6 +494,7 @@ def build_plan(
         "needs_budget": False,
         "buys": buys,
         "crafts": crafts,
+        "cooldowns": adv.cooldowns,
         "totals": {
             "budget": settings.budget,
             "held": held,

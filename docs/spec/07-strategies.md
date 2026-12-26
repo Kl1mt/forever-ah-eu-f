@@ -317,7 +317,7 @@ Where step 1 keeps such a craft, it keeps the best other opportunity of the same
 when Arcanite takes the cooldown, a dip of Essence of Water can still be in the plan
 (`test_a_flip_follows_the_craft_that_loses_its_cooldown`).
 How often the craft is made is another cut, before the walk: once per character able to make
-it (spec 08 section 4).
+it who does not wait for the cooldown after a logged craft (spec 08 section 4).
 Two known limits. It is one craft per group for all characters together: when the market takes
 fewer than several alchemists can make, the others get nothing from the plan. And a dear
 transmute with a low score stands in front with its group, where it can push better flips out

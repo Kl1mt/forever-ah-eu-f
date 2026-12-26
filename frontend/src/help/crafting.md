@@ -28,7 +28,8 @@ because cheap units may be gone. "My cooldowns are up" also lets you craft reage
 recipe has a cooldown (Mooncloth, transmutes), as many as the cooldown allows; while it is
 off, those reagents are bought. Recipes with a cooldown are marked, with the profit per
 cooldown. Their best quantity here counts what your characters can make in two days; the
-daily plan, Flips and alerts name only what they can make now, one craft each.
+daily plan, Flips and alerts name only what they can make now, one craft each, less those who
+[still wait](#cooldowns).
 
 A product that vendors sell without limit is recommended only below the vendor's price. The
 table still lists it, marked "vendors sell it".
@@ -38,12 +39,22 @@ table still lists it, marked "vendors sell it".
 Arcanite, Legionite and the essence transmutes share one cooldown, as players report it: after
 one of them, all of them wait. So the daily plan names one, the one that earns most per hour
 of cooldown. The others stay on the Crafting page to compare. Iron to Gold and Mithril to
-Truesilver each have an hour of their own. The tool does not know what you have already cast
-today; look at your spellbook. If the game shows you something else, report it.
+Truesilver each have an hour of their own. If the game shows you something else, report it.
 
 Every alchemist has a cooldown of their own, and the plan counts one cast for each of yours
 whose skill is high enough. It cannot see who has learned the recipe. When the market takes
 fewer than they can make, the Crafting page shows what the others could cast.
+
+### Running cooldowns {#cooldowns}
+
+The tool reads from your trade log who still waits: every craft you log with "I crafted this"
+holds one character until the cooldown is over. With two alchemists and one Arcanite logged,
+the plan says "Craft 1"; with two it leaves the transmutes out and says until when.
+
+- **It counts from the time in the log.** If you write a craft down later, enter when you cast it
+  under "Time". To correct a craft, delete it on [Inventory](/inventory) and log it again.
+- **What you do not log it does not know.** Then look at your spellbook.
+- Reagents crafted with "My cooldowns are up" are not checked against the log.
 
 ## A recipe's page
 

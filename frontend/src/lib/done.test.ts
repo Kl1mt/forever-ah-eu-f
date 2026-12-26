@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buyKey, readDone, realmDay, SALES_A_DAY, salesToDo, todoCount } from '@/lib/done'
+import { buyKey, craftKey, readDone, realmDay, SALES_A_DAY, salesToDo, todoCount } from '@/lib/done'
 
 describe('realmDay', () => {
   it('is the day in Europe/Paris', () => {
@@ -69,5 +69,25 @@ describe('buyKey', () => {
     const ticked = [buyKey(at5)]
     expect(todoCount([buyKey(at5), 'sell:111:3'], ticked)).toEqual({ done: 1, total: 2 })
     expect(todoCount([buyKey(at6), 'sell:111:3'], ticked)).toEqual({ done: 1, total: 3 })
+  })
+})
+
+// A logged cast is left out by the API, so a craft row with a cooldown is always still to do.
+describe('craftKey', () => {
+  const free = { characters: 2, waiting: 0, ready_at: null, cast_at: null, recipe: null, shared: true }
+  const one = { ...free, waiting: 1, ready_at: '2026-12-28T10:00:00Z', cast_at: '2026-12-26T11:00:00Z', recipe: 'Transmute: Arcanite' }
+  const row = { buy_house: 111, recipe_id: 9840, sku_id: 5 }
+  it('is one key a day without a cooldown', () => {
+    expect(craftKey(row)).toBe('craft:111:9840')
+    expect(craftKey({ ...row, recipe_id: null })).toBe('craft:111:5')
+  })
+  it('one of two casts logged: the other one is open, the first counts as done', () => {
+    const ticked = [craftKey({ ...row, cooldown: free })]
+    const left = craftKey({ ...row, cooldown: one })
+    expect(ticked).not.toContain(left)
+    expect(todoCount([left], ticked)).toEqual({ done: 1, total: 2 })
+  })
+  it('an hour later the hourly transmute is offered again', () => {
+    expect(craftKey({ ...row, cooldown: { ...one, waiting: 0, ready_at: null } })).not.toBe(craftKey({ ...row, cooldown: free }))
   })
 })

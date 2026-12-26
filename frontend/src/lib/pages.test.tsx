@@ -407,6 +407,18 @@ describe('the ticks of the daily plan', () => {
     expect(await screen.findByText('Left out: 3 without room in the budget, 1 of an item already in the plan.')).toBeTruthy()
   })
 
+  it('says which transmutes are on cooldown', async () => {
+    const waits = { characters: 1, waiting: 1, ready_at: '2026-12-28T10:00:00Z', cast_at: '2026-12-26T11:00:00Z', recipe: 'Transmute: Arcanite', shared: true }
+    mockApi((url) => {
+      if (url === '/api/plan') return { ...plan([]), cooldowns: [waits] }
+      if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
+      if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
+      return {}
+    })
+    show(<DailyPlan />)
+    expect(await screen.findByText(/^The big transmutes are on cooldown until 28\/12\/2026/)).toBeTruthy()
+  })
+
   // After the import of a whole stock: "To do 1 of 90 done", and a page of rows to scroll.
   it('a long sell list shows its best ten rows, and "To do" counts ten sales', async () => {
     const position = (sku_id: number) => ({

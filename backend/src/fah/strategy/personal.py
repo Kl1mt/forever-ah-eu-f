@@ -78,14 +78,20 @@ def cap_crafts(o: Opportunity, crafts: int) -> Opportunity | None:
     )
 
 
+def characters(o: Opportunity) -> int:
+    """How many can make this craft: one when no character is entered, and for a row stored
+    before `characters` was."""
+    return max(1, o.details.get("characters") or 0)
+
+
 def castable(o: Opportunity, waiting: int = 0) -> Opportunity | None:
     """A craft cut to the cooldowns that are up: one per character able to make it, less
     those still `waiting`; None when none is left. The stored quantity counts what fits in
     the horizon (spec 08 section 2), which nobody can make at once. Without a cooldown as
-    it is. A row stored before `characters` was counts as one character."""
+    it is."""
     if o.strategy != "craft" or not o.details.get("cooldown_s"):
         return o
-    return cap_crafts(o, max(1, o.details.get("characters") or 0) - waiting)
+    return cap_crafts(o, characters(o) - waiting)
 
 
 def size(

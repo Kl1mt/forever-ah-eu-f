@@ -92,7 +92,8 @@ class Advisor:
     def ready(opps: list[st.Opportunity], now: datetime, state: SimState) -> list[st.Opportunity]:
         """Crafts cut to the cooldowns that are up at `now`: one craft per character, less
         the characters still waiting for it (another transmute counts: they share one). The
-        live plan cuts by the same rule, but does not know who is waiting."""
+        live plan cuts by the same rule; who waits it reads from the crafts the user logged
+        (`strategy.cooldowns`)."""
         out: list[st.Opportunity] = []
         for o in opps:
             cooldown = cooldown_key(o)

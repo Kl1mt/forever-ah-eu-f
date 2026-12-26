@@ -7,6 +7,7 @@ joined here. Recipes the job does not calculate (no product, services) are not l
 from __future__ import annotations
 
 import math
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import psycopg
@@ -16,9 +17,10 @@ from psycopg.rows import dict_row
 
 from fah.api.common import JSON, ApiError
 from fah.api.market import _house, _like, _st, _uid
-from fah.api.opportunities import _OPP_COLS, _numbers, _to_opp, other_plans
+from fah.api.opportunities import _OPP_COLS, _numbers, _to_opp, cooldown_view, other_plans
 from fah.api.routes import Conn, private
-from fah.strategy import craft_job, generate, personal
+from fah.strategy import cooldowns, craft_job, generate, personal
+from fah.strategy.allocator import cooldown_key
 
 RECIPE_CLASS = 9  # item class "Recipe"
 PAYBACK_PREFIXES = ("Recipe", "Plans", "Pattern", "Schematic", "Formula", "Manual")
@@ -222,13 +224,17 @@ def recipe_detail(
         ).fetchall()
     # The job emits with the most permissive profile; the page keeps the opportunity by
     # the rule of the feed and the plan (spec 08 section 4).
+    cooldown = None
     if opp is not None:
         fits = personal.craft_for(
             _to_opp(opp),
             (opp["details"] or {}).get("tier"),
             generate.load_settings(conn, _uid(request)),
         )
-        fits = fits and personal.castable(fits)
+        if fits and (key := cooldown_key(fits)) is not None:
+            waits = cooldowns.load(conn, _uid(request), datetime.now(UTC))
+            cooldown = cooldown_view(fits, waits.get(key))
+            fits = personal.castable(fits, cooldown["waiting"])
         opp = fits and {**opp, **_numbers(fits)}
     ids = {int(g["item_id"]) for g in reagents}
     if r["crafted_item_id"] is not None:
@@ -255,6 +261,7 @@ def recipe_detail(
             "items": {str(k): v for k, v in items.items()},
             "calc": calc,
             "opportunity": opp and {k: opp[k] for k in _OPP_KEYS},
+            "cooldown": cooldown,
             "payback": payback(conn, r["name"], h, calc["profit_one"] if calc else None),
             "mine": r["profession_id"] in cs.professions,
             "able": cs.able_for(int(r["profession_id"]), r["required_skill"]),

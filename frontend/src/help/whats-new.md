@@ -11,6 +11,9 @@ Changes you can see, newest first.
   "Craft 4 × Transmute: Arcanite" to somebody with two alchemists, because they counted the
   next cast two days ahead. Now they say 2, one for each character, with the reagents and the
   profit of those 2. The same goes for every recipe with a cooldown.
+- **The plan knows which cooldowns are running.** Log a transmute with "I crafted this", and it
+  leaves the plan until the character is ready again; below the crafts you read until when. More
+  under [Running cooldowns](/help/crafting#cooldowns).
 - **No plan resells goods for more than a vendor asks.** Flips and crafting drop plans to buy
   or make goods such as Mild Spices, Spinefin Halibut, Thunder Ale or Cherry Grog and sell
   them above the price of the vendors, who have them without limit. The Item page shows that

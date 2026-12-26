@@ -746,12 +746,19 @@ what the next session must know, open problems.
     until the next snapshot. No migration, no new `SIM_VERSION`: the backtest's numbers are
     the same.
   - **Chosen without asking:** the hourly transmutes follow the same rule, so the plan says 1
-    (per alchemist), not up to 49. `MIN_PROFIT` is checked before the cut, as in the backtest, so
+    (per alchemist), not up to 49, and names it again an hour after it was logged. `MIN_PROFIT` is checked before the cut, as in the backtest, so
     such a row can earn less than the minimum.
-  - **Not built:** the live tool does not know which casts are still on cooldown. The day after
-    an Arcanite the plan names it again, although 47 hours are not over. Crafts logged with
-    "I crafted this" or by the addon could tell it. Sub-crafts through cooldown recipes ("My
-    cooldowns are up") still count two days.
+  - **Running cooldowns (the user asked for it the same day).** `strategy/cooldowns.py` reads who
+    waits from the crafts in the ledger and the addon's `cast` records (spec 08 section 4, table
+    as tests). No migration: a craft is recognised by product and reagents, because a trade has
+    no recipe and the addon's `ability` is still ASSUMED (A18). A craft nobody can make now
+    leaves the plan, Flips, alerts and the recipe page's recommendation; the plan and the page
+    say until when. A tick on a craft with a cooldown belongs to the offer, as a buy's does
+    (`craftKey`): after one of two casts the other one is open.
+  - **Still not known:** casts that are neither logged nor in an uploaded addon file, and who has
+    learned a recipe. Sub-crafts through cooldown recipes ("My cooldowns are up") count two days
+    and are not checked against the log. The addon part has only been tried with made-up records;
+    session C2 can compare it with the user's evening.
 
 - **2026-12-25, P18 sessions A2, B1, B2 and C in one go: the whole addon and the import of its
   records.** Branch `claude/p18-addon-import`. Migration 0023 (three tables), `PIPELINE_VERSION`

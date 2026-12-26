@@ -30,7 +30,7 @@ The plan needs a budget (in [Settings](/settings)). It takes the best plans by
 and marked "resized"; a craft that does not fit is left out. Of the
 [big transmutes](/help/crafting#transmutes), which share one cooldown, it takes the one
 that earns most per hour of it. A craft with a cooldown is planned once for each character
-who can make it.
+who can make it, less those who [still wait](/help/crafting#cooldowns) after a craft you logged.
 
 The budget is the gold you are willing to have tied up at one time, so **the stock you
 hold counts**: the plan spends the budget less what your open positions in
