@@ -36,10 +36,13 @@ const usedPct = (copper: number, budget: number) => (budget > 0 ? Math.max(0, Ma
 const craftKey = (o: Opportunity) => `craft:${o.buy_house}:${o.recipe_id ?? o.sku_id}`
 const sellKey = (p: PositionRow) => `sell:${p.house_id}:${p.sku_id}`
 
-// One grid for every action row, so the figures line up down the card. Phone: the name
-// first, then the line and the main figure on a second line (cost and confidence drop).
+// One grid for every action row, so the figures line up down the card. In a window of 1240 px or
+// more a row is one line. In a narrower one a name has no room beside the figures: it has the
+// first line and they the second, all of them from 940 px on, below that and on a phone the
+// 7-day line and the main figure (the opened row has the cost and the confidence). The two steps
+// are `plan-oneline` and `plan-figures` in index.css.
 const GRID =
-  'grid grid-cols-[20px_38px_minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 md:grid-cols-[20px_38px_minmax(0,1fr)_96px_112px_176px_104px] md:gap-x-4'
+  'grid grid-cols-[20px_38px_minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 plan-figures:grid-cols-[20px_38px_minmax(0,1fr)_6rem_10.25rem_6.125rem] plan-oneline:grid-cols-[20px_38px_minmax(0,1fr)_6rem_7rem_11rem_6.5rem] plan-oneline:gap-x-4'
 
 function Figure({ sub, className, children }: { sub?: React.ReactNode; className?: string; children: React.ReactNode }) {
   return (
@@ -99,28 +102,36 @@ function ActionRow({
             setOpen((o) => !o)
           }
         }}
-        className={cn(GRID, 'cursor-pointer items-start rounded-lg px-3 py-3 transition-colors duration-150 hover:bg-surface-2 md:items-center md:px-4', open && 'bg-surface-2', flash)}
+        className={cn(GRID, 'cursor-pointer items-start rounded-lg px-3 py-3 transition-colors duration-150 hover:bg-surface-2 md:px-4 plan-oneline:items-center', open && 'bg-surface-2', flash)}
       >
-        <span className="pt-2 md:pt-0" onClick={(e) => e.stopPropagation()}>
+        <span className="pt-2 plan-oneline:pt-0" onClick={(e) => e.stopPropagation()}>
           {onTick && <Checkbox checked={done ?? false} onChange={onTick} aria-label={tickLabel} title={done ? 'Clear the tick (the trade stays in your ledger)' : tickLabel} />}
         </span>
         <span className={cn(done && 'opacity-50')}>{icon}</span>
-        <div className={cn('col-span-2 min-w-0 md:col-span-1', done && 'opacity-50')}>
+        <div className={cn('col-span-2 min-w-0 plan-figures:col-span-4 plan-oneline:col-span-1', done && 'opacity-50')}>
           <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-1', done && '[&_a]:line-through')}>
             {title}
             {chips}
           </div>
           <p className="mt-px text-table text-muted [&_b]:font-medium [&_b]:text-text">{sentence}</p>
         </div>
-        <div className="col-start-3 self-center md:col-start-auto">{spark}</div>
-        <div className="max-md:hidden">{cost}</div>
+        <div className="col-start-3 self-center plan-oneline:col-start-auto">{spark}</div>
+        <div className="self-center max-plan-figures:hidden">{cost}</div>
         <div className="self-center">{profit}</div>
-        <div className="flex items-center justify-end gap-2 max-md:hidden">
+        <div className="flex items-center justify-end gap-2 self-center max-plan-figures:hidden">
           {confidence}
           <ChevronDown className={cn('size-4 shrink-0 text-faint transition-transform duration-150', open && 'rotate-180')} aria-hidden />
         </div>
       </div>
-      {open && <div className="mx-1 mt-1 mb-2 rounded-lg bg-surface-2 p-1 md:mx-2">{children}</div>}
+      {open && (
+        <div className="mx-1 mt-1 mb-2 rounded-lg bg-surface-2 p-1 md:mx-2">
+          <div className={cn('flex gap-10 px-3 pt-3 plan-figures:hidden [&>*]:text-left', confidence && 'md:px-4')} data-testid="row-figures">
+            {cost}
+            {confidence && <Figure sub="confidence">{confidence}</Figure>}
+          </div>
+          {children}
+        </div>
+      )}
     </li>
   )
 }
@@ -139,9 +150,9 @@ function SectionHead({ title, count, info, children }: { title: string; count: s
 /** The column heads of the first list: the figures of every row below line up with them. */
 function ColumnHeads({ cost, profit }: { cost: string; profit: string }) {
   return (
-    <div className={cn(GRID, 'px-4 pb-1 text-head font-medium text-faint max-md:hidden')} aria-hidden>
-      <span className="col-span-3" />
-      <span className="text-right">7 days</span>
+    <div className={cn(GRID, 'px-4 pb-1 text-head font-medium text-faint max-plan-figures:hidden')} aria-hidden>
+      <span className="col-span-2 plan-oneline:col-span-3" />
+      <span className="plan-oneline:text-right">7 days</span>
       <span className="text-right">{cost}</span>
       <span className="text-right">{profit}</span>
       <span className="pr-6 text-right">Confidence</span>
@@ -228,7 +239,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
   const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
   const t = p?.totals
   const tick = (key: string, open: Form) => () => (done.has(key) ? done.set(key, false) : setForm(open))
-  const spark = (house: number, sku: number) => <Sparkline points={sparks.get(house, sku)} span={sparks.span} className="max-md:h-[26px] max-md:w-[84px]" />
+  const spark = (house: number, sku: number) => <Sparkline points={sparks.get(house, sku)} span={sparks.span} className="max-w-full max-plan-oneline:h-[26px] max-plan-oneline:w-[84px]" />
   const elsewhere = (house: number) => (house !== home ? <> on {houseName(house)}</> : null)
 
   return (

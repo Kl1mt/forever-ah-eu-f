@@ -716,7 +716,8 @@ keeps a native select's shape (`<option>` children, `onChange` with `e.target.va
 opens a styled list with keyboard support; a dialog is a sheet from the bottom on phones;
 `InfoPopover` is the "i"; `Segmented` and `Tabs` are the segmented control; `Checkbox` is
 the accent tick box. Lists of actions are rows (tick box, icon, name
-and the limit-order sentence, a 7-day line, the figures), not bordered tables.
+and the limit-order sentence, a 7-day line, the figures; how they fit a narrow window is
+under Breakpoints), not bordered tables.
 A card's explanation is `info` on its `CardTitle` (the "i" beside the title, `infoTo` the
 help article); a table's is an `InfoPopover` in the `DataTable` toolbar. A sentence that
 reports a value or a state (a total, "No Discord channel is set up for your account", a stop reason, an input
@@ -771,7 +772,17 @@ its value changes), `useFlash` (the class that flashes a row once), `Rise` and t
 layout's keyed page container (blocks rise on a page change), `withViewTransition`. A
 first value after loading does not tick or flash; skeletons do not pulse (nothing loops).
 
-**Breakpoints** (Tailwind `md:` is 761 px and up, `xl:` 1181 px and up). 1180 px: hero figures and the Item facts wrap. 760 px (phone): the side
+**Breakpoints** (Tailwind `md:` is 761 px and up, `xl:` 1181 px and up). 1180 px: hero figures and the Item facts wrap.
+A row of the daily plan is one line from 1240 px on. In a narrower window a name has no room
+beside the figures: from 940 px the 7-day line, the cost, the profit and the confidence are a
+second line under the name and the sentence; below that, as on a phone, the second line is the
+7-day line and the profit, and the opened row begins with the cost and the confidence. Both
+steps and the columns of the figures are in rem (`plan-oneline` and `plan-figures` in
+`index.css`; the pixels hold for the usual letters of 16 px), so figures do not run into each
+other when the browser's letters are set larger. The 7-day line gives way where a small phone
+is too narrow for it. A grid that holds a chart or a table names its column also when it has
+only one (`grid-cols-1`), or gives its children `min-w-0`: otherwise the box keeps its old
+width when the window gets narrower. 760 px (phone): the side
 navigation becomes a fixed bottom tab bar (Today, Market, Flips, Inventory, More; "More" opens the rest of the
 navigation and the account as a sheet), the search collapses to an icon, the price chart
 runs edge to edge, section bars scroll inside themselves. Tables become card lists
@@ -787,7 +798,8 @@ are not shown on a phone) and its statistics. Filters open in a sheet: one "Filt
 with the number of filters set (Market: all but the house; Flips; Crafting), "Show results"
 closes it; the controls are the desktop's, rendered once. No page scrolls sideways at
 390 px, and nothing in a page is wider than the screen unless its own box scrolls
-(`frontend/e2e/phone.cjs` checks every page).
+(`frontend/e2e/phone.cjs` checks every page, the daily plan in windows of 375 to 1440 px and
+with larger letters, and pages whose window is made narrower).
 
 **Accessibility.** Text contrast 4.5 to 1 or more; a visible 2 px focus ring
 (`accent-ink`) on every control; profit and loss carry a sign, flags carry words.

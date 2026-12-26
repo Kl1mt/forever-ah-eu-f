@@ -425,7 +425,8 @@ PAGES=market=/market node frontend/e2e/screens.cjs docs/plan/screens/P06   # lat
 
 Redesign (P14): `node frontend/e2e/shell.cjs` (dev dataset: search, data age, controls,
 motion, phone shell), `node frontend/e2e/phone.cjs` (seed `tests.seed_alerts`: every page at
-390 px, card lists, the filter sheet) and `node frontend/e2e/measure.cjs` (the Dashboard's load, median
+390 px, card lists, the filter sheet; the daily plan from 375 to 1440 px, also with larger
+letters; windows made narrower) and `node frontend/e2e/measure.cjs` (the Dashboard's load, median
 of `RUNS` cold loads). Page checks choose and read a select through
 `frontend/e2e/helpers.cjs` (`selectOption`, `selectValue`).
 
@@ -663,8 +664,26 @@ what the next session must know, open problems.
     columns the box grows with the table instead (`grid-cols-1` is needed), the page never scrolls
     sideways, and the last column is out of reach. The usual measure (`scrollWidth` against
     `clientWidth`) does not see it; `e2e/ledger.cjs` now compares the box with its card.
-  - Found and not changed: the daily plan on the Dashboard hides the names of the items in windows
-    of 761 to about 1,050 px, and up to 900 px its last column is out of reach.
+  - The daily plan had an older fault of the same kind, repaired on the user's word. In windows of
+    761 to about 1,000 px the names of its items had no room at all, a long one was whole only
+    from about 1,210 px on, and below about 940 px the last column left the window. Its rows now
+    have three layouts (spec 09 section 2a, Breakpoints). The steps are 940 and 1240 px, not
+    Tailwind's. From 940 px on the four figures fit beside the side navigation and a scroll bar of
+    17 px; from 1240 px on one line leaves a name about 220 px. They are `plan-figures` and
+    `plan-oneline` in `index.css`, in rem like the columns: in px, the figures ran into each other
+    once the browser's letters were set to 20 px.
+  - The rows of a phone are as they were. On one of 360 to 375 px the profit lay over the end of
+    the 7-day line; the line now gives way. The opened rows begin with the cost and the confidence:
+    until now a phone showed the confidence, and the average cost of a position, nowhere in the plan.
+  - `grid-cols-1` was also missing around the charts of a recipe, Model and System: a window made
+    narrower, or a phone turned upright, kept their old width until the page was loaded again. Two
+    tables of System stuck out below about 800 px even then.
+  - `e2e/phone.cjs` checks all of this, and Model with a made-up backtest (the seed has none).
+    Playwright hides the scroll bar; this script starts a second browser that shows it.
+  - Found and not changed: `cn` (tailwind-merge) takes the project's letter sizes for colours and
+    drops them where a colour follows (`text-head … text-faint`). Column heads of tables are
+    13.5 px instead of 11.5, field labels 14 instead of 12.5. The repair is to name the sizes in
+    `lib/utils.ts` (`extendTailwindMerge`); it changes the look of every table and form.
   - No migration.
 
 - **2026-12-26, the first evening with the addon (P18), measured by the user so far** (addon

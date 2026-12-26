@@ -135,6 +135,10 @@
 
   --breakpoint-md: 761px; /* phone: up to 760 px */
   --breakpoint-xl: 1181px; /* laptop: up to 1180 px */
+  /* The rows of the daily plan: room for every figure below the name, and for all in one line.
+   * In rem like their columns, so both grow with the browser's letters (16 px: 940 and 1240). */
+  --breakpoint-plan-figures: 58.75rem;
+  --breakpoint-plan-oneline: 77.5rem;
 
   --animate-rise: rise 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   --animate-tick: tick 0.25s ease-out;

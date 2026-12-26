@@ -399,6 +399,27 @@ describe('the ticks of the daily plan', () => {
     localStorage.clear()
   })
 
+  // In a narrow window and on a phone the row itself has no room for them.
+  it('an opened row says the cost and the confidence, a sale its average cost', async () => {
+    mockApi((url) => {
+      if (url === '/api/plan')
+        return {
+          ...plan([buy('2026-12-16T05:02:32Z', 20)]),
+          sells: [{ house_id: 111, sku_id: 9, qty: 5, avg_cost: 12_345, cost_basis: 61_725, name: 'Good 9', quality: 1, icon: null, suffix_name: null, advice: null }],
+        }
+      if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
+      if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
+      return {}
+    })
+    show(<DailyPlan />)
+    const [bought, sold] = await screen.findAllByTestId('action-row')
+    expect(screen.queryAllByTestId('row-figures')).toHaveLength(0)
+    for (const row of [bought, sold]) fireEvent.click(within(row).getAllByRole('button')[0])
+    const said = (row: HTMLElement) => within(row).getByTestId('row-figures').textContent
+    expect(said(bought)).toBe('24s 00ccost80%confidence')
+    expect(said(sold)).toBe('1g 23s 45cavg cost')
+  })
+
   it('says why deals were left out, for one and for several', async () => {
     mockApi((url) => {
       if (url === '/api/plan') return { ...plan([]), skipped: { 'does not fit': 3, 'sku already in the plan': 1, 'something new': 0 } }
