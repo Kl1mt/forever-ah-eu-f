@@ -646,6 +646,42 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-26, lost deposits get a column, gold charts get units** (asked for by the user on
+  the first evening with the addon: their ledger said -81c for a sale, "Realized profit" said
+  -84c, because it also counts the 3c deposit of a cancelled listing).
+  - `/api/pnl` rows have `deposits_lost`, a part of `cost` (spec 09 sections 1 and 3); the
+    tables by item and by strategy show it. The profit itself did not change.
+  - Every axis of amounts is now `GOLD_AXIS` of `Chart.tsx`, and its chart holds copper. Before,
+    the charts of Inventory and of a recipe counted in gold ("-0.002"), the title "gold" was cut
+    off or lay in the legend, and the crosshair on the Item page showed the bare copper number.
+  - A page that sets the text of its axis labels keeps their colour and size (`themed`); before,
+    they fell back to the darker look of ECharts.
+  - No migration.
+
+- **2026-12-26, the first evening with the addon (P18), measured by the user so far** (addon
+  0.2.0, English client, Alliance house). Session C2 checks this against the saved file and
+  then puts it into `FACTS.md`:
+  - *Deposit:* one stone for which a vendor pays 75c, for 2 h: 3c, whatever price is asked. So
+    the 5% are rounded down. Sold for 504, its letter says: deposit +3, cut -25, received 482,
+    exactly what the tool calculates.
+  - *C6:* the letter of a cancelled auction comes from "Alliance Auction House", its subject is
+    "Auction canceled: NAME", the item is attached; that of a sale says "Auction successful:
+    NAME". Reply is grey on both. An auction goes up, and the addon counts it, even when the
+    window is closed right after the click.
+  - *C7, a hint only:* a stone sold about 16:16 has its sale dated 17:21, the minute in which the
+    letter was seen. The file (`seen`, `left`) tells whether a letter is dated when the mailbox
+    is opened.
+  - *C11, first part:* three crafts in one go are counted as three.
+  - *C12, first part:* the days left go on with the clock while the mailbox is open (10, 40 and
+    115 seconds of age), and a click on a letter does not lower them.
+  - *C8:* the user does not do the test with TSM, so its part of A2 and A27 stays ASSUMED.
+  - The first real file went in without a question, every sum was right, and the ledger is as it
+    should be.
+  - For C2 to decide: (a) the import asks "For me" per purchase only, so five purchases of one
+    item are five clicks, and a line that is not ticked comes back every time as "Later"; (b) the
+    gold line is ticked beforehand even when characters that were not played since the addon
+    came are missing, and booking it then sets the wallet too low.
+
 - **2026-12-26, PR 67 (P18) and PR 65 (P16) merged. One deploy brings both**; the migration
   of P18 runs by itself.
   - **After the deploy, in this order:**
