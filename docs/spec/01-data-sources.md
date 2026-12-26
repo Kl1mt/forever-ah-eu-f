@@ -326,8 +326,9 @@ override. Loader rules:
   it, whose listing price is at or over the vendor's price (reject reason `vendors sell it for
   less`; the calculated recipe carries the flag `vendor_sold`). A buyer can always go to the
   vendor. On Blackwater players do pay more (FACTS.md section 1), but simulated Alliance
-  accounts did worse without the rule, and for Horde ones it depends on how the deposits of
-  listings still up are counted (STATUS.md, 2026-12-26; cross-house trades only, no crafts).
+  accounts did worse without the rule. Horde ones did not: about even or better, depending on
+  how the deposits of listings still up are counted (STATUS.md, 2026-12-26; cross-house trades
+  only, no crafts).
   Below that price the trade is real: Rune Thread, 50s at a vendor, was listed on Alliance at
   43s 48c with an estimated 10,000 sold a day (dev dataset). Example: a plan to list at 599 is
   dropped with a vendor price of 599 and stays with 600. Vendor flips and the use as a reagent

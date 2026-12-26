@@ -719,8 +719,9 @@ what the next session must know, open problems.
     | Rune Thread bought, sold, realized | 305, 246, +22 g | 1,140, 725, +4 g |
 
     The end value counts the deposits of listings still up as lost, the gain as returned; the
-    truth lies between. So an Alliance account does worse without the rule by both measures;
-    for Horde it depends on the measure.
+    truth lies between. So an Alliance account does worse without the rule by both measures, a
+    Horde account by neither: about even by the end value, better by the gain. Both homes
+    together end lower without it (371 g and 34 g less), so it stays.
     - **Limits:** the accounts traded only in the last 2.7 days, because a plan needs 5 days of
       history; for Alliance 27 of the 29 purchases of vials, for Horde all 21, fell on
       2026-12-22; 63% of the vials were still unsold at the end. The two goods are the only
