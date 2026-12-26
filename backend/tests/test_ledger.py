@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import time
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
@@ -181,6 +182,36 @@ def test_move_carries_lots_at_cost() -> None:
     assert (r.house_id, r.cost, r.proceeds, r.strategy, r.opp_id) == (H, 1000, 1425, "route", 3)
     with pytest.raises(LedgerError):
         core.validate([tr("buy", 1, 1), tr("move", 1, 0, to_house=H, hours=1)])
+
+
+def test_a_purchase_knows_the_move_that_was_logged_with_it() -> None:
+    route, away = tr("buy", 10, 100), tr("move", 10, 0, to_house=BW)
+    twin, also = tr("buy", 10, 120), tr("move", 10, 0, to_house=BW)
+    alone = tr("buy", 10, 130)  # one move belongs to one purchase
+    others = [
+        tr("move", 9, 0, to_house=BW),
+        tr("move", 10, 0, house=BW, to_house=H),
+        tr("move", 10, 0, to_house=BW, sku=2),
+        tr("move", 10, 0, to_house=BW, hours=1),
+        tr("sell", 10, 150),
+    ]
+    trades = [*others, also, away, alone, twin, route]
+    assert core.carried(trades) == {route.trade_id: away, twin.trade_id: also}
+
+
+@pytest.mark.parametrize("side", ["sell", "move"])
+def test_thousands_of_lots_of_one_item_are_no_loop_inside_a_loop(side: str) -> None:
+    """A booking of the addon's records can write thousands of purchases of one item in one second
+    (P18). Every sale counted all of them, and every move sorted them."""
+    n = 30_000
+    house, to_house = (BW, H) if side == "move" else (H, None)
+    trades = [tr("buy", 1, 100, house=on) for on in (H, BW) for _ in range(n)]
+    trades += [tr(side, 1, 0, hours=1, house=house, to_house=to_house) for _ in range(n)]
+    begin = time.process_time()
+    led = core.validate(trades)
+    assert time.process_time() - begin < 5  # a third of a second; it was 10 and 130
+    held = {house: p.qty for (house, _), p in led.positions.items()}
+    assert held == ({H: 2 * n, BW: 0} if side == "move" else {H: 0, BW: n})
 
 
 def test_deleting_a_trade_recomputes_everything_after_it() -> None:

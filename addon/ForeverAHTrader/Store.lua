@@ -8,6 +8,7 @@
 --   parts           finished parts, oldest first: { t = time of its first record, data }
 --   last            the part written at the last logout: a copy of the open records, and what
 --                   every character holds
+--   today           what `/fah` tells: `day`, counts of that day and its last entries (Slash.lua)
 --   chars           per character: `state` (JSON strings) and what the next look is compared with
 local addonName, ns = ...
 local known = ns.known
@@ -92,27 +93,41 @@ local function finishPart()
   db.heads = { [db.session] = db.heads[db.session] }
 end
 
+-- The time of the oldest record in the file, nil while it has none.
+function ns.oldest() return db.parts[1] and db.parts[1].t or db.openFrom end
+
 -- Records ---------------------------------------------------------------------------------
+
+local watchers = {}
+-- `handler(fields)` sees every record of one kind once it is written.
+function ns.onRecord(kind, handler) watchers[kind] = handler end
 
 -- ns.record(kind, name, value, name, value, ...) writes one record. A value that is nil or
 -- hidden is left out. Returns "session-n", by which a later record can name this one.
 function ns.record(kind, ...)
   db.n = db.n + 1
-  local now = GetServerTime()
+  local now, fields = GetServerTime(), {}
   local out = { ('{"s":%.0f,"n":%.0f,"t":%.0f,"k":"%s"'):format(db.session, db.n, now, kind) }
   for i = 1, select("#", ...), 2 do
     local name, value = select(i, ...)
     value = known(value)
-    if value ~= nil then out[#out + 1] = '"' .. name .. '":' .. encode(value) end
+    if value ~= nil then
+      fields[name] = value
+      out[#out + 1] = '"' .. name .. '":' .. encode(value)
+    end
   end
   if #db.open == 0 then db.openFrom = now end
   db.open[#db.open + 1] = table.concat(out, ",") .. "}"
+  local id = ("%.0f-%.0f"):format(db.session, db.n)
   if #db.open % PART_SIZE == 0 then finishPart() end
-  return ("%.0f-%.0f"):format(db.session, db.n)
+  if watchers[kind] then ns.guard(kind, watchers[kind], fields) end
+  return id
 end
 
--- One part of what this character holds, for example "gold"; it replaces the one before.
-function ns.setState(name, fields) ns.char.state[name] = encode(fields) end
+local held = {} -- what this character holds; written as JSON only once, because bags change often
+
+-- One part of it, for example "gold". It replaces the one before.
+function ns.setState(name, fields) held[name] = fields end
 
 -- Sessions --------------------------------------------------------------------------------
 
@@ -175,7 +190,8 @@ ns.on("PLAYER_LOGIN", function()
 end)
 
 ns.on("PLAYER_LOGOUT", function()
-  ns.endVisits()
+  ns.leaveWorld()
+  for name, fields in pairs(held) do ns.char.state[name] = encode(fields) end
   ns.record("end")
   db.last = pack(true) -- if this fails, the part of the last logout stays
 end)

@@ -4,10 +4,13 @@ whole ledger with it, wallet entries, prices for valuation. Thin: the rules are 
 
 from __future__ import annotations
 
+import sys
+import threading
 from bisect import bisect_right
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
+from functools import wraps
 from typing import Any
 
 import psycopg
@@ -16,6 +19,7 @@ from psycopg.rows import dict_row
 from fah.ledger import core
 
 LEDGER_LOCK = 7310  # advisory lock class: one ledger write per user at a time
+_one = threading.RLock()  # one ledger in memory at a time
 CARRY_DAYS = 7  # a position's last daily price counts this long
 PROVISIONAL = 2**62  # ids of trades not yet inserted sort after every stored one
 
@@ -45,26 +49,39 @@ def to_trade(r: dict[str, Any] | tuple[Any, ...]) -> core.Trade:
         ts=r[1],
         house_id=int(r[2]),
         sku_id=int(r[3]),
-        side=r[4],
+        side=sys.intern(r[4]),  # every trade names one of the same few
         qty=int(r[5]),
         unit_price=int(r[6]),
         total=int(r[7]),
         cut=int(r[8]),
-        strategy=r[9],
+        strategy=r[9] and sys.intern(r[9]),
         opp_id=None if r[10] is None else int(r[10]),
         batch=None if r[11] is None else int(r[11]),
         to_house=None if r[12] is None else int(r[12]),
         note=r[13] or "",
-        source=r[14] or "",
+        source=sys.intern(r[14] or ""),
     )
 
 
 def load_trades(conn: psycopg.Connection, uid: int) -> list[core.Trade]:
-    rows = conn.execute(
-        f"SELECT {TRADE_COLS} FROM trade WHERE user_id = %s ORDER BY ts, trade_id",  # noqa: S608
-        (uid,),
-    ).fetchall()
-    return [to_trade(r) for r in rows]
+    """All trades of a user in the order of the replay. They come a few at a time, because the rows
+    of a ledger of years take more memory than its trades."""
+    query = f"SELECT {TRADE_COLS} FROM trade WHERE user_id = %s ORDER BY ts, trade_id"  # noqa: S608
+    with conn.cursor() as cur:
+        return [to_trade(r) for r in cur.stream(query, (uid,), size=1_000)]
+
+
+def one_at_a_time[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """For a function that loads the ledger to answer something small about it. A page asks for
+    several of them at once: one after the other they take as long, and the memory is needed only
+    once."""
+
+    @wraps(view)
+    def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        with _one:
+            return view(*args, **kwargs)
+
+    return run
 
 
 def cut_map(conn: psycopg.Connection) -> dict[int, int]:
@@ -84,15 +101,17 @@ def change(
     add: list[NewTrade] | None = None,
     update: dict[int, core.Trade] | None = None,
     delete: set[int] | None = None,
+    trades: Collection[core.Trade] | None = None,
 ) -> list[int]:
     """Apply a change to a user's ledger in one transaction, after replaying the whole
     ledger with it (`core.LedgerError` when it would not hold; nothing is written then).
     Returns the ids of the inserted trades. Unknown ids in `update` or `delete` raise
-    `KeyError`."""
+    `KeyError`. `trades`: the user's ledger, from a caller who took the lock and loaded it in
+    this transaction, because years of trades should not be in memory twice."""
     add, update, delete = add or [], update or {}, delete or set()
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (LEDGER_LOCK, uid))
-        existing = load_trades(conn, uid)
+        existing = load_trades(conn, uid) if trades is None else trades
         ids = {t.trade_id for t in existing}
         unknown = (set(update) | delete) - ids
         if unknown:

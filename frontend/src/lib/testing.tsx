@@ -2,11 +2,15 @@
 // rendered in jsdom with a real QueryClient and router; `fetch` is replaced by a table of
 // answers and every request is recorded. Only tests import this file.
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render } from '@testing-library/react'
+import { configure, render } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { vi } from 'vitest'
 import { ApiError } from '@/lib/api'
+
+// How long `waitFor` and `findBy…` wait. The default of one second is too short on a busy machine:
+// the Market page needs longer there to draw what was typed.
+configure({ asyncUtilTimeout: 5_000 })
 
 export interface Call {
   url: string

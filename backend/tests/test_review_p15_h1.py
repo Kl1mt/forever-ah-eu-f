@@ -3,12 +3,14 @@ the input findings h2-3, h2-4 and h2-6 of area H2 (one central place: `api/commo
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import io
 import json
 import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +19,7 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from fah.api import auth, common, routes
+from fah.api import addon, auth, common, routes
 from fah.api.app import create_app, make_pool
 from fah.config import Secret, Settings
 from fah.db import users
@@ -83,18 +85,50 @@ def _calls(dependant: Any) -> Iterator[Any]:
 
 def test_no_route_runs_on_the_event_loop(tmp_path: Path) -> None:
     """h1-2: every handler and every dependency is a plain `def` (FastAPI runs those in
-    worker threads), so the pool, argon2 and SQL never block the event loop. The one
-    coroutine is `common.read_body`, which only awaits the request body."""
+    worker threads), so the pool, argon2 and SQL never block the event loop. Three only wait,
+    and do that on the loop: `common.read_body` for the request body, `turn` and `body_place`
+    of `fah.api.addon` for other imports."""
     create_app(_settings(tmp_path), pool=object())  # type: ignore[arg-type]
-    seen = 0
+    seen, waiting = 0, set()
     for route in [*routes.public.routes, *routes.private.routes, *routes.admin.routes]:
         assert isinstance(route, APIRoute)
         seen += 1
         assert not inspect.iscoroutinefunction(route.endpoint), f"async handler: {route.path}"
         for call in _calls(route.dependant):
-            if call is not getattr(common, "read_body", None):
-                assert not inspect.iscoroutinefunction(call), f"{route.path}: {call}"
+            if inspect.iscoroutinefunction(call) or inspect.isasyncgenfunction(call):
+                waiting.add(call)
     assert seen > 50
+    assert waiting == {common.read_body, addon.turn, addon.body_place}
+
+
+def test_a_client_that_goes_away_while_it_sends_is_no_error(tmp_path: Path) -> None:
+    """P18: a file of 8 MB over a slow line is often broken off, and each time the log got 190
+    lines of a traceback."""
+    app = create_app(_settings(tmp_path), pool=object())  # type: ignore[arg-type]
+    head = [(b"content-type", b"application/json"), (b"x-requested-with", b"fah")]
+    scope = {
+        "type": "http",
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "https",
+        "path": "/api/login",
+        "raw_path": b"/api/login",
+        "root_path": "",
+        "query_string": b"",
+        "headers": head,
+        "client": ("192.0.2.1", 1),
+        "server": ("testserver", 443),
+    }
+    sent = []
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.disconnect"}
+
+    async def send(message: Any) -> None:
+        sent.append(message)
+
+    asyncio.run(app(scope, receive, send))  # `ClientDisconnect` does not come out of it
+    assert sent[0]["status"] == 499
 
 
 @pytest.mark.db
@@ -150,6 +184,23 @@ def test_a_login_does_not_freeze_the_api_when_the_pool_is_busy(
     assert took["login"][0] == 200, took
     assert done < 3.0, f"answered {done:.1f} s after the slow queries ended"
     assert health.status_code == 200
+
+
+@pytest.mark.db
+def test_many_requests_at_once_do_not_wait_for_each_other(app_db: Any) -> None:
+    """P18: a request waits in a thread for its connection and needs a thread again to go on. With
+    anyio's 40 threads sixty requests stood still until the pool's timeout: four had a connection
+    and no thread, and forty of the others had a thread and no connection."""
+    app_db.state.pool.timeout = 4.0  # as above
+    start = threading.Barrier(60)
+
+    def call(_: int) -> int:
+        start.wait()
+        return c.get("/api/houses").status_code
+
+    with _client(app_db) as c, ThreadPoolExecutor(60) as pool:
+        assert _login(c, "bob", BOB_PW).status_code == 200
+        assert list(pool.map(call, range(60))) == [200] * 60
 
 
 def test_argon2_runs_two_at_a_time_at_most(monkeypatch: pytest.MonkeyPatch) -> None:

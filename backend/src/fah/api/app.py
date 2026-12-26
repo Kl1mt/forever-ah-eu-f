@@ -9,14 +9,17 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import anyio.to_thread
 import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
 
+from fah.addon.chunks import MAX_FILE
 from fah.alerts import timer
 from fah.api import (
+    addon,
     admin,
     alerts,
     analytics,
@@ -38,9 +41,15 @@ from fah.db import users
 
 log = logging.getLogger(__name__)
 SLOW_MS = 300.0
-# Largest request body accepted (P13): the trades CSV import allows 5 MB. Caddy limits
-# bodies too (deploy/Caddyfile), also those sent without a Content-Length.
+# Largest request body accepted (P13): the trades CSV import allows 5 MB, the addon's file has
+# a limit of its own (P18). Caddy limits bodies too (deploy/Caddyfile), also those sent without
+# a Content-Length.
 MAX_BODY_BYTES = 6 * 1024 * 1024
+MAX_BODIES = {"/api/addon/upload": MAX_FILE}
+# Worker threads at most. A request waits in one for its connection and needs one again to go on,
+# so there must be more of them than requests that come at once: with anyio's 40, sixty requests
+# waited for each other until the pool's timeout (P18).
+THREADS = 400
 
 
 def _configure(conn: psycopg.Connection) -> None:
@@ -81,6 +90,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        anyio.to_thread.current_default_thread_limiter().total_tokens = THREADS
         if own_pool:
             the_pool.open()
         _bootstrap(settings, the_pool)
@@ -113,11 +123,12 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
         # Every state-changing API call, the login included (P09B task 8, spec 10).
         if request.url.path.startswith("/api/"):
             size = request.headers.get("content-length", "")
-            if size.isdigit() and int(size) > MAX_BODY_BYTES:
+            most = MAX_BODIES.get(request.url.path, MAX_BODY_BYTES)
+            if size.isdigit() and int(size) > most:
                 return error_response(413, "request body too large")
             problem = auth.csrf_problem(request)
             if problem is not None:
-                log.warning("refused %s %s: %s", request.method, request.url.path, problem)
+                log.warning("refused %s %r: %s", request.method, request.url.path, problem)
                 return error_response(403, "request refused: " + problem)
             refusal = query_refusal(request)
             if refusal is not None:
@@ -137,7 +148,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
             request.app.state.route_times.record(request.method, route, ms)
         if request.url.path.startswith("/api/") and ms > SLOW_MS:
             path, status = request.url.path, response.status_code
-            log.info("slow %s %s %d %.0f ms", request.method, path, status, ms)
+            log.info("slow %s %r %d %.0f ms", request.method, path, status, ms)
         return response
 
     app.state.settings = settings
@@ -158,6 +169,7 @@ def create_app(settings: Settings, pool: ConnectionPool | None = None) -> FastAP
     assert alerts.MAX_EVENTS  # and the P11 ones
     assert onboarding.STEPS  # and the P12 ones
     assert help.FEEDBACK_PER_HOUR
+    assert addon.NAME  # and the P18 ones
     app.include_router(routes.public)
     app.include_router(routes.private)
     app.include_router(routes.admin)

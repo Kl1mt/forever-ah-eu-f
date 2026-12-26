@@ -103,6 +103,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
 
   await check('alerts: edit, turn off and delete a rule', async () => {
     const last = page.locator('table tbody tr').last()
+    await last.getByText('12g 50s').waitFor() // the API has the new rule before the table shows it
     await last.getByRole('button', { name: 'Edit alert' }).click()
     const dlg = page.getByRole('dialog')
     assert.ok(await dlg.getByLabel('Alert when').isDisabled(), 'the kind is fixed')

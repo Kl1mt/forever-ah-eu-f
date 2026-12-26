@@ -53,6 +53,7 @@ const recipe = process.env.RECIPE ?? '990001'
     recipe: `/crafting/${recipe}`,
     item: `/item/${item}`,
     inventory: '/inventory',
+    'import of trades': '/inventory/import',
     alerts: '/alerts',
     settings: '/settings',
     help: '/help',

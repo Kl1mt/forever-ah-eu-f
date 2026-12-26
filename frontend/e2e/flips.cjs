@@ -51,7 +51,8 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
       page.getByRole('tab', { name: /Dip buy/ }).click(),
     ])
     await page.waitForURL(/strategy=dip/)
-    assert.equal(await page.locator('tbody tr').count(), 1)
+    // the old rows stay until the answer is drawn
+    await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 1)
   })
 
   await check('flips: a row expands to the plan with reasons', async () => {

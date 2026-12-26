@@ -23,6 +23,8 @@ describe('help articles', () => {
     expect(helpFor('/item/30516')).toBe('/help/market#item-page')
     expect(helpFor('/crafting/990010')).toBe('/help/crafting')
     expect(helpFor('/admin/users/3')).toBe('/help/admin')
+    expect(helpFor('/inventory')).toBe('/help/inventory')
+    expect(helpFor('/inventory/import')).toBe('/help/addon')
     expect(helpFor('/marketing')).toBeNull()
   })
 

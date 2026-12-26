@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
+from fah.addon import store as addon
 from fah.analytics import diagnostics, rollup
 from fah.analytics.rollup import apply_hourly_retention
 from fah.collector import archive
@@ -120,6 +121,7 @@ def run_daily(
         detail["lifecycle"] = diagnostics.record_daily(conn, now)
         detail["opportunities_pruned"] = generate.prune(conn, now)
         detail["logs_pruned"] = prune_logs(conn, now)
+        detail["addon_records_pruned"] = addon.forget_old(conn, now)
         for t in ("snapshot", "sku", "item", "book_level", "sku_day"):
             conn.execute(f"VACUUM (ANALYZE) {t}")
         conn.execute("ANALYZE sku_hour")

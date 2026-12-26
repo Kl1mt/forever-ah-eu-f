@@ -80,13 +80,19 @@ def summarize(rows: Sequence[tuple[Sale, Sequence[Flow]]]) -> dict[str, Any]:
 def load(conn: psycopg.Connection) -> list[tuple[Sale, list[Flow]]]:
     """Every user's auction sales of the last 60 days with the flows of the 24 hours up to
     the end of the interval they were logged in. Left out: sales whose window holds fewer
-    than `MIN_SNAPSHOTS` snapshots, sales logged after the newest one, and sales at 0."""
+    than `MIN_SNAPSHOTS` snapshots, sales logged after the newest one, and sales at 0. What
+    a user sold of an item at one price on one realm day is one sale: the import of the addon
+    writes one for every letter, and each of these alone is few units."""
     sales = conn.execute(
-        "SELECT t.ts, t.qty, t.total, t.house_id, t.sku_id, n.ts FROM trade t"
+        "SELECT t.ts, t.qty, t.total, t.house_id, t.sku_id, n.ts FROM ("
+        "   SELECT min(trade_id) AS trade_id, max(ts) AS ts, sum(qty) AS qty,"
+        "   sum(total) AS total, house_id, sku_id FROM trade"
+        "   WHERE side = 'sell' AND total > 0"
+        "   GROUP BY user_id, house_id, sku_id, total / qty,"
+        "   (ts AT TIME ZONE 'Europe/Paris')::date) t"
         " JOIN LATERAL (SELECT min(s.ts) AS ts FROM snapshot s WHERE s.house_id = t.house_id"
         "   AND s.flows_done AND s.ts >= t.ts) n ON n.ts IS NOT NULL"
-        " WHERE t.side = 'sell' AND t.total > 0"
-        " AND t.ts > (SELECT max(ts) FROM snapshot WHERE flows_done) - %s"
+        " WHERE t.ts > (SELECT max(ts) FROM snapshot WHERE flows_done) - %s"
         " AND (SELECT count(DISTINCT date_trunc('hour', s.ts)) FROM snapshot s"
         "   WHERE s.house_id = t.house_id AND s.flows_done AND s.ts > t.ts - %s"
         "   AND s.ts <= t.ts) >= %s"
@@ -102,7 +108,9 @@ def load(conn: psycopg.Connection) -> list[tuple[Sale, list[Flow]]]:
             # the two streams of a house are seconds apart
             (house, sku, ts - WINDOW, until + timedelta(minutes=10)),
         ).fetchall()
-        out.append((Sale(ts, qty, total), [Flow(f[0], f[1], f[2], f[3]) for f in flows]))
+        # NUMERIC, because the sums of one user's file can be above BIGINT and would stop them all
+        sale = Sale(ts, int(qty), int(total))
+        out.append((sale, [Flow(f[0], f[1], f[2], f[3]) for f in flows]))
     return out
 
 

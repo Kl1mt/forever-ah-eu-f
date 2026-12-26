@@ -15,6 +15,7 @@ import { DashboardPage } from '@/pages/Dashboard'
 import { DevComponentsPage } from '@/pages/DevComponents'
 import { FlipsPage } from '@/pages/Flips'
 import { HelpArticlePage, HelpIndexPage, HelpReportPage } from '@/pages/Help'
+import { ImportPage } from '@/pages/Import'
 import { InventoryPage } from '@/pages/Inventory'
 import { ItemPage } from '@/pages/Item'
 import { LoginPage } from '@/pages/Login'
@@ -112,6 +113,7 @@ export function App() {
               <Route path="help/:slug" element={<HelpArticlePage />} />
               <Route path="item/:skuId" element={<ItemPage />} />
               <Route path="inventory" element={<InventoryPage />} />
+              <Route path="inventory/import" element={<ImportPage />} />
               <Route path="alerts" element={<AlertsPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route element={<RequireAdmin />}>

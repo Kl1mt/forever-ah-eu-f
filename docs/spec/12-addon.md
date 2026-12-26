@@ -5,8 +5,8 @@ the merchant and the profession window. The tool reads its file and proposes led
 that half is spec 13. What the game shows an addon is in `FACTS.md` section 4b; its rows are
 quoted as [A3].
 
-**Status:** agreed with the user on 2026-12-24 (STATUS.md, "User answers"). Built so far:
-sections 2 to 6 and 9 (session A1 of P18). Nothing of it has run in the game yet.
+**Status:** agreed with the user on 2026-12-24 (STATUS.md, "User answers"). Built: sections 2 to 11
+(sessions A1, A2 and C of P18). Nothing of it has run in the game yet.
 
 Code: `addon/ForeverAHTrader/` (Lua), tests in `backend/tests/addon/`.
 
@@ -63,8 +63,8 @@ could not be opened from here).
 - Hooks only through `hooksecurefunc`, set while the file loads. No function, table or window of
   Blizzard or another addon is changed.
 - Every handler runs in its own `pcall`. An error becomes an `error` record (its text cut to 200
-  characters, at most 20 a session) and never stops another handler. Nothing is recorded before
-  `PLAYER_LOGIN`.
+  characters, with `?` for all that is not plain ASCII, at most 20 a session) and never stops
+  another handler. Nothing is recorded before `PLAYER_LOGIN`.
 - A value for which `issecretvalue` is true counts as missing [A23].
 - Functions and events are tested before use (`C_EventUtils.IsEventValid`), so a patch can
   switch off one recorder but not the addon.
@@ -106,14 +106,16 @@ field, not the session. Only without `guid` nothing is recorded: nobody could sa
 ## 4. Kinds
 
 `item` is the item id, `link` the item string without colour and name
-(`item:9809::::::::29:1485::1:1:12728:1:28:4512:::::`). `name` is the text between the brackets
-of the link: in the client's language and with the suffix, like the name in a sale letter;
-without a link, or while its brackets are still empty, it is `C_Item.GetItemNameByID`, which has
-no suffix.
+(`item:9809::::::::29:1485::1:1:12728:1:28:4512:::::`). In today's game the link of crafted goods
+also holds the id of the character who made them (`Player-...`); whether it does so here is not
+known. If it does, the id is taken out, here and in section 8. `name` is the text between the
+brackets of the link: in the client's language and with the suffix, like the name in a sale letter;
+without a link, or while its brackets are still empty, it is `C_Item.GetItemNameByID`, which has no
+suffix.
 
 | Kind | Written when | Fields |
 |---|---|---|
-| `open` | the auction house opens; again half a second later if something was missing | `npc` (the auctioneer's number), `fac` (its faction as the game says it), `maps` (the player's map and up to three parents), `gold`, `probe` (deposits the game names for 1,000 Linen Cloth over 2, 8 and 24 h) |
+| `open` | the auction house opens; again half a second later if the map or a deposit was missing | `npc` (the auctioneer's number; may be hidden from addons for good [A23]), `fac` (its faction as the game says it), `maps` (the player's map and up to three parents), `gold`, `probe` (deposits the game names for 1,000 Linen Cloth over 2, 8 and 24 h) |
 | `close` | the visit ends | |
 | `buy` | hook `StartCommoditiesPurchase` | `item`, `qty` |
 | `quote` | `COMMODITY_PRICE_UPDATED`, unless equal to the one before in the same purchase | `unit`, `total` |
@@ -128,17 +130,17 @@ no suffix.
 | `post_ok` | `AUCTION_HOUSE_AUCTION_CREATED` | `id`; from `GetAuctionInfoByID` when it answers: `item`, `link`, `name`, `unit` |
 | `post_no` | `AUCTION_HOUSE_POST_ERROR`, `AUCTION_MULTISELL_FAILURE` | |
 | `refused` | `AUCTION_HOUSE_SHOW_ERROR` | `code` (`Enum.AuctionHouseError`, 10 = internal error). Most refused posts end so, but the event also comes for bids, purchases and searches |
-| `cancel` | hook `CancelAuction` | `id` |
+| `cancel` | hook `CancelAuction` | `id`, `cost` (the gold the game takes for it, `GetCancelCost` [A29]) |
 | `gone` | `AUCTION_CANCELED`, id not 0 | `id` |
 | `notice` | `AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION` | `what` (4 sold, 5 expired, others as they come), `id` (if the game names it). The text is not stored |
 | `own` | section 5 | `id`, `sold` (0, 1), `item`, `link`, `name`, `qty`, `price` (the buyout as the game gives it [A9]; missing for an auction with a bid only), `bid` (as the game gives it; it can rise), `left` (seconds) |
-| `gold` | `PLAYER_MONEY` while the auction house is open | `gold` |
+| `gold` | `PLAYER_MONEY` while the auction house is open, unless the gold is hidden | `gold` |
 | `letter` | section 6 | `type`, `what`, `from`, `name`, `count`, `bid`, `buyout`, `dep`, `cut`, `gold`, `seen`, `left`, `att`, `part` |
 | `taken` | section 6 | `of` (`session-n` of the letter's record) |
-| `shop` | section 7, at the end of a visit to a merchant | `from` (time it began), `npc`, `rows`, `rise`, `fall` |
-| `recipe` | first `TRADE_SKILL_CRAFT_BEGIN` of a recipe in the session | `spell`, `ability` (`skillLineAbilityID` [A18]), `item` (the product, `outputItemID` of the schematic; missing for enchantments), `makes` (`quantityMin`), `need` (list of `[item, qty]` for one craft: the slots of `reagentSlotSchematics` whose `reagentType` is `Enum.CraftingReagentType.Basic`, from each `reagents[1].itemID` and `quantityRequired`) |
-| `cast` | `UNIT_SPELLCAST_SUCCEEDED` of the player with a spell that has a `recipe` record | `spell` |
-| `made` | `TRADE_SKILL_ITEM_CRAFTED_RESULT` | `item`, `link`, `qty`, `op`, `back` (reagents returned, list of `[item, qty]`) |
+| `shop` | section 7, at the end of a visit to a merchant | `from` (time it began), `after` (number of the last record before it), `npc`, `rows`, `rise`, `fall` |
+| `recipe` | first `TRADE_SKILL_CRAFT_BEGIN` of a recipe in the session | `spell`, `ability` (`skillLineAbilityID` [A18]), `item` (the product, `outputItemID` of the schematic; missing for enchantments), `makes` (`quantityMin`, unless it is 0), `need` (list of `[item, qty]` for one craft: the slots of `reagentSlotSchematics` whose `reagentType` is `Enum.CraftingReagentType.Basic`, from each `reagents[1].itemID` and `quantityRequired`; a currency and a quantity of 0 are left out) |
+| `cast` | `UNIT_SPELLCAST_SUCCEEDED` of the player with a spell that has a `recipe` record, in this session or an earlier one: a craft can end after a /reload | `spell` |
+| `made` | `TRADE_SKILL_ITEM_CRAFTED_RESULT` that names an item and units (the game fills in 0 where it has none) | `item`, `link`, `qty`, `op`, `back` (reagents returned, list of `[item, qty]`; missing when none came back), `ench` (1 for an enchantment: the item is the one that was enchanted, nothing new), `extra` (1 for the reward of a first craft, which comes beside the product); both are missing otherwise |
 | `end` | `PLAYER_LOGOUT` | |
 | `error` | section 2 | `where`, `text` |
 
@@ -151,6 +153,8 @@ no suffix.
   recorded even when none of them answers. With an empty slot `dep` of a commodity is asked with
   the item id; for other goods it is what the game named for the posted duration when the window
   asked last (the addon then asks for all three), else missing.
+- **A craft** is a `cast`, and `made` tells what came out of it. Which of the two events the game
+  sends first is not known (check C11).
 - **Not hooked:** `CancelCommoditiesPurchase`. The game calls it every time the purchase window
   closes, also after a success.
 
@@ -266,10 +270,11 @@ last, and the last look: the time and the number of the list and all its days le
    letter missing from a list with something new stays remembered: it may be hidden behind newer
    ones [A25].
 7. *Empty.* An empty list counts only when this visit has shown letters and the last look showed a
-   single one: that one was taken. (Each letter that is taken brings an update of its own, so two
-   are never gone at once.) Otherwise the list has not come yet, or the mailbox reads empty because
-   it closes or is closed: nothing changes, and only the time of the update is kept for rule 3,
-   also over a /reload.
+   single one: that one was taken. (Letters are taken one by one. Only when two answers come in the
+   same moment can one update stand for both [A25]. If these were the last two, their `taken`
+   records are missing, and `mail` of section 8 is empty only a second later.) Otherwise the list
+   has not come yet, or the mailbox reads empty because it closes or is closed: nothing changes,
+   and only the time of the update is kept for rule 3, also over a /reload.
 8. A remembered letter is forgotten two days after its end.
 
 | Remembered, same content | In the list now | Result |
@@ -300,20 +305,36 @@ the bags are right.
 - **At the opening** it counts bags 0 to 5 before it does anything else (goods that are not
   bound and not grey). Then it reads the merchant's goods and the buyback list for the first
   time: what is bought back first is no longer in the list at the next event.
-- **At every** `BAG_UPDATE_DELAYED` and `MERCHANT_UPDATE` of the visit it counts again and reads
-  both lists again (the prices are kept until the visit ends, also when the entry has left the
-  list). A buyback entry without a link or with price 0 has not loaded yet and is skipped [A26].
-- **One second after the closing**, or when another visit begins before that, it counts for the
-  last time and writes the record, if any number changed during the visit. When the world is left
-  before that, it does not count again, because the bags can read empty when the player quits
-  [A20]: the last count of the visit stands and is written.
+- **At every** `BAG_UPDATE_DELAYED` and `MERCHANT_UPDATE` until the record is written it counts
+  again and reads both lists again (the prices are kept until the visit ends, also when the entry
+  has left the list), but the merchant's goods only while the merchant's window is open: after that
+  they can be those of the next one. A buyback entry without a link or with price 0 has not loaded
+  yet and is skipped [A26].
+- **One second after the closing**, because the last goods can arrive late, or as soon as another
+  visit begins, it counts for the last time and writes the record, if any number changed during the
+  visit. A new window can open before the merchant's closes: the client opens the mailbox or the
+  auction house first and then hides the merchant's to make room. What is taken out of the letters
+  must not count here. When the world is left before the record is written, the addon does not count
+  again, because the bags can read empty when the player quits [A20]: the last count of the visit
+  stands and is written.
 
 `rows` has one `[item, link, units, sell, price, pack]` for every item whose number changed
 during the visit, also when it is the same again at the end. Goods of one id with other bonus ids
-are another item. `units` = after less before. `sell`
-is the price of one in the buyback list (price divided by quantity), `price` and `pack` are the
-merchant's price for one pack and its size, if it is sold for gold alone; what was not seen is
-0. `rise` and `fall` are the sums of all gains and all losses of gold in the visit.
+are another item; nothing else in the link counts (it holds the player's level, for example).
+Goods without a link are known by their id alone. `units` = after less before. `sell`
+is the price of one in the buyback list (price divided by quantity, rounded half up), `price` and
+`pack` are the merchant's price for one pack and its size, if it is sold for gold alone; what was
+not seen is 0. The client tells the quality of goods only once it has loaded them, so goods that
+turn out to be grey later in the visit are left out of the record.
+
+**A price does not say that anything was traded.** The buyback list stays from merchant to merchant
+[A26], so `sell` can be the price of an earlier sale. `rise` and `fall`, the sums of all gains and
+all losses of gold in the visit, tell how much can have been sold and bought (gold for grey goods
+and repairs is in them, too).
+
+`after` is the number of the last record before the visit. A craft belongs to the visit when the
+number of its `cast` lies between this one and that of the `shop` record. `from` cannot tell: it
+only knows the second, and a craft can end in the very second in which the window opens.
 
 | Bags before | Bags after | Seen | Row |
 |---|---|---|---|
@@ -322,6 +343,9 @@ merchant's price for one pack and its size, if it is sold for gold alone; what w
 | 3 potions | 2 (one drunk) | nothing | -1, sell 0 |
 | 2 pearls | 5 (a clam opened) | nothing | +3, sell 0 |
 | 1 sword (sold, then bought back) | 1 | buyback list: 1 for 5,000 | 0, sell 5,000 |
+| 10 robes | 0 (3 sold, 7 disenchanted) | buyback list: 1 for 30, three times | -10, sell 30, `rise` 90 |
+| 3 potions | 1 (two drunk) | buyback list: 1 for 25, sold in an earlier visit | -2, sell 25, `rise` 0 |
+| none | 3 pearls (a clam opened) | buyback list: 2 for 400, sold in an earlier visit | +3, sell 200, `fall` 0 |
 
 ## 8. What a character holds
 
@@ -332,24 +356,39 @@ limits of every record in `KINDS`) drops any other name, and a part without `t`,
 them as skipped, so the test of the evening compares the states too.
 
 - `gold`: from `PLAYER_MONEY`, and once two seconds after `PLAYER_ENTERING_WORLD`.
-- `bags`: bags 0 to 5, after `BAG_UPDATE_DELAYED`; `bank`: tabs 6 to 14 during a visit to the
-  bank. Rows `[item, link, qty]`, equal ones added up; bound and grey items are left out.
-- `mail`, from the last list; while the mailbox is open also from an empty one, even where section
-  6 does not count it (if letters come a moment later, they replace it): the goods in **all**
-  letters as `[item, link, qty]` (never sender, subject or text), the money of the auction letters
-  together, and `more`, the number of letters that did not fit into the list.
+- `bags`: bags 0 to 5, after `BAG_UPDATE_DELAYED` and at the same two seconds. While none of them
+  has a slot, the client has not loaded them, and they are not empty.
+- `bank`: tabs 6 to 14 during a visit to the bank: a second after the opening, because they can read
+  empty before they have loaded, and after `BAG_UPDATE_DELAYED`. Only where the character's own bank
+  can be seen (`C_Bank.CanViewBank`): the client also knows a banker who opens the bank of the
+  account alone, and there these tabs could read empty. (Whether this game has one is not known.)
+  The bank of the account is not read.
+- The rows of `bags` and `bank` are `[item, link, qty]`, equal ones added up; bound and grey items
+  are left out.
+- `mail`, from the last list: the goods in **all** letters as `[item, link, qty]` (never sender,
+  subject or text), but not those that wait for a payment (`CODAmount` above 0), because they are
+  not the character's yet; the money of the auction letters together (of a letter that has not
+  loaded only when it is known to be one); and `more`, the number of letters that did not fit into
+  the list. An empty list counts when the last letter of this visit was taken (section 6, rule 7),
+  or when the client has told of its list in this visit (`MAIL_INBOX_UPDATE`) and the second look,
+  too, finds it empty and the mailbox open. Any other empty list says nothing: it has not come yet,
+  or the client has dropped it because the mailbox closes or is closed [A25].
+- **The last moment.** The server's answer to the last click can come after the mailbox or the bank
+  has closed. Bags and gold still follow it, letters and bank do not: a closed mailbox reads empty
+  [A25], and whether a closed bank can be read is not known. Until the next visit there, what was
+  taken out counts twice, and what was put into the bank not at all.
 
-**Never read at `PLAYER_LOGOUT`:** bags and gold can read empty then [A20]. What was seen last
-in play is what is saved.
+**Never read at `PLAYER_LOGOUT`**, nor from `PLAYER_LEAVING_WORLD` until `PLAYER_ENTERING_WORLD`:
+bags and gold can read empty then [A20]. What was seen last in play is what is saved.
 
 ## 9. The saved file
 
 `SavedVariables: ForeverAHTraderDB`, one file per game account. It holds `db`, the number of the
-last session and of its last record, the open records (each already a JSON string) with the
-headers of their sessions, the finished parts, `last`, for `/fah` (section 10) today's counts, the
-last five entries and the number of errors, and per character the state and what the next look is
-compared with: the remembered letters and the last look into the mailbox (section 6), the
-remembered own rows (section 5).
+last session and of its last record, the open records (each already a JSON string) with the headers
+of their sessions, the finished parts, `last`, for `/fah` (section 10) today's counts, the last five
+entries and the number of errors (`today`), and per character the state and what the next look is
+compared with: the remembered letters and the last look into the mailbox (section 6), the remembered
+own rows (section 5) and the spells of all recipes it has made (`cast`, section 4).
 
 - **Part** = `FAHT1!` + Base64 of zlib-compressed JSON [A28]. zlib, not raw Deflate, because it has
   a checksum: of 344 single-bit errors in a small text raw Deflate accepted 274 with a wrong text,
@@ -377,6 +416,22 @@ sale letters, 15 posts, 3 crafts'); the last five entries ('22:04 bought 20 Silk
 record in the file; a warning when errors were recorded; and 'Type /reload or log out, then
 upload the file in the tool.' There is no window, no button and no message without `/fah`.
 
+Counts, entries and the warning belong to one day of the player's clock and to the game account;
+they survive a /reload, and the next day begins with none. They are made from the records alone, so
+they show what the file holds, whichever addon traded:
+
+| Counts as | Record | Entry |
+|---|---|---|
+| purchase | `buy_ok`, `bid_ok` | bought 20 Silk Cloth for 1g 92s |
+| sale letter | `letter` with `what` = `sold` | sold 2 Silk Cloth for 4g (the price before the cut) |
+| post | the first `post_ok` after a `post`, because several pieces make several auctions | posted 18 Silk Cloth for 20s each |
+| craft | `cast` | crafted Bolt of Linen Cloth |
+
+What the client does not tell is "something". A purchase or a post that failed (`buy_no`,
+`post_no`) is forgotten, so that a later one the hooks did not see does not get its goods. (Not so
+at `refused`, which also comes for bids and searches.) In a session that records nothing, because
+the character is not known (section 3), `/fah` says only that.
+
 Texts are English. The addon works in every client language: it reads meaning from numbers and
 from the client's own text constants, never from words.
 
@@ -386,9 +441,10 @@ from the client's own text constants, never from words.
   `addon/ForeverAHTrader/`: one folder at the top. The backend image contains the folder (`COPY
   addon /app/addon` and `ENV ADDON_DIR=/app/addon` in the last stage of
   `deploy/Dockerfile.backend`; the setting `ADDON_DIR` is by default the repository's `addon/`).
-- Until the import page exists only the admin sees the button "Get the addon" on the Inventory
-  page (`<a href="/api/addon/download" download>`, like the CSV export; a link inside a help
-  article would go to the router).
+- Until the addon has been tried in the game (one evening of play, `FACTS.md` section 5) only the
+  admin sees the button "Get the addon" on the Inventory page (spec 09 section 2, "As built in
+  P18"). It is `<a href="/api/addon/download" download>`, like the CSV export; a link inside a
+  help article would go to the router.
 - The help article `addon` says where to unpack it (`World of
   Warcraft/_forever_/Interface/AddOns`), that the game must be started again, and where the
   saved file lies [A21].
@@ -406,27 +462,33 @@ from the client's own text constants, never from words.
   events, and writes and reads the saved file as the client does. It refuses what the game
   refuses: `%d` above 2^31, `io` and `os`, an event it does not know, a hidden value that is
   touched, and calls to the seven functions of [A2] without a click. It empties bags and gold at
-  logout.
+  logout. Lua 5.1 does not notice when a hidden value is compared with a value of another type,
+  tested, or used as a key. For these places the fake client gives the real value and says that it
+  is hidden (`game.hide`), so that a record shows whether the addon used it.
 - Every table of this spec is a test. Further tests: five sessions of 120 records and one upload
   after the last give 600 records; no name of another player ever reaches the file, with letters
   from players and a hidden GUID in play; one whole evening is read back by the tool with nothing
   skipped or missing.
-- **Simulated mailbox** with random timing, because equal letters, late texts and lists that come
-  at the wrong moment decide whether the rules of section 6 hold. Base: 500 letters a day in groups
-  of up to 12 equal ones, a list of 100 renewed at most once a minute, an "open all" addon in nine
-  of ten visits, a /reload after every fourth, 1 to 2% of the texts up to 1.2 seconds late. Then
-  the same with something changed, 21 settings in all: larger groups; groups of one moment, also of
-  up to 60 different goods of which a tenth loads late; 30 or 12 letters a day, of one item or of
+- **Simulated mailbox** with random timing, because equal letters, late texts and lists that come at
+  the wrong moment decide whether the rules of section 6 hold. Base: 500 letters a day in groups of
+  up to 12 equal ones, a list of 100 renewed at most once a minute, an "open all" addon in nine of
+  ten visits, a /reload after every fourth, 1 to 2% of the texts up to 1.2 seconds late. Then the
+  same with something changed, 22 settings in all: larger groups; groups of one moment, also of up
+  to 60 different goods of which a tenth loads late; 30 or 12 letters a day, of one item or of
   several at once; a list of 50; a new list every 15 seconds; a slow server, also with a closed
-  mailbox that reads empty; letters left lying with many a /reload, with a list or its texts gone
-  after it, with another language; days left that count down, also with a letter every half a
-  second, or in whole seconds. In `pytest` each setting plays about 1,000 letters: at most 0.1% of
-  them may be lost, 0.3% recorded twice, 0.5% taken before the game had loaded them (these are
-  recorded as far as they were read, with `part`) and 0.5% gone without a record `taken`; none may
-  be marked as taken while it lies there. The long run (`uv run python -m
-  tests.addon.test_mailbox 1 3`, five times as long, two seeds) on 2026-12-25: of 294,442 letters
-  29 lost, 28 recorded twice, 325 taken before they had loaded, 60 gone without a mark and 5 marked
-  wrongly; in the worst setting 0.03%, 0.08%, 0.4%, 0.2% and 0.02%.
+  mailbox that reads empty; a list that is gone after the closing; letters left lying with many a
+  /reload, with a list or its texts gone after it, with another language; days left that count down,
+  also with a letter every half a second, or in whole seconds. In `pytest` each setting plays about
+  1,000 letters: at most 0.1% of them may be lost, 0.3% recorded twice, 0.5% taken before the game
+  had loaded them (these are recorded as far as they were read, with `part`) and 0.5% gone without a
+  record `taken`; none may be marked as taken while it lies there. The long run (`uv run python -m
+  tests.addon.test_mailbox 1 3`, five times as long, two seeds) on 2026-12-25: of 308,932 letters 30
+  lost, 28 recorded twice, 334 taken before they had loaded, 88 gone without a mark and 5 marked
+  wrongly; in the worst setting 0.03%, 0.08%, 0.4%, 0.2% and 0.02%. Tried once, but no setting of
+  the test: a list that is gone after the closing and a slow server on top. There 0.09% are lost and
+  3% gone without a mark, because what is taken in the last moment is then missing from a new list,
+  where it could also be hidden. The mark only matters where the files of two computers hold equal
+  letters (spec 13 section 4).
 - `luacheck` in CI (Ubuntu package `lua-check`). The names the addon may use of the game stand in
   `addon/.luacheckrc`, the events in the fake client (`EVENTS`). Each was looked up in Blizzard's
   documentation of this client or, for the old functions missing there (mailbox, most of the

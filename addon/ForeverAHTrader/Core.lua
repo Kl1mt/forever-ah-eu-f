@@ -21,18 +21,30 @@ end
 function ns.allKnown(...) return allKnown(select("#", ...), ...) end
 
 -- A link's item string ("item:2589:...", without colour and name) and the text in its brackets.
+-- The link of crafted goods can also hold the id of the character who made them: it is taken out.
+local links = {} -- those read before: the bags show the same ones again and again
 function ns.splitLink(link)
   link = known(link)
   if type(link) ~= "string" then return end
-  local item, name = link:match("|H(item:[^|]*)|h%[(.-)%]|h")
-  if name == "" then name = nil end
-  return item, name
+  local parts = links[link]
+  if not parts then
+    local item, name = link:match("|H(item:[^|]*)|h%[(.-)%]|h")
+    parts = { item = item and item:gsub("Player%-%d+%-%x+", ""), name = name ~= "" and name or nil }
+    links[link] = parts
+  end
+  return parts.item, parts.name
 end
 
 -- Item string and name of a link; without a link the name the client knows for the item id.
 function ns.describe(link, itemID)
   local item, name = ns.splitLink(link)
   return item, name or (itemID and known(C_Item.GetItemNameByID(itemID))) or nil
+end
+
+-- The number of the auctioneer or merchant the player talks to.
+function ns.npc()
+  local guid = known(UnitGUID("npc"))
+  return guid and tonumber(guid:match("^%a+%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
 end
 
 -- Handlers --------------------------------------------------------------------------------
@@ -45,7 +57,8 @@ function ns.guard(where, handler, ...)
   local ok, text = pcall(handler, ...)
   if ok or errors >= MAX_ERRORS then return end
   errors = errors + 1
-  pcall(ns.record, "error", "where", where, "text", tostring(text):sub(1, 200))
+  text = tostring(text):sub(1, 200):gsub("[^ -~]", "?") -- else the cut can leave half a letter
+  pcall(ns.record, "error", "where", where, "text", text)
 end
 
 local function runAll(list, ...)
@@ -142,7 +155,19 @@ for event, kind in pairs(CLOSED) do
   ns.on(event, function() endVisit(kind) end)
 end
 
-function ns.endVisits()
+-- In and out of the world -------------------------------------------------------------------
+
+-- When the player quits, bags and gold can read empty, so they are read only while this is true.
+ns.inWorld = false
+ns.on("PLAYER_ENTERING_WORLD", function() ns.inWorld = true end)
+
+local leaves = {}
+-- `handler()` writes down what cannot wait any longer when the character leaves the world.
+function ns.onLeave(where, handler) table.insert(leaves, { where = where, handler = handler }) end
+
+function ns.leaveWorld()
+  ns.inWorld = false
   for _, kind in ipairs({ "auction", "merchant", "mail", "bank" }) do endVisit(kind) end
+  runAll(leaves)
 end
-ns.on("PLAYER_LEAVING_WORLD", ns.endVisits)
+ns.on("PLAYER_LEAVING_WORLD", ns.leaveWorld)

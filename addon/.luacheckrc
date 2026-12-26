@@ -4,7 +4,8 @@
 -- missing there, in the windows that call them (only files that a .toc loads for game type
 -- `camelot` or its family `mainline`). Look a new name up there before you add it.
 max_line_length = 120
-globals = { "ForeverAHTraderDB" }
+-- The saved file, and the two names by which the client finds a slash command.
+globals = { "ForeverAHTraderDB", "SLASH_FOREVERAHTRADER1", SlashCmdList = { fields = { "FOREVERAHTRADER" } } }
 
 local function fields(names)
   local out = {}
@@ -25,20 +26,31 @@ std = "game"
 read_globals = {
   C_AddOns = fields("GetAddOnMetadata"),
   C_AuctionHouse = fields([[
-    CalculateCommodityDeposit CalculateItemDeposit GetAuctionInfoByID GetNumOwnedAuctions
-    GetOwnedAuctionInfo IsThrottledMessageSystemReady QueryOwnedAuctions
+    CalculateCommodityDeposit CalculateItemDeposit GetAuctionInfoByID GetCancelCost
+    GetNumOwnedAuctions GetOwnedAuctionInfo IsThrottledMessageSystemReady QueryOwnedAuctions
   ]]),
-  C_Container = fields("GetContainerItemInfo"),
+  C_Bank = fields("CanViewBank"),
+  C_Container = fields("GetContainerItemInfo GetContainerNumSlots"),
   C_EncodingUtil = fields("CompressString EncodeBase64"),
   C_EventUtils = fields("IsEventValid"),
   C_GameRules = fields("GetCurrentGameModeRecordID IsGameRuleActive"),
   C_Item = fields("GetItemNameByID"),
   C_Map = fields("GetBestMapForUnit GetMapInfo"),
+  C_MerchantFrame = fields("GetItemInfo"),
+  C_Spell = fields("GetSpellName"),
   C_Timer = fields("After"),
+  C_TradeSkillUI = fields("GetRecipeInfo GetRecipeSchematic"),
   NameUtil = fields("GetUnmodifiedUnitFullName"),
-  Enum = { fields = { AuctionStatus = fields("Sold"), CompressionMethod = fields("Zlib"), GameRule = any } },
-  "ATTACHMENTS_MAX_RECEIVE", "AUCTION_MAIL_ITEM_STACK", "CreateFrame", "GetBuildInfo", "GetCurrentRegionName",
-  "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "GetInboxItem", "GetInboxItemLink", "GetInboxNumItems", "GetLocale",
-  "GetMoney", "GetServerTime", "GetTime", "HasInboxItem", "RETRIEVING_DATA", "RETRIEVING_ITEM_INFO",
-  "UnitFactionGroup", "UnitGUID", "hooksecurefunc", "issecretvalue",
+  Enum = {
+    fields = {
+      AuctionStatus = fields("Sold"), BankType = fields("Character"), CompressionMethod = fields("Zlib"),
+      CraftingReagentType = fields("Basic"), GameRule = any, ItemQuality = fields("Poor"),
+    },
+  },
+  "ATTACHMENTS_MAX_RECEIVE", "AUCTION_MAIL_ITEM_STACK", "CreateFrame", "GetBuildInfo", "GetBuybackItemInfo",
+  "GetBuybackItemLink", "GetCurrentRegionName", "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "GetInboxItem",
+  "GetInboxItemLink", "GetInboxNumItems", "GetLocale", "GetMerchantItemID", "GetMerchantItemLink",
+  "GetMerchantNumItems", "GetMoney", "GetNumBuybackItems", "GetServerTime", "GetTime", "HasInboxItem",
+  "RETRIEVING_DATA", "RETRIEVING_ITEM_INFO", "UnitFactionGroup", "UnitGUID", "date", "hooksecurefunc",
+  "issecretvalue", "print",
 }

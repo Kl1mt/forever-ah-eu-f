@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -168,3 +170,43 @@ def test_market_schema_and_partitions(db: psycopg.Connection) -> None:
         "SELECT relpersistence FROM pg_class WHERE relname = 'book_level'"
     ).fetchone()
     assert persistence == ("u",)
+
+
+def _schema(db: psycopg.Connection) -> list[tuple[str, ...]]:
+    return db.execute(
+        "SELECT table_name, column_name, data_type || is_nullable || coalesce(column_default, '')"
+        " FROM information_schema.columns WHERE table_schema = 'public'"
+        " UNION SELECT tablename, indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'"
+        " UNION SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid)"
+        " FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2, 3"
+    ).fetchall()
+
+
+@pytest.mark.db
+def test_the_deploy_guide_takes_the_migration_of_the_addon_back(
+    db: psycopg.Connection, tmp_path: Path
+) -> None:
+    """Code from before P18 refuses a database with 0023. The commands of `deploy/README.md`
+    leave the schema it knows, and the next update makes the tables again."""
+    guide = (Path(__file__).parents[2] / "deploy" / "README.md").read_text("utf-8")
+    back = guide.split("**Back to the code before P18.**")[1].split("```")[1]
+    commands = re.findall(r'-c "(.+)"', back)
+    assert len(commands) == 2
+    older, newer = tmp_path / "older", tmp_path / "newer"
+    older.mkdir()
+    newer.mkdir()
+    for m in discover():
+        file = migrate_module.MIGRATIONS_DIR / f"{m.version:04d}_{m.name}.sql"
+        for folder in [newer] * (m.version <= 23) + [older] * (m.version < 23):
+            shutil.copy(file, folder)
+
+    migrate(db, older)
+    before = _schema(db)
+    assert migrate(db, newer) == [23]
+    with pytest.raises(MigrationError, match=r"unknown to this code: \[23\]"):
+        migrate(db, older)
+    for command in commands:
+        db.execute(command)
+    assert _schema(db) == before
+    assert migrate(db, older) == []
+    assert migrate(db, newer) == [23]

@@ -145,6 +145,16 @@ def test_backup_and_restore_round_trip(db: psycopg.Connection, db_url: str, tmp_
     db.execute(
         "INSERT INTO app_user (username, password_hash, is_admin) VALUES ('bob', 'x', false)"
     )
+    db.execute(
+        "INSERT INTO trade (user_id, ts, house_id, sku_id, side, qty, unit_price, total)"
+        " VALUES (1, now(), 111, 1, 'buy', 1, 5, 5);"
+        "INSERT INTO addon_character (guid, user_id, name, faction, house_id, include, state)"
+        " VALUES ('Player-1-0000000A', 1, 'Testalda Beispiel', 'Alliance', 111, true, '{}');"
+        "INSERT INTO addon_record (user_id, record_id, guid, ts, kind, payload)"
+        " VALUES (1, 'AAAA0001-1-1', 'Player-1-0000000A', now(), 'letter', '{\"count\": 5}');"
+        "INSERT INTO addon_trade (trade_id, user_id, record_id, booking)"
+        " VALUES (1, 1, 'AAAA0001-1-1', 1)"
+    )
     settings = Settings(database_url=Secret(db_url), data_dir=tmp_path, hourly_retention_days=60)
     now = datetime(2026, 12, 17, 4, 0, tzinfo=UTC)
 
@@ -161,6 +171,8 @@ def test_backup_and_restore_round_trip(db: psycopg.Connection, db_url: str, tmp_
     n_hour = db.execute("SELECT count(*) FROM sku_hour").fetchone()[0]  # type: ignore[index]
     assert sum(detail["hourly_written"].values()) == n_hour
     assert detail["counts"]["sku_hour"] == n_hour
+    addon = ("addon_character", "addon_record", "addon_trade")  # P18
+    assert [detail["counts"][t] for t in addon] == [1, 1, 1]
     # sku_day: realm days 14 to 17 December; 04:00 UTC is 05:00 on the 17th in Paris
     rollup.rollup_range(db, date(2026, 12, 14), date(2026, 12, 17))
     detail = backup.run_backup(db, settings, now + timedelta(minutes=5))
@@ -188,6 +200,9 @@ def test_backup_and_restore_round_trip(db: psycopg.Connection, db_url: str, tmp_
         with psycopg.connect(scratch_url) as other:
             assert other.execute(q).fetchone() == db.execute(q).fetchone()
             assert other.execute(qd).fetchone() == db.execute(qd).fetchone()
+            for t in addon:
+                q = f"SELECT * FROM {t}"  # noqa: S608
+                assert other.execute(q).fetchall() == db.execute(q).fetchall()
             # book_level keeps its table but not its rows
             assert other.execute("SELECT count(*) FROM book_level").fetchone() == (0,)
             assert other.execute(

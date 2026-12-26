@@ -157,6 +157,26 @@ def test_maintenance_and_status(mdb: psycopg.Connection, tmp_path: Path) -> None
     assert "111/auctions" in text and "collector_stale:" in text
 
 
+def test_the_daily_job_forgets_old_records_of_the_addon(
+    mdb: psycopg.Connection, tmp_path: Path
+) -> None:
+    """Spec 13 section 9: they are kept 90 days from the beginning of their session."""
+    now = datetime(2027, 3, 1, 4, 30, tzinfo=UTC)
+    began = {days: int((now - timedelta(days=days)).timestamp()) for days in (89, 91)}
+    for session in began.values():
+        mdb.execute(
+            "INSERT INTO addon_record (user_id, record_id, guid, ts, kind)"
+            " SELECT 1, 'AAAA0001-' || %(s)s || '-' || n, 'Player-1-0000000A',"
+            " to_timestamp(%(s)s + n), CASE n WHEN 0 THEN 'session' ELSE 'close' END"
+            " FROM generate_series(0, 2) n",
+            {"s": session},
+        )
+    detail = maintenance.run_daily(mdb, replace(Settings(), data_dir=tmp_path), now)
+    assert detail["addon_records_pruned"] == 3
+    left = mdb.execute("SELECT DISTINCT split_part(record_id, '-', 2)::bigint FROM addon_record")
+    assert left.fetchall() == [(began[89],)]
+
+
 def test_raw_bodies_are_kept_3_days(mdb: psycopg.Connection, tmp_path: Path) -> None:
     """Spec 01 section 3: the untouched body is "Kept 3 days". (P15, area K: the suite
     passed with 2.) The bodies of 2026-12-15 are still there on the 18th and go on the

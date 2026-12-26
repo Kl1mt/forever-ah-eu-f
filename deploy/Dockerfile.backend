@@ -19,9 +19,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends postgresql-client-17 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/.venv /app/.venv
+# The in-game addon, for the download on the Inventory page (spec 12 section 11).
+COPY addon /app/addon
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
-    DATA_DIR=/data
+    DATA_DIR=/data \
+    ADDON_DIR=/app/addon
 WORKDIR /app
 # The user id is set by compose (FAH_UID) to match the owner of the data directory.
 USER 1000:1000

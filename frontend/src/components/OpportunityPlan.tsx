@@ -3,6 +3,7 @@ import { boughtInit, CraftDialog, TradeDialog } from '@/components/TradeForm'
 import { AlertTriangle, ArrowRight, Check, ClipboardList, Plane, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { toast } from 'sonner'
 import { Estimated } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
 import { SnapshotAge } from '@/components/SnapshotAge'
@@ -12,17 +13,19 @@ import { ItemLink } from '@/components/ItemLink'
 import type { HouseSnapshot, Opportunity, ShoppingLine } from '@/lib/api'
 import { zWord } from '@/lib/analytics'
 import { formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
+import { useAddonTrial } from '@/lib/queries'
 import { cn } from '@/lib/utils'
-import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, isNew, lastVisit, shoppingList, trackText } from '@/lib/opportunities'
+import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, isNew, lastVisit, shoppingList, trackText, tsmLists } from '@/lib/opportunities'
 
 /** The strategy as a small badge; a route also names its houses. */
 export function StrategyBadge({ o }: { o: Opportunity }) {
   return (
     <Chip variant="accent">
       {STRATEGY_LABEL[o.strategy]}
+      {o.buy_house !== o.sell_house && ':'}
       {o.buy_house !== o.sell_house && (
         <span className="inline-flex items-center gap-0.5">
-          : {houseName(o.buy_house)} <ArrowRight className="size-3" /> {houseName(o.sell_house)}
+          {houseName(o.buy_house)} <ArrowRight className="size-3" /> {houseName(o.sell_house)}
         </span>
       )}
     </Chip>
@@ -303,22 +306,55 @@ export function ShoppingTable({ lines, heading = true }: { lines: ShoppingLine[]
   )
 }
 
-/** Copies `Item name; quantity; max price` lines for the rows shown. */
-export function CopyShoppingList({ rows }: { rows: Opportunity[] }) {
+/** Puts `text` on the clipboard and says so for two seconds; an empty text leaves the
+ * clipboard as it is. */
+function CopyButton({ label, title, text, disabled, onClick }: { label: string; title: string; text: () => string; disabled: boolean; onClick?: () => void }) {
   const [done, setDone] = useState(false)
   return (
     <Button
       size="sm"
       variant="outline"
-      disabled={rows.length === 0}
-      title="Plain text: Item name; quantity; max price"
+      disabled={disabled}
+      title={title}
       onClick={async () => {
-        await navigator.clipboard.writeText(shoppingList(rows))
-        setDone(true)
-        setTimeout(() => setDone(false), 2000)
+        const t = text()
+        if (t) {
+          await navigator.clipboard.writeText(t)
+          setDone(true)
+          setTimeout(() => setDone(false), 2000)
+        }
+        onClick?.()
       }}
     >
-      {done ? <Check /> : <ClipboardList />} {done ? 'Copied' : 'Copy shopping list'}
+      {done ? <Check /> : <ClipboardList />} {done ? 'Copied' : label}
     </Button>
   )
+}
+
+/** Copies `Item name; quantity; max price` lines for the rows shown. */
+export function CopyShoppingList({ rows }: { rows: Opportunity[] }) {
+  return <CopyButton label="Copy shopping list" title="Plain text: Item name; quantity; max price" text={() => shoppingList(rows)} disabled={rows.length === 0} />
+}
+
+/** The same purchases as a search for TSM, a button for each auction house they are on. */
+export function CopyForTsm({ rows }: { rows: Opportunity[] }) {
+  const trial = useAddonTrial()
+  if (!trial) return null
+  const title = 'For the search box on the Shopping tab of TradeSkillMaster: item, highest price of one, quantity'
+  const lists = tsmLists(rows)
+  if (lists.length === 0) return <CopyButton label="Copy for TSM" title={title} text={() => ''} disabled />
+  return lists.map(({ house, text, leftOut }) => (
+    <CopyButton
+      key={house}
+      label={lists.length === 1 ? 'Copy for TSM' : `Copy for TSM: ${houseName(house)}`}
+      title={title}
+      text={() => text}
+      disabled={false}
+      onClick={() => {
+        if (leftOut === 0) return
+        const items = leftOut === 1 ? '1 item with a suffix is' : `${formatInt(leftOut)} items with a suffix are`
+        toast.info(`${text ? 'Copied' : 'Nothing copied'}. ${items} left out: the text names items by number, which is the same for every suffix.`, { duration: 10_000 })
+      }}
+    />
+  ))
 }

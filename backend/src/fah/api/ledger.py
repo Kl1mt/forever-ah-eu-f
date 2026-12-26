@@ -10,6 +10,7 @@ ledger (P09B decision 2).
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
@@ -19,6 +20,8 @@ from fastapi import Depends, Query, Request
 from fastapi.responses import Response
 from psycopg.rows import dict_row
 
+from fah.addon import store as addon_store
+from fah.addon.model import GUESS
 from fah.api.common import (
     JSON,
     ApiError,
@@ -228,44 +231,42 @@ def _trade_json(t: core.Trade) -> dict[str, Any]:
     }
 
 
-def _advice_for(conn: psycopg.Connection, uid: int, opp_id: int) -> dict[str, Any] | None:
-    """The opportunity as this user saw it (selected and sized, P09B), else as stored."""
+def advice_for(
+    conn: psycopg.Connection, uid: int, opp_ids: Collection[int]
+) -> dict[int, dict[str, Any]]:
+    """The opportunities as this user saw them (selected and sized, P09B), else as stored."""
     from fah.api.opportunities import user_advice  # late: opportunities imports market
 
     with conn.cursor(row_factory=dict_row) as cur:
-        stored = cur.execute(
+        rows = cur.execute(
             "SELECT opp_id, strategy, profile, snapshot_ts, qty, buy_cost, sell_price,"
             " exp_profit, cons_profit, days_to_sell, sku_id, buy_house, sell_house, recipe_id,"
-            " user_id FROM opportunity WHERE opp_id = %s",
-            (opp_id,),
-        ).fetchone()
-    # Craft rows belong to one user (0: the shared run); another user's is not advice
-    # this user saw (P13 security review).
-    if stored is None or stored.pop("user_id") not in (None, 0, uid):
-        return None
-    for r in user_advice(conn, uid, sku=stored["sku_id"]).rows:
-        if r["opp_id"] == opp_id:
-            return {
-                **stored,
-                **{
-                    k: r[k]
-                    for k in (
-                        "qty",
-                        "buy_cost",
-                        "sell_price",
-                        "exp_profit",
-                        "cons_profit",
-                        "days_to_sell",
-                    )
-                },
-            }
-    return stored
+            " user_id, active FROM opportunity WHERE opp_id = ANY(%s)",
+            (list(opp_ids),),
+        ).fetchall()
+    out: dict[int, dict[str, Any]] = {}
+    offered = set()  # items of the plans that are not over yet
+    for stored in rows:
+        owner, active = stored.pop("user_id"), stored.pop("active")
+        # Craft rows belong to one user (0: the shared run); another user's is not advice
+        # this user saw (P13 security review).
+        if owner in (None, 0, uid):
+            out[stored["opp_id"]] = stored
+            if active:
+                offered.add(stored["sku_id"])
+    if offered:  # one question for all: each replays the user's whole ledger
+        sized = ("qty", "buy_cost", "sell_price", "exp_profit", "cons_profit", "days_to_sell")
+        for r in user_advice(conn, uid, skus=offered).rows:
+            if r["opp_id"] in out:
+                out[r["opp_id"]] |= {k: r[k] for k in sized}
+    return out
 
 
 # -- trades ------------------------------------------------------------------------------
 
 
 @private.get("/trades")
+@store.one_at_a_time
 def list_trades(
     request: Request,
     conn: Conn,
@@ -326,7 +327,7 @@ def create_trade(request: Request, raw: RawBody, conn: Conn) -> Response:
     t = parse_trade(conn, body, houses, cuts)
     advice = None
     if t.opp_id is not None:
-        advice = _advice_for(conn, uid, t.opp_id)
+        advice = advice_for(conn, uid, [t.opp_id]).get(t.opp_id)
         if advice is None:
             raise ApiError(400, f"unknown opportunity {t.opp_id}")
         if advice["strategy"] != "craft" and (
@@ -361,10 +362,13 @@ def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> R
     `opp_id` and the body's is ignored (the prediction was kept when the trade was logged;
     an edit that dropped the link would empty the deal's score). A body without `ts`
     keeps the trade's time: the ledger is ordered by time, so an edit of a note must not
-    move the trade ("now" is the default of a new trade only)."""
+    move the trade ("now" is the default of a new trade only). A trade of the addon becomes
+    the user's own word (`form`): no import makes it again (spec 13 section 3.8). The move
+    that was logged with a purchase follows it; bought where it leads to, there is none."""
     body = _body(raw)
     uid = _uid(request)
-    old = next((t for t in store.load_trades(conn, uid) if t.trade_id == trade_id), None)
+    trades = store.load_trades(conn, uid)
+    old = next((t for t in trades if t.trade_id == trade_id), None)
     if old is None:
         raise ApiError(404, "no such trade")
     t = parse_trade(
@@ -374,13 +378,20 @@ def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> R
         store.cut_map(conn),
         trade_id=trade_id,
         batch=old.batch,
-        source=old.source,
+        source=_own(old),
     )
     t = replace(t, opp_id=old.opp_id, ts=old.ts if body.get("ts") in (None, "") else t.ts)
     if old.batch is not None and t.side != old.side:
         raise ApiError(400, "a craft row keeps its side; delete the craft instead")
+    update, delete = {trade_id: t}, set()
+    move = _move_of(old, trades) if t.side == "buy" else None
+    if move and move.to_house == t.house_id:
+        delete = {move.trade_id}
+    elif move:
+        same = {name: getattr(t, name) for name in ("ts", "house_id", "sku_id", "qty", "strategy")}
+        update[move.trade_id] = replace(move, **same, source=_own(move))
     try:
-        store.change(conn, uid, update={trade_id: t})
+        store.change(conn, uid, update=update, delete=delete)
     except core.LedgerError as exc:
         raise _ledger_error(exc) from exc
     except KeyError as exc:  # deleted by another request since it was read above
@@ -388,17 +399,50 @@ def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> R
     return JSON({"trade_id": trade_id})
 
 
+def _own(t: core.Trade) -> str:
+    """The `source` of a trade that the user has edited."""
+    return "form" if t.source in ("addon", GUESS) else t.source
+
+
+def _move_of(buy: core.Trade, trades: list[core.Trade]) -> core.Trade | None:
+    """The move that was logged with a purchase: by `move_to`, or by the import for a plan that
+    sells on another house (spec 13 section 3.10)."""
+    mine = [t for t in trades if t.sku_id == buy.sku_id and t.source != GUESS]
+    return core.carried(mine).get(buy.trade_id)
+
+
+def _merchant_sale(conn: psycopg.Connection, trade_id: int) -> set[int]:
+    """The rows that the import wrote for a sale to a merchant of which this trade is a row too,
+    one for each house: whoever deletes one deletes both (spec 13 section 3.7). Also when the user
+    has edited this one: the next booking would make the whole sale again from the row that is
+    left. The rows of a sale rest on the same records; two sales share at most a line of buying
+    back."""
+    rows = conn.execute(
+        "SELECT a.trade_id FROM addon_trade mine JOIN addon_trade a USING (user_id, record_id)"
+        " JOIN trade t ON t.trade_id = a.trade_id"
+        " WHERE mine.trade_id = %(id)s AND t.side = 'vendor_sell' AND t.source = 'addon'"
+        " GROUP BY a.trade_id"
+        " HAVING count(*) = (SELECT count(*) FROM addon_trade WHERE trade_id = %(id)s)",
+        {"id": trade_id},
+    )
+    return {i for (i,) in rows}
+
+
 @private.delete("/trades/{trade_id}")
 def delete_trade(request: Request, conn: Conn, trade_id: int) -> Response:
-    """Delete a trade; a craft row deletes its whole craft (the `batch`)."""
+    """Delete a trade; a craft row deletes its whole craft (the `batch`), a purchase the move
+    that was logged with it, a sale to a merchant what the import wrote for it on the other
+    house."""
     uid = _uid(request)
     trades = store.load_trades(conn, uid)
     old = next((t for t in trades if t.trade_id == trade_id), None)
     if old is None:
         raise ApiError(404, "no such trade")
-    ids = {trade_id}
+    ids = {trade_id} | _merchant_sale(conn, trade_id)
     if old.batch is not None:
         ids |= {t.trade_id for t in trades if t.batch == old.batch}
+    if move := _move_of(old, trades):
+        ids.add(move.trade_id)
     try:
         store.change(conn, uid, delete=ids)
     except core.LedgerError as exc:
@@ -426,7 +470,7 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
     opp_id = _int(body, "opp_id", hi=2**62)
     advice = None
     if opp_id is not None:
-        advice = _advice_for(conn, uid, opp_id)
+        advice = advice_for(conn, uid, [opp_id]).get(opp_id)
         if advice is None:
             raise ApiError(400, f"unknown opportunity {opp_id}")
         if advice["strategy"] != "craft" or advice["recipe_id"] != recipe:
@@ -771,6 +815,7 @@ def advise_positions(
     return out
 
 
+@store.one_at_a_time
 def positions_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
     led = core.replay(store.load_trades(conn, uid))
     opens = led.open_positions()
@@ -832,11 +877,14 @@ def positions(request: Request, conn: Conn, user: int | None = Query(None)) -> R
     """Open positions (first in, first out) with value and sell advice. `snapshots`: per
     house that holds a position, the time its prices are complete to, its age and the
     stale flag (the block of `/api/opportunities`): the lowest prices, the values and the
-    advice are built on that book."""
+    advice are built on that book. `addon_ts`: the time of the newest record of the user's
+    addon, also when nothing of it is booked yet; null in the admin's view of another user."""
     from fah.api.opportunities import snapshots  # late: opportunities imports this module
 
-    body = positions_body(conn, target_user(request, user))
+    uid = target_user(request, user)
+    body = positions_body(conn, uid)
     body["snapshots"] = snapshots(conn, tuple(sorted({r["house_id"] for r in body["items"]})))
+    body["addon_ts"] = addon_store.newest(conn, uid) if uid == _uid(request) else None
     return JSON(body)
 
 
@@ -856,6 +904,7 @@ def _range(first: date | None, last: date | None, days: int) -> tuple[date, date
     return first, last
 
 
+@store.one_at_a_time
 def pnl_body(
     conn: psycopg.Connection, uid: int, group: str, first: date, last: date
 ) -> dict[str, Any]:
@@ -903,6 +952,7 @@ def pnl(
     return JSON(pnl_body(conn, target_user(request, user), group, first, last))
 
 
+@store.one_at_a_time
 def advice_scores_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
     """Acted-on opportunities (trades logged with `opp_id`): the prediction kept at "I
     bought this" (`trade_advice`, the first per opportunity) against the realized profit
@@ -971,6 +1021,7 @@ def advice_scores(request: Request, conn: Conn, user: int | None = Query(None)) 
     return JSON(advice_scores_body(conn, target_user(request, user)))
 
 
+@store.one_at_a_time
 def networth_body(
     conn: psycopg.Connection, uid: int, first: date | None, last: date | None
 ) -> dict[str, Any]:

@@ -1,6 +1,7 @@
 import { AlertTriangle, ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { GameTrades } from '@/components/addon/GameTrades'
 import { DailyPlan } from '@/components/DailyPlan'
 import { GoldAmount } from '@/components/GoldAmount'
 import { GettingStarted } from '@/components/onboarding/GettingStarted'
@@ -15,7 +16,7 @@ import { streamName } from '@/lib/api'
 import { ageMinutes, formatDuration, formatInt, formatPct, formatTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
 import { daysBefore, valuedPart } from '@/lib/ledger'
-import { useAlertEvents, useHealth, useNetworth, useOnboarding, usePnl, usePositions, useReadiness, useSession, useSystem } from '@/lib/queries'
+import { useAlertEvents, useHealth, useNetworth, useOnboarding, usePlan, usePnl, usePositions, useReadiness, useSession, useSystem } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { EventList } from '@/pages/Alerts'
 import { AtCost } from '@/pages/Inventory'
@@ -214,10 +215,12 @@ function Onboarding() {
 }
 
 export function DashboardPage() {
+  const plan = usePlan()
   return (
     <div className="flex flex-col gap-5">
       <DailyPlan>
         <AlertBanner />
+        <GameTrades ts={plan.data?.addon_ts} />
         <Onboarding />
       </DailyPlan>
       <div className="grid gap-5 xl:grid-cols-2">

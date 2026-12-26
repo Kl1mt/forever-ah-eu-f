@@ -5,10 +5,13 @@ import { cleanup, fireEvent, renderHook, screen, waitFor, within } from '@testin
 import { type ReactNode, useState } from 'react'
 import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { postCsv } from '@/components/CsvImport'
 import { DailyPlan } from '@/components/DailyPlan'
 import { SnapshotAge } from '@/components/SnapshotAge'
 import { PageBoundary } from '@/components/ErrorBoundary'
+import { SectionBar } from '@/components/Layout'
 import { WizardPage } from '@/components/onboarding/Wizard'
+import { Dialog } from '@/components/ui/dialog'
 import { ruleParams, type RuleForm } from '@/lib/alerts'
 import { ApiError, setUnauthorizedHandler } from '@/lib/api'
 import { USE_A_POINT } from '@/lib/format'
@@ -20,7 +23,7 @@ import { AlertsPage } from '@/pages/Alerts'
 import { CraftingPage } from '@/pages/Crafting'
 import { ProfitCard } from '@/pages/Dashboard'
 import { FlipsPage } from '@/pages/Flips'
-import { InventoryPage, LedgerTable, postCsv, WalletForm } from '@/pages/Inventory'
+import { InventoryPage, LedgerTable, WalletForm } from '@/pages/Inventory'
 import { SettingsPage } from '@/pages/Settings'
 
 afterEach(() => {
@@ -392,6 +395,50 @@ describe('the ticks of the daily plan', () => {
     expect(screen.getByTestId('plan-todo').textContent).toBe('1 of 2 done')
     localStorage.clear()
   })
+
+  it('says why deals were left out, for one and for several', async () => {
+    mockApi((url) => {
+      if (url === '/api/plan') return { ...plan([]), skipped: { 'does not fit': 3, 'sku already in the plan': 1, 'something new': 0 } }
+      if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
+      if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
+      return {}
+    })
+    show(<DailyPlan />)
+    expect(await screen.findByText('Left out: 3 without room in the budget, 1 of an item already in the plan.')).toBeTruthy()
+  })
+
+  // After the import of a whole stock: "To do 1 of 90 done", and a page of rows to scroll.
+  it('a long sell list shows its best ten rows, and "To do" counts ten sales', async () => {
+    const position = (sku_id: number) => ({
+      house_id: 111, sku_id, qty: 5, avg_cost: 100, cost_basis: 500, name: `Good ${sku_id}`, quality: 1, icon: null, suffix_name: null,
+      advice: { option: { name: 'now', price: 200, duration: 24, value: 900, q: 1, expected_days: 1 }, options: [], reason: '', flags: [], profit: 400 },
+    })
+    const sparks: string[] = []
+    mockApi((url) => {
+      if (url === '/api/plan') return { ...plan([]), sells: Array.from({ length: 12 }, (_, n) => position(n + 1)) }
+      if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
+      if (url.startsWith('/api/sparks')) {
+        sparks.push(new URL(url, 'http://localhost').searchParams.get('skus') ?? '')
+        return { days: 7, bucket_hours: 4, series: {} }
+      }
+      return {}
+    })
+    localStorage.setItem('fah.done.v1', JSON.stringify({ user: 1, day: realmDay(), keys: ['sell:111:3'] }))
+    show(<DailyPlan />)
+    const list = await screen.findByTestId('plan-sells')
+    const names = () => within(list).getAllByTestId('action-row').map((row) => row.dataset.key)
+    await waitFor(() => expect(names()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `sell:111:${n}`)))
+    expect(within(list).getByText('12 positions')).toBeTruthy()
+    expect(screen.getByTestId('plan-todo').textContent).toBe('1 of 10 done')
+    expect(sparks).toEqual(['1,2,3,4,5,6,7,8,9,10'])
+
+    fireEvent.click(within(list).getByRole('button', { name: 'Show all 12', expanded: false }))
+    expect(names()).toHaveLength(12)
+    expect(screen.getByTestId('plan-todo').textContent).toBe('1 of 10 done') // the same ten
+    fireEvent.click(within(list).getByRole('button', { name: 'Show the best 10 only', expanded: true }))
+    expect(names()).toHaveLength(10)
+    localStorage.clear()
+  })
 })
 
 // A follow-up of h2-7: the API answers with the 1,000 best rows at most and says
@@ -408,6 +455,7 @@ describe('the Flips page', () => {
   })
   const open = (truncated: boolean, over: object = {}, path = '/flips') => {
     mockApi((url) => {
+      if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
       if (url.startsWith('/api/opportunities')) return answer(truncated, over)
       if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
       return url === '/api/settings' ? SETTINGS : {}
@@ -602,6 +650,7 @@ describe('the positions table of Inventory', () => {
 
   it('keeps its buttons in place when the page draws again', async () => {
     mockApi((url) => {
+      if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
       if (url.startsWith('/api/positions')) {
         return { user_id: 1, items: [POSITION], totals: { cost_basis: 60_000, liquidation: 70_000, fair: 0, liquidation_at_cost: 0, fair_at_cost: 0 }, snapshots: [], wallet: { set: null, estimated: null }, net_worth: null }
       }
@@ -653,6 +702,43 @@ describe('the ledger table', () => {
     view.rerender(tree())
     expect(pencil.isConnected).toBe(true)
     expect(document.activeElement).toBe(pencil)
+  })
+})
+
+describe('the keyboard on a long page', () => {
+  it.each([false, true])('is back where it was when a dialog closes (a field of it takes the focus at once: %s)', async (atOnce) => {
+    function Page() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Edit</button>
+          {open && (
+            <Dialog title="A form" onClose={() => setOpen(false)}>
+              <input aria-label="Quantity" autoFocus={atOnce} />
+            </Dialog>
+          )}
+        </>
+      )
+    }
+    show(<Page />)
+    const edit = screen.getByRole('button', { name: 'Edit' })
+    edit.focus()
+    fireEvent.click(edit)
+    await waitFor(() => expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true))
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(document.activeElement).toBe(edit))
+  })
+
+  it('goes along when the section bar jumps to a section', () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    show(
+      <>
+        <SectionBar sections={[{ id: 'totals', label: 'Totals' }, { id: 'ledger', label: 'Ledger' }]} />
+        <section id="ledger" />
+      </>,
+    )
+    fireEvent.click(screen.getByRole('link', { name: 'Ledger' }))
+    expect(document.activeElement?.id).toBe('ledger')
   })
 })
 

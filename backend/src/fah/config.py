@@ -12,6 +12,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# The in-game addon beside `backend/` in the repository. The backend image installs this
+# package somewhere else and sets ADDON_DIR (deploy/Dockerfile.backend).
+ADDON_DIR = Path(__file__).resolve().parents[3] / "addon"
+
 
 class ConfigError(ValueError):
     """A setting is missing or malformed."""
@@ -126,6 +130,7 @@ class Settings:
     houses: tuple[int, ...] = (111, 114, 117)
     database_url: Secret = field(default_factory=lambda: Secret(""))
     data_dir: Path = Path("data")
+    addon_dir: Path = ADDON_DIR  # holds ForeverAHTrader/, offered as a download (spec 12)
     hourly_retention_days: int = 70
     raw_retention_days: int = 14
     log_level: str = "INFO"
@@ -208,6 +213,7 @@ def load_settings(environ: dict[str, str] | None = None, env_file: Path | None =
         houses=_int_list(env, "FAH_HOUSES", (111, 114, 117)),
         database_url=Secret(env.get("DATABASE_URL", "").strip()),
         data_dir=Path(env.get("DATA_DIR", "data")),
+        addon_dir=Path(env.get("ADDON_DIR") or ADDON_DIR),
         hourly_retention_days=_int(env, "HOURLY_RETENTION_DAYS", 70, minimum=1),
         raw_retention_days=_int(env, "RAW_RETENTION_DAYS", 14, minimum=1),
         log_level=log_level,

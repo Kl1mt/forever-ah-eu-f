@@ -17,6 +17,7 @@ local mail = {
     lateGoods = 0.02,
     latest = 1.2, -- seconds this takes at most
     readsEmpty = false, -- a closed mailbox reads empty
+    dropsList = false, -- the client forgets its list when the mailbox closes
     keepsList = true, -- the client keeps its list over a /reload
     loadsAgain = false, -- and loads the texts again then
     countsDown = false, -- the days left go on while the client keeps a list
@@ -88,8 +89,8 @@ end
 
 -- Puts a letter into the box, at `time` or now. Its fields: `type` (of the invoice), `what`,
 -- `item`, `suffix`, `count`, `bid`, `buyout`, `dep`, `cut`, `gold`, `goods` ({ item, quantity,
--- bonus, suffix } each), `sender`; `subject`, `canReply`, `returned` and `payment` for letters
--- of players; `late`, the seconds its texts need to load.
+-- bonus, suffix } each, or { number, quantity, currency = true }), `sender`; `subject`, `canReply`,
+-- `returned` and `payment` for letters of players; `late`, the seconds its texts need to load.
 function mail.send(letter, time)
   local function arrive()
     letter.ends = game.now + 30 * DAY
@@ -202,11 +203,15 @@ end
 function HasInboxItem(i, slot) return goodsAt(i, slot) ~= nil end
 function GetInboxItem(i, slot)
   local goods, loaded = goodsAt(i, slot)
-  if goods then return loaded and game.itemName(goods[1]) or nil, goods[1], 134400, goods[2], 1, true, false end
+  if not goods then return end
+  local name = goods.currency and "Token" or game.itemName(goods[1])
+  return loaded and name or nil, goods[1], 134400, goods[2], 1, true, goods.currency == true
 end
 function GetInboxItemLink(i, slot)
   local goods, loaded = goodsAt(i, slot)
-  if goods and loaded then return game.link(goods[1], goods[3], goods[4]) end
+  if not goods or not loaded then return end
+  if goods.currency then return ("|cffffffff|Hcurrency:%d:%d|h[Token]|h|r"):format(goods[1], goods[2]) end
+  return game.link(goods[1], goods[3], goods[4])
 end
 
 -- The addon must not touch a letter.
@@ -272,7 +277,10 @@ function mail.open()
   game.open("mail")
   askForList()
 end
-function mail.close() game.close("mail") end
+function mail.close()
+  game.close("mail")
+  if mail.settings.dropsList then client.list, client.total = {}, 0 end
+end
 
 -- An "open all" addon: takes letter after letter until `stop`, but leaves some of them lying.
 function mail.openAll(pause, stop, leaves)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import psycopg
 import pytest
 
-from fah.api.ledger import _advice_for
+from fah.api.ledger import advice_for
 from fah.db.migrate import migrate
 
 pytestmark = pytest.mark.db
@@ -25,7 +25,6 @@ def test_another_users_craft_row_is_not_advice(db: psycopg.Connection) -> None:
         ).fetchone()
         assert row is not None
         ids[owner] = row[0]
-    assert _advice_for(db, 1, ids[2]) is None
-    for owner in (None, 0, 1):
-        advice = _advice_for(db, 1, ids[owner])
-        assert advice is not None and advice["exp_profit"] == 150 and "user_id" not in advice
+    advice = advice_for(db, 1, ids.values())
+    assert advice.keys() == {ids[None], ids[0], ids[1]}
+    assert all(a["exp_profit"] == 150 and "user_id" not in a for a in advice.values())

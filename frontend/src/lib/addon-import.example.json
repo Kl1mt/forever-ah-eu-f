@@ -1,0 +1,738 @@
+{
+ "upload": {
+  "damaged": 0,
+  "new": 34,
+  "known": 0,
+  "changed": 0,
+  "too_old": 0,
+  "skipped": {
+   "incomplete": 1
+  },
+  "left_over": 0,
+  "characters": [
+   {
+    "name": "Testalda Beispiel",
+    "faction": "Alliance",
+    "result": "accepted"
+   },
+   {
+    "name": "Testbert Beispiel",
+    "faction": "Alliance",
+    "result": "ruleset"
+   }
+  ]
+ },
+ "inbox": {
+  "rev": "5f0c1b2a9d3e4f60",
+  "addon_ts": "2026-12-28T21:14:02Z",
+  "version": {
+   "yours": "1.0",
+   "offered": "1.0"
+  },
+  "characters": [
+   {
+    "guid": "Player-1-0000000A",
+    "name": "Testalda Beispiel",
+    "faction": "Alliance",
+    "include": true,
+    "gold_ts": "2026-12-28T21:14:02Z",
+    "bags_ts": "2026-12-28T21:13:55Z",
+    "bank_ts": null,
+    "mail_ts": "2026-12-28T21:02:10Z",
+    "more": 0
+   }
+  ],
+  "missing": [
+   {
+    "from": "2026-12-20T18:03:00Z",
+    "to": "2026-12-24T19:40:00Z",
+    "records": 212
+   }
+  ],
+  "complete_from": null,
+  "behind": false,
+  "items": {
+   "1": {
+    "item_id": 1,
+    "name": "Cloth",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_fabric_linen_01"
+   },
+   "2": {
+    "item_id": 2,
+    "name": "Leather",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_misc_leatherscrap_02"
+   },
+   "3": {
+    "item_id": 3,
+    "name": "Bag",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_misc_bag_10_blue"
+   },
+   "4": {
+    "item_id": 4,
+    "name": "Scale",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_misc_monsterscales_02"
+   },
+   "5": {
+    "item_id": 5,
+    "name": "Bolt",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_fabric_silk_03"
+   },
+   "60": {
+    "item_id": 60,
+    "name": "Stew",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_misc_food_64"
+   },
+   "90": {
+    "item_id": 90,
+    "name": "Potion",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_potion_51"
+   },
+   "91": {
+    "item_id": 91,
+    "name": "Sword",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_sword_04"
+   },
+   "101": {
+    "item_id": 9809,
+    "name": "Tunic",
+    "suffix_name": "of Agility",
+    "bonus_key": "12728",
+    "quality": 2,
+    "icon": "inv_shirt_green_01"
+   },
+   "102": {
+    "item_id": 9809,
+    "name": "Tunic",
+    "suffix_name": "of Healing",
+    "bonus_key": "12735",
+    "quality": 2,
+    "icon": "inv_shirt_green_01"
+   }
+  },
+  "questions": [
+   {
+    "id": "house:Player-1-0000000A:sword",
+    "what": "house",
+    "choices": [
+     111,
+     117
+    ],
+    "name": "Sword"
+   },
+   {
+    "id": "sku:tunic of the owl:101,102",
+    "what": "sku",
+    "choices": [
+     101,
+     102
+    ],
+    "name": "Tunic of the Owl"
+   }
+  ],
+  "entries": [
+   {
+    "key": "correction:AAAA0001-1798480800-1",
+    "kind": "correction",
+    "guid": "Player-1-0000000A",
+    "ts": "2026-12-27T20:10:02Z",
+    "house_id": 111,
+    "sku_id": 1,
+    "qty": 0,
+    "total": 10,
+    "trade": {
+     "trade_id": 298,
+     "ts": "2026-12-27T20:10:02Z",
+     "side": "buy",
+     "house_id": 111,
+     "sku_id": 1,
+     "qty": 10,
+     "total": 9590
+    }
+   },
+   {
+    "key": "purchase:AAAA0001-1798480800-6",
+    "kind": "purchase",
+    "guid": "Player-1-0000000A",
+    "ts": "2026-12-28T18:00:12Z",
+    "house_id": 111,
+    "sku_id": 5,
+    "qty": 10,
+    "total": 9590,
+    "letter_units": 0,
+    "plan": {
+     "opp_id": 81234,
+     "strategy": "dip"
+    }
+   },
+   {
+    "key": "purchase:AAAA0001-1798480800-10",
+    "kind": "purchase",
+    "guid": "Player-1-0000000A",
+    "ts": "2026-12-28T18:02:02Z",
+    "house_id": 111,
+    "sku_id": 4,
+    "qty": 6,
+    "total": 3000,
+    "hand": {
+     "trades": [
+      {
+       "trade_id": 312,
+       "ts": "2026-12-28T18:06:00Z",
+       "house_id": 111,
+       "sku_id": 4,
+       "qty": 6,
+       "total": 3100
+      }
+     ],
+     "answer": "take"
+    }
+   },
+   {
+    "key": "purchase:AAAA0001-1798480800-14",
+    "kind": "purchase",
+    "guid": "Player-1-0000000A",
+    "ts": "2026-12-28T18:04:40Z",
+    "house_id": 111,
+    "sku_id": 1,
+    "qty": 7,
+    "total": 6650,
+    "letter_units": 0,
+    "hand": {
+     "trades": [
+      {
+       "trade_id": 311,
+       "ts": "2026-12-28T18:05:00Z",
+       "house_id": 111,
+       "sku_id": 1,
+       "qty": 10,
+       "total": 10000
+      }
+     ],
+     "answer": null
+    }
+   },
+   {
+    "key": "craft:AAAA0001-1798480800-18",
+    "kind": "craft",
+    "guid": "Player-1-0000000A",
+    "ts": "2026-12-28T18:30:00Z",
+    "house_id": 111,
+    "sku_id": 3,
+    "qty": 3,
+    "total": 0,
+    "crafts": 3,
+    "reagents": [
+     {
+      "sku_id": 1,
+      "qty": 18
+     }
+    ],
+    "after": [
+     "purchase:AAAA0001-1798480800-14"
+    ]
+   },
+   {
+    "key": "merchant:AAAA0001-1798480800-24-1",
+    "kind": "merchant",
+    "guid": "Player-1-0000000A",
+    "ts": "2026-12-28T18:41:07Z",
+    "house_id": null,
+    "sku_id": 4,
+    "qty": 10,
+    "total": 250,
+    "held": 6
+   },
+   {
+    "key": "merchant:AAAA0001-1798480800-25-1",
+    "kind": "merchant",
+    "guid": "Player-1-0000000A",
+    "ts": "2026-12-28T18:52:30Z",
+    "house_id": null,
+    "sku_id": 90,
+    "qty": 3,
+    "total": 90,
+    "short": true
+   },
+   {
+    "key": "sale:AAAA0001-1798480800-26",
+    "kind": "sale",
+    "guid": "Player-1-0000000A",
+    "ts": "2026-12-28T19:02:40Z",
+    "house_id": 111,
+    "sku_id": 2,
+    "qty": 12,
+    "total": 2400,
+    "cut": 120
+   },
+   {
+    "key": "purchase:AAAA0001-1798480800-27",
+    "kind": "purchase",
+    "guid": "Player-1-0000000A",
+    "ts": "2026-12-28T19:10:30Z",
+    "house_id": null,
+    "sku_id": 91,
+    "qty": 1,
+    "total": 45000,
+    "questions": [
+     "house:Player-1-0000000A:sword"
+    ]
+   },
+   {
+    "key": "sale:AAAA0001-1798480800-28",
+    "kind": "sale",
+    "guid": "Player-1-0000000A",
+    "ts": "2026-12-28T19:20:11Z",
+    "house_id": 111,
+    "sku_id": null,
+    "name": "Tunic of the Owl",
+    "qty": 1,
+    "total": 120000,
+    "cut": 6000,
+    "questions": [
+     "sku:tunic of the owl:101,102"
+    ]
+   }
+  ],
+  "unknown": [
+   {
+    "house_id": 111,
+    "sku_id": 2,
+    "qty": 12
+   }
+  ],
+  "refused": null,
+  "stock": [
+   {
+    "sku_id": 1,
+    "ledger": 20,
+    "game": 11,
+    "open": true
+   },
+   {
+    "sku_id": 3,
+    "ledger": 0,
+    "game": 8,
+    "open": true
+   },
+   {
+    "sku_id": 4,
+    "ledger": 6,
+    "game": 0,
+    "open": true
+   },
+   {
+    "sku_id": 5,
+    "ledger": 0,
+    "game": 10,
+    "open": true
+   },
+   {
+    "sku_id": 60,
+    "ledger": 0,
+    "game": 3
+   },
+   {
+    "sku_id": 90,
+    "ledger": 10,
+    "game": 0,
+    "open": true
+   },
+   {
+    "sku_id": 91,
+    "ledger": 0,
+    "game": 1,
+    "open": true
+   }
+  ],
+  "stock_equal": 1,
+  "gold": {
+   "copper": 1669280,
+   "characters": [
+    {
+     "guid": "Player-1-0000000A",
+     "ts": "2026-12-28T21:14:02Z",
+     "gold": 1550000,
+     "letters": 116280,
+     "deposits": 3000
+    }
+   ]
+  },
+  "not_booked": [
+   {
+    "key": "lost:AAAA0001-1798480800-29",
+    "reason": "deposit",
+    "kind": "lost",
+    "ts": "2026-12-28T20:00:00Z",
+    "sku_id": 3,
+    "name": "Bag",
+    "qty": 5
+   },
+   {
+    "key": "purchase:AAAA0001-1798394400-3",
+    "reason": "left",
+    "kind": "purchase",
+    "ts": "2026-12-27T18:22:41Z",
+    "sku_id": 101,
+    "name": null,
+    "qty": 1
+   }
+  ],
+  "not_booked_total": 2,
+  "bookings": [
+   {
+    "booking": 7,
+    "at": "2026-12-27T22:14:09Z",
+    "entries": 1
+   }
+  ]
+ },
+ "request": {
+  "rev": "5f0c1b2a9d3e4f60",
+  "answers": {
+   "correction:AAAA0001-1798480800-1": {
+    "do": "book"
+   },
+   "purchase:AAAA0001-1798480800-6": {
+    "do": "book",
+    "opp_id": 81234
+   },
+   "purchase:AAAA0001-1798480800-10": {
+    "do": "book"
+   },
+   "purchase:AAAA0001-1798480800-14": {
+    "do": "book",
+    "hand": "take",
+    "row": 311
+   },
+   "craft:AAAA0001-1798480800-18": {
+    "do": "book"
+   },
+   "merchant:AAAA0001-1798480800-24-1": {
+    "do": "book"
+   },
+   "merchant:AAAA0001-1798480800-25-1": {
+    "do": "leave"
+   },
+   "sale:AAAA0001-1798480800-26": {
+    "do": "book"
+   },
+   "purchase:AAAA0001-1798480800-27": {
+    "do": "book",
+    "house_id": 117
+   },
+   "sale:AAAA0001-1798480800-28": {
+    "do": "book",
+    "sku_id": 101
+   }
+  },
+  "costs": {
+   "111:2": 20
+  },
+  "stock": {
+   "60": {
+    "do": "add",
+    "cost": 150
+   }
+  },
+  "wallet": true
+ },
+ "preview": {
+  "rows": [
+   {
+    "ts": "2026-12-28T18:00:12Z",
+    "side": "buy",
+    "house_id": 111,
+    "sku_id": 5,
+    "qty": 10,
+    "total": 9590
+   },
+   {
+    "ts": "2026-12-28T18:29:59Z",
+    "side": "adjust",
+    "house_id": 111,
+    "sku_id": 1,
+    "qty": 1,
+    "total": 0,
+    "why": "unknown"
+   },
+   {
+    "ts": "2026-12-28T18:30:00Z",
+    "side": "craft_in",
+    "house_id": 111,
+    "sku_id": 1,
+    "qty": 18,
+    "total": 0
+   },
+   {
+    "ts": "2026-12-28T18:30:00Z",
+    "side": "craft_out",
+    "house_id": 111,
+    "sku_id": 3,
+    "qty": 3,
+    "total": 0
+   },
+   {
+    "ts": "2026-12-28T18:41:07Z",
+    "side": "vendor_sell",
+    "house_id": 111,
+    "sku_id": 4,
+    "qty": 6,
+    "total": 150
+   },
+   {
+    "ts": "2026-12-28T19:02:39Z",
+    "side": "adjust",
+    "house_id": 111,
+    "sku_id": 2,
+    "qty": 12,
+    "total": 240,
+    "why": "unknown"
+   },
+   {
+    "ts": "2026-12-28T19:02:40Z",
+    "side": "sell",
+    "house_id": 111,
+    "sku_id": 2,
+    "qty": 12,
+    "total": 2400
+   },
+   {
+    "ts": "2026-12-28T19:10:30Z",
+    "side": "buy",
+    "house_id": 117,
+    "sku_id": 91,
+    "qty": 1,
+    "total": 45000
+   },
+   {
+    "ts": "2026-12-28T19:20:10Z",
+    "side": "adjust",
+    "house_id": 111,
+    "sku_id": 101,
+    "qty": 1,
+    "total": 0,
+    "why": "unknown"
+   },
+   {
+    "ts": "2026-12-28T19:20:11Z",
+    "side": "sell",
+    "house_id": 111,
+    "sku_id": 101,
+    "qty": 1,
+    "total": 120000
+   },
+   {
+    "ts": "2026-12-28T21:13:55Z",
+    "side": "adjust",
+    "house_id": 111,
+    "sku_id": 60,
+    "qty": 3,
+    "total": 450,
+    "why": "stock"
+   }
+  ],
+  "changed": [
+   {
+    "before": {
+     "trade_id": 298,
+     "ts": "2026-12-27T20:10:02Z",
+     "side": "buy",
+     "house_id": 111,
+     "sku_id": 1,
+     "qty": 10,
+     "total": 9590
+    },
+    "after": {
+     "trade_id": 298,
+     "ts": "2026-12-27T20:10:02Z",
+     "side": "buy",
+     "house_id": 111,
+     "sku_id": 1,
+     "qty": 10,
+     "total": 9600
+    }
+   },
+   {
+    "before": {
+     "trade_id": 311,
+     "ts": "2026-12-28T18:05:00Z",
+     "side": "buy",
+     "house_id": 111,
+     "sku_id": 1,
+     "qty": 10,
+     "total": 10000
+    },
+    "after": {
+     "trade_id": 311,
+     "ts": "2026-12-28T18:04:40Z",
+     "side": "buy",
+     "house_id": 111,
+     "sku_id": 1,
+     "qty": 7,
+     "total": 6650
+    }
+   },
+   {
+    "before": {
+     "trade_id": 312,
+     "ts": "2026-12-28T18:06:00Z",
+     "side": "buy",
+     "house_id": 111,
+     "sku_id": 4,
+     "qty": 6,
+     "total": 3100
+    },
+    "after": {
+     "trade_id": 312,
+     "ts": "2026-12-28T18:02:02Z",
+     "side": "buy",
+     "house_id": 111,
+     "sku_id": 4,
+     "qty": 6,
+     "total": 3000
+    }
+   }
+  ],
+  "deleted": [],
+  "unknown": [
+   {
+    "house_id": 111,
+    "sku_id": 1,
+    "qty": 1
+   },
+   {
+    "house_id": 111,
+    "sku_id": 2,
+    "qty": 12
+   },
+   {
+    "house_id": 111,
+    "sku_id": 101,
+    "qty": 1
+   }
+  ],
+  "items": {
+   "1": {
+    "item_id": 1,
+    "name": "Cloth",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_fabric_linen_01"
+   },
+   "2": {
+    "item_id": 2,
+    "name": "Leather",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_misc_leatherscrap_02"
+   },
+   "3": {
+    "item_id": 3,
+    "name": "Bag",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_misc_bag_10_blue"
+   },
+   "4": {
+    "item_id": 4,
+    "name": "Scale",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_misc_monsterscales_02"
+   },
+   "5": {
+    "item_id": 5,
+    "name": "Bolt",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_fabric_silk_03"
+   },
+   "60": {
+    "item_id": 60,
+    "name": "Stew",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_misc_food_64"
+   },
+   "91": {
+    "item_id": 91,
+    "name": "Sword",
+    "suffix_name": null,
+    "bonus_key": "",
+    "quality": 1,
+    "icon": "inv_sword_04"
+   },
+   "101": {
+    "item_id": 9809,
+    "name": "Tunic",
+    "suffix_name": "of Agility",
+    "bonus_key": "12728",
+    "quality": 2,
+    "icon": "inv_shirt_green_01"
+   }
+  },
+  "refused": null
+ },
+ "booked": {
+  "booking": 8,
+  "entries": 9
+ },
+ "undo1": {
+  "booking": 7,
+  "at": "2026-12-27T22:14:09Z"
+ },
+ "undo2": {
+  "keys": [
+   "purchase:AAAA0001-1798394400-3"
+  ]
+ },
+ "undone": {
+  "opened": 1
+ },
+ "refusal": {
+  "error": "a trade logged by hand would lack 3 units",
+  "trade": {
+   "trade_id": 305,
+   "ts": "2026-12-27T20:12:00Z",
+   "side": "sell",
+   "house_id": 111,
+   "sku_id": 1,
+   "qty": 8,
+   "total": 9000
+  }
+ },
+ "answer": {
+  "error": "an answer is missing",
+  "key": "purchase:AAAA0001-1798480800-14"
+ }
+}

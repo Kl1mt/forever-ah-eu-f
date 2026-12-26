@@ -87,8 +87,9 @@ migrations means the live database will take them.
 Migrations run by themselves when the `worker` starts, before it polls. The `api` does
 not run them and does not wait for them: for a moment it answers on the old tables.
 When a migration adds something the new api reads (0019 of P15: two columns of the user
-table, read at every request), the new api cannot answer until the worker has applied
-it: the pages show an error for the few seconds that takes. If
+table, read at every request; 0023 of P18: the tables of the in-game addon, read by the
+Dashboard, the Inventory and the Import page), the new api cannot answer until the worker
+has applied it: the pages show an error for the few seconds that takes. If
 a migration fails, the worker restarts in a loop and the api keeps running on the old
 tables, so always end an update with the last line above. It fails on a worker that is
 not running; then:
@@ -99,6 +100,10 @@ $DC logs --tail 50 worker        # the migration and its error
 ```
 
 The PR of each phase lists its own deploy commands; they take precedence.
+
+To go back to older code after an update with a migration, follow `deploy/README.md`,
+"Back to the code before P18". A `git checkout` alone leaves the worker in a loop of
+restarts, and no prices are collected.
 
 ## 3. Backups
 
@@ -309,10 +314,12 @@ backups of another database"). Run `restore.sh live` as above and backups go on.
 | `job_failed` (a job failed twice in a row) | System page, Jobs, its error; `$DC logs worker` | Fix the cause; the job reruns on its own schedule. |
 | `schema_drift` (Blizzard changed a field) | System page, Diagnostics; the raw body stays in `data/raw/json` | Collection of that stream stops until the format returns or the code is changed. Open a session with the diagnostic. |
 | Worker restarts repeatedly | `$DC ps`; `docker inspect --format '{{.State.OOMKilled}}' $( $DC ps -q worker )` | Out of memory: note the `memory.peak` (`$DC exec worker cat /sys/fs/cgroup/memory.peak`) in a session; `mem_limit` is in `docker-compose.yml`. |
+| Worker restarts repeatedly, and its log says `database has migrations unknown to this code` | `$DC logs --tail 50 worker` | Older code runs on a database that a newer version has migrated: `deploy/README.md`, "Back to the code before P18". Or go forward again: `git checkout main && git pull`, then the update as always. |
 | Database will not start | `$DC logs --tail 100 db` | Disk full: free space first. Corruption: section 4. |
 | One user is locked out of login (429 "too many failed logins") | the alert "Login lockout" in the app names the account | `$DC exec worker fah users unlock <name>`. The lock on the name, and on the addresses the wrong passwords came from, is lifted at that user's next login; nothing restarts. Five wrong passwords in 15 minutes lock a name (15 minutes, then 1 hour, 6 hours, a day); twenty in a day lock it for a day. |
 | Everyone is locked out of login (429) | the api log: `$DC logs api \| grep -i lock` | Lockouts are in memory: `$DC restart api` clears them all. |
 | Forgot the admin password | | `$DC exec worker fah users reset <admin name>` |
+| After an upload of the addon's file the page says that a character "belongs to another user of this tool" (P18) | whose it is: `$DC exec db psql -U fah -d fah -c "SELECT username, name FROM addon_character JOIN app_user USING (user_id)"` | A character belongs to the account that uploaded it first. In that account: Inventory, "Import", "Characters", "Delete the addon's data" (its trades stay), then upload the file again in the right one. Without that account: `$DC exec db psql -U fah -d fah -c "DELETE FROM addon_character WHERE name = '<name>'"`. |
 | Certificate error in public mode | `$DC logs caddy \| grep -i acme` | DNS A record still points at the VPS; ports 80 and 443 open (`ufw status`). |
 | A page is slow | System page, Performance (slowest routes since the api started, job durations) | Report it with the route and its p95. |
 

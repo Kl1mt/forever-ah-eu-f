@@ -50,7 +50,8 @@ nothing is saved until you do.
 ## Does the tool trade for me? {#automation}
 
 No. It only reads the auction data and advises. You do every trade yourself, and log it so
-your inventory and profit are right.
+your inventory and profit are right. The [in-game addon](/help/addon) (in trial) saves you
+the logging: it writes down what you did, and never buys, posts or cancels anything.
 
 ## Who sees my data? {#privacy}
 
