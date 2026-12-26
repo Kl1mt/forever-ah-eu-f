@@ -1,7 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { AlertTriangle } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Chart } from '@/components/Chart'
+import { Chart, GOLD_AXIS, goldTip } from '@/components/Chart'
 import { NotEnoughHistory } from '@/components/Confidence'
 import { DataTable } from '@/components/DataTable'
 import { GoldAmount } from '@/components/GoldAmount'
@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Segmented } from '@/components/ui/tabs'
 import type { Backtest, BacktestGroup, BacktestListRow, BacktestPart, ModelQuality, Profile } from '@/lib/api'
-import { formatGold, formatInt, formatPct, formatTime } from '@/lib/format'
+import { formatInt, formatPct, formatTime } from '@/lib/format'
 import { certainOnly, chanceRange, daysRange, durationLabel, groupName, keyName, MIN_BUCKET, newestStandard, PART_LABEL, PROFILE_LABEL, runLabel } from '@/lib/model'
 import { houseName } from '@/lib/opportunities'
 import { useBacktest, useBacktests, useModelQuality } from '@/lib/queries'
@@ -26,7 +26,6 @@ const PARTS = (Object.keys(PART_LABEL) as BacktestPart[]).map((value) => ({ valu
 const REALIZED = tok('chart-line')
 const PREDICTED = tok('sell')
 
-const goldTip = (v: unknown) => (typeof v === 'number' ? formatGold(Math.round(v * 10_000)) : '–')
 const pctTip = (v: unknown) => (typeof v === 'number' ? `${Math.round(v)}%` : '–')
 
 function Figure({ label, children, note }: { label: string; children: React.ReactNode; note?: React.ReactNode }) {
@@ -70,22 +69,22 @@ function Equity({ run }: { run: Backtest }) {
       tooltip: { trigger: 'axis' as const, valueFormatter: goldTip },
       grid: { left: 4, right: 12, top: 36, bottom: 4 },
       xAxis: { type: 'time' as const },
-      yAxis: { type: 'value' as const, scale: true, axisLabel: { formatter: (v: number) => `${v.toLocaleString('en-US')} g` } },
+      yAxis: { ...GOLD_AXIS, scale: true },
       series: [
         {
           name: 'Gold and stock',
           type: 'line' as const,
           showSymbol: false,
-          data: pts.map(([ts, cash, stock]) => [ts, (cash + stock) / 10_000]),
+          data: pts.map(([ts, cash, stock]) => [ts, cash + stock]),
           markLine: {
             silent: true,
             symbol: 'none',
             label: { formatter: 'budget', position: 'insideStartTop' as const, color: tok('muted') },
             lineStyle: { color: tok('muted', 0.5), type: 'dashed' as const, width: 1 },
-            data: [{ yAxis: run.metrics.budget / 10_000 }],
+            data: [{ yAxis: run.metrics.budget }],
           },
         },
-        { name: 'Gold', type: 'line' as const, showSymbol: false, lineStyle: { type: 'dashed' as const, width: 1.5 }, data: pts.map(([ts, cash]) => [ts, cash / 10_000]) },
+        { name: 'Gold', type: 'line' as const, showSymbol: false, lineStyle: { type: 'dashed' as const, width: 1.5 }, data: pts.map(([ts, cash]) => [ts, cash]) },
       ],
     }),
     [pts, run.metrics.budget],

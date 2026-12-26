@@ -36,7 +36,10 @@ not run it as a formula; the import takes it off again.
 
 A position is what you hold of one item on one house: the quantity, the average cost and
 the cost basis. Sales take the oldest units first. Realized profit is what a sale brought
-after the [cut](/help/glossary#cut), minus what those units cost, minus lost deposits.
+after the [cut](/help/glossary#cut), minus what those units cost, minus lost deposits. The
+tables under its chart name the lost deposits in a column of their own; "Profit" already
+counts them. So a stone sold at a loss of 81c shows -84c when another listing of it was
+cancelled and its deposit of 3c was lost.
 Net worth is the gold you entered plus what your goods would bring if sold now; enter your
 gold once, then buys and sales move it. An item that is not listed now, or has no fair
 value yet, counts at what it cost. The totals then say "of which … at cost", and show no

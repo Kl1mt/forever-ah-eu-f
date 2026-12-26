@@ -2,6 +2,14 @@
 
 Changes you can see, newest first.
 
+## 2026-12-26 · Lost deposits have their own column
+
+- **"Realized profit" shows the lost deposits.** The tables by item and by strategy on
+  [Inventory](/inventory) have a column for them. The profit has always counted them; now you
+  can see why it is lower than your sales alone.
+- **Charts say gold, silver and copper.** Every amount beside a chart has its unit: a craft for
+  silver reads 10s, not 0.1g. The pointer on a price chart shows 46g 56s 06c instead of 465,606.
+
 ## 2026-12-26 · One big transmute at a time, and stricter advice
 
 - **The daily plan names one big transmute, not several.** Arcanite, Legionite and the

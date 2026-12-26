@@ -4,7 +4,7 @@ import type { EChartsOption } from 'echarts'
 import { AlertTriangle, Check, ClipboardList, Clock } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { Chart } from '@/components/Chart'
+import { Chart, GOLD_AXIS, goldTip } from '@/components/Chart'
 import { ConfidenceMeter, Estimated, NotEnoughHistory } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
 import { ItemLink } from '@/components/ItemLink'
@@ -111,22 +111,18 @@ function PartRows({ part, d, perCraft, depth = 0 }: { part: CraftPart; d: Recipe
 
 function curveOption(curve: [number, number | null, number | null, number | null][], best: number): EChartsOption {
   const pts = curve.filter((c) => c[1] != null)
-  const gold = (v: number | null) => (v == null ? null : v / 10_000)
   const series = (name: string, i: 1 | 2 | 3, extra: object = {}) => ({
     name,
     type: 'line' as const,
     showSymbol: pts.length < 30,
-    data: pts.map((c) => [c[0], gold(c[i])]),
+    data: pts.map((c) => [c[0], c[i]]),
     ...extra,
   })
   return {
-    tooltip: {
-      trigger: 'axis',
-      valueFormatter: (v) => (typeof v === 'number' ? formatGold(Math.round(v * 10_000)) : '–'),
-    },
+    tooltip: { trigger: 'axis', valueFormatter: goldTip },
     legend: { data: ['Cost', 'Revenue', 'Profit'] },
     xAxis: { type: 'value', name: 'crafts', nameLocation: 'middle', nameGap: 24, minInterval: 1, min: 1 },
-    yAxis: { type: 'value', axisLabel: { formatter: (v: number) => `${v.toLocaleString('en-US')}g` } },
+    yAxis: GOLD_AXIS,
     grid: { top: 48, right: 40, bottom: 28 },
     series: [
       series('Cost', 1),

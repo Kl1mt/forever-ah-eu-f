@@ -96,6 +96,12 @@ def test_trades_positions_and_profit(pair: Two) -> None:
     assert a.delete(f"/api/trades/{buy1}").status_code == 200
     assert _get(a, "/api/pnl?from=2026-12-01&to=2026-12-31")["total"] == 1425 - 1200
 
+    # a cancelled listing: its deposit is in the profit of the item, and named there
+    _post(a, "/api/trades", _trade("deposit_lost", 1, total=3, ts="2026-12-10T14:00:00Z"))
+    (row,) = _get(a, "/api/pnl?group=item&from=2026-12-01&to=2026-12-31")["rows"]
+    assert (row["qty"], row["proceeds"], row["cost"]) == (10, 1425, 1203)
+    assert (row["deposits_lost"], row["profit"]) == (3, 222)
+
     # bob sees nothing of it; the admin can read bob's ledger, bob cannot read the admin's
     assert _get(b, "/api/trades")["total"] == 0
     assert _get(b, "/api/trades?user=1", 403)

@@ -916,6 +916,7 @@ def pnl_body(
             "qty": r.qty,
             "proceeds": r.proceeds,
             "cost": r.cost,
+            "deposits_lost": r.deposits_lost,
             "profit": r.profit,
             "trades": r.trades,
         }

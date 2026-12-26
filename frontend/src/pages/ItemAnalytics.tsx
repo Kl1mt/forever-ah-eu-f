@@ -3,7 +3,7 @@
 import { tok } from '@/lib/theme'
 import type { EChartsOption } from 'echarts'
 import { useMemo } from 'react'
-import { Chart } from '@/components/Chart'
+import { Chart, GOLD_AXIS } from '@/components/Chart'
 import { GlossaryLink, NotEnoughHistory } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
 import { Chip } from '@/components/ui/badge'
@@ -270,11 +270,7 @@ export function fanOption(hist: HistoryPoint[], lastTs: string, lastPrice: numbe
       },
     },
     xAxis: { type: 'time', axisLabel: { hideOverlap: true } },
-    yAxis: {
-      type: 'value',
-      scale: true,
-      axisLabel: { formatter: (v: number) => (Math.abs(v) >= 100_000 ? `${Math.round(v / 10_000).toLocaleString('en-US')}g` : formatGold(Math.round(v), { compact: true })) },
-    },
+    yAxis: { ...GOLD_AXIS, scale: true },
     series: [
       { ...band('base', (q) => q.p10, 0), legendHoverLink: false },
       band('10-90%', (q) => q.p25 - q.p10, 0.18),

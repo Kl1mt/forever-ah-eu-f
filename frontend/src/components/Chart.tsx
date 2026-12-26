@@ -1,5 +1,6 @@
 import type { EChartsOption } from 'echarts'
 import { useEffect, useRef } from 'react'
+import { formatGold, goldAxis } from '@/lib/format'
 import { useReducedMotion } from '@/lib/motion'
 import { CHART_COLORS, resolveTokens, tok } from '@/lib/theme'
 import { cn } from '@/lib/utils'
@@ -57,6 +58,17 @@ const axis = {
   nameTextStyle: { color: tok('chart-axis'), fontSize: 11, fontFamily: FONT },
 }
 
+/** A value axis of copper amounts: short gold on the labels, the amount itself where the
+ * crosshair meets the axis (ECharts would write the bare copper number there). */
+export const GOLD_AXIS = {
+  type: 'value' as const,
+  minInterval: 1,
+  axisLabel: { formatter: goldAxis },
+  axisPointer: { label: { formatter: (at: { value: unknown }) => formatGold(Math.round(Number(at.value)), { compact: true }) } },
+}
+/** The `valueFormatter` of the tooltip that goes with it. */
+export const goldTip = (v: unknown) => (typeof v === 'number' ? formatGold(Math.round(v)) : '–')
+
 // Lines are smooth (monotone: a curve never overshoots its points, so it shows no price
 // that was not there) and 2 px unless a page says otherwise.
 function seriesDefaults(s: unknown): unknown {
@@ -69,8 +81,9 @@ function seriesDefaults(s: unknown): unknown {
 const ZOOM: EChartsOption['dataZoom'] = [{ type: 'inside', xAxisIndex: 'all', filterMode: 'none', zoomOnMouseWheel: true, moveOnMouseMove: true }]
 
 export function themed(option: EChartsOption, opts: { zoom?: boolean; animate?: boolean } = {}): EChartsOption {
-  const withAxis = (a: unknown) =>
-    Array.isArray(a) ? a.map((x) => ({ ...axis, ...x })) : a ? { ...axis, ...(a as object) } : a
+  // a page that sets the text of the labels keeps their look
+  const one = (a: { axisLabel?: object }) => ({ ...axis, ...a, axisLabel: { ...axis.axisLabel, ...a.axisLabel } })
+  const withAxis = (a: unknown) => (Array.isArray(a) ? a.map(one) : a ? one(a) : a)
   const tip = option.tooltip as Record<string, unknown> | undefined
   const merged: EChartsOption = {
     ...base,

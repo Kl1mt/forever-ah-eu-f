@@ -7,7 +7,7 @@ import { trackNote, trackText } from '@/lib/opportunities'
 import { mockApi, show } from '@/lib/testing'
 import { ModelPage } from '@/pages/Model'
 
-vi.mock('@/components/Chart', () => ({ Chart: () => <div data-testid="chart" /> }))
+vi.mock('@/components/Chart', async (original) => ({ ...(await original<object>()), Chart: () => <div data-testid="chart" /> }))
 
 afterEach(() => {
   cleanup()

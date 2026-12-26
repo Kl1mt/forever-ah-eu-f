@@ -210,7 +210,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P10 | `POST /api/trades/craft` | "crafted k of recipe": `craft_in` per reagent, one `craft_out` (body `recipe_id`, `crafts`, optional `product_qty`, `house_id`, `ts`, `opp_id`); a vendor-sold reagent not held is bought first at its vendor price, a missing auction reagent is a 400. "Held" is the stock at the craft's time or the stock now, whichever is smaller (a reagent bought after a back-dated craft did not go into it). `opp_id` is the craft plan the user followed: it must be a craft opportunity of this recipe that the user can see (else 400), and its prediction is kept on the product row (`trade_advice`), as POST `/api/trades` keeps it on a buy |
 | P10 | `GET /api/trades/export`, `POST /api/trades/import?dry_run=` | CSV (columns in `fah.ledger.csvio`); import appends, all rows or none, errors per line, with the limits and checks of the form (quantity, money, a unit price and a total that agree, no time in the future); `dry_run` writes nothing. The answer's `duplicates` counts the rows of the file that the ledger already holds (same time, house, sku, side, quantity and total; a row counts once per matching ledger row); they are appended all the same, and the page shows the count after "Check". Export writes an apostrophe before a text cell (`item_name`, `note`, `source`) that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so that a spreadsheet does not run it as a formula; import takes it off again |
 | P10 | `GET /api/positions` | open positions with value (liquidation, fair), sell advice (spec 07 section 5), totals, wallet and net worth; `snapshots` as in `/api/opportunities`, for the houses that hold a position (the prices, values and advice are built on that book). P18: `addon_ts` as in `/api/plan`, null when `?user=` names another user |
-| P10 | `GET /api/pnl?from=&to=&group=day\|item\|strategy\|house` | realized profit rows and `total` (realm days; default the last 30) |
+| P10 | `GET /api/pnl?from=&to=&group=day\|item\|strategy\|house` | realized profit rows and `total` (realm days; default the last 30). A row has `qty`, `proceeds`, `cost` (of the units sold, and the lost deposits), `deposits_lost` (the part of `cost` that is lost deposits), `profit` (`proceeds - cost`) and `trades` |
 | P10 | `GET /api/networth?from=&to=`, `GET/PUT /api/wallet` | net worth per realm day; the wallet gold entered (`{"copper"}`) and its estimate now |
 | P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this" and "I crafted this" from a plan, `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / qty`, rounded half up), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P16 reads the same pairs) |
 | P10 | `?user=` on the GET endpoints above | admins only: another user's ledger, read-only (P09B decision 2) |
@@ -410,7 +410,9 @@ the reason and flags `below cost`, `falling market`, `no history`, `deposit unkn
 (hover: the sentence the flips show for that flag), expected profit, a
 "Sold" button that opens the sale form prefilled with the quantity and the advised price;
 a row opens every option valued), the net worth chart (net worth, wallet, positions),
-realized profit by day (bars; 7, 30, 90 or 365 days) with by-item and by-strategy tables,
+realized profit by day (bars; 7, 30, 90 or 365 days) with by-item and by-strategy tables
+(units, proceeds, lost deposits, profit; side by side from 1,400 px on, below that one
+under the other, because the five columns need the width),
 "Advice against outcome" (`/api/advice-scores`), and the ledger (filter by type, paged,
 edit and delete; a craft row deletes the whole craft, craft rows are not edited), with
 Log trade, CSV Import (Check = dry run, then Import; after Check a warning names the
@@ -739,10 +741,14 @@ long page (Item, Recipe, Inventory) has a sticky section bar under the top bar
 (a curve never overshoots its points, so it shows no price that was not there); the
 price line is `accent-ink`-toned with a gradient area that fades to nothing; grid lines
 white at 5%, axis labels 11 px `muted`, the price axis on the right in short gold
-(`2g 50s`). The Item price chart: fair value as a `pos` line with a band down to the
-conservative value at 10%; the plan's buy limit (`buy`) and list price (`sell`) as dashed
-lines with a labelled pill; the user's average cost as a dotted `muted` line; own buys and
-sales as up and down triangles; the last price as a dot with a pill on the axis; sold
+(`2g 50s`). Every axis of amounts is `GOLD_AXIS`: the chart holds copper, each number has
+its unit and no empty units at the end (`8g`, `45g 20s`, `70s`; from 10 gold up an amount
+with odd copper is rounded to whole gold), and where the crosshair meets the axis stands the
+amount itself (`46g 56s 06c`). It has no title over it: the legend stands there. The Item
+price chart: fair value as a `pos` line with a band down to the conservative value at 10%;
+the plan's buy limit (`buy`) and list price (`sell`) as dashed lines with a labelled pill;
+the user's average cost as a dotted `muted` line; own buys and sales as up and down
+triangles; the last price as a dot with a pill on the axis; sold
 (bars, `surface-3`-toned; units per hour on hourly rows, the count and its minutes in the
 tooltip; units per day on daily rows) and listed (a thin line on its own scale) in a
 strip under the plot with a shared time axis, never over the price. Crosshair with a tooltip (time, price,
@@ -808,7 +814,11 @@ and `vendor_sell` in, the rest none.
   cost basis.
 - **Realized profit** of a sale = proceeds (after the cut entered or computed with spec
   05) minus the cost of the units sold under first in, first out. Lost deposits are
-  charged to the sku and day they occurred.
+  charged to the sku and day they occurred. `/api/pnl` and the tables name them
+  (`deposits_lost`), so that a row's profit can be followed. Example: a unit held at 560
+  is sold at 504 on a faction house (cut 25, proceeds 479), profit -81; another listing of
+  the item was cancelled and its deposit of 3 is lost: the item's profit is **-84**,
+  `deposits_lost` **3**.
 - **Unrealized value** of `n` units held: two figures, liquidation
   (`proceeds(n * (min_price - UNDERCUT))`) and fair (`proceeds(n * fv)`). A position
   that is not listed has no liquidation figure, one without a fair value no fair figure.

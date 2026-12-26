@@ -362,7 +362,8 @@ class PnlRow:
     key: object
     qty: int
     proceeds: int
-    cost: int
+    cost: int  # of the units sold, and the lost deposits
+    deposits_lost: int  # the part of `cost` that is lost deposits
     trades: int
 
     @property
@@ -394,12 +395,14 @@ def pnl(
             "strategy": r.strategy,
             "house": r.house_id,
         }[group]
-        a = acc.setdefault(k, [0, 0, 0])
+        a = acc.setdefault(k, [0, 0, 0, 0])
         a[0] += r.qty
         a[1] += r.proceeds
         a[2] += r.cost
+        if r.side == "deposit_lost":
+            a[3] += r.cost
         seen.setdefault(k, set()).add(r.trade_id)
-    return [PnlRow(k, a[0], a[1], a[2], len(seen[k])) for k, a in acc.items()]
+    return [PnlRow(k, a[0], a[1], a[2], a[3], len(seen[k])) for k, a in acc.items()]
 
 
 def pnl_total(

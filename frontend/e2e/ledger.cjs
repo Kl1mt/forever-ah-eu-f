@@ -79,6 +79,26 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     assert.match(await page.getByTestId('profit').innerText(), /By item[\s\S]*By strategy/)
   })
 
+  await check('inventory: realized profit names the lost deposits, and no column is cut off', async () => {
+    const card = page.getByTestId('profit')
+    const lost = (await api('/pnl?group=item')).rows.filter((r) => r.deposits_lost > 0)
+    assert.equal(lost.length, 1, 'the seeded lost deposit')
+    const row = card.getByTestId('pnl-item').locator('tbody tr').filter({ hasText: lost[0].name })
+    assert.equal(await row.locator('td').nth(3).innerText(), '18s 00c')
+    for (const group of ['item', 'strategy']) {
+      const heads = await card.getByTestId(`pnl-${group}`).locator('thead th').allInnerTexts()
+      assert.deepEqual(heads.slice(1), ['Units', 'Proceeds', 'Lost deposits', 'Profit'])
+    }
+    for (const width of [770, 1024, 1180, 1280, 1399, 1400, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const group of ['item', 'strategy']) {
+        const over = await card.getByTestId(`pnl-${group}`).evaluate((t) => t.parentElement.scrollWidth - t.parentElement.clientWidth)
+        assert.equal(over, 0, `by ${group} at ${width} px`)
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+  })
+
   await check('inventory: a position row opens every option the advisor valued', async () => {
     await page.getByTestId('positions').locator('tbody tr').first().locator('td').nth(2).click()
     await page.getByText('Net revenue').first().waitFor()

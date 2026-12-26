@@ -689,6 +689,43 @@ describe('the positions table of Inventory', () => {
   })
 })
 
+describe('realized profit on Inventory', () => {
+  // a stone held at 560 and sold at 504, and the deposit of another listing of it
+  const STONE = { qty: 1, proceeds: 479, cost: 563, deposits_lost: 3, profit: -84, trades: 2 }
+  const FIELDS = { name: 'Dense Sharpening Stone', quality: 1, icon: null, suffix_name: null }
+
+  it('names the lost deposits in both tables, so that the rows add up', async () => {
+    mockApi((url) => {
+      if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
+      if (url.startsWith('/api/positions')) {
+        return { user_id: 1, items: [], totals: { cost_basis: 0, liquidation: 0, fair: 0, liquidation_at_cost: 0, fair_at_cost: 0 }, snapshots: [], wallet: { set: null, estimated: null }, net_worth: null }
+      }
+      if (url.startsWith('/api/trades')) return { items: [], total: 0 }
+      if (url.startsWith('/api/pnl')) {
+        const group = new URL(url, 'http://x').searchParams.get('group')
+        // no days: jsdom has no canvas for the chart
+        const rows = { item: [{ key: 1, ...FIELDS, ...STONE }], strategy: [{ key: null, ...STONE }], day: [] }[group as 'item' | 'strategy' | 'day']
+        return { group, from: '2026-11-19', to: '2026-12-18', rows, total: -84 }
+      }
+      if (url.startsWith('/api/networth')) return { from: '2026-11-19', to: '2026-12-18', wallet_set: false, points: [] }
+      if (url.startsWith('/api/advice-scores')) return { items: [], summary: {} }
+      return {}
+    })
+    show(<InventoryPage />)
+    for (const [group, first, name] of [['item', 'Item', 'Dense Sharpening Stone'], ['strategy', 'Strategy', 'None']]) {
+      const table = within(await screen.findByTestId(`pnl-${group}`))
+      await table.findByText(name)
+      const heads = [first, 'Units', 'Proceeds', 'Lost deposits', 'Profit']
+      expect(table.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(heads)
+      const [, row, total] = table.getAllByRole('row').map((r) => [...r.children] as HTMLTableCellElement[])
+      expect(row.map((c) => c.textContent)).toEqual([name, '1', '4s 79c', '3c', '-84c'])
+      expect(row.slice(1).map((c) => c.dataset.label)).toEqual(heads.slice(1)) // on a phone
+      expect(total.map((c) => c.textContent)).toEqual(['Total', '-84c'])
+      expect(total.reduce((n, c) => n + c.colSpan, 0)).toBe(heads.length)
+    }
+  })
+})
+
 describe('the ledger table', () => {
   const TRADE = {
     trade_id: 41, ts: '2026-12-18T14:05:37Z', house_id: 111, sku_id: 1, side: 'buy', qty: 5, unit_price: 12_000, total: 60_000, cut: 0,
