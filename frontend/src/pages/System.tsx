@@ -148,7 +148,7 @@ function Storage({ s }: { s: SystemInfo }) {
           {s.disk.used_pct}% used ({formatBytes(s.disk.free)} free) · retention {s.retention.hourly_days} d hourly, {s.retention.raw_days} d raw
         </p>
       </CardHeader>
-      <CardContent className="grid gap-4 lg:grid-cols-2">
+      <CardContent className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Chart option={option} height={Math.max(160, top.length * 30)} />
         <DataTable
           columns={[
@@ -176,7 +176,7 @@ function Performance({ s }: { s: SystemInfo }) {
           Performance
         </CardTitle>
       </CardHeader>
-      <CardContent className="grid gap-4 lg:grid-cols-2">
+      <CardContent className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <DataTable
           columns={[
             { accessorKey: 'route', header: 'Route', cell: ({ row }) => `${row.original.method} ${row.original.route}` },

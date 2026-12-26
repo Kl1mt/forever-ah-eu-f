@@ -146,6 +146,12 @@
   --animate-fade: fade 0.3s ease-out 0.5s both;
 }
 
+/* The rows of the daily plan: every figure fits below the name, and all of it in one line. In
+ * rem like their columns, so both grow with the browser's letters. The px are the same steps at
+ * 16 px: with smaller letters the names and the side navigation keep their size. */
+@custom-variant plan-figures (@media (width >= 58.75rem) and (width >= 940px));
+@custom-variant plan-oneline (@media (width >= 77.5rem) and (width >= 1240px));
+
 @keyframes rise {
   from {
     opacity: 0;

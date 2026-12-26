@@ -1075,7 +1075,9 @@ export interface PnlRow extends Partial<ItemCols> {
   key: string | number | null
   qty: number
   proceeds: number
+  /** Of the units sold, with the lost deposits. */
   cost: number
+  deposits_lost: number
   profit: number
   trades: number
 }

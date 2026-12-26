@@ -170,6 +170,24 @@ def test_lost_deposit_is_charged_to_the_sku_and_day() -> None:
     assert led.cash == [(T0, -180)]
 
 
+def test_the_profit_of_an_item_names_its_lost_deposits() -> None:
+    """Spec 09 section 3: held at 560, sold at 504; another listing of it was cancelled."""
+    led = core.validate(
+        [
+            tr("buy", 1, 560),
+            tr("deposit_lost", 1, 0, total=3, hours=1),
+            tr("sell", 1, 504, hours=2),
+        ]
+    )
+    (sale,) = [r for r in led.realized if r.side == "sell"]
+    assert (sale.proceeds, sale.profit) == (479, -81)
+    for group in core.GROUPS:
+        (row,) = core.pnl(led.realized, group)
+        assert (row.qty, row.proceeds, row.cost, row.deposits_lost) == (1, 479, 563, 3)
+        assert row.profit == -84
+    assert core.pnl_total(led.realized) == -84
+
+
 def test_move_carries_lots_at_cost() -> None:
     trades = [
         tr("buy", 10, 100, house=BW, strategy="route", opp_id=3),
@@ -362,8 +380,14 @@ def test_pnl_groups_reconcile_on_500_generated_trades() -> None:
     days = sorted({r.day for r in led.realized})
     first, last = days[3], days[-4]
     total = core.pnl_total(led.realized, first, last)
+    lost = [t for t in trades if t.side == "deposit_lost"]
+    lost_in_range = sum(t.total for t in lost if first <= core.realm_day(t.ts) <= last)
+    assert 0 < lost_in_range < sum(t.total for t in lost)
     for g in core.GROUPS:
-        assert sum(r.profit for r in core.pnl(led.realized, g, first, last)) == total
+        rows = core.pnl(led.realized, g, first, last)
+        assert sum(r.profit for r in rows) == total
+        assert sum(r.deposits_lost for r in rows) == lost_in_range
+        assert all(r.profit == r.proceeds - r.cost for r in rows)
     assert sum(r.profit for r in core.pnl(led.realized, "item")) == core.pnl_total(led.realized)
     # cash and positions reconcile with profit: flows + cost left = realized profit
     flows = sum(c for _, c in led.cash)

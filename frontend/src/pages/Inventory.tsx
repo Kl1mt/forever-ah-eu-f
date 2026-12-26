@@ -6,7 +6,7 @@ import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { GameTrades } from '@/components/addon/GameTrades'
 import { AlertRuleDialog, type AlertRuleInit } from '@/components/AlertRuleDialog'
-import { Chart, CHART_COLORS } from '@/components/Chart'
+import { Chart, CHART_COLORS, GOLD_AXIS, goldTip } from '@/components/Chart'
 import { tok } from '@/lib/theme'
 import { Estimated, NotEnoughHistory } from '@/components/Confidence'
 import { DataTable } from '@/components/DataTable'
@@ -35,6 +35,7 @@ import { formatGold, formatInt, formatTime, goldError, parseGold } from '@/lib/f
 import { ADVICE_LABEL, adviceLabel, daysSince, editCut, optionDays, rangeStart, toLocalInput, valuedPart } from '@/lib/ledger'
 import { durationLabel, FLAG_LABEL, flagLabel, formatDaysToSell, STRATEGY_LABEL } from '@/lib/opportunities'
 import { useAddonTrial, useAdviceScores, useLedgerWrite, useNetworth, usePnl, usePositions, useTrades } from '@/lib/queries'
+import { cn } from '@/lib/utils'
 
 export const ADVICE_FLAG: Record<string, string> = {
   below_cost: 'below cost',
@@ -279,20 +280,20 @@ function NetWorthChart({ user }: { user?: number }) {
         height={260}
         option={{
           color: [CHART_COLORS[0], CHART_COLORS[1], CHART_COLORS[2], tok('muted')],
-          tooltip: { trigger: 'axis', valueFormatter: (v) => (typeof v === 'number' ? formatGold(Math.round(v * 10_000)) : '–') },
+          tooltip: { trigger: 'axis', valueFormatter: goldTip },
           // one row at every width, with arrows when the names do not fit: with the "at cost"
           // line a phone's legend broke into a second row that lay over the top of the plot
           legend: { top: 0, type: 'scroll' },
-          grid: { left: 60, right: 16, top: 32, bottom: 28 },
+          grid: { top: 32, right: 32 }, // half of the last date
           xAxis: { type: 'category', data: pts.map((p) => p.day) },
-          yAxis: { type: 'value', name: 'gold', axisLabel: { formatter: (v: number) => v.toLocaleString('en-US') } },
+          yAxis: GOLD_AXIS,
           series: [
-            { name: 'Net worth', type: 'line', showSymbol: false, data: pts.map((p) => (p.total == null ? null : p.total / 10_000)) },
-            { name: 'Wallet', type: 'line', showSymbol: false, data: pts.map((p) => (p.wallet == null ? null : p.wallet / 10_000)) },
-            { name: 'Positions', type: 'line', showSymbol: false, data: pts.map((p) => p.positions / 10_000) },
+            { name: 'Net worth', type: 'line', showSymbol: false, data: pts.map((p) => p.total) },
+            { name: 'Wallet', type: 'line', showSymbol: false, data: pts.map((p) => p.wallet) },
+            { name: 'Positions', type: 'line', showSymbol: false, data: pts.map((p) => p.positions) },
             // the part of "Positions" that is a cost, not a price (no price that day)
             ...(pts.some((p) => p.at_cost > 0)
-              ? [{ name: 'of which at cost (no price)', type: 'line' as const, showSymbol: false, lineStyle: { type: 'dashed' as const, width: 1 }, data: pts.map((p) => p.at_cost / 10_000) }]
+              ? [{ name: 'of which at cost (no price)', type: 'line' as const, showSymbol: false, lineStyle: { type: 'dashed' as const, width: 1 }, data: pts.map((p) => p.at_cost) }]
               : []),
           ],
         }}
@@ -314,32 +315,39 @@ function pnlKeyLabel(group: PnlGroup, r: PnlRow): React.ReactNode {
 function PnlTable({ group, from, user }: { group: 'item' | 'strategy'; from: string; user?: number }) {
   const q = usePnl(group, from, user)
   const rows = q.data?.rows ?? []
+  const number = 'pl-4 text-right whitespace-nowrap'
   return (
     <Table cards className="w-full text-sm" data-testid={`pnl-${group}`}>
       <thead className="text-xs text-muted">
         <tr>
           <th className="text-left font-normal">{group === 'item' ? 'Item' : 'Strategy'}</th>
-          <th className="text-right font-normal">Units</th>
-          <th className="text-right font-normal">Proceeds</th>
-          <th className="text-right font-normal">Profit</th>
+          {['Units', 'Proceeds', 'Lost deposits', 'Profit'].map((name) => (
+            <th key={name} className={cn(number, 'font-normal')}>
+              {name}
+            </th>
+          ))}
         </tr>
       </thead>
       <tbody>
         {rows.length === 0 && (
           <tr>
-            <td colSpan={4} className="py-2 text-muted">
+            <td colSpan={5} className="py-2 text-muted">
               No sales in this range.
             </td>
           </tr>
         )}
         {rows.slice(0, 25).map((r) => (
           <tr key={String(r.key)} className="border-t border-line/50">
-            <td className="py-1">{pnlKeyLabel(group, r)}</td>
-            <td className="text-right tabular">{formatInt(r.qty)}</td>
-            <td className="text-right">
+            {/* An item takes what the numbers leave, and a long name ends in dots. */}
+            <td className={cn('py-1', group === 'item' && 'md:w-full md:max-w-0 md:min-w-40')}>{pnlKeyLabel(group, r)}</td>
+            <td className={cn(number, 'tabular')}>{formatInt(r.qty)}</td>
+            <td className={number}>
               <GoldAmount copper={r.proceeds} />
             </td>
-            <td className="text-right">
+            <td className={number}>
+              <GoldAmount copper={r.deposits_lost} />
+            </td>
+            <td className={number}>
               <GoldAmount copper={r.profit} signed />
             </td>
           </tr>
@@ -348,10 +356,10 @@ function PnlTable({ group, from, user }: { group: 'item' | 'strategy'; from: str
       {rows.length > 0 && (
         <tfoot>
           <tr className="border-t font-medium">
-            <td className="py-1">Total{rows.length > 25 ? ` (${rows.length} rows, 25 shown)` : ''}</td>
-            <td />
-            <td />
-            <td className="text-right">
+            <td colSpan={4} className="py-1">
+              Total{rows.length > 25 ? ` (${rows.length} rows, 25 shown)` : ''}
+            </td>
+            <td className={number}>
               <GoldAmount copper={q.data?.total} signed />
             </td>
           </tr>
@@ -392,21 +400,25 @@ function ProfitCard({ user }: { user?: number }) {
           <Chart
             height={220}
             option={{
-              tooltip: { trigger: 'axis', valueFormatter: (v) => (typeof v === 'number' ? formatGold(Math.round(v * 10_000)) : '–') },
-              grid: { left: 60, right: 16, top: 16, bottom: 28 },
+              tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: goldTip },
+              legend: { show: false }, // one series, and its bars have two colours
+              grid: { top: 12, right: 32 }, // half of the last date
               xAxis: { type: 'category', data: rows.map((r) => String(r.key)) },
-              yAxis: { type: 'value', name: 'gold' },
+              yAxis: GOLD_AXIS,
               series: [
                 {
                   name: 'Profit',
                   type: 'bar',
-                  data: rows.map((r) => ({ value: r.profit / 10_000, itemStyle: { color: r.profit >= 0 ? CHART_COLORS[2] : CHART_COLORS[3] } })),
+                  barMaxWidth: 48,
+                  data: rows.map((r) => ({ value: r.profit, itemStyle: { color: r.profit >= 0 ? CHART_COLORS[2] : CHART_COLORS[3] } })),
                 },
               ],
             }}
           />
         )}
-        <div className="grid gap-6 lg:grid-cols-2">
+        {/* Side by side only where five columns fit twice; the names of the items are the longer ones.
+            `grid-cols-1` keeps the single column in the card: a wider table scrolls in its own box. */}
+        <div className="grid grid-cols-1 gap-6 min-[1400px]:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
           <div>
             <h3 className="mb-2 text-sm font-medium">By item</h3>
             <PnlTable group="item" from={from} user={user} />

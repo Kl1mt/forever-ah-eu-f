@@ -1,13 +1,14 @@
 // The Model page: which run it shows, what it hides for want of trades, its words.
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { GOLD_AXIS } from '@/components/Chart'
 import type { Backtest, BacktestListRow, BacktestTotals, ModelQuality } from '@/lib/api'
 import { certainOnly, chanceRange, daysRange, keyName, newestStandard, runLabel } from '@/lib/model'
 import { trackNote, trackText } from '@/lib/opportunities'
-import { mockApi, show } from '@/lib/testing'
+import { chartOption, mockApi, show } from '@/lib/testing'
 import { ModelPage } from '@/pages/Model'
 
-vi.mock('@/components/Chart', () => ({ Chart: () => <div data-testid="chart" /> }))
+vi.mock('@/components/Chart', async (original) => (await import('@/lib/testing')).noCanvas(original))
 
 afterEach(() => {
   cleanup()
@@ -138,6 +139,16 @@ describe('the page', () => {
     expect(lengths.getByText('24 h').closest('tr')!.textContent).toContain('61%')
     expect(screen.getByTestId('model-sales').textContent).toContain('3 of the 30 logged sales')
     expect(screen.getByTestId('model-track').textContent).toContain('Not used yet')
+  })
+
+  it('draws gold and stock against the budget in copper, as they come', async () => {
+    serve([row()])
+    show(<ModelPage />, { path: '/model' })
+    const { series, yAxis } = chartOption(within(await screen.findByTestId('model-result')).getByTestId('chart'))
+    const [first, last] = run().metrics.equity.map((p) => p[0])
+    expect(series.map((s) => s.data)).toEqual([[[first, 1_000_000], [last, 2_974_100]], [[first, 1_000_000], [last, 1_454_200]]])
+    expect(series[0].markLine?.data).toEqual([{ yAxis: 1_000_000 }])
+    expect(yAxis).toEqual({ ...GOLD_AXIS, scale: true })
   })
 
   it('asks for the run of the profile chosen, and says when there is none', async () => {

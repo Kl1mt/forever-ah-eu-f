@@ -217,7 +217,8 @@ export function Layout() {
           </button>
           <DataAge />
         </header>
-        <main className="mx-auto max-w-[1280px] min-w-0 px-4 pt-4 pb-24 md:px-10 md:pt-7 md:pb-20">
+        {/* 1280 px, and more with larger letters: the columns of tables and of the plan grow with them */}
+        <main className="mx-auto max-w-[max(1280px,80rem)] min-w-0 px-4 pt-4 pb-24 md:px-10 md:pt-7 md:pb-20">
           <div key={pathname} className="animate-rise">
             <PageBoundary>
               <Outlet />

@@ -42,7 +42,9 @@ second time.
 Each row is one action, said as a sentence: what to buy, at or below which price, and what
 to list it at. Beside it are the item's price over the last 7 days (a red line ends lower
 than it began), the cost, the expected and the conservative profit, and the
-[confidence](/help/glossary#confidence).
+[confidence](/help/glossary#confidence). In a narrower window they stand below the sentence.
+On a phone and in a small window the row keeps the price line and the profit; click it to
+see the cost and the confidence.
 
 - **Buy**: "In N other plans" means other users have the same deal in their plan today:
   you compete with them for the same units.

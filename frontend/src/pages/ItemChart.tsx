@@ -6,7 +6,7 @@
 // weekly maintenance (179 minutes) is not drawn three times as high as its neighbours.
 import type { EChartsOption } from 'echarts'
 import { useMemo, useState } from 'react'
-import { Chart } from '@/components/Chart'
+import { Chart, GOLD_AXIS } from '@/components/Chart'
 import { Estimated, NotEnoughHistory } from '@/components/Confidence'
 import { Card } from '@/components/ui/card'
 import { InfoPopover } from '@/components/ui/popover'
@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Segmented } from '@/components/ui/tabs'
 import { REALM_TZ } from '@/lib/analytics'
 import type { HistoryPoint } from '@/lib/api'
-import { formatGold, formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
+import { formatGold, formatInt, formatPct, formatRate, formatTime, goldAxis } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
 import { useSkuHistory } from '@/lib/queries'
 import { areaFade, tok, type Token } from '@/lib/theme'
@@ -30,10 +30,10 @@ type RangeKey = (typeof RANGES)[number]['value']
 const NO_POINTS: HistoryPoint[] = []
 const PHONE = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches
 
-/** Axis labels: whole gold from 10 gold up (labels only; values stay exact in tooltips). */
-export function goldAxis(v: number): string {
-  if (Math.abs(v) >= 100_000) return `${Math.round(v / 10_000).toLocaleString('en-US')}g`
-  return formatGold(Math.round(v), { compact: true })
+/** The last price on its pill beside the plot: two units at most, `43g 72s`, or it is too wide. */
+function lastPrice(copper: number): string {
+  const unit = copper >= 10_000_000 ? 10_000 : copper >= 10_000 ? 100 : 1
+  return goldAxis(Math.round(copper / unit) * unit)
 }
 
 export interface OwnTrade {
@@ -148,7 +148,14 @@ export function historyOption(points: HistoryPoint[], res: 'hour' | 'day', marks
       { type: 'time', gridIndex: 1, axisLabel: { hideOverlap: true }, splitLine: { show: false } },
     ],
     yAxis: [
-      { type: 'value', gridIndex: 0, position: 'right', min: Math.max(0, Math.floor(lo - pad)), max: Math.ceil(hi + pad), axisLabel: { formatter: goldAxis } },
+      {
+        ...GOLD_AXIS,
+        gridIndex: 0,
+        position: 'right',
+        min: Math.max(0, Math.floor(lo - pad)),
+        max: Math.ceil(hi + pad),
+        axisLabel: { ...GOLD_AXIS.axisLabel, showMinLabel: false, showMaxLabel: false },
+      },
       { type: 'value', gridIndex: 1, show: false },
       { type: 'value', gridIndex: 1, show: false, scale: true },
     ],
@@ -175,7 +182,7 @@ export function historyOption(points: HistoryPoint[], res: 'hour' | 'day', marks
                   show: true,
                   position: 'right',
                   distance: 10,
-                  formatter: goldAxis(last.mkt_price as number),
+                  formatter: lastPrice(last.mkt_price as number),
                   color: tok('bg'),
                   backgroundColor: tok('accent-ink'),
                   borderRadius: 9,

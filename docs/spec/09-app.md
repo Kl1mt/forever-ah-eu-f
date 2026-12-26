@@ -210,7 +210,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P10 | `POST /api/trades/craft` | "crafted k of recipe": `craft_in` per reagent, one `craft_out` (body `recipe_id`, `crafts`, optional `product_qty`, `house_id`, `ts`, `opp_id`); a vendor-sold reagent not held is bought first at its vendor price, a missing auction reagent is a 400. "Held" is the stock at the craft's time or the stock now, whichever is smaller (a reagent bought after a back-dated craft did not go into it). `opp_id` is the craft plan the user followed: it must be a craft opportunity of this recipe that the user can see (else 400), and its prediction is kept on the product row (`trade_advice`), as POST `/api/trades` keeps it on a buy |
 | P10 | `GET /api/trades/export`, `POST /api/trades/import?dry_run=` | CSV (columns in `fah.ledger.csvio`); import appends, all rows or none, errors per line, with the limits and checks of the form (quantity, money, a unit price and a total that agree, no time in the future); `dry_run` writes nothing. The answer's `duplicates` counts the rows of the file that the ledger already holds (same time, house, sku, side, quantity and total; a row counts once per matching ledger row); they are appended all the same, and the page shows the count after "Check". Export writes an apostrophe before a text cell (`item_name`, `note`, `source`) that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so that a spreadsheet does not run it as a formula; import takes it off again |
 | P10 | `GET /api/positions` | open positions with value (liquidation, fair), sell advice (spec 07 section 5), totals, wallet and net worth; `snapshots` as in `/api/opportunities`, for the houses that hold a position (the prices, values and advice are built on that book). P18: `addon_ts` as in `/api/plan`, null when `?user=` names another user |
-| P10 | `GET /api/pnl?from=&to=&group=day\|item\|strategy\|house` | realized profit rows and `total` (realm days; default the last 30) |
+| P10 | `GET /api/pnl?from=&to=&group=day\|item\|strategy\|house` | realized profit rows and `total` (realm days; default the last 30). A row has `qty`, `proceeds`, `cost` (of the units sold, and the lost deposits), `deposits_lost` (the part of `cost` that is lost deposits), `profit` (`proceeds - cost`) and `trades` |
 | P10 | `GET /api/networth?from=&to=`, `GET/PUT /api/wallet` | net worth per realm day; the wallet gold entered (`{"copper"}`) and its estimate now |
 | P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this" and "I crafted this" from a plan, `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / qty`, rounded half up), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P16 reads the same pairs) |
 | P10 | `?user=` on the GET endpoints above | admins only: another user's ledger, read-only (P09B decision 2) |
@@ -410,7 +410,9 @@ the reason and flags `below cost`, `falling market`, `no history`, `deposit unkn
 (hover: the sentence the flips show for that flag), expected profit, a
 "Sold" button that opens the sale form prefilled with the quantity and the advised price;
 a row opens every option valued), the net worth chart (net worth, wallet, positions),
-realized profit by day (bars; 7, 30, 90 or 365 days) with by-item and by-strategy tables,
+realized profit by day (bars; 7, 30, 90 or 365 days) with by-item and by-strategy tables
+(units, proceeds, lost deposits, profit; side by side from 1,400 px on, below that one
+under the other, because the five columns need the width),
 "Advice against outcome" (`/api/advice-scores`), and the ledger (filter by type, paged,
 edit and delete; a craft row deletes the whole craft, craft rows are not edited), with
 Log trade, CSV Import (Check = dry run, then Import; after Check a warning names the
@@ -714,7 +716,8 @@ keeps a native select's shape (`<option>` children, `onChange` with `e.target.va
 opens a styled list with keyboard support; a dialog is a sheet from the bottom on phones;
 `InfoPopover` is the "i"; `Segmented` and `Tabs` are the segmented control; `Checkbox` is
 the accent tick box. Lists of actions are rows (tick box, icon, name
-and the limit-order sentence, a 7-day line, the figures), not bordered tables.
+and the limit-order sentence, a 7-day line, the figures; how they fit a narrow window is
+under Breakpoints), not bordered tables.
 A card's explanation is `info` on its `CardTitle` (the "i" beside the title, `infoTo` the
 help article); a table's is an `InfoPopover` in the `DataTable` toolbar. A sentence that
 reports a value or a state (a total, "No Discord channel is set up for your account", a stop reason, an input
@@ -739,10 +742,15 @@ long page (Item, Recipe, Inventory) has a sticky section bar under the top bar
 (a curve never overshoots its points, so it shows no price that was not there); the
 price line is `accent-ink`-toned with a gradient area that fades to nothing; grid lines
 white at 5%, axis labels 11 px `muted`, the price axis on the right in short gold
-(`2g 50s`). The Item price chart: fair value as a `pos` line with a band down to the
-conservative value at 10%; the plan's buy limit (`buy`) and list price (`sell`) as dashed
-lines with a labelled pill; the user's average cost as a dotted `muted` line; own buys and
-sales as up and down triangles; the last price as a dot with a pill on the axis; sold
+(`2g 50s`). Every axis of amounts is `GOLD_AXIS`: the chart holds copper, each step has its
+unit and no empty units at the end (`8g`, `45g 20s`, `70s`), and where the crosshair meets
+the axis stands the amount (`46g 56s 06c`; from 1,000 gold up whole gold). An end that a
+chart sets itself has no label, because it is no step but an odd amount beside one. No title
+stands over the axis: the legend is there. The Item price chart: fair value as a `pos` line
+with a band down to the conservative value at 10%; the plan's buy limit (`buy`) and list
+price (`sell`) as dashed lines with a labelled pill; the user's average cost as a dotted
+`muted` line; own buys and sales as up and down triangles; the last price as a dot with a
+pill on the axis, in two units at most (`43g 72s`); sold
 (bars, `surface-3`-toned; units per hour on hourly rows, the count and its minutes in the
 tooltip; units per day on daily rows) and listed (a thin line on its own scale) in a
 strip under the plot with a shared time axis, never over the price. Crosshair with a tooltip (time, price,
@@ -764,7 +772,18 @@ its value changes), `useFlash` (the class that flashes a row once), `Rise` and t
 layout's keyed page container (blocks rise on a page change), `withViewTransition`. A
 first value after loading does not tick or flash; skeletons do not pulse (nothing loops).
 
-**Breakpoints** (Tailwind `md:` is 761 px and up, `xl:` 1181 px and up). 1180 px: hero figures and the Item facts wrap. 760 px (phone): the side
+**Breakpoints** (Tailwind `md:` is 761 px and up, `xl:` 1181 px and up). 1180 px: hero figures and the Item facts wrap.
+A row of the daily plan is one line from 1240 px on. In a narrower window a name has no room
+beside the figures: from 940 px the 7-day line, the cost, the profit and the confidence are a
+second line under the name and the sentence; below that, as on a phone, the second line is the
+7-day line and the profit, and the opened row begins with the cost and the confidence. Both
+steps (`plan-oneline` and `plan-figures` in `index.css`) and the columns of the figures grow
+with the letters set in the browser (rem; the pixels hold for the usual 16 px), and so does the
+greatest width of a page (1280 px, 80rem): the figures do not run into each other and the names
+keep their room. With smaller letters the steps stay at these pixels. The 7-day line gives way
+where a small phone is too narrow for it. A grid that holds a chart or a table names its column
+also when it has only one (`grid-cols-1`), or gives its children `min-w-0`: otherwise the box
+keeps its old width when the window gets narrower. 760 px (phone): the side
 navigation becomes a fixed bottom tab bar (Today, Market, Flips, Inventory, More; "More" opens the rest of the
 navigation and the account as a sheet), the search collapses to an icon, the price chart
 runs edge to edge, section bars scroll inside themselves. Tables become card lists
@@ -780,7 +799,8 @@ are not shown on a phone) and its statistics. Filters open in a sheet: one "Filt
 with the number of filters set (Market: all but the house; Flips; Crafting), "Show results"
 closes it; the controls are the desktop's, rendered once. No page scrolls sideways at
 390 px, and nothing in a page is wider than the screen unless its own box scrolls
-(`frontend/e2e/phone.cjs` checks every page).
+(`frontend/e2e/phone.cjs` checks every page behind the login, the daily plan in windows of 375
+to 1860 px with letters of 12 to 24 px, and pages whose window is made narrower).
 
 **Accessibility.** Text contrast 4.5 to 1 or more; a visible 2 px focus ring
 (`accent-ink`) on every control; profit and loss carry a sign, flags carry words.
@@ -808,7 +828,11 @@ and `vendor_sell` in, the rest none.
   cost basis.
 - **Realized profit** of a sale = proceeds (after the cut entered or computed with spec
   05) minus the cost of the units sold under first in, first out. Lost deposits are
-  charged to the sku and day they occurred.
+  charged to the sku and day they occurred. `/api/pnl` and the tables name them
+  (`deposits_lost`), so that a row's profit can be followed. Example: a unit held at 560
+  is sold at 504 on a faction house (cut 25, proceeds 479), profit -81; another listing of
+  the item was cancelled and its deposit of 3 is lost: the item's profit is **-84**,
+  `deposits_lost` **3**.
 - **Unrealized value** of `n` units held: two figures, liquidation
   (`proceeds(n * (min_price - UNDERCUT))`) and fair (`proceeds(n * fv)`). A position
   that is not listed has no liquidation figure, one without a fair value no fair figure.

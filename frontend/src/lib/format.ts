@@ -42,6 +42,13 @@ export function formatGold(copper: number, opts: { compact?: boolean } = {}): st
   return `${sign}${p.copper}c`
 }
 
+/** The step of an axis: `45g 20s`, `8g`, `70s`, `84c`, without the empty units at the end. Not
+ * rounded: the steps of a narrow axis would all read the same. */
+export function goldAxis(v: number): string {
+  const copper = Math.round(v)
+  return copper === 0 ? '0' : formatGold(copper).replace(/( 00s)? 00c$/, '')
+}
+
 /** Minutes between an ISO time and now, or null. */
 export function ageMinutes(iso: string | null | undefined, now: number = Date.now()): number | null {
   if (!iso) return null

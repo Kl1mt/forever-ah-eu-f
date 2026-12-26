@@ -69,9 +69,10 @@ Updated by every session. Newest notes at the top of each section.
 - [ ] P18 In-game companion addon and trade import (was P14). Agreed with the user 2026-12-24
   (`docs/spec/12-addon.md`, `docs/spec/13-addon-import.md`, facts in `FACTS.md` section 4b).
   **Sessions A1, A2, B1, B2 and C are built (2026-12-25; PR 67, merged 2026-12-26)**: the
-  recorder, its download, "Copy for TSM" and the import with its page, all for the admin only,
-  because nothing has run in the game yet. **Next: the user's evening of play, then session C2**
-  (what the evening shows; the addon for every user), later D
+  recorder, its download, "Copy for TSM" and the import with its page, all for the admin only.
+  The user's evening of play began on 2026-12-26: what it has shown so far is in the hand-off
+  note "the first evening with the addon". **Next: session C2** (what the evening shows; the
+  addon for every user), when the user comes back with their file and notes; later D
 
 **Phase numbers changed on 2026-12-17.** Old P12 (backtest) is P16 and old P14 (addon) is
 P18; P13 is still hardening. Every reference in the code, specs, phase files and the
@@ -424,7 +425,8 @@ PAGES=market=/market node frontend/e2e/screens.cjs docs/plan/screens/P06   # lat
 
 Redesign (P14): `node frontend/e2e/shell.cjs` (dev dataset: search, data age, controls,
 motion, phone shell), `node frontend/e2e/phone.cjs` (seed `tests.seed_alerts`: every page at
-390 px, card lists, the filter sheet) and `node frontend/e2e/measure.cjs` (the Dashboard's load, median
+390 px, card lists, the filter sheet; the daily plan from 375 to 1860 px with letters of 12 to
+24 px; windows made narrower) and `node frontend/e2e/measure.cjs` (the Dashboard's load, median
 of `RUNS` cold loads). Page checks choose and read a select through
 `frontend/e2e/helpers.cjs` (`selectOption`, `selectValue`).
 
@@ -645,6 +647,75 @@ files.
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-26, lost deposits get a column, gold charts get units** (asked for by the user on
+  the first evening with the addon: their ledger said -81c for a sale, "Realized profit" said
+  -84c, because it also counts the 3c deposit of a cancelled listing).
+  - `/api/pnl` rows have `deposits_lost`, a part of `cost` (spec 09 sections 1 and 3); the
+    tables by item and by strategy show it. The profit itself did not change.
+  - Every axis of amounts is now `GOLD_AXIS` of `Chart.tsx`, and its chart holds copper. Before,
+    the charts of Inventory and of a recipe counted in gold ("-0.002"), the title "gold" was cut
+    off or lay in the legend, and the crosshair on the Item page showed the bare copper number.
+    A chart that sets its own `min` or `max` hides the label of that end (the prices and the
+    order book of the Item page): it is an odd amount beside a step.
+  - A page that sets the text of its axis labels keeps their colour and size (`themed`); before,
+    they fell back to the darker look of ECharts.
+  - A table that is wider than its place must scroll in its own box. In a CSS grid without named
+    columns the box grows with the table instead (`grid-cols-1` is needed), the page never scrolls
+    sideways, and the last column is out of reach. The usual measure (`scrollWidth` against
+    `clientWidth`) does not see it; `e2e/ledger.cjs` now compares the box with its card.
+  - The daily plan had an older fault of the same kind, repaired on the user's word. In windows of
+    761 to about 1,000 px the names of its items had no room at all, a long one was whole only
+    from about 1,210 px on, and below about 940 px the last column left the window. Its rows now
+    have three layouts (spec 09 section 2a, Breakpoints). The steps are 940 and 1240 px, not
+    Tailwind's. From 940 px on the four figures fit beside the side navigation and a scroll bar of
+    17 px; from 1240 px on one line leaves a name about 220 px. They are `plan-figures` and
+    `plan-oneline` in `index.css`, in rem like the columns: in px, the figures ran into each other
+    once the browser's letters were set to 20 px. The page's greatest width is in rem for the same
+    reason (`Layout.tsx`): it stopped at 1280 px, and at 24 px letters one line left a name 154 px.
+    With smaller letters the steps stay at 940 and 1240 px, because the names (always 14 px) and
+    the side navigation do not shrink.
+  - The rows of a phone are as they were. On one of 360 to 375 px the profit lay over the end of
+    the 7-day line; the line now gives way. The opened rows begin with the cost and the confidence:
+    until now a phone showed the confidence, and the average cost of a position, nowhere in the plan.
+  - `grid-cols-1` was also missing around the charts of a recipe, Model and System: a window made
+    narrower, or a phone turned upright, kept their old width until the page was loaded again. Two
+    tables of System stuck out below about 800 px even then.
+  - `e2e/phone.cjs` checks all of this, and Model with a made-up backtest (the seed has none). It
+    says for each list of the plan what a row must read, so a changed sentence belongs there too.
+    `fits` in `e2e/helpers.cjs` now also reports a chart that is wider than its card. Playwright
+    hides the scroll bar; this script starts further browsers that show it.
+  - Found and not changed: `cn` (tailwind-merge) takes the project's letter sizes for colours and
+    drops them where a colour follows (`text-head … text-faint`). Column heads of tables are
+    13.5 px instead of 11.5, field labels 14 instead of 12.5. The repair is to name the sizes in
+    `lib/utils.ts` (`extendTailwindMerge`); it changes the look of every table and form.
+  - No migration.
+
+- **2026-12-26, the first evening with the addon (P18), measured by the user so far** (addon
+  0.2.0, English client, Alliance house). Session C2 checks this against the saved file and
+  then puts it into `FACTS.md`:
+  - *Deposit:* one stone for which a vendor pays 75c, for 2 h: 3c, whatever price is asked. So
+    the 5% are rounded down. Sold for 504, its letter says: deposit +3, cut -25, received 482,
+    exactly what the tool calculates.
+  - *C6, first part:* the letter of a cancelled auction comes from "Alliance Auction House", its
+    subject is "Auction canceled: NAME", the item is attached; that of a sale says "Auction
+    successful: NAME". Reply is grey on both. An auction goes up, and the addon counts it, even
+    when the window is closed right after the click. Still open: A5 for a post of several units,
+    A10, A17 and A29.
+  - *C7, a hint only:* a stone sold about 16:16 has its sale dated 17:21, the minute in which the
+    letter was seen. The file (`seen`, `left`) tells whether a letter is dated when the mailbox
+    is opened.
+  - *C11, first part:* three crafts in one go are counted as three.
+  - *C12, first part:* the days left go on with the clock while the mailbox is open (10, 40 and
+    115 seconds of age), and a click on a letter does not lower them.
+  - *C8:* the user does not do the test with TSM, so its part of A2 and A27 stays ASSUMED.
+  - The first real file went in without a question card; the page asked only what the sold stone
+    had cost, because it knew no purchase of it. Every sum was right, and the ledger is as it
+    should be. The Stock and Gold part of the page has not been looked at with it yet.
+  - For C2 to decide: (a) the import asks "For me" per purchase only, so five purchases of one
+    item are five clicks, and a line that is not ticked comes back every time as "Later"; (b) the
+    gold line is ticked beforehand even when characters that were not played since the addon
+    came are missing, and booking it then sets the wallet too low.
 
 - **2026-12-26, PR 67 (P18) and PR 65 (P16) merged. One deploy brings both**; the migration
   of P18 runs by itself.

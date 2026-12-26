@@ -6,7 +6,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { toast } from 'sonner'
 import { AlertRuleDialog, type AlertRuleInit } from '@/components/AlertRuleDialog'
 import { ChangePct } from '@/components/Change'
-import { Chart } from '@/components/Chart'
+import { Chart, GOLD_AXIS } from '@/components/Chart'
 import { ConfidenceMeter, Estimated, NotEnoughHistory } from '@/components/Confidence'
 import { GoldAmount } from '@/components/GoldAmount'
 import { iconUrl, ItemTooltipHover, PLACEHOLDER_ICON, qualityTone } from '@/components/ItemLink'
@@ -34,7 +34,7 @@ import { areaFade, tok } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { LedgerTable, soldInit } from '@/pages/Inventory'
 import { AnalyticsChips, ForecastCard, SeasonalityCard } from '@/pages/ItemAnalytics'
-import { goldAxis, PriceChart, type OwnTrade, type PriceMarks } from '@/pages/ItemChart'
+import { PriceChart, type OwnTrade, type PriceMarks } from '@/pages/ItemChart'
 
 /** Book levels in the depth chart: up to this multiple of the lowest price. */
 const DEPTH_PRICE_SPAN = 3
@@ -481,11 +481,12 @@ export function depthOption(levels: BookLevel[], marks: DepthMark[] = []): EChar
       },
     },
     xAxis: {
-      type: 'value',
+      ...GOLD_AXIS,
       scale: true,
       // a mark past the dearest level shown still gets drawn
-      max: inView.length ? Math.ceil(Math.max(top, ...inView.map((m) => m.price)) * 1.03) : undefined,
-      axisLabel: { formatter: goldAxis, hideOverlap: true },
+      ...(inView.length
+        ? { max: Math.ceil(Math.max(top, ...inView.map((m) => m.price)) * 1.03), axisLabel: { ...GOLD_AXIS.axisLabel, showMaxLabel: false } }
+        : {}),
     },
     yAxis: { type: 'value', axisLabel: { formatter: (v: number) => formatInt(v) } },
     series: [
