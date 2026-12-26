@@ -70,6 +70,22 @@ def test_one_craft_per_shared_cooldown() -> None:
     assert plan.skipped == {"does not fit": 1}
 
 
+def test_a_flip_follows_the_craft_that_loses_its_cooldown() -> None:
+    """Spec 07 section 6: the transmute beats the flip of the same essence, then Arcanite
+    takes the cooldown. The flip is still there to buy."""
+    arcanite = replace(craft(1, 240_000, 200_000, 2, 47, 0.3), confidence=0.8)
+    water = replace(craft(2, 9_300, 90_000, 3, 23, 3.0), confidence=0.9)
+    flips = [opp(2, 50_000, 0.5), opp(2, 50_000, 0.4, strategy="cycle")]
+
+    plan = allocate([arcanite, water, *flips], 1_000_000, lambda s: s)
+    assert [(p.opp.sku_id, p.opp.strategy) for p in plan.buys] == [(1, "craft"), (2, "dip")]
+    assert plan.skipped == {"share a cooldown with a craft in the plan": 1}
+    # with the cooldown to itself the transmute is taken, and the essence is bought once
+    plan = allocate([water, *flips], 1_000_000, lambda s: s)
+    assert [(p.opp.sku_id, p.opp.strategy) for p in plan.buys] == [(2, "craft")]
+    assert plan.skipped == {"sku already in the plan": 1}
+
+
 def test_class_cap() -> None:
     opps = [opp(1, 300, 0.9), opp(2, 300, 0.8), opp(3, 300, 0.7)]
     plan = allocate(opps, 1_000, {1: 7, 2: 7, 3: 2}.get)

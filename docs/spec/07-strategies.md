@@ -310,6 +310,14 @@ in the plan". Flips and the Crafting page list them all. Example
 confidence 0.8, score 0.3: 0.170 g an hour; Undeath to Water, 3 crafts, 23 h, 0.93 g,
 conservative 9 g, confidence 0.9, score 3.0: 0.117 g an hour. With 100 g Arcanite is taken,
 first in the plan; with 40 g it is over the half an item class may hold, and Water is taken.
+Where step 1 keeps such a craft, it keeps the best other opportunity of the same product, too:
+when Arcanite takes the cooldown, a dip of Essence of Water can still be in the plan
+(`test_a_flip_follows_the_craft_that_loses_its_cooldown`).
+Two known limits. It is one craft per group for all characters together: when the market takes
+fewer than several alchemists can make, the others get nothing from the plan. And a dear
+transmute with a low score stands in front with its group, where it can push better flips out
+of a small budget: 0.2 to 1.5% less conservative profit over 4,000 random plans of real flips,
+but not once in 780 plans for the recorded hours.
 
 **The stock held counts (P15, decided by the user).** The budget is the gold tied up in
 trades, so the walk starts with `budget - held`, where `held` is the cost basis of all

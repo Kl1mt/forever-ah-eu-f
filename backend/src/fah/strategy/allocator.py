@@ -50,13 +50,20 @@ class Plan:
 
 
 def best_per_sku_house(opps: Iterable[Opportunity]) -> list[Opportunity]:
-    """Step 1: the best-scoring opportunity per (sku, buy house)."""
-    best: dict[tuple[int, int], Opportunity] = {}
+    """Step 1: the best-scoring opportunity per (sku, buy house). Behind a craft of a shared
+    cooldown the best of the others stays, too: another craft may take that cooldown."""
+    rows: dict[tuple[int, int], list[Opportunity]] = {}
     for o in opps:
-        k = (o.sku_id, o.buy_house)
-        if k not in best or o.score > best[k].score:
-            best[k] = o
-    return list(best.values())
+        rows.setdefault((o.sku_id, o.buy_house), []).append(o)
+    kept: list[Opportunity] = []
+    for same in rows.values():
+        best = max(same, key=lambda o: o.score)
+        kept.append(best)
+        if best.details.get("cooldown_group"):
+            others = [o for o in same if not o.details.get("cooldown_group")]
+            if others:
+                kept.append(max(others, key=lambda o: o.score))
+    return kept
 
 
 def cooldown_key(o: Opportunity) -> str | None:
