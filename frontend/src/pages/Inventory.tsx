@@ -284,7 +284,7 @@ function NetWorthChart({ user }: { user?: number }) {
           // one row at every width, with arrows when the names do not fit: with the "at cost"
           // line a phone's legend broke into a second row that lay over the top of the plot
           legend: { top: 0, type: 'scroll' },
-          grid: { top: 32 },
+          grid: { top: 32, right: 32 }, // half of the last date
           xAxis: { type: 'category', data: pts.map((p) => p.day) },
           yAxis: GOLD_AXIS,
           series: [
@@ -402,7 +402,7 @@ function ProfitCard({ user }: { user?: number }) {
             option={{
               tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: goldTip },
               legend: { show: false }, // one series, and its bars have two colours
-              grid: { top: 12 },
+              grid: { top: 12, right: 32 }, // half of the last date
               xAxis: { type: 'category', data: rows.map((r) => String(r.key)) },
               yAxis: GOLD_AXIS,
               series: [
@@ -416,8 +416,9 @@ function ProfitCard({ user }: { user?: number }) {
             }}
           />
         )}
-        {/* Side by side only where five columns fit twice; the names of the items are the longer ones. */}
-        <div className="grid gap-6 min-[1400px]:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
+        {/* Side by side only where five columns fit twice; the names of the items are the longer ones.
+            `grid-cols-1` keeps the single column in the card: a wider table scrolls in its own box. */}
+        <div className="grid grid-cols-1 gap-6 min-[1400px]:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
           <div>
             <h3 className="mb-2 text-sm font-medium">By item</h3>
             <PnlTable group="item" from={from} user={user} />

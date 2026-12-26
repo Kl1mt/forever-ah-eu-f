@@ -42,14 +42,11 @@ export function formatGold(copper: number, opts: { compact?: boolean } = {}): st
   return `${sign}${p.copper}c`
 }
 
-/** Axis labels: `45g 20s`, `8g`, `70s`, `84c`: empty units at the end are left out. From 10 gold
- * up an amount with odd copper is rounded to whole gold; the steps of an axis are not odd, so
- * steps of under a gold stay apart (labels only; values stay exact in tooltips). */
+/** The step of an axis: `45g 20s`, `8g`, `70s`, `84c`, without the empty units at the end. Not
+ * rounded: the steps of a narrow axis would all read the same. */
 export function goldAxis(v: number): string {
   const copper = Math.round(v)
-  if (copper === 0) return '0'
-  if (Math.abs(copper) >= 100_000 && copper % 100 !== 0) return `${Math.round(v / 10_000).toLocaleString('en-US')}g`
-  return formatGold(copper).replace(/( 00s)? 00c$/, '')
+  return copper === 0 ? '0' : formatGold(copper).replace(/( 00s)? 00c$/, '')
 }
 
 /** Minutes between an ISO time and now, or null. */

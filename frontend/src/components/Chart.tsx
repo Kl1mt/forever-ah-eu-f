@@ -58,8 +58,10 @@ const axis = {
   nameTextStyle: { color: tok('chart-axis'), fontSize: 11, fontFamily: FONT },
 }
 
-/** A value axis of copper amounts: short gold on the labels, the amount itself where the
- * crosshair meets the axis (ECharts would write the bare copper number there). */
+/** A value axis of copper amounts: short gold at the steps, and where the crosshair meets the
+ * axis the amount (from 1,000 gold up whole gold), not the bare copper number of ECharts. An
+ * axis that sets its own `min` or `max` hides that end's label: it is no step, but an odd
+ * amount beside one. */
 export const GOLD_AXIS = {
   type: 'value' as const,
   minInterval: 1,

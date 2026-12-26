@@ -109,7 +109,7 @@ function PartRows({ part, d, perCraft, depth = 0 }: { part: CraftPart; d: Recipe
   )
 }
 
-function curveOption(curve: [number, number | null, number | null, number | null][], best: number): EChartsOption {
+export function curveOption(curve: [number, number | null, number | null, number | null][], best: number): EChartsOption {
   const pts = curve.filter((c) => c[1] != null)
   const series = (name: string, i: 1 | 2 | 3, extra: object = {}) => ({
     name,

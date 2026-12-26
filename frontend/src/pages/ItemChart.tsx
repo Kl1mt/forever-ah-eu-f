@@ -30,6 +30,12 @@ type RangeKey = (typeof RANGES)[number]['value']
 const NO_POINTS: HistoryPoint[] = []
 const PHONE = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches
 
+/** The last price on its pill beside the plot: two units at most, `43g 72s`, or it is too wide. */
+function lastPrice(copper: number): string {
+  const unit = copper >= 10_000_000 ? 10_000 : copper >= 10_000 ? 100 : 1
+  return goldAxis(Math.round(copper / unit) * unit)
+}
+
 export interface OwnTrade {
   ts: string
   side: 'buy' | 'sell'
@@ -142,7 +148,14 @@ export function historyOption(points: HistoryPoint[], res: 'hour' | 'day', marks
       { type: 'time', gridIndex: 1, axisLabel: { hideOverlap: true }, splitLine: { show: false } },
     ],
     yAxis: [
-      { ...GOLD_AXIS, gridIndex: 0, position: 'right', min: Math.max(0, Math.floor(lo - pad)), max: Math.ceil(hi + pad) },
+      {
+        ...GOLD_AXIS,
+        gridIndex: 0,
+        position: 'right',
+        min: Math.max(0, Math.floor(lo - pad)),
+        max: Math.ceil(hi + pad),
+        axisLabel: { ...GOLD_AXIS.axisLabel, showMinLabel: false, showMaxLabel: false },
+      },
       { type: 'value', gridIndex: 1, show: false },
       { type: 'value', gridIndex: 1, show: false, scale: true },
     ],
@@ -169,7 +182,7 @@ export function historyOption(points: HistoryPoint[], res: 'hour' | 'day', marks
                   show: true,
                   position: 'right',
                   distance: 10,
-                  formatter: goldAxis(last.mkt_price as number),
+                  formatter: lastPrice(last.mkt_price as number),
                   color: tok('bg'),
                   backgroundColor: tok('accent-ink'),
                   borderRadius: 9,

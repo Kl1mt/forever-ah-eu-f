@@ -33,12 +33,12 @@ describe('formatGold', () => {
 })
 
 describe('goldAxis', () => {
-  it('names the unit of every number on an axis, odd amounts from 10 gold up as whole gold', () => {
-    const amounts = [0, 20, -84, 250, 99_999, 100_000, -300_000, 1_234_567, 40_000_000]
-    expect(amounts.map(goldAxis)).toEqual(['0', '20c', '-84c', '2s 50c', '9g 99s 99c', '10g', '-30g', '123g', '4,000g'])
+  it('names the unit of every step', () => {
+    const steps = [0, 20, -84, 250, 100_000, -300_000, 40_000_000]
+    expect(steps.map(goldAxis)).toEqual(['0', '20c', '-84c', '2s 50c', '10g', '-30g', '4,000g'])
   })
   it('keeps the steps of a narrow axis apart: 45g to 46g is not 45g four times', () => {
-    expect([450_000, 452_000, 454_000, 456_000, 10_005_000].map(goldAxis)).toEqual(['45g', '45g 20s', '45g 40s', '45g 60s', '1,000g 50s'])
+    expect([450_000, 452_000, 454_000, 456_050, 10_005_000].map(goldAxis)).toEqual(['45g', '45g 20s', '45g 40s', '45g 60s 50c', '1,000g 50s'])
   })
   it('leaves empty units at the end out, not in the middle', () => {
     expect([25_000, 80_000, 7_000, -100, 20_005].map(goldAxis)).toEqual(['2g 50s', '8g', '70s', '-1s', '2g 00s 05c'])

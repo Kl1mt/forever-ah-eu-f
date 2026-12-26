@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { GOLD_AXIS, themed } from '@/components/Chart'
 import { tok } from '@/lib/theme'
+import { curveOption } from '@/pages/Recipe'
 
 type Axis = { axisLabel: Record<string, unknown>; splitLine: unknown }
 
@@ -20,10 +21,16 @@ describe('the theme of the charts', () => {
 })
 
 describe('an axis of amounts', () => {
-  it('writes short gold on the labels and the amount itself at the crosshair, never bare copper', () => {
-    expect(GOLD_AXIS.axisLabel.formatter(465_606)).toBe('47g')
+  it('writes gold at its steps and at the crosshair, never bare copper', () => {
+    expect([460_000, 465_000].map(GOLD_AXIS.axisLabel.formatter)).toEqual(['46g', '46g 50s'])
     const at = (value: unknown) => GOLD_AXIS.axisPointer.label.formatter({ value })
     // the pointer lies between two coppers
     expect([465_606, 465_605.7, -83.6, 20_882_345.2].map(at)).toEqual(['46g 56s 06c', '46g 56s 06c', '-84c', '2,088g'])
+  })
+
+  it('gets the amounts of a recipe in copper, as they come', () => {
+    const { series, yAxis } = curveOption([[1, 250, 300, 50], [2, 260, null, null], [3, null, null, null]], 1)
+    expect((series as { data: unknown }[]).map((s) => s.data)).toEqual([[[1, 250], [2, 260]], [[1, 300], [2, null]], [[1, 50], [2, null]]])
+    expect(yAxis).toBe(GOLD_AXIS)
   })
 })

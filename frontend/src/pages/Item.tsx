@@ -484,7 +484,9 @@ export function depthOption(levels: BookLevel[], marks: DepthMark[] = []): EChar
       ...GOLD_AXIS,
       scale: true,
       // a mark past the dearest level shown still gets drawn
-      max: inView.length ? Math.ceil(Math.max(top, ...inView.map((m) => m.price)) * 1.03) : undefined,
+      ...(inView.length
+        ? { max: Math.ceil(Math.max(top, ...inView.map((m) => m.price)) * 1.03), axisLabel: { ...GOLD_AXIS.axisLabel, showMaxLabel: false } }
+        : {}),
     },
     yAxis: { type: 'value', axisLabel: { formatter: (v: number) => formatInt(v) } },
     series: [

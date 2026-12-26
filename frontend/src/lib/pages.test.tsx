@@ -5,6 +5,7 @@ import { cleanup, fireEvent, renderHook, screen, waitFor, within } from '@testin
 import { type ReactNode, useState } from 'react'
 import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { GOLD_AXIS } from '@/components/Chart'
 import { postCsv } from '@/components/CsvImport'
 import { DailyPlan } from '@/components/DailyPlan'
 import { SnapshotAge } from '@/components/SnapshotAge'
@@ -17,7 +18,7 @@ import { ApiError, setUnauthorizedHandler } from '@/lib/api'
 import { USE_A_POINT } from '@/lib/format'
 import { syncClock } from '@/lib/hooks'
 import { useAlertWrite, useHealth, useLedgerWrite } from '@/lib/queries'
-import { type Answer, client, json, mockApi, SETTINGS, show } from '@/lib/testing'
+import { type Answer, chartOption, client, json, mockApi, SETTINGS, show } from '@/lib/testing'
 import { realmDay } from '@/lib/done'
 import { AlertsPage } from '@/pages/Alerts'
 import { CraftingPage } from '@/pages/Crafting'
@@ -25,6 +26,8 @@ import { ProfitCard } from '@/pages/Dashboard'
 import { FlipsPage } from '@/pages/Flips'
 import { InventoryPage, LedgerTable, WalletForm } from '@/pages/Inventory'
 import { SettingsPage } from '@/pages/Settings'
+
+vi.mock('@/components/Chart', async (original) => (await import('@/lib/testing')).noCanvas(original))
 
 afterEach(() => {
   cleanup()
@@ -690,11 +693,15 @@ describe('the positions table of Inventory', () => {
 })
 
 describe('realized profit on Inventory', () => {
-  // a stone held at 560 and sold at 504, and the deposit of another listing of it
-  const STONE = { qty: 1, proceeds: 479, cost: 563, deposits_lost: 3, profit: -84, trades: 2 }
-  const FIELDS = { name: 'Dense Sharpening Stone', quality: 1, icon: null, suffix_name: null }
+  // a unit held at 560 and sold at 504, and the deposit of another listing of the item
+  const NUMBERS = { qty: 1, proceeds: 479, cost: 563, deposits_lost: 3, profit: -84, trades: 2 }
+  const FIELDS = { name: 'Linen Cloth', quality: 1, icon: null, suffix_name: null }
 
-  it('names the lost deposits in both tables, so that the rows add up', async () => {
+  const POINTS = [
+    { day: '2026-12-17', wallet: 70_572, positions: 560, at_cost: 0, cost_basis: 560, total: 71_132 },
+    { day: '2026-12-18', wallet: 70_569, positions: 0, at_cost: 0, cost_basis: 0, total: 70_569 },
+  ]
+  const serve = () =>
     mockApi((url) => {
       if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
       if (url.startsWith('/api/positions')) {
@@ -703,16 +710,19 @@ describe('realized profit on Inventory', () => {
       if (url.startsWith('/api/trades')) return { items: [], total: 0 }
       if (url.startsWith('/api/pnl')) {
         const group = new URL(url, 'http://x').searchParams.get('group')
-        // no days: jsdom has no canvas for the chart
-        const rows = { item: [{ key: 1, ...FIELDS, ...STONE }], strategy: [{ key: null, ...STONE }], day: [] }[group as 'item' | 'strategy' | 'day']
+        const days = [{ key: '2026-12-17', ...NUMBERS, profit: 1_234_567 }, { key: '2026-12-18', ...NUMBERS }]
+        const rows = { item: [{ key: 1, ...FIELDS, ...NUMBERS }], strategy: [{ key: null, ...NUMBERS }], day: days }[group as 'item' | 'strategy' | 'day']
         return { group, from: '2026-11-19', to: '2026-12-18', rows, total: -84 }
       }
-      if (url.startsWith('/api/networth')) return { from: '2026-11-19', to: '2026-12-18', wallet_set: false, points: [] }
+      if (url.startsWith('/api/networth')) return { from: '2026-11-19', to: '2026-12-18', wallet_set: true, points: POINTS }
       if (url.startsWith('/api/advice-scores')) return { items: [], summary: {} }
       return {}
     })
+
+  it('names the lost deposits in both tables, so that the rows add up', async () => {
+    serve()
     show(<InventoryPage />)
-    for (const [group, first, name] of [['item', 'Item', 'Dense Sharpening Stone'], ['strategy', 'Strategy', 'None']]) {
+    for (const [group, first, name] of [['item', 'Item', 'Linen Cloth'], ['strategy', 'Strategy', 'None']]) {
       const table = within(await screen.findByTestId(`pnl-${group}`))
       await table.findByText(name)
       const heads = [first, 'Units', 'Proceeds', 'Lost deposits', 'Profit']
@@ -723,6 +733,16 @@ describe('realized profit on Inventory', () => {
       expect(total.map((c) => c.textContent)).toEqual(['Total', '-84c'])
       expect(total.reduce((n, c) => n + c.colSpan, 0)).toBe(heads.length)
     }
+  })
+
+  it('draws the profit of a day and the net worth in copper, as they come', async () => {
+    serve()
+    show(<InventoryPage />)
+    const profit = chartOption(await within(screen.getByTestId('profit')).findByTestId('chart'))
+    expect(profit.series.map((s) => s.data)).toMatchObject([[{ value: 1_234_567 }, { value: -84 }]])
+    const worth = chartOption(await within(document.getElementById('inv-networth')!).findByTestId('chart'))
+    expect(worth.series.map((s) => s.data)).toEqual([[71_132, 70_569], [70_572, 70_569], [560, 0]])
+    expect([profit.yAxis, worth.yAxis]).toEqual([GOLD_AXIS, GOLD_AXIS])
   })
 })
 

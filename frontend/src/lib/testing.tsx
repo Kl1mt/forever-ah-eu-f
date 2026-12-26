@@ -43,6 +43,28 @@ export function mockApi(routes: (url: string, method: string, body: unknown) => 
   return calls
 }
 
+interface Drawn {
+  yAxis: unknown
+  series: { data: unknown[]; markLine?: { data: unknown[] } }[]
+}
+const drawn = new WeakMap<Element, Drawn>()
+
+/** jsdom has no canvas: an element takes the place of a chart, and `chartOption` gives what the
+ * page wants drawn there. Used as
+ * `vi.mock('@/components/Chart', async (original) => (await import('@/lib/testing')).noCanvas(original))`. */
+export async function noCanvas(original: () => Promise<unknown>) {
+  const Chart = ({ option }: { option: unknown }) => (
+    <div
+      data-testid="chart"
+      ref={(el) => {
+        if (el) drawn.set(el, option as Drawn)
+      }}
+    />
+  )
+  return { ...((await original()) as object), Chart }
+}
+export const chartOption = (chart: Element): Drawn => drawn.get(chart)!
+
 export const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 

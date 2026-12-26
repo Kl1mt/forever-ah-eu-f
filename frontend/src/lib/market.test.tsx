@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChangePct } from '@/components/Change'
+import { GOLD_AXIS } from '@/components/Chart'
 import { iconUrl, PLACEHOLDER_ICON } from '@/components/ItemLink'
 import { HOUSE_NAMES, type Opportunity } from '@/lib/api'
-import { formatDays, formatRate } from '@/lib/format'
+import { formatDays, formatRate, goldAxis } from '@/lib/format'
 import { mockApi, SETTINGS, show } from '@/lib/testing'
 import { buyLimitOn, depthOption } from '@/pages/Item'
 import { historyOption, realmDay, soldPerHour } from '@/pages/ItemChart'
@@ -129,6 +130,21 @@ describe('item charts', () => {
     expect(lines(historyOption(pts, 'hour', { avgCost: 85 }))).toEqual([85])
   })
 
+  describe('beside the price chart', () => {
+    const at = (price: number) => ({ ts: '2026-12-15T13:03:00Z', min_price: price, mkt_price: price, median_price: price, qty: 5, sold_qty: null, expired_qty: null, cancelled_qty: null, new_qty: null })
+
+    it('stand the steps only: the ends of the axis are odd amounts between two steps', () => {
+      const [axis] = historyOption([at(107_500), at(109_000)], 'hour').yAxis as { min: number; max: number; axisLabel: object }[]
+      expect([axis.min, axis.max]).toEqual([106_410, 110_090])
+      expect(axis.axisLabel).toMatchObject({ formatter: goldAxis, showMinLabel: false, showMaxLabel: false })
+    })
+
+    it('stands the last price in two units at most', () => {
+      const pill = (price: number) => (historyOption([at(price)], 'hour').series as { markPoint?: { label: { formatter: string } } }[])[0].markPoint?.label.formatter
+      expect([84, 504, 54_321, 437_216, 9_999_950, 12_345_678].map(pill)).toEqual(['84c', '5s 04c', '5g 43s', '43g 72s', '1,000g', '1,235g'])
+    })
+  })
+
   it('cuts the depth chart at three times the lowest price', () => {
     const lv = (p: number, c: number) => ({ unit_price: p, qty: 1, n_auctions: 1, cum_qty: c, cum_cost: 0 })
     const opt = depthOption([lv(100, 1), lv(250, 2), lv(300, 3), lv(301, 4)])
@@ -155,6 +171,9 @@ describe('item charts', () => {
     ])
     const ml = (opt.series as { markLine?: { data: { xAxis: number }[] } }[])[0].markLine
     expect(ml?.data.map((m) => m.xAxis)).toEqual([106])
+    // room for a mark makes an odd end of the axis, which is no step
+    expect(opt.xAxis).toMatchObject({ max: 206, axisLabel: { formatter: goldAxis, showMaxLabel: false } })
+    expect(depthOption([lv(100, 1), lv(200, 2)]).xAxis).toEqual({ ...GOLD_AXIS, scale: true })
   })
 })
 

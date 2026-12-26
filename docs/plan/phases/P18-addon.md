@@ -6,15 +6,16 @@ the API cannot: your own purchases, sales, postings and what is in your bags.
 An addon only reads what the game exposes to addons and writes a saved-variables file; it
 never acts for the player.
 
-**State (2026-12-25).** The recorder and the import are built: sessions A1, A2, B1, B2 and C. The
-user asked for A2 to C in one go before the first evening of play, so nothing here has run in the
-game yet: the addon, the button "Copy for TSM" and the tab "Addon" are shown to the admin only.
-**Next: the user's evening of play, then session C2**, which reads its file, settles what is
-assumed and opens the addon for every user. Session D follows after some weeks of records. The user
-agreed the scope on 2026-12-24 (STATUS.md, "User answers"): the addon writes down everything, goods
-that were not bought cost 0 or what the user types, TSM's old records are not read in, and Lua with
-`lupa` and `luacheck` is allowed for the tests. Behaviour: `docs/spec/12-addon.md` (the addon),
-`docs/spec/13-addon-import.md` (the import) and `docs/plan/FACTS.md` section 4b.
+**State (2026-12-26).** The recorder and the import are built: sessions A1, A2, B1, B2 and C. The
+user asked for A2 to C in one go before the first evening of play, so the addon, the button "Copy
+for TSM" and the tab "Addon" are shown to the admin only. The evening of play has begun: the first
+ten minutes went well and a first file is booked (STATUS.md, note of 2026-12-26 "the first evening
+with the addon"). **Next: session C2**, when the user comes back with their file and notes. It
+settles what is assumed and opens the addon for every user. Session D follows after some weeks of
+records. The user agreed the scope on 2026-12-24 (STATUS.md, "User answers"): the addon writes down
+everything, goods that were not bought cost 0 or what the user types, TSM's old records are not read
+in, and Lua with `lupa` and `luacheck` is allowed for the tests. Behaviour: `docs/spec/12-addon.md`
+(the addon), `docs/spec/13-addon-import.md` (the import) and `docs/plan/FACTS.md` section 4b.
 
 **Prerequisites.** P10 merged. Sessions A1 to C can run next to P16: they change other code.
 Shared are the notes (STATUS.md, FACTS.md, `whats-new.md`, `help/flips.md`), `lib/api.ts` and
@@ -69,12 +70,13 @@ Inventory page. Before the evening, two lines (a minute each, no addon needed), 
 the first message of C2:
 
 - TSM's Shopping box: `i:2589/12s50c/x200;i:4306/1g20s/x100`. Does it search for two items and
-  show nothing above the two prices? (Check C8.)
+  show nothing above the two prices? (Check C8. The user does not do this one, 2026-12-26.)
 - With the mailbox open and a letter in it: `/dump (select(7, GetInboxHeaderInfo(1)))` twice, ten
   seconds apart. The same number, or a smaller one? Then once more after a click on the first
   letter, without taking anything: did the number drop? (Check C12.)
 
-**The first ten minutes**, in this order, so that a fault does not cost the evening:
+**The first ten minutes**, in this order, so that a fault does not cost the evening (done on
+2026-12-26, all well):
 
 1. `/console scriptErrors 1`, `/reload`, `/fah`. The answer begins with "Forever AH Trader 0.2.0",
    and no error window opens. It says "records nothing": `/reload` once more. An error window: copy
@@ -102,8 +104,9 @@ C2, because every session starts on a fresh machine.
 
 ## Session C2 — after the first evening
 
-**Read.** STATUS.md, hand-off note of 2026-12-25; spec 13 sections 1 to 5, 7, 9 and 11; spec 12
-sections 3 to 8; FACTS.md section 4b and checks C6 to C12.
+**Read.** STATUS.md, the hand-off notes of 2026-12-25 and of 2026-12-26 ("the first evening with
+the addon"); spec 13 sections 1 to 5, 7, 9 and 11; spec 12 sections 3 to 8; FACTS.md section 4b
+and checks C6 to C12.
 
 1. The evening's file through `fah addon-check --file` and through the import on a local stack,
    beside the user's notes. It stays in `data/`, which git ignores, and is never committed: the

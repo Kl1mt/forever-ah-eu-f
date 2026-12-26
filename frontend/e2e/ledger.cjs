@@ -89,11 +89,17 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
       const heads = await card.getByTestId(`pnl-${group}`).locator('thead th').allInnerTexts()
       assert.deepEqual(heads.slice(1), ['Units', 'Proceeds', 'Lost deposits', 'Profit'])
     }
-    for (const width of [770, 1024, 1180, 1280, 1399, 1400, 1440, 1920]) {
+    const inner = await card.evaluate((c) => parseFloat(getComputedStyle(c.lastElementChild).paddingRight))
+    for (const width of [761, 768, 1024, 1180, 1280, 1399, 1400, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 })
       for (const group of ['item', 'strategy']) {
-        const over = await card.getByTestId(`pnl-${group}`).evaluate((t) => t.parentElement.scrollWidth - t.parentElement.clientWidth)
-        assert.equal(over, 0, `by ${group} at ${width} px`)
+        // the page itself never scrolls sideways, so a box that leaves the card is out of reach
+        const [edge, box, scroll] = await card.getByTestId(`pnl-${group}`).evaluate((t) => {
+          const b = t.parentElement
+          return [b.closest('[data-testid="profit"]').getBoundingClientRect().right, b.getBoundingClientRect().right, b.scrollWidth - b.clientWidth]
+        })
+        assert.ok(box <= edge - inner + 1, `by ${group} at ${width} px stays in the card: ${box} of ${edge}`)
+        if (width >= 1024) assert.equal(scroll, 0, `by ${group} at ${width} px`)
       }
     }
     await page.setViewportSize({ width: 1440, height: 900 })

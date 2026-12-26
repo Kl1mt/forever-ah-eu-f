@@ -69,9 +69,10 @@ Updated by every session. Newest notes at the top of each section.
 - [ ] P18 In-game companion addon and trade import (was P14). Agreed with the user 2026-12-24
   (`docs/spec/12-addon.md`, `docs/spec/13-addon-import.md`, facts in `FACTS.md` section 4b).
   **Sessions A1, A2, B1, B2 and C are built (2026-12-25; PR 67, merged 2026-12-26)**: the
-  recorder, its download, "Copy for TSM" and the import with its page, all for the admin only,
-  because nothing has run in the game yet. **Next: the user's evening of play, then session C2**
-  (what the evening shows; the addon for every user), later D
+  recorder, its download, "Copy for TSM" and the import with its page, all for the admin only.
+  The user's evening of play began on 2026-12-26: what it has shown so far is in the hand-off
+  note "the first evening with the addon". **Next: session C2** (what the evening shows; the
+  addon for every user), when the user comes back with their file and notes; later D
 
 **Phase numbers changed on 2026-12-17.** Old P12 (backtest) is P16 and old P14 (addon) is
 P18; P13 is still hardening. Every reference in the code, specs, phase files and the
@@ -654,8 +655,16 @@ what the next session must know, open problems.
   - Every axis of amounts is now `GOLD_AXIS` of `Chart.tsx`, and its chart holds copper. Before,
     the charts of Inventory and of a recipe counted in gold ("-0.002"), the title "gold" was cut
     off or lay in the legend, and the crosshair on the Item page showed the bare copper number.
+    A chart that sets its own `min` or `max` hides the label of that end (the prices and the
+    order book of the Item page): it is an odd amount beside a step.
   - A page that sets the text of its axis labels keeps their colour and size (`themed`); before,
     they fell back to the darker look of ECharts.
+  - A table that is wider than its place must scroll in its own box. In a CSS grid without named
+    columns the box grows with the table instead (`grid-cols-1` is needed), the page never scrolls
+    sideways, and the last column is out of reach. The usual measure (`scrollWidth` against
+    `clientWidth`) does not see it; `e2e/ledger.cjs` now compares the box with its card.
+  - Found and not changed: the daily plan on the Dashboard hides the names of the items in windows
+    of 761 to about 1,050 px, and up to 900 px its last column is out of reach.
   - No migration.
 
 - **2026-12-26, the first evening with the addon (P18), measured by the user so far** (addon
@@ -664,10 +673,11 @@ what the next session must know, open problems.
   - *Deposit:* one stone for which a vendor pays 75c, for 2 h: 3c, whatever price is asked. So
     the 5% are rounded down. Sold for 504, its letter says: deposit +3, cut -25, received 482,
     exactly what the tool calculates.
-  - *C6:* the letter of a cancelled auction comes from "Alliance Auction House", its subject is
-    "Auction canceled: NAME", the item is attached; that of a sale says "Auction successful:
-    NAME". Reply is grey on both. An auction goes up, and the addon counts it, even when the
-    window is closed right after the click.
+  - *C6, first part:* the letter of a cancelled auction comes from "Alliance Auction House", its
+    subject is "Auction canceled: NAME", the item is attached; that of a sale says "Auction
+    successful: NAME". Reply is grey on both. An auction goes up, and the addon counts it, even
+    when the window is closed right after the click. Still open: A5 for a post of several units,
+    A10, A17 and A29.
   - *C7, a hint only:* a stone sold about 16:16 has its sale dated 17:21, the minute in which the
     letter was seen. The file (`seen`, `left`) tells whether a letter is dated when the mailbox
     is opened.
@@ -675,8 +685,9 @@ what the next session must know, open problems.
   - *C12, first part:* the days left go on with the clock while the mailbox is open (10, 40 and
     115 seconds of age), and a click on a letter does not lower them.
   - *C8:* the user does not do the test with TSM, so its part of A2 and A27 stays ASSUMED.
-  - The first real file went in without a question, every sum was right, and the ledger is as it
-    should be.
+  - The first real file went in without a question card; the page asked only what the sold stone
+    had cost, because it knew no purchase of it. Every sum was right, and the ledger is as it
+    should be. The Stock and Gold part of the page has not been looked at with it yet.
   - For C2 to decide: (a) the import asks "For me" per purchase only, so five purchases of one
     item are five clicks, and a line that is not ticked comes back every time as "Later"; (b) the
     gold line is ticked beforehand even when characters that were not played since the addon

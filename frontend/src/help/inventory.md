@@ -15,7 +15,7 @@ plan the trade was logged from. A purchase from a cross-house plan is logged tog
 move to the other house: when you edit or delete the purchase, the move follows. Types:
 
 - **Buy**, **Sale**, **Vendor sale**;
-- **Craft** (the product of a craft), **Lost deposit** (a listing that expired);
+- **Craft** (the product of a craft), **Lost deposit** (a listing that expired or was cancelled);
 - **Move** (units carried to another house, at their cost), **Adjustment** (a correction).
 
 An [in-game addon](/help/addon) that writes your trades down for you is in trial; only the

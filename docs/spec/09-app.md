@@ -741,14 +741,15 @@ long page (Item, Recipe, Inventory) has a sticky section bar under the top bar
 (a curve never overshoots its points, so it shows no price that was not there); the
 price line is `accent-ink`-toned with a gradient area that fades to nothing; grid lines
 white at 5%, axis labels 11 px `muted`, the price axis on the right in short gold
-(`2g 50s`). Every axis of amounts is `GOLD_AXIS`: the chart holds copper, each number has
-its unit and no empty units at the end (`8g`, `45g 20s`, `70s`; from 10 gold up an amount
-with odd copper is rounded to whole gold), and where the crosshair meets the axis stands the
-amount itself (`46g 56s 06c`). It has no title over it: the legend stands there. The Item
-price chart: fair value as a `pos` line with a band down to the conservative value at 10%;
-the plan's buy limit (`buy`) and list price (`sell`) as dashed lines with a labelled pill;
-the user's average cost as a dotted `muted` line; own buys and sales as up and down
-triangles; the last price as a dot with a pill on the axis; sold
+(`2g 50s`). Every axis of amounts is `GOLD_AXIS`: the chart holds copper, each step has its
+unit and no empty units at the end (`8g`, `45g 20s`, `70s`), and where the crosshair meets
+the axis stands the amount (`46g 56s 06c`; from 1,000 gold up whole gold). An end that a
+chart sets itself has no label, because it is no step but an odd amount beside one. No title
+stands over the axis: the legend is there. The Item price chart: fair value as a `pos` line
+with a band down to the conservative value at 10%; the plan's buy limit (`buy`) and list
+price (`sell`) as dashed lines with a labelled pill; the user's average cost as a dotted
+`muted` line; own buys and sales as up and down triangles; the last price as a dot with a
+pill on the axis, in two units at most (`43g 72s`); sold
 (bars, `surface-3`-toned; units per hour on hourly rows, the count and its minutes in the
 tooltip; units per day on daily rows) and listed (a thin line on its own scale) in a
 strip under the plot with a shared time axis, never over the price. Crosshair with a tooltip (time, price,

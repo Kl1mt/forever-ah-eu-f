@@ -6,7 +6,7 @@ Changes you can see, newest first.
 
 - **"Realized profit" shows the lost deposits.** The tables by item and by strategy on
   [Inventory](/inventory) have a column for them. The profit has always counted them; now you
-  can see why it is lower than your sales alone.
+  can see why it is lower than what the ledger shows for your sales.
 - **Charts say gold, silver and copper.** Every amount beside a chart has its unit: a craft for
   silver reads 10s, not 0.1g. The pointer on a price chart shows 46g 56s 06c instead of 465,606.
 
