@@ -163,3 +163,44 @@ def test_take_removes_units_from_the_cheap_end() -> None:
     assert personal.take(book, 30) == [(700, 30), (1000, 200)]
     assert personal.take(book, 45) == [(700, 15), (1000, 200)]
     assert personal.take(book, 999) == []
+
+
+def _craft(qty: int, cooldown_s: int | None, characters: int | None) -> Opportunity:
+    """Spec 08 section 4: `qty` crafts of 3 units each, from 2 reagents each for 402 in all."""
+    leg = {"item_id": 7, "qty": 2 * qty, "cost": 402, "limit": 60, "source": "ah"}
+    details = {"cooldown_s": cooldown_s, "characters": characters, "units": 3 * qty}
+    return Opportunity(
+        "craft", 111, 111, 5, qty, 60, 402, 3000, 1000, 602, 2.5, 1.0, 0.5, 1.0,
+        {**details, "deposit": 41, "shopping": [leg]},
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("cooldown_s", "characters", "stored", "advised"),
+    [
+        (169_200, 2, 4, 2),  # Transmute: Arcanite, two alchemists
+        (169_200, 1, 2, 1),
+        (169_200, 0, 2, 1),  # no character entered
+        (169_200, None, 4, 1),  # a row from before `characters` was stored
+        (3_600, 1, 49, 1),  # Transmute: Iron to Gold
+        (169_200, 3, 2, 2),  # the market takes fewer than they can make
+        (None, 2, 5, 5),  # no cooldown
+    ],
+)
+def test_advice_is_one_craft_per_character_with_a_cooldown(
+    cooldown_s: int | None, characters: int | None, stored: int, advised: int
+) -> None:
+    r = personal.castable(_craft(stored, cooldown_s, characters))
+    assert r is not None and (r.qty, r.details["units"]) == (advised, 3 * advised)
+
+
+def test_a_cut_craft_keeps_its_proportions() -> None:
+    o = _craft(4, 169_200, 2)
+    r = personal.castable(o)
+    assert r is not None
+    assert (r.qty, r.details["units"], r.buy_cost) == (2, 6, 201)
+    assert (r.exp_profit, r.cons_profit, r.details["deposit"]) == (500, 301, 21)
+    assert [(s["qty"], s["cost"], s["limit"]) for s in r.details["shopping"]] == [(4, 201, 60)]
+    assert (r.roi, r.score, r.sell_price) == (o.roi, o.score, o.sell_price)
+    assert o.details["shopping"][0]["qty"] == 8  # the stored row is not touched
+    assert personal.castable(o, waiting=2) is None

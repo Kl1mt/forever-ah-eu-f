@@ -423,6 +423,7 @@ def write(
                             "recipe_id": r.recipe_id,
                             "cooldown_s": r.cooldown_s,
                             "cooldown_group": r.cooldown_group,
+                            "characters": cs.able(r),
                         }
                     ),
                 )

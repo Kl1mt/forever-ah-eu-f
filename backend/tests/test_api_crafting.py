@@ -169,6 +169,39 @@ def test_the_plan_uses_a_shared_cooldown_once(
     assert d["skipped"] == {"share a cooldown with a craft in the plan": 1}
 
 
+def test_the_plan_names_the_crafts_the_cooldown_allows_now(
+    ctx: tuple[TestClient, psycopg.Connection],
+) -> None:
+    """Spec 08 section 4: with 47 hours two smiths can make 4 in two days (section 2), which is
+    what the Crafting page calculates. The advice is one each, everywhere."""
+    c, db = ctx
+    setting(db, "budget", 1_000_000)
+    setting(db, "min_profit", 1)
+    setting(db, "allow_subcraft", False)
+
+    def advised(cooldown_s: int | None, smiths: int) -> tuple[int, int, dict[int, int]]:
+        """The best quantity of the recipe's page, the crafts of the plan and their reagents."""
+        db.execute("UPDATE recipe SET cooldown_s = %s WHERE recipe_id = %s", (cooldown_s, RECIPE))
+        smith = {"house_id": 111, "professions": [{"id": 164, "skill": 300}]}
+        setting(db, "characters", [{"name": f"S{n}", **smith} for n in range(smiths)])
+        craft_job.run_house(db, 111, NOW)
+        page = _get(c, f"/api/recipes/{RECIPE}")
+        [flip] = _get(c, "/api/opportunities?strategy=craft")["rows"]
+        d = _get(c, "/api/plan")
+        [row] = d["crafts"]
+        shopping = row["details"]["shopping"]
+        assert d["totals"]["capital"] == row["buy_cost"] == sum(s["cost"] for s in shopping)
+        assert row["details"]["units"] == row["qty"]
+        for k in ("qty", "buy_cost", "exp_profit", "cons_profit"):
+            assert flip[k] == page["opportunity"][k] == row[k]
+        return page["calc"]["best_qty"], row["qty"], {s["item_id"]: s["qty"] for s in shopping}
+
+    assert advised(169_200, 0) == (2, 1, {R1: 3, R2: 1})  # no character entered: one
+    assert advised(169_200, 1) == (2, 1, {R1: 3, R2: 1})
+    assert advised(169_200, 2) == (4, 2, {R1: 6, R2: 2})
+    assert advised(None, 2) == (5, 5, {R1: 15, R2: 5})  # no cooldown: nothing is cut
+
+
 def test_settings_save_recalculates(ctx: tuple[TestClient, psycopg.Connection]) -> None:
     """Saving characters or allow_subcraft recalculates at once, not at the next snapshot."""
     c, _ = ctx

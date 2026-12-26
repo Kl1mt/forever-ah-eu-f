@@ -27,7 +27,8 @@ deep. The conservative cost adds {{craft_ah_risk}} to the part bought on the auc
 because cheap units may be gone. "My cooldowns are up" also lets you craft reagents whose
 recipe has a cooldown (Mooncloth, transmutes), as many as the cooldown allows; while it is
 off, those reagents are bought. Recipes with a cooldown are marked, with the profit per
-cooldown.
+cooldown. Their best quantity here counts what your characters can make in two days; the
+daily plan, Flips and alerts name only what they can make now, one craft each.
 
 A product that vendors sell without limit is recommended only below the vendor's price. The
 table still lists it, marked "vendors sell it".
@@ -40,8 +41,9 @@ of cooldown. The others stay on the Crafting page to compare. Iron to Gold and M
 Truesilver each have an hour of their own. The tool does not know what you have already cast
 today; look at your spellbook. If the game shows you something else, report it.
 
-Every alchemist has a cooldown of their own, and the plan counts on all of yours. When the
-market takes fewer than they can make, the Crafting page shows what the others could cast.
+Every alchemist has a cooldown of their own, and the plan counts one cast for each of yours
+whose skill is high enough. It cannot see who has learned the recipe. When the market takes
+fewer than they can make, the Crafting page shows what the others could cast.
 
 ## A recipe's page
 

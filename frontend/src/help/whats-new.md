@@ -7,6 +7,10 @@ Changes you can see, newest first.
 - **The daily plan names one big transmute, not several.** Arcanite, Legionite and the
   essence transmutes share one cooldown, so nobody can do them all. The plan takes the one
   that earns most per hour of cooldown. More under [Transmutes](/help/crafting#transmutes).
+- **As many crafts as your cooldowns allow now.** The daily plan, Flips and alerts said
+  "Craft 4 × Transmute: Arcanite" to somebody with two alchemists, because they counted the
+  next cast two days ahead. Now they say 2, one for each character, with the reagents and the
+  profit of those 2. The same goes for every recipe with a cooldown.
 - **No plan resells goods for more than a vendor asks.** Flips and crafting drop plans to buy
   or make goods such as Mild Spices, Spinefin Halibut, Thunder Ale or Cherry Grog and sell
   them above the price of the vendors, who have them without limit. The Item page shows that

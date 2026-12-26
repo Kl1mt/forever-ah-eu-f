@@ -354,7 +354,7 @@ export function RecipePage() {
               {flags.map((f) => (
                 <li key={f} className="flex items-start gap-1.5 text-warn">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                  {f === 'cooldown' ? `Cooldown ${formatCooldown(r.cooldown_s)}: one craft per cooldown, whatever the quantity says.` : flagLabel(f)}
+                  {f === 'cooldown' ? `Cooldown ${formatCooldown(r.cooldown_s)}: the best quantity counts two days, the recommendation one craft per character.` : flagLabel(f)}
                 </li>
               ))}
             </ul>

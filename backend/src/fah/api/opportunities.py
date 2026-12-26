@@ -175,9 +175,10 @@ def user_advice(
         o = _to_opp(r)
         if o.strategy == "craft":
             mine = personal.craft_for(o, (r["details"] or {}).get("tier"), settings)
+            mine = mine and personal.castable(mine)
             if mine is None:
                 continue
-            r, o = {**r, "confidence": mine.confidence, "score": mine.score}, mine
+            r, o = {**r, **_numbers(mine)}, mine
         cands.append((r, o))
     # a cycle trade is advice while its buy window is open, for every user alike (h2-9)
     is_open = rp.open_cycles([o for _, o in cands if o.strategy == "cycle"])

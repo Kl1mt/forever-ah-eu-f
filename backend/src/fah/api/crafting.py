@@ -16,7 +16,7 @@ from psycopg.rows import dict_row
 
 from fah.api.common import JSON, ApiError
 from fah.api.market import _house, _like, _st, _uid
-from fah.api.opportunities import _OPP_COLS, _to_opp, other_plans
+from fah.api.opportunities import _OPP_COLS, _numbers, _to_opp, other_plans
 from fah.api.routes import Conn, private
 from fah.strategy import craft_job, generate, personal
 
@@ -228,7 +228,8 @@ def recipe_detail(
             (opp["details"] or {}).get("tier"),
             generate.load_settings(conn, _uid(request)),
         )
-        opp = fits and {**opp, "confidence": fits.confidence, "score": fits.score}
+        fits = fits and personal.castable(fits)
+        opp = fits and {**opp, **_numbers(fits)}
     ids = {int(g["item_id"]) for g in reagents}
     if r["crafted_item_id"] is not None:
         ids.add(int(r["crafted_item_id"]))

@@ -97,6 +97,9 @@ tailor: 1 Mooncloth is crafted for 6 (options ah 100, craft 6); 2 Mooncloth need
 above the cap of 1, so both are bought for 200. With the worked example of section 3 and a
 cap of 2, the walk stops at `best_qty` 2, `profit_total` 418, stop `cooldown`.
 
+This cap is for the Crafting page (`best_qty`) and for sub-crafts. What the tool advises is
+cut to the crafts that can be made now (section 4, "Crafts with a cooldown").
+
 **Shared cooldown** (2026-12-24). Arcanite, Legionite and the eight essence transmutes share
 one cooldown (FACTS.md, section 1, reported by players): `cooldown_group: transmute` in
 `recipe_overrides.yaml`, read at run time (`recipes.cooldown_groups`), not stored in
@@ -273,6 +276,27 @@ its shopping list; `details` carries the shopping list. Confidence as in spec 07
 product's statistics, times 0.9 for each reagent sourced from the auction house whose
 book holds less than twice the needed quantity. Score as in spec 07, with
 `days_to_sell` of the base sale plan.
+
+**Crafts with a cooldown (2026-12-26).** The stored `qty` counts what fits in the horizon
+(section 2), and nobody can make that at once: a user with two alchemists read "Craft 4 ×
+Transmute: Arcanite". So the API cuts the craft for the daily plan, Flips, alerts and the
+recipe page's recommendation to one per character able to make it, `max(1, c)`
+(`personal.castable`; `details.characters` holds `c`). Everything goes in proportion: units
+down, each reagent and its cost up, `buy_cost` their sum, profits down, deposit up; return,
+days to sell, confidence and score stay. The rules above (`MIN_PROFIT`, `MIN_ROI`) are
+checked before the cut, on the horizon's profit. The backtest cuts by the same function, less
+the characters that still wait (spec 11); the live tool does not know who is waiting.
+
+| Recipe | cooldown | c | stored `qty` | advised |
+|---|---|---|---|---|
+| Transmute: Arcanite | 169,200 s | 2 | 4 | 2 |
+| Transmute: Arcanite | 169,200 s | 1 | 2 | 1 |
+| Transmute: Arcanite | 169,200 s | 0 (none entered) | 2 | 1 |
+| Transmute: Iron to Gold | 3,600 s | 1 | 49 | 1 |
+| a recipe without a cooldown | - | 2 | 5 | 5 |
+
+Example: 4 crafts, 12 units, 8 reagents for 402, expected 1,000, conservative 602, two
+characters: 2 crafts, 6 units, 4 reagents for 201, expected 500, conservative 301.
 
 Example continued with `s_cons` 615: `s_c` = min(615, 599) = 599, so `revenue_c` = 2,843.
 Auction-house part of the cost = 1,700, 5% = 85, `cost_c` = 2,035. `cons_profit` = 808.
