@@ -166,7 +166,8 @@ def test_rows_carry_the_track_record_of_the_users_profile(
     tier = rows["dip"]["details"]["tier"]
     assert tier == "A"
     assert rows["dip"]["track"] == {
-        "closed": 60, "hits": 45, "open": 2, "enough": True, "days": 8.0, "preliminary": True,
+        "closed": 60, "hits": 45, "open": 2, "overdue": 0, "enough": True, "days": 8.0,
+        "preliminary": True,
     }  # fmt: skip
     assert rows["route"]["track"]["enough"] is False
     assert rows["vendor"]["track"] is None  # no vendor group in that run

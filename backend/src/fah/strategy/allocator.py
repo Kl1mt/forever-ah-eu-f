@@ -50,13 +50,54 @@ class Plan:
 
 
 def best_per_sku_house(opps: Iterable[Opportunity]) -> list[Opportunity]:
-    """Step 1: the best-scoring opportunity per (sku, buy house)."""
-    best: dict[tuple[int, int], Opportunity] = {}
+    """Step 1: the best-scoring opportunity per (sku, buy house). Behind a craft of a shared
+    cooldown the best of the others stays, too: another craft may take that cooldown."""
+    rows: dict[tuple[int, int], list[Opportunity]] = {}
     for o in opps:
-        k = (o.sku_id, o.buy_house)
-        if k not in best or o.score > best[k].score:
-            best[k] = o
-    return list(best.values())
+        rows.setdefault((o.sku_id, o.buy_house), []).append(o)
+    kept: list[Opportunity] = []
+    for same in rows.values():
+        best = max(same, key=lambda o: o.score)
+        kept.append(best)
+        if best.details.get("cooldown_group"):
+            others = [o for o in same if not o.details.get("cooldown_group")]
+            if others:
+                kept.append(max(others, key=lambda o: o.score))
+    return kept
+
+
+def cooldown_key(o: Opportunity) -> str | None:
+    """What a craft's cooldown blocks: its group (transmutes share one cooldown, spec 08
+    section 2) or its own recipe. None without a cooldown."""
+    if o.strategy != "craft" or not o.details.get("cooldown_s"):
+        return None
+    group = o.details.get("cooldown_group")
+    return str(group) if group else f"recipe {o.details.get('recipe_id')}"
+
+
+def cooldown_rate(o: Opportunity) -> float:
+    """Conservative profit per second of cooldown, weighted by confidence as the score is:
+    what decides between crafts that share a cooldown."""
+    return o.cons_profit * o.confidence / (o.qty * float(o.details["cooldown_s"]))
+
+
+def by_score(opps: Iterable[Opportunity]) -> list[Opportunity]:
+    """The order of the walk: by score; the crafts of one shared cooldown stand together at
+    the place of their best score, the one that earns most per cooldown first."""
+    opps = list(opps)
+    key = {id(o): cooldown_key(o) for o in opps}
+    lead: dict[str, float] = {}
+    for o in opps:
+        if (k := key[id(o)]) is not None:
+            lead[k] = max(o.score, lead.get(k, o.score))
+
+    def place(o: Opportunity) -> tuple[float, float, int, int]:
+        k = key[id(o)]
+        if k is None:
+            return -o.score, 0.0, o.sku_id, o.buy_house
+        return -lead[k], -cooldown_rate(o), o.sku_id, o.buy_house
+
+    return sorted(opps, key=place)
 
 
 def allocate(
@@ -72,13 +113,15 @@ def allocate(
     quantity that fits. A sku is bought once. `spent`: capital already committed (the
     cost of the stock held). `paid`: the part of `spent` that bought from an
     opportunity's own book; the row takes only the rest of its cost from the budget, so
-    a purchase just logged from a row is not counted in the stock and in the row."""
+    a purchase just logged from a row is not counted in the stock and in the row. Of the
+    crafts that share a cooldown one is taken."""
     plan = Plan(budget=budget, spent=spent)
-    cands = sorted(best_per_sku_house(opps), key=lambda o: (-o.score, o.sku_id, o.buy_house))
+    cands = by_score(best_per_sku_house(opps))
     remaining = budget - spent
     class_cap = int(budget * CLASS_SHARE)
     by_class: dict[int | None, int] = {}
     taken: set[int] = set()
+    cooldowns: set[str] = set()
 
     def skip(reason: str) -> None:
         plan.skipped[reason] = plan.skipped.get(reason, 0) + 1
@@ -86,6 +129,10 @@ def allocate(
     for o in cands:
         if o.sku_id in taken:
             skip("sku already in the plan")
+            continue
+        cooldown = cooldown_key(o)
+        if cooldown in cooldowns:
+            skip("share a cooldown with a craft in the plan")
             continue
         cls = class_of(o.sku_id)
         credit = max(0, paid(o)) if paid is not None else 0
@@ -102,6 +149,8 @@ def allocate(
             continue
         plan.buys.append(pick)
         taken.add(o.sku_id)
+        if cooldown is not None:
+            cooldowns.add(cooldown)
         charge = max(0, pick.opp.buy_cost - credit)
         remaining -= charge
         plan.charged += charge

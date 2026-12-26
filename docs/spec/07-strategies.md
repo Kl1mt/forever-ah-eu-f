@@ -163,6 +163,9 @@ Example continued (taking `MIN_PROFIT` 5,000 so that the opportunity exists):
 
 ## 4. Strategies
 
+Nothing is resold at or over the price of vendors who sell it without limit (spec 01
+section 6): no such `dip`, `route`, `cycle` or `craft`.
+
 **Dip buy** (`dip`). `plan_flip(home, home, sku)` for every eligible sku.
 
 **Cross-house** (`route`). `plan_flip(X, Y, sku)` for X, Y in {home house, Blackwater},
@@ -296,6 +299,25 @@ most `floor(0.5 * budget)`"; the room for a re-plan is the smaller of the remain
 budget and the class's remaining room. Vendor flips count against the budget like any
 buy. A budget of 0 (the Settings default) means "not set": no per-sku cap applies and
 the plan asks for a budget.
+
+**One craft per cooldown (2026-12-24).** Of the crafts that share a cooldown (spec 08 section
+2) the plan holds one. They stand together in the walk at the place of their best score,
+ordered by conservative profit per hour of cooldown times confidence,
+`cons_profit * confidence / (crafts * cooldown)`: the cooldown is what is scarce, not the
+gold. The first that fits is taken, the others are counted as "share a cooldown with a craft
+in the plan". Flips and the Crafting page list them all. Example
+(`test_one_craft_per_shared_cooldown`): Arcanite, 2 crafts, 47 h, 24 g, conservative 20 g,
+confidence 0.8, score 0.3: 0.170 g an hour; Undeath to Water, 3 crafts, 23 h, 0.93 g,
+conservative 9 g, confidence 0.9, score 3.0: 0.117 g an hour. With 100 g Arcanite is taken,
+first in the plan; with 40 g it is over the half an item class may hold, and Water is taken.
+Where step 1 keeps such a craft, it keeps the best other opportunity of the same product, too:
+when Arcanite takes the cooldown, a dip of Essence of Water can still be in the plan
+(`test_a_flip_follows_the_craft_that_loses_its_cooldown`).
+Two known limits. It is one craft per group for all characters together: when the market takes
+fewer than several alchemists can make, the others get nothing from the plan. And a dear
+transmute with a low score stands in front with its group, where it can push better flips out
+of a small budget: 0.2 to 1.5% less conservative profit over 4,000 random plans of real flips,
+but not once in 780 plans for the recorded hours.
 
 **The stock held counts (P15, decided by the user).** The budget is the gold tied up in
 trades, so the walk starts with `budget - held`, where `held` is the cost basis of all

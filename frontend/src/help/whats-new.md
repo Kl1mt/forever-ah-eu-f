@@ -2,6 +2,20 @@
 
 Changes you can see, newest first.
 
+## 2026-12-26 · One big transmute at a time, and stricter advice
+
+- **The daily plan names one big transmute, not several.** Arcanite, Legionite and the
+  essence transmutes share one cooldown, so nobody can do them all. The plan takes the one
+  that earns most per hour of cooldown. More under [Transmutes](/help/crafting#transmutes).
+- **No plan resells goods for more than a vendor asks.** Flips and crafting drop plans to buy
+  or make goods such as Mild Spices, Spinefin Halibut, Thunder Ale or Cherry Grog and sell
+  them above the price of the vendors, who have them without limit. The Item page shows that
+  price. The sell advice for goods you already hold is as before.
+- **Plans that never sold count against a strategy.** Before, the share of trades that made
+  money left them out, so a strategy whose goods nobody bought could still look good. See
+  [The result](/help/model#result).
+- Backtests from before these changes are hidden.
+
 ## 2026-12-25 · Importing trades has its own page
 
 - **"Import" on Inventory opens a page** instead of a window. Everything on it works as

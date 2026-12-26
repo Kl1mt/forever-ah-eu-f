@@ -23,6 +23,7 @@ from psycopg.types.json import Jsonb
 from fah.api.usersettings import professions_of
 from fah.db import users
 from fah.db.jobs import job
+from fah.metadata.recipes import cooldown_groups
 from fah.strategy import crafting as cr
 from fah.strategy.generate import (
     carry_first_seen,
@@ -35,6 +36,7 @@ from fah.strategy.generate import (
     unseen_streams,
 )
 from fah.strategy.planner import Book, House, SellStats
+from fah.strategy.strategies import VENDOR_SOLD
 
 ALL_TIERS = ("A", "B", "C", "D")
 
@@ -130,6 +132,7 @@ def owners_of_house(conn: psycopg.Connection, house_id: int) -> dict[int, CraftS
 
 
 def load_recipes(conn: psycopg.Connection) -> list[cr.RecipeDef]:
+    groups = cooldown_groups()
     reagents: dict[int, list[tuple[int, int]]] = {}
     for rid, item, qty in conn.execute(
         "SELECT recipe_id, item_id, qty FROM recipe_reagent ORDER BY recipe_id, item_id"
@@ -145,6 +148,7 @@ def load_recipes(conn: psycopg.Connection) -> list[cr.RecipeDef]:
             yield_max=float(hi),
             reagents=tuple(reagents.get(int(rid), ())),
             cooldown_s=cd,
+            cooldown_group=groups.get(int(rid)) if cd else None,
             flags=tuple(flags or ()),
             required_skill=req,
         )
@@ -241,6 +245,7 @@ def calc_details(calc: cr.CraftCalc, r: cr.RecipeDef, inp: HouseInputs) -> dict[
         "flags": list(calc.flags),
         "yield": [r.yield_min, r.yield_max],
         "cooldown_s": r.cooldown_s,
+        "cooldown_group": r.cooldown_group,
         **calc.details,
     }
 
@@ -310,6 +315,9 @@ def calculate(
         if not opp.emit:
             for f in opp.fail:
                 counts[f"reject: {f}"] += 1
+            continue
+        if opp.sell_price >= inp.vendor.get(r.product, opp.sell_price + 1):
+            counts[f"reject: {VENDOR_SOLD}"] += 1
             continue
         if cs.professions and r.profession_id not in cs.professions:
             counts["reject: profession not set"] += 1
@@ -412,6 +420,9 @@ def write(
                             "sold_per_day": d["product"]["sold_per_day"],
                             "shopping": d["shopping"],
                             "flags": d["flags"],
+                            "recipe_id": r.recipe_id,
+                            "cooldown_s": r.cooldown_s,
+                            "cooldown_group": r.cooldown_group,
                         }
                     ),
                 )

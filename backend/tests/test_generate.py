@@ -12,6 +12,8 @@ from psycopg.types.json import Jsonb
 from fah.db.jobs import job
 from fah.db.migrate import migrate
 from fah.strategy import generate
+from fah.strategy import strategies as st
+from fah.strategy.settings import StrategySettings
 
 pytestmark = pytest.mark.db
 
@@ -115,6 +117,34 @@ def test_no_vendor_flip_with_an_item_no_vendor_takes(
     assert d["emitted"]["balanced"] == {"dip": 1, "route": 1}
     info = generate.load_items(db, {1, 5})
     assert not info[5].vendor_buys and info[5].vendor_sell and info[1].vendor_buys
+
+
+def test_nothing_is_resold_for_more_than_a_vendor_asks(db: psycopg.Connection) -> None:
+    """Spec 01 section 6: as a dip, cycle or route; a vendor flip still counts."""
+    _seed(db)
+    dip = st.Opportunity(
+        strategy="dip", buy_house=111, sell_house=111, sku_id=1, qty=1, max_buy_price=1,
+        buy_cost=1, sell_price=1, exp_profit=1, cons_profit=1, roi=1.0, days_to_sell=1.0,
+        confidence=1.0, score=1.0,
+    )  # fmt: skip
+    settings = StrategySettings()
+    plan = generate.Replanner(db, NOW).replan(dip, None, settings)
+    assert plan is not None
+    db.execute(
+        "INSERT INTO vendor_item (item_id, price)"
+        " SELECT DISTINCT item_id, %s FROM sku WHERE sku_id = ANY(%s)",
+        (plan.sell_price + 1, [1]),
+    )
+    assert generate.Replanner(db, NOW).replan(dip, None, settings) == plan  # under the vendor
+    db.execute("UPDATE vendor_item SET price = %s", (plan.sell_price,))
+    assert generate.Replanner(db, NOW).replan(dip, None, settings) is None
+    db.execute(
+        "INSERT INTO vendor_item (item_id, price)"
+        " SELECT DISTINCT item_id, 10 FROM sku WHERE sku_id = ANY(%s)",
+        ([5, 6],),
+    )
+    d = generate.run_house(db, 111, NOW)
+    assert d["emitted"]["balanced"] == {"vendor": 1}
 
 
 def test_generation_rules_and_replace(db: psycopg.Connection) -> None:

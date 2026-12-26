@@ -554,6 +554,17 @@ describe('the Crafting page', () => {
     await waitFor(() => expect(asked()).toContain(word))
     expect(asked()).toEqual([null, word])
   })
+
+  it('marks a product that vendors sell, because the list has it at any price', async () => {
+    const row = { recipe_id: 7, recipe: 'Spinefin Soup', flags: ['vendor_sold'] }
+    mockApi((url) => {
+      if (url.startsWith('/api/crafting')) return { house: 111, computed_at: null, professions: [], mine: [], snapshot: null, rows: [row] }
+      return url === '/api/settings' ? SETTINGS : {}
+    })
+    show(<CraftingPage />, { path: '/crafting' })
+    const badge = await screen.findByText('vendors sell it')
+    expect(badge.getAttribute('title')).toContain('recommended only at a price below theirs')
+  })
 })
 
 // "To check" of the review: the CSV import called `fetch` itself, so a 401 did not lead

@@ -37,7 +37,7 @@ from fah.strategy.settings import PROFILES, StrategySettings
 log = logging.getLogger(__name__)
 
 LOCK = 0x62746573  # advisory lock: one backtest at a time
-STATE_VERSION = 3  # raise when the saved state's classes change
+STATE_VERSION = 4  # raise when the saved state's classes change
 DEFAULT_BUDGET = 1_000_000  # 100 g
 # The worker's jobs a backtest makes room for; an older 'running' row is a crashed job.
 BUSY_JOBS = (
@@ -396,8 +396,9 @@ def table(conn: psycopg.Connection, run_id: int, part: str = "all") -> str:
         f" {_gold(m['stock'])} g"
     )
     cols = (
-        f"{'strategy':<10}{'tier':<5}{'trades':>7}{'open':>6}{'made money':>11}{'profit g':>11}"
-        f"{'return':>8}{'days':>7}{'buys filled':>12}{'expired':>9}{'open gain g':>13}"
+        f"{'strategy':<10}{'tier':<5}{'trades':>7}{'open':>6}{'overdue':>8}"
+        f"{'made money':>11}{'profit g':>11}{'return':>8}{'days':>7}"
+        f"{'buys filled':>12}{'expired':>9}{'open gain g':>13}"
     )
     lines = [head, cols]
     p = m["parts"][part]
@@ -405,7 +406,7 @@ def table(conn: psycopg.Connection, run_id: int, part: str = "all") -> str:
         days = "-" if g["median_days"] is None else f"{g['median_days']:.2f}"
         lines.append(
             f"{g['strategy']:<10}{g['tier'] or '-':<5}{g['trades']:>7}{g['open']:>6}"
-            f"{_pct(g['hit_rate']):>11}{_gold(g['profit']):>11}{_pct(g['roi']):>8}{days:>7}"
+            f"{g['overdue']:>8}{_pct(g['hit_rate']):>11}{_gold(g['profit']):>11}{_pct(g['roi']):>8}{days:>7}"
             f"{_pct(g['fill_share']):>12}{_pct(g['expired']):>9}{_gold(g['unrealized']):>13}"
         )
     return "\n".join(lines)

@@ -35,6 +35,22 @@ def test_factors_from_the_test_part() -> None:
     assert f["route:B"]["factor"] == pytest.approx(0.5) and not f["route:B"]["off"]
 
 
+def test_unsold_plans_count_against_a_strategy() -> None:
+    """Spec 11 section 5: 30 of 40 made money, 1.2; with 60 more overdue 30 of 100."""
+    f = track.factors(
+        [
+            group("craft", "A", 40, 30, 0.3),
+            group("craft", "B", 40, 30, 0.3, overdue=60),
+            group("craft", "C", 1, 1, 0.3, overdue=47),
+            group("route", "C", 5, 5, -0.4, overdue=25),
+        ]
+    )
+    assert f["craft:A"]["factor"] == pytest.approx(1.2)
+    assert f["craft:B"]["factor"] == pytest.approx(0.5) and not f["craft:B"]["off"]
+    assert f["craft:C"]["factor"] == pytest.approx(0.5)  # 48 judged, no longer "too few"
+    assert f["route:C"]["off"]  # the lost deposits of 25 unsold plans
+
+
 def _settings(profile: str = "balanced", home: int = 111) -> StrategySettings:
     stored = {"111": {"balanced": {"run_id": 1, "factors": track.factors(GROUPS)}}}
     return StrategySettings.from_rows(

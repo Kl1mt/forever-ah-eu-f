@@ -39,11 +39,12 @@ function Figure({ label, children, note }: { label: string; children: React.Reac
   )
 }
 
-/** A share of closed trades, or the reason it is not shown. */
-function Share({ g, min, value }: { g: { closed: number }; min: number; value: React.ReactNode }) {
-  if (g.closed >= min) return <>{value}</>
+/** A share of trades, or the reason it is not shown. `overdue` only where the unsold ones count. */
+function Share({ g, min, value }: { g: { closed: number; overdue?: number }; min: number; value: React.ReactNode }) {
+  const n = g.closed + (g.overdue ?? 0)
+  if (n >= min) return <>{value}</>
   return (
-    <span className="text-muted" title={`Needs ${min} finished trades; this has ${g.closed}`}>
+    <span className="text-muted" title={`Needs ${min} finished${g.overdue ? ' or late' : ''} trades; this has ${n}`}>
       too few
     </span>
   )
@@ -127,7 +128,7 @@ function Result({ run, certain }: { run: Backtest; certain?: BacktestListRow }) 
           >
             <GoldAmount copper={all.open_value} />
           </Figure>
-          <Figure label="Trades that made money" note={`${formatInt(all.open)} more not finished`}>
+          <Figure label="Trades that made money" note={`of ${formatInt(all.closed + all.overdue)}, ${formatInt(all.overdue)} of them never sold in time`}>
             <Share g={all} min={run.min_trades} value={formatPct(all.hit_rate, 0)} />
           </Figure>
           <Figure label="Listings that expired" note={`of ${formatInt(all.postings)}`}>
@@ -147,6 +148,16 @@ function Result({ run, certain }: { run: Backtest; certain?: BacktestListRow }) 
   )
 }
 
+/** The unsold trades, and how many of them count as no profit. */
+function UnsoldCount({ g }: { g: BacktestGroup }) {
+  if (!g.overdue) return <>{formatInt(g.open)}</>
+  return (
+    <span title={`${formatInt(g.overdue)} of them unsold long after the planned time: they count as trades that made no money`}>
+      {formatInt(g.open)} <span className="text-muted">({formatInt(g.overdue)} late)</span>
+    </span>
+  )
+}
+
 function Groups({ run }: { run: Backtest }) {
   const [part, setPart] = useState<BacktestPart>('test')
   const min = run.min_trades
@@ -155,7 +166,7 @@ function Groups({ run }: { run: Backtest }) {
     () => [
       { id: 'name', header: 'Strategy', accessorFn: groupName },
       { id: 'closed', header: 'Finished', accessorKey: 'closed', meta: { numeric: true }, cell: (c) => formatInt(c.getValue() as number) },
-      { id: 'open', header: 'Unsold', accessorKey: 'open', meta: { numeric: true, label: 'Trades with units left at the end' }, cell: (c) => formatInt(c.getValue() as number) },
+      { id: 'open', header: 'Unsold', accessorKey: 'open', meta: { numeric: true, label: 'Trades with units left at the end' }, cell: ({ row: { original: g } }) => <UnsoldCount g={g} /> },
       {
         id: 'hit',
         header: 'Made money',
@@ -164,13 +175,13 @@ function Groups({ run }: { run: Backtest }) {
         cell: ({ row: { original: g } }) => <Share g={g} min={min} value={formatPct(g.hit_rate, 0)} />,
       },
       { id: 'profit', header: 'Realized', accessorKey: 'profit', meta: { numeric: true }, cell: (c) => <GoldAmount copper={c.getValue() as number} signed /> },
-      { id: 'roi', header: 'Return', accessorFn: (g) => g.roi, meta: { numeric: true }, cell: ({ row: { original: g } }) => <Share g={g} min={min} value={formatPct(g.roi, 0)} /> },
+      { id: 'roi', header: 'Return', accessorFn: (g) => g.roi, meta: { numeric: true }, cell: ({ row: { original: g } }) => <Share g={{ closed: g.closed }} min={min} value={formatPct(g.roi, 0)} /> },
       {
         id: 'days',
         header: 'Days to sell',
         accessorFn: (g) => g.median_days,
         meta: { numeric: true, label: 'Median days of the finished trades' },
-        cell: ({ row: { original: g } }) => <Share g={g} min={min} value={g.median_days?.toFixed(1) ?? '–'} />,
+        cell: ({ row: { original: g } }) => <Share g={{ closed: g.closed }} min={min} value={g.median_days?.toFixed(1) ?? '–'} />,
       },
       {
         id: 'fill',
@@ -344,8 +355,8 @@ function TrackCard({ q }: { q: ModelQuality }) {
       <CardContent>
         {!applied ? (
           <p className="max-w-3xl text-sm text-muted">
-            Not used yet: every strategy counts the same. It takes a backtest over {q.track.min_days} days or more, and {q.track.min_trades} finished trades for each strategy and
-            tier.
+            Not used yet: every strategy counts the same. It takes a backtest over {q.track.min_days} days or more, and {q.track.min_trades} finished or late trades for each strategy
+            and tier.
           </p>
         ) : (
           <>
@@ -358,11 +369,11 @@ function TrackCard({ q }: { q: ModelQuality }) {
                   <span>{keyName(key)}</span>
                   {f.off ? (
                     <Badge variant="bad">switched off: lost money</Badge>
-                  ) : f.closed < q.track.min_trades ? (
-                    <Badge variant="outline">unchanged: {f.closed} finished trades</Badge>
+                  ) : f.closed + f.overdue < q.track.min_trades ? (
+                    <Badge variant="outline">unchanged: {f.closed + f.overdue} finished{f.overdue > 0 && ' or late'} trades</Badge>
                   ) : (
                     <Badge variant="outline">
-                      confidence × {f.factor.toFixed(2)}, {formatPct(f.hits / f.closed, 0)} of {f.closed} made money
+                      confidence × {f.factor.toFixed(2)}, {formatPct(f.hits / (f.closed + f.overdue), 0)} of {f.closed + f.overdue} made money
                     </Badge>
                   )}
                 </li>
@@ -579,6 +590,7 @@ export function ModelPage() {
           <Card data-testid="model-empty">
             <CardContent className="pt-6 text-sm text-muted">
               No backtest for the {PROFILE_LABEL[profile].toLowerCase()} profile{q ? ` on ${houseName(q.home_house)}${q.trade_blackwater ? ' with trades on Blackwater' : ''}` : ''} yet. The admin starts one on the server.
+              {list.data && list.data.outdated > 0 && ' Older ones are hidden, because the simulation has changed since they ran.'}
             </CardContent>
           </Card>
         )}

@@ -508,6 +508,7 @@ def craft_row(
         details={
             "recipe_id": r.recipe_id,
             "cooldown_s": r.cooldown_s,
+            "cooldown_group": r.cooldown_group,
             "characters": characters,
             "units": product.get("units"),
             "tier": product.get("tier"),

@@ -35,6 +35,7 @@ class RecipeDef:
     yield_max: float
     reagents: tuple[tuple[int, int], ...]  # (item_id, qty per craft)
     cooldown_s: int | None = None
+    cooldown_group: str | None = None  # recipes of a group share one cooldown
     flags: tuple[str, ...] = ()
     required_skill: int | None = None  # from the recipe item; None when unknown
 
@@ -272,6 +273,10 @@ def evaluate(
     flags = list(r.flags)
     if r.cooldown_s:
         flags.append("cooldown")
+    if r.cooldown_group:
+        flags.append("shared_cooldown")
+    if r.product in m.vendor:
+        flags.append("vendor_sold")
     c1 = recipe_cost(m, r, 1)
     if not c1.complete:
         flags.append("incomplete")

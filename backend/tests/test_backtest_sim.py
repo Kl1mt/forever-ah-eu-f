@@ -11,6 +11,7 @@ from functools import partial
 import pytest
 
 from fah.backtest.decide import Advisor
+from fah.backtest.metrics import overdue
 from fah.backtest.sim import (
     Leg,
     Order,
@@ -150,6 +151,20 @@ def test_a_posting_that_ends_inside_a_pause_gets_its_part_of_the_sales() -> None
     assert (t.left, t.first_sold, t.after_pause) == (6, 4, True)
 
 
+def test_a_trade_that_waited_is_late_only_after_its_time_for_sale() -> None:
+    """Spec 11 section 3, "Overdue": the time runs from the hour a cycle trade waited for,
+    also when its first listing has expired. Bought at hour 1, for sale from hour 30: with
+    two days allowed it is late after hour 78, not after hour 49."""
+    waits = order(1, 10, 1000, 1500, 480, "cycle", post_at=at(30))
+    s = sim({at(0): [waits]}, relist=Relist(1300, 480))
+    book = {A: {1: [(900, 10)]}}
+    for h in range(80):
+        s.step(view(h, book, {}))
+    t = only(s)
+    assert t.opened == at(1) and t.n_expired >= 5
+    assert not overdue(t, at(78)) and overdue(t, at(78.1))
+
+
 def test_the_same_listing_is_not_bought_twice() -> None:
     script = {at(h): [order(1, 10, 1000, 1500)] for h in range(4)}
     book = {A: {1: [(800, 4), (900, 10), (2000, 5)]}}
@@ -204,13 +219,16 @@ def test_a_craft_is_made_only_when_every_reagent_filled() -> None:
 
 
 def test_a_craft_made_is_remembered_for_its_cooldown() -> None:
-    o = replace(order(1, 1, 100, 3000), strategy="craft", craft=True, recipe=9, crafts=1)
+    o = replace(
+        order(1, 1, 100, 3000), strategy="craft", craft=True, crafts=1, cooldown="recipe 9",
+        cooldown_s=2 * 3600,
+    )  # fmt: skip
     s = sim({at(0): [o], at(3): [o]})
     for h in range(5):  # the second order finds no reagent, so nothing is made
         s.step(view(h, {A: {1: [(100, 1)]} if h < 3 else {}}, {}))
-    assert s.state.crafts_since(9, at(0)) == 1  # made at hour 1
-    assert s.state.crafts_since(9, at(1)) == 0  # a full cooldown later
-    assert s.state.crafts_since(8, at(0)) == 0
+    assert s.state.on_cooldown("recipe 9", at(2)) == 1  # made at hour 1
+    assert s.state.on_cooldown("recipe 9", at(3)) == 0  # a full cooldown later
+    assert s.state.on_cooldown("recipe 8", at(2)) == 0
 
 
 def test_unsold_stock_is_worth_at_most_its_fair_value() -> None:
@@ -245,15 +263,20 @@ def test_a_craft_is_cut_to_the_cooldowns_that_are_up() -> None:
     [r] = Advisor.ready([o], at(30), state)  # two characters: two of the four crafts
     assert (r.qty, r.details["units"], r.buy_cost) == (2, 6, 201)
     assert (r.exp_profit, r.cons_profit, r.details["shopping"][0]["qty"]) == (500, 301, 4)
-    state.made[9] = [(at(10), 1)]
+    state.waiting["recipe 9"] = [(at(10 + 23), 1)]
     [r] = Advisor.ready([o], at(30), state)  # one of them is used up
     assert (r.qty, r.details["units"]) == (1, 3)
-    state.made[9].append((at(29), 1))
+    state.waiting["recipe 9"].append((at(29 + 23), 1))
     assert Advisor.ready([o], at(30), state) == []
     [r] = Advisor.ready([o], at(33), state)  # 23 hours after the first
     assert r.qty == 1
     free = replace(o, details={**o.details, "cooldown_s": None})
     assert Advisor.ready([free], at(30), state) == [free]
+    # a transmute of 47 hours at hour 10 holds one character for every transmute
+    shared = replace(o, details={**o.details, "cooldown_group": "transmute"})
+    state.waiting["transmute"] = [(at(10 + 47), 1)]
+    assert [r.qty for r in Advisor.ready([shared], at(56), state)] == [1]
+    assert [r.qty for r in Advisor.ready([shared], at(57), state)] == [2]
 
 
 def _five_trades() -> tuple[Simulator, list[StepView]]:

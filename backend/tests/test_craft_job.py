@@ -181,6 +181,31 @@ def test_cooldown_recipes(db: psycopg.Connection) -> None:
     assert row == (1, "cooldown")
 
 
+@pytest.mark.db
+def test_a_craft_is_not_sold_for_more_than_a_vendor_asks(
+    db: psycopg.Connection,
+) -> None:
+    """Spec 01 section 6."""
+    migrate(db)
+    seed_example(db, NOW)
+    setting(db, "min_profit", 500)
+
+    def run() -> tuple[int, list[str]]:
+        craft_job.run_house(db, 111, NOW)
+        n = db.execute(
+            "SELECT count(*) FROM opportunity WHERE active AND recipe_id = %s", (RECIPE,)
+        ).fetchone()
+        d = db.execute("SELECT details FROM craft_calc WHERE recipe_id = %s", (RECIPE,)).fetchone()
+        assert n is not None and d is not None
+        return n[0], d[0]["flags"]
+
+    assert run() == (1, [])
+    db.execute("INSERT INTO vendor_item (item_id, price) VALUES (%s, 600)", (PRODUCT,))
+    assert run() == (1, ["vendor_sold"])  # planned at 599
+    db.execute("UPDATE vendor_item SET price = 599 WHERE item_id = %s", (PRODUCT,))
+    assert run() == (0, ["vendor_sold"])
+
+
 def recipe_item(db: psycopg.Connection, item_id: int, name: str, skill: int) -> None:
     db.execute(
         "INSERT INTO item (item_id, name, status, class_id, source, skill_profession_id,"

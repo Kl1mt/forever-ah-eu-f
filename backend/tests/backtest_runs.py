@@ -13,9 +13,12 @@ from fah.backtest import track
 from fah.backtest.decide import STRATEGIES
 
 
-def group(strategy: str, tier: str | None, closed: int, hits: int, roi: float | None) -> Any:
+def group(
+    strategy: str, tier: str | None, closed: int, hits: int, roi: float | None, overdue: int = 0
+) -> Any:
     return {
-        "strategy": strategy, "tier": tier, "closed": closed, "hits": hits, "roi": roi, "open": 2,
+        "strategy": strategy, "tier": tier, "closed": closed, "hits": hits, "roi": roi,
+        "open": 2 + overdue, "overdue": overdue,
     }  # fmt: skip
 
 

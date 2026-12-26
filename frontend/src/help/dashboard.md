@@ -26,8 +26,10 @@ What the Dashboard shows, and how to read a plan.
 
 The plan needs a budget (in [Settings](/settings)). It takes the best plans by
 [score](/help/glossary#score) until the budget is used: each item once, no item class over
-{{class_share}} of the budget. A plan that does not fit is cut to the quantity that fits
-and marked "resized".
+{{class_share}} of the budget. A flip that does not fit is cut to the quantity that fits
+and marked "resized"; a craft that does not fit is left out. Of the
+[big transmutes](/help/crafting#transmutes), which share one cooldown, it takes the one
+that earns most per hour of it.
 
 The budget is the gold you are willing to have tied up at one time, so **the stock you
 hold counts**: the plan spends the budget less what your open positions in

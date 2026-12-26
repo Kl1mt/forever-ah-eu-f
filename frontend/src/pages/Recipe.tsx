@@ -334,7 +334,7 @@ export function RecipePage() {
                   best > 0 && (
                     <p className="text-xs text-muted">
                       Not in today’s recommendations: it misses a rule of your risk profile (minimum profit or return, the product’s tier or
-                      history), or the conservative case loses money.
+                      history), the conservative case loses money, or vendors sell the product for less.
                     </p>
                   )
                 )}

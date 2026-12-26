@@ -20,8 +20,9 @@ from fah.strategy.settings import PROFILES, TRACK_SETTING, track_key
 # Raised when a defect of the simulator made its numbers wrong: older runs are kept, and
 # neither shown nor used. 1: runs from before the version was stored (craft cooldowns
 # ignored, unsold stock valued at the lowest listing however dear); 2: both fixed; 3:
-# Blinding Powder is no longer sold to a vendor who does not take it.
-SIM_VERSION = 3
+# Blinding Powder is no longer sold to a vendor who does not take it; 4: the big transmutes
+# share one cooldown, no plan resells over a vendor's price, plans that never sold are judged.
+SIM_VERSION = 4
 VERSION_SQL = "coalesce((params->>'simulator')::int, 1)"
 STANDARD_SQL = (
     f"status = 'ok' AND {VERSION_SQL} >= {SIM_VERSION} AND params->'changed' = '{{}}'::jsonb"
@@ -33,19 +34,21 @@ PART = "test"  # the reported part of a run (spec 11 section 4)
 
 def factors(groups: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Per `strategy:tier` the factor and whether it is switched off, from the groups of
-    the test part. Under 30 closed trades: factor 1.0, never off. Vendor flips have no
+    the test part. Under 30 closed or overdue trades: factor 1.0, never off. Vendor flips have no
     tier and no selling risk: left out."""
     out: dict[str, dict[str, Any]] = {}
     for g in groups:
         if g["tier"] is None:
             continue
         closed, hits, roi = int(g["closed"]), int(g["hits"]), g["roi"]
+        late = int(g["overdue"])
         out[track_key(g["strategy"], g["tier"])] = {
             "closed": closed,
+            "overdue": late,
             "hits": hits,
             "roi": roi,
-            "factor": track_factor(hits, closed),
-            "off": closed >= MIN_TRADES and roi is not None and roi < 0,
+            "factor": track_factor(hits, closed + late),
+            "off": closed + late >= MIN_TRADES and roi is not None and roi < 0,
         }
     return out
 
@@ -71,8 +74,8 @@ def latest(
 
 def of_rows(run: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     """What a recommendation of a strategy and tier shows: closed trades, how many made
-    money, how many were still open at the end. `enough` false: under 30 closed trades,
-    no share is shown."""
+    money, how many were still open at the end and how many of those are overdue. `enough`
+    false: under 30 closed or overdue trades, no share is shown."""
     if run is None:
         return {}
     return {
@@ -80,7 +83,8 @@ def of_rows(run: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
             "closed": g["closed"],
             "hits": g["hits"],
             "open": g["open"],
-            "enough": g["closed"] >= MIN_TRADES,
+            "overdue": g["overdue"],
+            "enough": g["closed"] + g["overdue"] >= MIN_TRADES,
             "days": run["days"],
             "preliminary": run["preliminary"],
         }
