@@ -325,8 +325,10 @@ override. Loader rules:
   session by the user): no dip buy, cycle trade or cross-house trade with it, and no craft of
   it, whose listing price is at or over the vendor's price (reject reason `vendors sell it for
   less`; the calculated recipe carries the flag `vendor_sold`). A buyer can always go to the
-  vendor. On Blackwater players do pay more (FACTS.md section 1), but simulated accounts did
-  no better without the rule (STATUS.md, 2026-12-26). Below that price the trade is real:
+  vendor. On Blackwater players do pay more (FACTS.md section 1), but there is no gain to count
+  on: without the rule simulated accounts ended lower in 8 of 12 runs for Alliance and higher
+  in 1, for Horde lower in 5 and higher in 5 (STATUS.md, 2026-12-26; cross-house trades only,
+  no crafts). Below that price the trade is real:
   Rune Thread, 50s at a vendor, was listed on Alliance at 43s 48c with an estimated 10,000
   sold a day (dev dataset). Example: a plan to list at
   599 is dropped with a vendor price of 599 and stays with 600. Vendor flips and the use as a
