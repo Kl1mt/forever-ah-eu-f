@@ -24,6 +24,7 @@ from tests.addon import truth
 from tests.addon.evenings import (
     CHECKS,
     FEW,
+    KNOWN,
     SETS,
     Careful,
     Chooser,
@@ -37,8 +38,10 @@ from tests.addon.truth import CLOTH, ITEMS
 ME = 1
 
 
-@pytest.mark.parametrize("seed", range(1, 13), ids="seed-{}".format)
-@pytest.mark.parametrize("number", [1, 2, 3, 4, 5, 6, 7, 9, 10], ids="set-{}".format)
+@pytest.mark.parametrize(
+    ("number", "seed"),
+    [(n, seed) for n in SETS for seed in range(1, 13) if seed not in KNOWN.get(n, ())],
+)
 def test_the_ledger_is_the_true_one(number: int, seed: int) -> None:
     assert exact(seed, SETS[number]) == []
 

@@ -64,17 +64,27 @@ end
 
 -- Letters ----------------------------------------------------------------------------------------
 
--- Sends a letter to one of the characters, whoever plays when it arrives. Returns its number.
-function trader.send(guid, letter, time)
+-- Sends a letter to one of the characters, whoever plays when it arrives. `gone`: when the game
+-- takes it back. Returns its number.
+function trader.send(guid, letter, time, gone)
+  local own = people[guid].box
   letter.suffix = SUFFIX[letter.bonus]
   for _, stack in ipairs(letter.goods) do stack[4] = SUFFIX[stack[3]] end
   letters[#letters + 1] = letter
   game.at(time, function()
     local box = mail.box
-    mail.box = people[guid].box
+    mail.box = own
     mail.send(letter)
     mail.box = box
   end)
+  -- An open mailbox still shows it.
+  local function takeBack()
+    if game.window.mail then return game.after(1, takeBack) end
+    for i, other in ipairs(own) do
+      if other == letter then table.remove(own, i) break end
+    end
+  end
+  if gone then game.at(gone, takeBack) end
   return #letters
 end
 

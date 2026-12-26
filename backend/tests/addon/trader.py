@@ -62,6 +62,7 @@ SENDER = {
     114: "Horde Auction House",
     117: "Blackwater Auction House",
 }
+INVOICES = {"won": "buyer", "sold": "seller", "pending": "seller_temp_invoice"}
 # The auctioneer of a house and the map he stands on, with its parents.
 PLACES = {
     111: (8670, [1453, 1415, 947, 946]),
@@ -126,8 +127,13 @@ class Letter:
     stacks: list[int]  # units in each place
     invoice: dict[str, int]
     settles: Sequence[tuple[Auction, int]]  # with units
+    gone: int | None  # when the game takes it back
     read: bool = False
     records: dict[str, str] = field(default_factory=dict)  # computer -> its record there
+
+    def is_there(self, now: int) -> bool:
+        """Whether a mailbox that is opened now shows it. The game deletes an empty letter."""
+        return self.came <= now and bool(now < self.gone if self.gone else self.gold or self.stacks)
 
 
 @dataclass(eq=False)
@@ -511,11 +517,19 @@ class Trader:
             done, paid = done + n, paid + price
 
     def bid(
-        self, good: Good, amount: int, buyout: int, *, back: str = "", known: bool = True
+        self,
+        good: Good,
+        amount: int,
+        buyout: int,
+        *,
+        back: str = "",
+        known: bool = True,
+        answered: bool = False,
     ) -> None:
         """A bid on goods that do not stack. At the buyout it buys. An hour after a lower one the
         player wins, or gets the gold `back`: "outbid" or, by a seller who gives up, "cancelled".
-        `known`: the client can tell what the auction is."""
+        `known`: the client can tell what the auction is. `answered`: the game confirms a lower one
+        too. Whether it ever does nobody knows [A4]."""
         number, house, play = next(self._ids), self.house, self.play
         assert house is not None
         about: dict[str, Any] = {"id": number, "amount": amount}
@@ -526,6 +540,9 @@ class Trader:
         if amount < buyout:
             play.add(self.now, "bid", **about)
             self._pass(1)
+            if answered:
+                self._do("game.fire", "AUCTION_HOUSE_PURCHASE_COMPLETED", number)
+                play.add(self.now, "bid_ok", id=number)
             self._pay(-amount)
             if back:
                 self._send(self.who, back, good, 0, house, gold=amount, later=HOUR)
@@ -633,8 +650,9 @@ class Trader:
         self._return(auction, "cancelled")
 
     def sell(self, *parts: tuple[Auction, int], late: int = 0, price: int | None = None) -> None:
-        """Somebody buys units of own auctions of one price, or wins them for `price` each. An hour
-        later, or `late` seconds after that, one letter pays for all of them."""
+        """Somebody buys units of own auctions of one price, or wins them for `price` each. A letter
+        says so at once [A11]. An hour later, or `late` seconds after that, another one takes its
+        place and pays for all of them."""
         first, units = parts[0][0], sum(n for _, n in parts)
         unit = price or first.unit
         for auction, n in parts:
@@ -645,17 +663,13 @@ class Trader:
         cut = total * CUT[first.house] // 100
         com = first.good[0] in CATALOGUE.commodities
         invoice = {"bid": total, "buyout": units if com else units * first.unit}
+        invoice |= {"dep": deposit, "cut": cut}
+        about = (first.good, units, first.house)
+        gold, later = total + deposit - cut, HOUR + late
         letter = self._send(
-            first.owner,
-            "sold",
-            first.good,
-            units,
-            first.house,
-            invoice=invoice | {"dep": deposit, "cut": cut},
-            gold=total + deposit - cut,
-            settles=parts,
-            later=HOUR + late,
+            first.owner, "sold", *about, invoice=invoice, gold=gold, settles=parts, later=later
         )
+        self._send(first.owner, "pending", *about, invoice=invoice, gone=letter.came)
         for auction, n in parts:
             auction.sales.append((n, n * unit, letter.came))
 
@@ -690,23 +704,26 @@ class Trader:
         gold: int = 0,
         settles: Sequence[tuple[Auction, int]] = (),
         later: int = 0,
+        gone: int | None = None,
     ) -> Letter:
         """A letter comes. No two of a character come within the same second."""
         came = self.now + later
         while any(letter.came == came for letter in owner.letters):
             came += 1
         size = STACK if good[0] in CATALOGUE.commodities else 1
-        inside = 0 if what in ("sold", "outbid") else units
+        inside = 0 if what in ("sold", "pending", "outbid") else units
         stacks = [min(size, inside - i) for i in range(0, inside, size)]
         text: dict[str, Any] = {"what": what, "item": good[0], "bonus": _bonus(good), "gold": gold}
         text |= {"goods": [[good[0], n, _bonus(good)] for n in stacks], "sender": SENDER[house]}
         invoice = {"dep": 0, "cut": 0} | invoice if invoice else {}
         if invoice:
-            text |= invoice | {"type": "seller" if what == "sold" else "buyer"}
+            text |= invoice | {"type": INVOICES[what]}
         if units:
             text["count"] = units
-        number = self._do("trader.send", owner.guid, text, T0 + came + 0.25)
-        letter = Letter(number, came, what, good, units, house, gold, stacks, invoice, settles)
+        end = gone and T0 + gone + 0.25
+        number = self._do("trader.send", owner.guid, text, T0 + came + 0.25, end)
+        about = (what, good, units, house, gold, stacks, invoice, settles, gone)
+        letter = Letter(number, came, *about)
         owner.letters.append(letter)
         owner.letters.sort(key=lambda letter: letter.came)
         return letter
@@ -716,13 +733,13 @@ class Trader:
         and closes it."""
         self._enter("mail.open")
         self._saw_letters = True
-        shown = [x for x in self.who.letters if x.came <= self.now and (x.gold or x.stacks)]
+        shown = [x for x in self.who.letters if x.is_there(self.now)]
         for letter in shown:
             if self.computer not in letter.records:
                 letter.records[self.computer] = self._write(letter)
             self._read(letter)
         self._pass(1)
-        for letter in list(reversed(shown))[:take]:
+        for letter in [x for x in reversed(shown) if not x.gone][:take]:
             for _ in range(bool(letter.gold) + len(letter.stacks)):  # a click for each
                 self._do("trader.take", letter.number)
                 self._pass(1)
@@ -779,6 +796,8 @@ class Trader:
             total, cut = fields.pop("bid"), fields.pop("cut")
             if letter.what == "won":
                 return play.won(t, came, units, total, item, cut=cut, goods=goods, **fields)
+            if letter.what == "pending":
+                fields |= {"what": None, "type": INVOICES["pending"]}
             return play.sold(t, came, units, total, cut, item, gold=letter.gold, **fields)
         many = units if units > 1 else None  # the subject names one unit only by the item
         if len(goods) == 1:

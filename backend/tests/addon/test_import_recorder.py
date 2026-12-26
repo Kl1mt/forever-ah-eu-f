@@ -98,7 +98,7 @@ def bids(t: Trader) -> None:
     seller gives up. The letters of the lower bids come while the player takes the others."""
     t.open()
     t.bid(agility, 9_000, 9_000)
-    t.bid(healing, 5_000, 12_000, back="outbid")
+    t.bid(healing, 5_000, 12_000, back="outbid", answered=True)
     t.bid(agility, 5_100, 12_000, back="cancelled")
     t.bid(healing, 6_000, 12_000)
     t.bid(bag, 4_000, 4_000)
@@ -373,6 +373,29 @@ def two_computers(t: Trader) -> None:
     t.mail()
 
 
+def equal_sales(t: Trader) -> None:
+    """Three bags at one price. The letters of the first two come within five seconds, and each
+    computer shows one of them. The third one comes an hour later."""
+    goods(t)
+    t.open()
+    a, b, c = t.post(bag, 3, 9_000)
+    t.close()
+    t.sell((a, 1))
+    t.wait(5)
+    t.sell((b, 1))
+    t.wait(HOUR - 5)
+    t.mail()
+    t.logout()
+    t.login(computer="notebook")
+    t.wait(5)
+    t.mail()
+    t.logout()
+    t.sell((c, 1))
+    t.wait(HOUR)
+    t.login()
+    t.mail()
+
+
 def crash(t: Trader) -> None:
     """The records of a session are lost: its purchases come from their letters, and its auctions
     from the list."""
@@ -413,7 +436,7 @@ def blackwater(t: Trader) -> None:
 type Script = Callable[[Trader], None]
 SCRIPTS: list[Script] = [purchases, bids, posts, quick_posts, closed_at_once, sales, letters]
 SCRIPTS += [many_letters, crafts, merchant, bank, ways_out, two_characters, horde, two_computers]
-SCRIPTS += [crash, blackwater]
+SCRIPTS += [equal_sales, crash, blackwater]
 each_script = pytest.mark.parametrize("script", SCRIPTS, ids=lambda script: script.__name__)
 
 
@@ -699,10 +722,42 @@ def test_an_enchantment_is_listed_and_a_reward_is_no_product() -> None:
     assert [(note.kind, note.reason) for note in opened.found.notes] == [("craft", "no_product")]
 
 
-def test_goods_and_an_auction_from_before_the_addon() -> None:
-    """Units that the ledger lacks come in for nothing. Of the auction nobody knows the deposit."""
+def test_what_is_found_or_used_up_beside_a_merchant() -> None:
+    """A scale is found while gold goes for a repair: it was not bought back. Of two bowls of stew
+    one is sold and one eaten: the gold pays for one, and the user decides."""
     t = Trader()
-    t.find(leather, 30)
+    t.open()
+    t.buy(LEATHER, 40, 2_000)
+    t.buy(STEW, 5, 100)
+    t.close()
+    t.mail()
+    t.shop()
+    t.sell_to_merchant(leather, 10)
+    t.find((SCALE, ""), 1)
+    t.repair(500)
+    t.leave_shop()
+    t.shop()
+    t.sell_to_merchant((STEW, ""), 1)
+    t.find((STEW, ""), -1)
+    t.leave_shop()
+    t.logout()
+    world, opened = imported(t)
+    assert world.rows() == [
+        ("buy", 111, LEATHER, 40, 2_000, 0),
+        ("buy", 111, STEW, 5, 100, 0),
+        ("vendor_sell", 111, LEATHER, 10, 800, 0),
+    ]
+    [doubtful] = opened.found.proposals
+    assert [(row.sku, row.qty, row.total) for row in doubtful.rows] == [(STEW, 1, 60)]
+
+
+def test_goods_and_an_auction_from_before_the_addon() -> None:
+    """Units that the ledger lacks come in for nothing, and thread at the price that every merchant
+    asks. Of the auction nobody knows the deposit."""
+    t = Trader()
+    for good, units in ((leather, 30), (bolt, 3), ((THREAD, ""), 1)):
+        t.find(good, units)
+    t.craft(SEW_BAG, 1)
     t.auctions.append(Auction(77, t.who, leather, 111, 20, 300, None, 0, 5 * HOUR))
     t.open()
     [a] = t.post(leather, 30, 250)
@@ -712,12 +767,18 @@ def test_goods_and_an_auction_from_before_the_addon() -> None:
     t.mail()
     t.logout()
     world, opened = imported(t)
-    assert world.rows() == [
-        ("adjust", 111, LEATHER, 30, 0, 0),
-        ("sell", 111, LEATHER, 30, 7_500, 375),
-    ]
-    [line], [note] = opened.stock, opened.found.notes
-    assert (line.ledger, line.game, line.open) == (0, 20, False)
+    assert added_up(world.rows()) == {
+        ("adjust", 111, BOLT): (3, 0, 0),
+        ("buy", 111, THREAD): (1, 10, 0),
+        ("craft_in", 111, BOLT): (3, 0, 0),
+        ("craft_in", 111, THREAD): (1, 0, 0),
+        ("craft_out", 111, BAG): (1, 0, 0),
+        ("adjust", 111, LEATHER): (30, 0, 0),
+        ("sell", 111, LEATHER): (30, 7_500, 375),
+    }
+    lines = {line.sku: (line.ledger, line.game, line.open) for line in opened.stock}
+    assert lines == {LEATHER: (0, 20, False), BAG: (1, 1, False)}
+    [note] = opened.found.notes
     assert (note.reason, note.kind, note.sku, note.qty) == ("deposit", "lost", LEATHER, 20)
     assert opened.purse and opened.purse.copper == t.gold == Person.gold + 7_500 - 375
 

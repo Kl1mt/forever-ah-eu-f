@@ -1,4 +1,4 @@
-"""P18: two evenings with the real addon, from its saved file to the ledger (spec 13).
+"""P18: evenings with the real addon, from its saved file to the ledger (spec 13).
 
 `tests/addon/test_import_recorder.py` proves in memory that the import understands what the addon
 writes. Here the file goes the way of the user: upload, list, dry run, booking and undo through
@@ -17,8 +17,24 @@ from fastapi.testclient import TestClient
 from fah import cli
 from fah.addon.model import DAY
 from tests import conftest
-from tests.addon.records import AGILITY, BERT, CLOTH, LEATHER, SWORD, T0, THREAD, TUNIC
+from tests.addon.records import (
+    AGILITY,
+    BAG,
+    BERT,
+    BOLT,
+    CLOTH,
+    HOUR,
+    LEATHER,
+    SCALE,
+    SKUS,
+    SWORD,
+    T0,
+    THREAD,
+    TUNIC,
+    trade,
+)
 from tests.addon.test_import_recorder import added_up
+from tests.addon.test_slash import LAST, fah
 from tests.addon.trader import SEW_BAG, SEW_BOLT, Entry, Trader
 from tests.test_api_addon_import import (  # noqa: F401 - the fixtures: the server and the admin
     BOOKED,
@@ -32,6 +48,7 @@ from tests.test_api_addon_import import (  # noqa: F401 - the fixtures: the serv
     got,
     inbox,
     last_booking,
+    log_by_hand,
     me,
     preview,
     request,
@@ -40,7 +57,9 @@ from tests.test_api_addon_import import (  # noqa: F401 - the fixtures: the serv
 
 pytestmark = pytest.mark.db
 
-leather, sword, tunic = (LEATHER, ""), (SWORD, ""), (TUNIC, AGILITY)
+cloth, leather, scale, bag = (CLOTH, ""), (LEATHER, ""), (SCALE, ""), (BAG, "")
+sword, tunic = (SWORD, ""), (TUNIC, AGILITY)
+TUNIC_SKU = SKUS[tunic]
 ALDA_PLAYS = {"name": "Testalda Beispiel", "faction": "Alliance", "result": "accepted"}
 BERT_PLAYS = ALDA_PLAYS | {"name": "Testbert Beispiel"}
 
@@ -101,7 +120,7 @@ def ledger(db: psycopg.Connection) -> list[Entry]:  # noqa: F811
     """The rows in their order. Those of one second have none: a booking can write the rows of a
     merchant again, with new numbers."""
     return db.execute(
-        "SELECT side, house_id, sku_id, qty, total, cut FROM trade ORDER BY ts, side, sku_id"
+        "SELECT side, house_id, sku_id, qty, total, cut FROM trade ORDER BY ts, side, sku_id, qty"
     ).fetchall()
 
 
@@ -257,3 +276,161 @@ def test_the_command_says_the_same_of_the_file_and_of_the_server(
     ]
     booked(me, all_of(inbox(me)))
     assert check() == [records, *of_server]  # it does not ask what was booked
+
+
+# --- the evening of play -----------------------------------------------------------------
+
+
+def the_day_before(t: Trader) -> None:
+    """Without the addon. The letter of the leather stays in the mailbox. In the night somebody
+    buys some of the scales, which the player had found."""
+    t.find(scale, 40)
+    t.open()
+    t.buy(CLOTH, 60, 1_200)
+    t.close()
+    t.mail()
+    t.open()
+    t.buy(LEATHER, 20, 2_000)
+    [old] = t.post(scale, 10, 500)
+    old.fee = 0  # nobody has seen it
+    t.close()
+    t.crash()  # so nothing of this is in the file
+    t.sell((old, 4))
+    t.wait(20 * HOUR)
+
+
+def counted(t: Trader) -> tuple[str, str]:
+    """What `/fah` has counted today, and the last trade that it lists, without its time."""
+    name, counts, *listed, _, last = fah(t.game)
+    assert (name, last) == (f"Forever AH Trader {t.game.version}", LAST)
+    return counts, listed[-1][6:] if listed else ""
+
+
+def test_the_evening_of_play(me: TestClient, db: psycopg.Connection, clock: Clock) -> None:  # noqa: F811
+    """The one of `docs/plan/phases/P18-addon.md`, step by step. The player has used the tool
+    before, and so has logged by hand what they bought."""
+    t = Trader()
+    the_day_before(t)
+    clock(T0 + t.now)
+    log_by_hand(me, trade(1, 8, "buy", 60, 1_200))
+    log_by_hand(me, trade(2, 30, "buy", 12, 1_200, sku=LEATHER))
+    log_by_hand(me, trade(3, 31, "buy", 8, 800, sku=LEATHER))
+
+    t.login()
+    t.reload()
+    assert counted(t) == ("Today: 0 purchases, 0 sale letters, 0 posts, 0 crafts", "")
+    t.open()
+    [cheap] = t.post(cloth, 1, 40)
+    assert counted(t) == (
+        "Today: 0 purchases, 0 sale letters, 1 post, 0 crafts",
+        "posted Cloth for 40c",
+    )
+    t.cancel(cheap)
+    t.close()
+    t.mail(take=0)
+    assert counted(t) == (
+        "Today: 0 purchases, 1 sale letter, 1 post, 0 crafts",
+        "sold 4 Scale for 20s",
+    )
+    t.open()
+    t.buy(LEATHER, 40, 4_400)
+    assert counted(t) == (
+        "Today: 1 purchase, 1 sale letter, 1 post, 0 crafts",
+        "bought 40 Leather for 44s",
+    )
+    log_by_hand(me, trade(4, t.now, "buy", 40, 4_400, sku=LEATHER))
+    t.close()
+    t.mail()
+    t.craft(SEW_BOLT, 1, 1, 1)
+    assert counted(t) == (
+        "Today: 1 purchase, 1 sale letter, 1 post, 3 crafts",
+        "crafted Recipe 901",
+    )
+    t.open()
+    t.post(leather, 5, 300, leaves=True)
+    assert counted(t) == (
+        "Today: 1 purchase, 1 sale letter, 2 posts, 3 crafts",
+        "posted 5 Leather for 3s each",
+    )
+
+    t.shop()
+    t.sell_to_merchant(cloth, 10)
+    t.buy_thread(1)
+    t.leave_shop()
+    t.craft(SEW_BAG, 1)
+    t.open()
+    t.bid(tunic, 9_000, 9_000)
+    [hides] = t.post(leather, 30, 310)
+    [sack] = t.post(bag, 1, 8_000)
+    t.close()
+    t.mail()
+    t.open()
+    [robe] = t.post(tunic, 1, 20_000)
+    t.close()
+    t.logout()
+    t.sell((hides, 12))
+    t.sell((sack, 1))
+    t.sell((robe, 1))
+    t.wait(DAY)
+    t.login()
+    t.mail()
+    t.find(leather, -2)  # for a quest
+    t.reload()
+
+    clock(T0 + t.now)
+    before = ledger(db)
+    upload(me, t)
+    listed = inbox(me)
+    names = ("kind", "sku_id", "qty", "total")
+    assert [tuple(entry[name] for name in names) for entry in listed["entries"]] == [
+        ("purchase", LEATHER, 20, 2_000),  # the day before, logged by hand in two parts
+        ("sale", SCALE, 4, 2_000),
+        ("lost", CLOTH, 1, 12),
+        ("purchase", LEATHER, 40, 4_400),  # logged by hand
+        ("craft", BOLT, 3, 0),
+        ("merchant", CLOTH, 10, 200),
+        ("craft", BAG, 1, 0),
+        ("purchase", TUNIC_SKU, 1, 9_000),
+        ("sale", LEATHER, 12, 3_720),
+        ("sale", BAG, 1, 8_000),
+        ("sale", TUNIC_SKU, 1, 20_000),
+        ("lost", LEATHER, 5, 240),
+        ("lost", LEATHER, 18, 864),
+    ]
+    by_hand = [entry.get("hand", {}).get("answer") for entry in listed["entries"]]
+    assert by_hand == ["take", None, None, "take", *[None] * 9]
+    assert (listed["questions"], listed["missing"], listed["refused"]) == ([], [], None)
+    assert listed["unknown"] == [{"house_id": 111, "sku_id": SCALE, "qty": 4}]
+    [note] = listed["not_booked"]
+    assert (note["reason"], note["kind"], note["qty"]) == ("deposit", "lost", 6)
+
+    # The user takes over what they had logged, and says what the scales had cost.
+    answers = {entry["key"]: BOOKED for entry in listed["entries"]}
+    answers |= {e["key"]: BOOKED | {"hand": "take"} for e in listed["entries"] if "hand" in e}
+    costs = {f"111:{SCALE}": 100}
+    assert booked(me, request(listed, answers, costs=costs)) == {"booking": 1, "entries": 13}
+    booked_once = ledger(db)
+    assert added_up(booked_once) == added_up([*t.rows, ("adjust", 111, SCALE, 4, 400, 0)])
+    after = inbox(me)
+    assert (after["entries"], after["stock_equal"], after["gold"]["copper"]) == ([], 2, t.gold)
+    assert after["stock"] == [
+        {"sku_id": LEATHER, "ledger": 48, "game": 46},
+        {"sku_id": SCALE, "ledger": 0, "game": 36},
+    ]
+    count = {str(LEATHER): {"do": "used"}, str(SCALE): {"do": "add", "cost": 100}}
+    booked(me, request(after, {}, stock=count, wallet=True))
+    after = inbox(me)
+    assert (after["stock"], after["stock_equal"], after["gold"]) == ([], 4, None)
+    assert db.execute("SELECT copper FROM wallet_log").fetchall() == [(t.gold,)]
+
+    # The two hides leave at what the oldest had cost.
+    settled = [("adjust", 111, LEATHER, -2, 200, 0), ("adjust", 111, SCALE, 36, 3_600, 0)]
+    assert ledger(db) == [*booked_once, *settled]
+
+    # A booking can be taken back. What the user has counted stays.
+    undone(me, last_booking(me))
+    assert ledger(db) == [*before, *settled]
+    again = inbox(me)
+    assert again["entries"] == listed["entries"]
+    booked(me, request(again, answers, costs=costs))
+    assert ledger(db) == [*booked_once, *settled]
