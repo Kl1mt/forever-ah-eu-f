@@ -275,6 +275,9 @@ As built (P10, `fah.strategy.advisor`, pure; `GET /api/positions` and the plan's
   `sku_day.median_mkt` of the day the oldest lot was bought (the latest day before it if
   that day has none), since the fair value at purchase is not stored.
 - Advice is given for skus of every tier, D included.
+- For goods that vendors sell without limit (spec 01 section 6) the vendor's price is no
+  ceiling: the advice can name a price above it (kept by the user, 2026-12-26). On
+  Blackwater players pay more (FACTS.md section 1).
 
 ## 6. The daily plan (allocator)
 

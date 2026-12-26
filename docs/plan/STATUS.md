@@ -669,11 +669,27 @@ what the next session must know, open problems.
   - Noticed, older, left as it is: spec 07 section 6 step 2 cuts a plan to the quantity that
     fits the budget. The code does that for flips only; a craft that does not fit is left out
     (`Replanner.replan`). The help now says so. For P17 to decide: build it or change the spec.
-  - **Open, the user's call: the sell advice does not know the vendor's price.** For Rune Thread
-    in the bags it can say 65s although vendors sell it for 50s, and the backtest lists such goods
-    again above that price once a listing has expired. If the ceiling should hold there, too, spec
-    07 section 5 has to say what the advice is then (one copper below the vendor?). It changes
-    the simulator's numbers, so it fits before the runs of 2027-01-05.
+  - **Decided by the user (2026-12-26): the sell advice stays as it is**, without the vendor's
+    price as a limit. On Blackwater players pay more than vendors ask (`FACTS.md` section 1).
+    Measured on the dev dataset (8.1 days, so preliminary):
+    - *Example:* 40 Rune Thread on Blackwater, 2026-12-23 16:14 UTC, 50s at a vendor, the
+      cheapest listing 59s 88c. The advice is 65s 69c for 24 h: 21.53 g after fees in 1.1 days.
+      One copper under the vendor, 49s 99c for 8 h, would bring 16.89 g in 0.3 days. On
+      Alliance the advice was 43s 47c, under the vendor's price anyway.
+    - *Simulated:* the same goods in the bags on Blackwater, sold by the advice for up to 72
+      hours, against the advice with that limit, 31 starts. 40 Rune Thread: 20.53 g against
+      17.00 g on average, better in 27 starts. 200 Crystal Vial: 11.42 g against 8.48 g, better
+      in 28. With certain sales only it is about even: better in 16 starts for both, but on
+      average 13.39 g against 15.70 g and 4.66 g against 7.65 g, because every listing that
+      expires loses Blackwater's deposit. Certain sales are a floor: a listing bought whole
+      is not among them.
+  - **The ceiling for new plans stays, too** (spec 01 section 6). Backtests with trades on
+    Blackwater, with the rule and without it (home 111; three profiles, 100 g and 1,000 g, all
+    sales and certain ones only): without it the account, cash and stock, ended lower in 8 of 12
+    runs, the same in 3 and higher in 1. Without it Crystal Vials went from Alliance to
+    Blackwater: 38% of them sold, a realized loss in 6 of 7 runs. Rune Thread earned 1 to 6 g in
+    each of its 6 runs. To repeat it with more data: let `generate.vendor_undersells` return
+    False in a copy, `fah backtest --blackwater`.
 - **2026-12-25, P18 sessions A2, B1, B2 and C in one go: the whole addon and the import of its
   records.** Branch `claude/p18-addon-import`. Migration 0023 (three tables), `PIPELINE_VERSION`
   stays 4: no replay. The user wished to have everything built before testing, so **nothing of it
