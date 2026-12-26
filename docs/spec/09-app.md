@@ -777,12 +777,13 @@ A row of the daily plan is one line from 1240 px on. In a narrower window a name
 beside the figures: from 940 px the 7-day line, the cost, the profit and the confidence are a
 second line under the name and the sentence; below that, as on a phone, the second line is the
 7-day line and the profit, and the opened row begins with the cost and the confidence. Both
-steps and the columns of the figures are in rem (`plan-oneline` and `plan-figures` in
-`index.css`; the pixels hold for the usual letters of 16 px), so figures do not run into each
-other when the browser's letters are set larger. The 7-day line gives way where a small phone
-is too narrow for it. A grid that holds a chart or a table names its column also when it has
-only one (`grid-cols-1`), or gives its children `min-w-0`: otherwise the box keeps its old
-width when the window gets narrower. 760 px (phone): the side
+steps (`plan-oneline` and `plan-figures` in `index.css`) and the columns of the figures grow
+with the letters set in the browser (rem; the pixels hold for the usual 16 px), and so does the
+greatest width of a page (1280 px, 80rem): the figures do not run into each other and the names
+keep their room. With smaller letters the steps stay at these pixels. The 7-day line gives way
+where a small phone is too narrow for it. A grid that holds a chart or a table names its column
+also when it has only one (`grid-cols-1`), or gives its children `min-w-0`: otherwise the box
+keeps its old width when the window gets narrower. 760 px (phone): the side
 navigation becomes a fixed bottom tab bar (Today, Market, Flips, Inventory, More; "More" opens the rest of the
 navigation and the account as a sheet), the search collapses to an icon, the price chart
 runs edge to edge, section bars scroll inside themselves. Tables become card lists
@@ -798,8 +799,8 @@ are not shown on a phone) and its statistics. Filters open in a sheet: one "Filt
 with the number of filters set (Market: all but the house; Flips; Crafting), "Show results"
 closes it; the controls are the desktop's, rendered once. No page scrolls sideways at
 390 px, and nothing in a page is wider than the screen unless its own box scrolls
-(`frontend/e2e/phone.cjs` checks every page, the daily plan in windows of 375 to 1440 px and
-with larger letters, and pages whose window is made narrower).
+(`frontend/e2e/phone.cjs` checks every page behind the login, the daily plan in windows of 375
+to 1860 px with letters of 12 to 24 px, and pages whose window is made narrower).
 
 **Accessibility.** Text contrast 4.5 to 1 or more; a visible 2 px focus ring
 (`accent-ink`) on every control; profit and loss carry a sign, flags carry words.

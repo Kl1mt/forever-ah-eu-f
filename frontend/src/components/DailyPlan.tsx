@@ -116,9 +116,9 @@ function ActionRow({
           <p className="mt-px text-table text-muted [&_b]:font-medium [&_b]:text-text">{sentence}</p>
         </div>
         <div className="col-start-3 self-center plan-oneline:col-start-auto">{spark}</div>
-        <div className="self-center max-plan-figures:hidden">{cost}</div>
+        <div className="hidden self-center plan-figures:block">{cost}</div>
         <div className="self-center">{profit}</div>
-        <div className="flex items-center justify-end gap-2 self-center max-plan-figures:hidden">
+        <div className="hidden items-center justify-end gap-2 self-center plan-figures:flex">
           {confidence}
           <ChevronDown className={cn('size-4 shrink-0 text-faint transition-transform duration-150', open && 'rotate-180')} aria-hidden />
         </div>
@@ -150,7 +150,7 @@ function SectionHead({ title, count, info, children }: { title: string; count: s
 /** The column heads of the first list: the figures of every row below line up with them. */
 function ColumnHeads({ cost, profit }: { cost: string; profit: string }) {
   return (
-    <div className={cn(GRID, 'px-4 pb-1 text-head font-medium text-faint max-plan-figures:hidden')} aria-hidden>
+    <div className={cn(GRID, 'hidden px-4 pb-1 text-head font-medium text-faint plan-figures:grid')} aria-hidden>
       <span className="col-span-2 plan-oneline:col-span-3" />
       <span className="plan-oneline:text-right">7 days</span>
       <span className="text-right">{cost}</span>
@@ -239,7 +239,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
   const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
   const t = p?.totals
   const tick = (key: string, open: Form) => () => (done.has(key) ? done.set(key, false) : setForm(open))
-  const spark = (house: number, sku: number) => <Sparkline points={sparks.get(house, sku)} span={sparks.span} className="max-w-full max-plan-oneline:h-[26px] max-plan-oneline:w-[84px]" />
+  const spark = (house: number, sku: number) => <Sparkline points={sparks.get(house, sku)} span={sparks.span} className="h-[26px] w-[84px] max-w-full plan-oneline:h-auto plan-oneline:w-24" />
   const elsewhere = (house: number) => (house !== home ? <> on {houseName(house)}</> : null)
 
   return (

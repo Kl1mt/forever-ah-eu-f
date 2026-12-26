@@ -135,10 +135,6 @@
 
   --breakpoint-md: 761px; /* phone: up to 760 px */
   --breakpoint-xl: 1181px; /* laptop: up to 1180 px */
-  /* The rows of the daily plan: room for every figure below the name, and for all in one line.
-   * In rem like their columns, so both grow with the browser's letters (16 px: 940 and 1240). */
-  --breakpoint-plan-figures: 58.75rem;
-  --breakpoint-plan-oneline: 77.5rem;
 
   --animate-rise: rise 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   --animate-tick: tick 0.25s ease-out;
@@ -149,6 +145,12 @@
   --animate-pop: pop 0.15s ease-out;
   --animate-fade: fade 0.3s ease-out 0.5s both;
 }
+
+/* The rows of the daily plan: every figure fits below the name, and all of it in one line. In
+ * rem like their columns, so both grow with the browser's letters. The px are the same steps at
+ * 16 px: with smaller letters the names and the side navigation keep their size. */
+@custom-variant plan-figures (@media (width >= 58.75rem) and (width >= 940px));
+@custom-variant plan-oneline (@media (width >= 77.5rem) and (width >= 1240px));
 
 @keyframes rise {
   from {

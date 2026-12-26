@@ -17,7 +17,8 @@ const selectValue = (control) => control.getAttribute('data-value')
 
 /** What is wider than the screen, as a list of sentences (empty: the page fits). The page
  * does not scroll sideways, and nothing in the page body reaches past the screen unless it
- * sits in a box that scrolls on its own (a section bar, a chart). */
+ * sits in a box that scrolls on its own (a section bar). A chart ends inside its card: one
+ * that does not follow a narrower window is cut off by the page. */
 const fits = (page) =>
   page.evaluate(() => {
     const w = document.documentElement.clientWidth
@@ -33,6 +34,11 @@ const fits = (page) =>
     for (const el of document.querySelectorAll('main table, main td, main [class*="bg-surface"]')) {
       const r = el.getBoundingClientRect()
       if (r.width > 0 && r.right > w + 1 && !scrolls(el)) out.push(`${el.tagName.toLowerCase()} "${(el.textContent ?? '').slice(0, 30)}" ends at ${Math.round(r.right)}`)
+    }
+    for (const el of document.querySelectorAll('main canvas')) {
+      const right = el.getBoundingClientRect().right
+      const card = el.closest('[class*="bg-surface"]')?.getBoundingClientRect().right
+      if (right > card + 1) out.push(`a chart ends at ${Math.round(right)}, its card at ${Math.round(card)}`)
     }
     return out.slice(0, 5)
   })

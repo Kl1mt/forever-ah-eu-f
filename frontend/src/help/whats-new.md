@@ -14,6 +14,8 @@ Changes you can see, newest first.
   phone, an opened row also shows the cost and the confidence.
 - **Pages follow a window that gets narrower.** A recipe's page and Model stayed as wide as
   before when you made the window smaller or turned the phone, until you loaded them again.
+- **Larger letters get more room.** If you have set larger letters in your browser, the pages
+  now get wider with them in a wide window.
 
 ## 2026-12-26 · One big transmute at a time, and stricter advice
 

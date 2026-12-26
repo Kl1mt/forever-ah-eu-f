@@ -2,10 +2,10 @@
 // (backend/tests/seed_alerts.py, then scripts/dev-stack.sh): no page scrolls sideways,
 // no table or card is wider than the screen, no text is cut off by its box, tables are
 // card lists with the price on screen, the filters open in a sheet, and the sort is a
-// select. Then the daily plan in windows of a computer from 375 to 1440 px, with a scroll bar
-// and with larger letters: each row shows its name and the figures it has room for, none
-// covers another, and what a narrow row leaves out is in the opened one. Last, a window that
-// is made narrower while a page is open.
+// select. Then the daily plan in windows of a computer from 375 to 1860 px, with a scroll bar
+// and with letters of 12 to 24 px: each row says all that it has room for, nothing covers
+// anything else, and what a narrow row leaves out is in the opened one. Last, a window that is
+// made narrower while a page is open.
 //
 //   node frontend/e2e/phone.cjs        # exits 1 on a failed check or a console error
 //
@@ -34,7 +34,10 @@ const recipe = process.env.RECIPE ?? '990001'
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.waitForURL((u) => !u.pathname.startsWith('/login'))
   const check = async (name, fn) => {
-    await fn()
+    await fn().catch((e) => {
+      console.error(`FAILED  ${name}`)
+      throw e
+    })
     console.log(`ok  ${name}`)
   }
   const go = async (url) => {
@@ -137,7 +140,7 @@ const recipe = process.env.RECIPE ?? '990001'
     win.on('pageerror', (e) => errors.push(e.message))
     win.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
     await win.route('**/icons/**', (r) => r.fulfill({ path: placeholder, contentType: 'image/svg+xml' }))
-    // four digits of gold everywhere: as wide as the figures get
+    // four digits of gold everywhere, more than a usual plan has
     await win.route('**/api/plan', async (r) => {
       const p = await (await r.fetch()).json()
       for (const o of [...p.buys, ...p.crafts]) Object.assign(o, { buy_cost: 12_345_678, exp_profit: 12_345_678, cons_profit: 12_345_678 })
@@ -164,62 +167,87 @@ const recipe = process.env.RECIPE ?? '990001'
   }
 
   // What is wrong with the rows of the plan. `all`: they have the cost and the confidence too.
-  const wrongRows = (win, all) =>
-    win.evaluate((all) => {
+  // `oneLine`: the figures stand beside the name, not below it.
+  const wrongRows = (win, all, oneLine) =>
+    win.evaluate(([all, oneLine]) => {
       const wrong = []
-      const gold = '1,234g 56s 78c'
       const text = (el) => el.innerText.replace(/\s+/g, ' ').trim()
+      const box = (el) => {
+        const inside = document.createRange()
+        inside.selectNodeContents(el)
+        return inside.getBoundingClientRect()
+      }
+      const gold = '1,234g 56s 78c'
+      const price = '([\\d,]+[gsc] ?)+'
+      const due = {
+        'plan-buys': [`.+ Buy up to [\\d,]+ at or below ${price}`, 'cost', `\\+${gold} conservative \\+${gold}`],
+        'plan-crafts': [`.+ Craft [\\d,]+, list at ${price} each`, 'reagents', `\\+${gold} conservative \\+${gold}`],
+        'plan-sells': [`.+ · [\\d,]+ held`, 'avg cost', `-${gold} expected`],
+      }
       const rows = [...document.querySelectorAll('[data-testid="action-row"]')]
       if (rows.length < 7) wrong.push(`the seed's plan has ${rows.length} rows`)
+      let above = 0
       for (const row of rows) {
-        const cells = [...row.firstElementChild.children]
-        const name = row.querySelector('a[href^="/item/"]')
         const list = row.closest('[data-testid^="plan-"]')
-        const cost = { 'plan-buys': 'cost', 'plan-crafts': 'reagents', 'plan-sells': 'avg cost' }[list.dataset.testid]
+        const [words, cost, profit] = due[list.dataset.testid]
         const sale = cost === 'avg cost'
-        // word by word: the name, the sentence, a dash where there is no line, the figures
-        const profit = sale ? `-${gold} expected` : `+${gold} conservative +${gold}`
-        const due = [text(cells[2]), row.querySelector('[data-testid="spark-empty"]') && '–', all && `${gold} ${cost}`, profit, all && !sale && 'N%'].filter(Boolean).join(' ')
-        const says = text(row.firstElementChild).replace(/\d+%$/, 'N%')
-        if (says !== due) wrong.push(`says "${says}", not "${due}"`)
-        if (!says.startsWith(name.textContent)) wrong.push(`"${says}" does not begin with the name`)
-        for (const el of [name, ...name.querySelectorAll('*')]) if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') wrong.push(`"${name.textContent}" is cut: ${el.clientWidth} of ${el.scrollWidth} px`)
-        const line = row.querySelector('[data-testid^="spark"]').getBoundingClientRect()
-        if (line.width < 30) wrong.push(`the line of "${name.textContent}" is ${Math.round(line.width)} px wide`)
-        const boxes = cells.map((cell) => {
-          const inside = document.createRange()
-          inside.selectNodeContents(cell)
-          return { says: text(cell), box: inside.getBoundingClientRect() }
-        })
+        const name = row.querySelector('a[href^="/item/"]').textContent
+        const says = text(row.firstElementChild)
+        const rest = [words, row.querySelector('[data-testid="spark-empty"]') && '–', all && `${gold} ${cost}`, profit, all && !sale && '\\d+%'].filter(Boolean).join(' ?')
+        if (!says.startsWith(name) || !new RegExp(`^ ${rest}$`).test(says.slice(name.length))) wrong.push(`"${name}" says "${says}"`)
+
+        // tick box, picture, name with sentence, 7-day line, cost, profit, confidence with arrow
+        const cells = [...row.firstElementChild.children]
+        const boxes = cells.map(box)
+        for (const [i, b] of boxes.entries()) if (b.width > 0 !== (all || (i !== 4 && i !== 6))) wrong.push(`"${name}": cell ${i + 1} is ${b.width ? 'there' : 'missing'}`)
+        if (boxes[5].top < boxes[2].bottom !== oneLine) wrong.push(`"${name}" has its profit ${oneLine ? 'below' : 'beside'} it`)
+        for (const el of cells[2].querySelectorAll('*')) if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') wrong.push(`"${text(el)}" is cut: ${el.clientWidth} of ${el.scrollWidth} px`)
+        const line = row.querySelector('[data-testid="spark"] > path, [data-testid="spark-empty"]').getBoundingClientRect()
+        if (line.width < 30) wrong.push(`the line of "${name}" is ${Math.round(line.width)} px wide`)
+
+        const seen = boxes.map((b, i) => [text(cells[i]), b]).filter(([, b]) => b.width)
         const card = list.getBoundingClientRect()
-        for (const { says, box } of boxes) if (box.width && box.right > card.right + 1) wrong.push(`"${says}" ends at ${Math.round(box.right)}, the card at ${Math.round(card.right)}`)
-        for (const [i, a] of boxes.entries()) {
-          for (const b of boxes.slice(i + 1)) {
-            const x = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left)
-            const y = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top)
-            if (x > 1 && y > 1) wrong.push(`"${a.says}" and "${b.says}" cover each other by ${Math.round(x)} px`)
+        for (const [i, [what, a]] of seen.entries()) {
+          if (a.left < card.left - 1 || a.right > card.right + 1) wrong.push(`"${what}" is ${Math.round(a.left)} to ${Math.round(a.right)}, the card ${Math.round(card.left)} to ${Math.round(card.right)}`)
+          for (const [other, b] of seen.slice(i + 1)) {
+            const x = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+            if (x > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) wrong.push(`"${what}" and "${other}" cover each other by ${Math.round(x)} px`)
           }
         }
+        if (Math.min(...seen.map(([, b]) => b.top)) < above - 1) wrong.push(`"${name}" lies on the row above`)
+        above = Math.max(...seen.map(([, b]) => b.bottom))
       }
-      // the heads stand over the figures
-      const heads = document.querySelector('[data-testid="plan-buys"] > [aria-hidden]')
-      if (heads.getBoundingClientRect().width > 0 !== all) wrong.push(`column heads: ${all ? 'none' : 'over a row without columns'}`)
-      const ends = (el) => [...el.children].slice(-3).map((c) => Math.round(c.getBoundingClientRect().right))
-      if (all && ends(heads).join() !== ends(rows[0].firstElementChild).join()) wrong.push(`the heads end at ${ends(heads).join()}, the figures at ${ends(rows[0].firstElementChild).join()}`)
-      return wrong
-    }, all)
 
-  // 375 px less the scroll bar are the 360 px of a small phone
+      const heads = document.querySelector('[data-testid="plan-buys"] > [aria-hidden]')
+      const shown = heads?.checkVisibility() ? text(heads) : ''
+      if (shown !== (all ? '7 days Cost Expected Confidence' : '')) wrong.push(`the column heads say "${shown}"`)
+      const drawn = rows.find((r) => r.querySelector('[data-testid="spark"]'))
+      if (!drawn) wrong.push('no row has a 7-day line')
+      if (drawn && all && shown) {
+        const [, , , line, cost, profit, confidence] = drawn.firstElementChild.children
+        for (const [i, el] of [line, cost, profit, confidence.firstElementChild].entries()) {
+          const [head, below] = [box(heads.children[i + 1]), box(el)]
+          if (Math.min(head.right, below.right) - Math.max(head.left, below.left) < head.width / 2) wrong.push(`"${text(heads.children[i + 1])}" does not stand over its figures`)
+        }
+      }
+      return wrong
+    }, [all, oneLine])
+
+  // 375 px less the scroll bar are the 360 px of a small phone. The steps of the plan grow with
+  // the letters, but do not get smaller with them (index.css).
   for (const [letters, widths] of [
     [16, [375, 761, 820, 939, 940, 1024, 1180, 1239, 1240, 1440]],
+    [12, [940, 1240]],
     [20, [761, 1174, 1175, 1549, 1550]],
+    [24, [1859, 1860]],
   ]) {
     const win = await openWindow(letters)
     await openPlan(win)
+    const rem = Math.max(letters, 16)
     for (const width of widths) {
       await check(`daily plan, window of ${width} px, letters of ${letters} px: every name and every figure can be read`, async () => {
         await win.setViewportSize({ width, height: 900 })
-        assert.deepEqual(await settled(win, () => wrongRows(win, width >= 58.75 * letters)), [])
+        assert.deepEqual(await settled(win, () => wrongRows(win, width >= 58.75 * rem, width >= 77.5 * rem)), [])
       })
     }
     await win.context().browser().close()
@@ -235,10 +263,13 @@ const recipe = process.env.RECIPE ?? '990001'
     ]) {
       const row = win.getByTestId(list).getByTestId('action-row').first()
       const figures = row.getByTestId('row-figures')
-      await win.setViewportSize({ width: 939, height: 900 })
       await row.locator('img').first().click()
-      await figures.waitFor()
-      assert.match((await figures.innerText()).replace(/\s+/g, ' ').trim(), says)
+      for (const width of [375, 939]) {
+        await win.setViewportSize({ width, height: 900 })
+        await figures.waitFor()
+        assert.match((await figures.innerText()).replace(/\s+/g, ' ').trim(), says)
+        assert.ok(await figures.evaluate((el) => el.getBoundingClientRect().top - el.parentElement.getBoundingClientRect().top < 20), 'they come first')
+      }
       await win.setViewportSize({ width: 940, height: 900 })
       assert.equal(await figures.isVisible(), false, 'a wider row has them itself')
     }
