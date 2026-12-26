@@ -1,5 +1,6 @@
 // Pure helpers for the Crafting pages (P09, spec 08 section 5).
-import type { CraftingRow, CraftPart, CraftStop } from '@/lib/api'
+import type { CraftCooldown, CraftingRow, CraftPart, CraftStop } from '@/lib/api'
+import { formatInt, formatTime } from '@/lib/format'
 import { flagLabel } from '@/lib/opportunities'
 
 export const STOP_LABEL: Record<CraftStop, string> = {
@@ -61,6 +62,15 @@ export function skillText(required: number | null, able: boolean | null): string
   if (required == null) return null
   if (able === false) return `needs ${required}, yours is lower`
   return `skill ${required}`
+}
+
+/** Who waits for a cooldown and until when. */
+export function waitingText(c: CraftCooldown): string {
+  const what = c.shared ? 'The big transmutes are' : `${c.recipe ?? 'The recipe'} is`
+  const until = `until ${formatTime(c.ready_at)}`
+  if (c.waiting < c.characters)
+    return `${what} on cooldown for ${formatInt(c.waiting)} of ${formatInt(c.characters)} characters, the next one is ready at ${formatTime(c.ready_at)}`
+  return `${what} on cooldown ${until}${c.characters > 1 ? `, when the first of ${formatInt(c.characters)} characters is ready` : ''}`
 }
 
 /** The length of a cooldown, and that the big transmutes share theirs. */

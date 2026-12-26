@@ -89,8 +89,9 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` 
   characters have the profession and skill for. The tool does not know which recipes a
   character has learned, so all of those count as known.
 - **Cooldowns.** The craft plan counts the crafts that fit the horizon with the cooldown
-  ready now (spec 08 section 2). Asked again every hour it would make them every hour, so
-  the backtest cuts a plan to the cooldowns that are up: one craft per able character, less
+  ready now (spec 08 section 2). The advice is cut to one craft per able character, less those
+  who wait after a craft the user logged (spec 08 section 4). Asked again every hour the user would make them every hour, so the backtest
+  cuts by the same function to the cooldowns that are up: one craft per able character, less
   the crafts of the recipe made within the last `cooldown_s`; quantities in proportion.
   Example (`test_a_craft_is_cut_to_the_cooldowns_that_are_up`): 23 hours, 2 characters, a
   plan of 4 crafts: 2; with one made 20 hours ago: 1; with another an hour ago: none.

@@ -28,7 +28,7 @@ export const FLAG_LABEL: Record<string, string> = {
   check_tooltip: 'Random-suffix item: check the vendor price in its tooltip before buying.',
   no_market: 'No market for the product (no fair value or under one sold a day): cost only.',
   incomplete: 'Not every reagent can be bought: the books hold too few and no vendor or recipe supplies it.',
-  cooldown: 'The recipe has a cooldown: one craft per cooldown, whatever the quantity says.',
+  cooldown: 'The recipe has a cooldown: at most one craft for each character who can make it and does not wait after a logged craft.',
   shared_cooldown: 'The big transmutes share one cooldown (Arcanite, Legionite and the essences): this one blocks the others until it is over.',
   vendor_sold: 'Vendors sell the product without limit: it is recommended only at a price below theirs.',
   zero_qty_reagent: 'The game lists a reagent with quantity 0; it is not counted as a cost.',

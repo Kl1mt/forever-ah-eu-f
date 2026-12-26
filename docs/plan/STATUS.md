@@ -804,6 +804,33 @@ what the next session must know, open problems.
       `craft_job.calculate`. Then, in the copy, `uv run fah backtest --all --fresh
       --blackwater`, also with `--budget 1000`, `--certain` and `--home 114` (a `.venv/bin/fah`
       copied along would run the original code).
+- **2026-12-26, the plan said "Craft 4 × Transmute: Arcanite"** (the user saw it on another
+  user's plan). Not the fault repaired on 2026-12-24: that one named several big transmutes at
+  once, this one is the count of one of them. `cooldown_cap` counts the casts that fit in two
+  days, with a cooldown of 47 hours 2 per alchemist, so 4 is two alchemists. The backtest cut
+  that to one each (`Advisor.ready`), the live advice never did.
+  - **Built:** `personal.castable`, one function for both: the daily plan, Flips, alerts and the
+    recommendation on a recipe's page name one craft per character able to make it, with the
+    reagents and profits in proportion (spec 08 section 4, examples as tests). The Crafting
+    page keeps its best quantity for two days (the user's choice of 2026-12-16) and says so.
+    The crafting job stores `details.characters`; a row without it counts as one character,
+    until the next snapshot. No migration, no new `SIM_VERSION`: the backtest's numbers are
+    the same.
+  - **Chosen without asking:** the hourly transmutes follow the same rule, so the plan says 1
+    (per alchemist), not up to 49, and names it again an hour after it was logged. `MIN_PROFIT` is checked before the cut, as in the backtest, so
+    such a row can earn less than the minimum.
+  - **Running cooldowns (the user asked for it the same day).** `strategy/cooldowns.py` reads who
+    waits from the crafts in the ledger and the addon's `cast` records (spec 08 section 4, table
+    as tests). No migration: a craft is recognised by product and reagents, because a trade has
+    no recipe and the addon's `ability` is still ASSUMED (A18). A craft nobody can make now
+    leaves the plan, Flips, alerts and the recipe page's recommendation; the plan and the page
+    say until when. A tick on a craft with a cooldown belongs to the offer, as a buy's does
+    (`craftKey`): after one of two casts the other one is open.
+  - **Still not known:** casts that are neither logged nor in an uploaded addon file, and who has
+    learned a recipe. Sub-crafts through cooldown recipes ("My cooldowns are up") count two days
+    and are not checked against the log. The addon part has only been tried with made-up records;
+    session C2 can compare it with the user's evening.
+
 - **2026-12-25, P18 sessions A2, B1, B2 and C in one go: the whole addon and the import of its
   records.** Branch `claude/p18-addon-import`. Migration 0023 (three tables), `PIPELINE_VERSION`
   stays 4: no replay. The user wished to have everything built before testing, so **nothing of it

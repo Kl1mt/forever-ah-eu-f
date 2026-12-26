@@ -673,6 +673,22 @@ export interface Opportunity extends ItemCols {
   others?: number
   /** The backtest's record of this strategy and tier for the user's profile (P16). */
   track?: TrackRecord | null
+  /** Crafts with a cooldown only: who still waits for it. */
+  cooldown?: CraftCooldown
+}
+
+/** A cooldown as the user's logged crafts and the addon's records tell it (spec 08 section 4). */
+export interface CraftCooldown {
+  /** Those who can make it; `waiting` of them cannot yet. */
+  characters: number
+  waiting: number
+  /** When one more of them is ready; null when nobody waits. */
+  ready_at: string | null
+  /** The newest craft that started it, and its recipe; null without one in the last days. */
+  cast_at: string | null
+  recipe: string | null
+  /** The one cooldown of the big transmutes. */
+  shared: boolean
 }
 
 /** Closed trades of a strategy and tier in the reported part of the newest backtest. */
@@ -728,6 +744,8 @@ export interface PlanResponse {
   needs_budget: boolean
   buys: Opportunity[]
   crafts: Opportunity[]
+  /** Those that keep a craft out of the plan or cut its number. */
+  cooldowns: CraftCooldown[]
   /** Open positions with sell advice, best expected profit first (P10). */
   sells: PositionRow[]
   /** `held`: cost of the stock held; `used`: `held` plus what the plan's rows take from the budget (P15). */
@@ -907,6 +925,8 @@ export interface RecipeDetail {
     confidence: number
     score: number
   } | null
+  /** Null for a recipe without one, or that misses a rule anyway. */
+  cooldown: CraftCooldown | null
   payback: {
     item_id: number
     name: string

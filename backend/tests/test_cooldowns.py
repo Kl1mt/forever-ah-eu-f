@@ -1,0 +1,87 @@
+"""Who waits for a cooldown, from the crafts a user logged (spec 08 section 4)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from fah.strategy import cooldowns as cd
+
+T0 = datetime(2026, 12, 26, 12, tzinfo=UTC)
+THORIUM, CRYSTAL, BAR, EARTH, UNDEATH, WATER, IRON, GOLD, GOLD_ORE = range(1, 10)
+ARCANITE = cd.Recipe(9840, "Arcanite", BAR, 169_200, "transmute", {THORIUM: 1, CRYSTAL: 1})
+TO_WATER = cd.Recipe(9944, "Earth to Water", WATER, 82_800, "transmute", {EARTH: 1})
+UN_WATER = cd.Recipe(9947, "Undeath to Water", WATER, 82_800, "transmute", {UNDEATH: 1})
+TO_GOLD = cd.Recipe(6020, "Iron to Gold", GOLD, 3_600, None, {IRON: 2})
+RECIPES = [TO_GOLD, ARCANITE, TO_WATER, UN_WATER]
+
+
+def at(hours: float) -> datetime:
+    return T0 + timedelta(hours=hours)
+
+
+@pytest.mark.parametrize(
+    ("product", "used", "found"),
+    [
+        (BAR, [THORIUM, CRYSTAL], ARCANITE),
+        (BAR, [THORIUM], ARCANITE),  # the crystal came back: no row in the ledger
+        (WATER, [UNDEATH], UN_WATER),
+        (GOLD, [IRON], TO_GOLD),
+        (GOLD, [GOLD_ORE], None),  # smelted
+        (GOLD, [IRON, GOLD_ORE], None),
+        (BAR, [], None),
+        (None, [IRON], None),
+    ],
+)
+def test_a_craft_is_known_by_product_and_reagents(
+    product: int | None, used: list[int], found: cd.Recipe | None
+) -> None:
+    assert cd.recognise(RECIPES, product, used) is found
+
+
+def test_the_crafts_follow_from_the_units() -> None:
+    assert cd.crafts_of(TO_GOLD, {IRON: 6}) == 3
+    assert cd.crafts_of(TO_GOLD, {IRON: 5}) == 3  # one iron came back
+    assert cd.crafts_of(ARCANITE, {THORIUM: 1, CRYSTAL: 2}) == 2
+
+
+def _ends(ledger: list[cd.Made], casts: list[cd.Made], now: float) -> list[datetime]:
+    w = cd.waiting(ledger, casts, at(now)).get("transmute")
+    return [] if w is None else list(w.ends)
+
+
+def test_the_examples_of_the_spec() -> None:
+    """Two alchemists (spec 08 section 4, the table)."""
+    arcanite, water = cd.Made(ARCANITE, at(0)), cd.Made(TO_WATER, at(10))
+    assert _ends([], [], 1) == []
+    assert _ends([arcanite], [], 1) == [at(47)]
+    assert _ends([arcanite, water], [], 11) == [at(33), at(47)]
+    assert _ends([arcanite, water], [], 33) == [at(47)]  # over in the second it ends
+    assert _ends([arcanite, water], [], 47) == []
+    # the same Arcanite, seen by the addon and then booked: one waits, not two
+    seen = cd.Made(ARCANITE, at(0), guid="A")
+    assert _ends([arcanite], [seen], 1) == [at(47)]
+    # the addon saw both, one of them is booked
+    assert _ends([arcanite], [seen, cd.Made(TO_WATER, at(10), guid="B")], 11) == [at(33), at(47)]
+    # one character holds one cooldown, whatever it made before
+    again = [cd.Made(TO_WATER, at(-24), guid="A"), seen]
+    assert _ends([], again, -23.5) == [at(47)]
+
+
+def test_when_one_more_is_ready() -> None:
+    w = cd.waiting([cd.Made(ARCANITE, at(0)), cd.Made(TO_WATER, at(10))], [], at(11))["transmute"]
+    assert w.ready_at(3) == at(33)  # one can craft now, the next at 33
+    assert w.ready_at(2) == at(33)
+    assert w.ready_at(1) == at(47)  # one alchemist cannot have made both: the later one counts
+    assert w.last.recipe is TO_WATER
+    # three evenings of hourly transmutes written down at once by one alchemist
+    [w] = cd.waiting([cd.Made(TO_GOLD, at(0), 5)], [], at(0.5)).values()
+    assert (len(w.ends), w.ready_at(1)) == (5, at(1))
+    [w] = cd.waiting([cd.Made(TO_GOLD, at(0), 10_000)], [], at(2)).values()
+    assert (w.ends, w.ready_at(1), w.last.ts) == ((), None, at(0))  # over, but remembered
+
+
+def test_cooldowns_of_their_own_do_not_hold_the_others() -> None:
+    out = cd.waiting([cd.Made(TO_GOLD, at(0)), cd.Made(ARCANITE, at(0))], [], at(0.5))
+    assert {k: len(w.ends) for k, w in out.items()} == {"recipe 6020": 1, "transmute": 1}

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
+import type { Opportunity } from '@/lib/api'
 
 // The Dashboard's ticked actions (spec 09 section 2a): which rows of today's plan the user
 // has logged. Kept in the browser per user and realm day; the trade itself is in the
@@ -18,10 +19,20 @@ export function realmDay(now: Date = new Date()): string {
  * 07 section 6), so the tick belongs to that offer: it stays while the plan shows the row
  * the user bought from, and when a later snapshot makes the plan offer the item again,
  * that new row has another key and is open (the user's answer Q12). The old tick still
- * counts as done (`todoCount`). Craft and sell rows keep one key per realm day.
+ * counts as done (`todoCount`). Sell rows keep one key per realm day.
  */
 export function buyKey(o: { buy_house: number; sku_id: number; snapshot_ts: string }): string {
   return `buy:${o.buy_house}:${o.sku_id}@${o.snapshot_ts}`
+}
+
+/**
+ * The tick key of a craft row. One without a cooldown keeps its key for the realm day. With a
+ * cooldown the tick belongs to the offer, as a buy's does: the API leaves out what was logged, so
+ * a row that is still there, or there again, is a cast that is still to do.
+ */
+export function craftKey(o: Pick<Opportunity, 'buy_house' | 'recipe_id' | 'sku_id' | 'cooldown'>): string {
+  const key = `craft:${o.buy_house}:${o.recipe_id ?? o.sku_id}`
+  return o.cooldown ? `${key}@${o.cooldown.cast_at ?? ''}:${o.cooldown.waiting}` : key
 }
 
 interface Stored {

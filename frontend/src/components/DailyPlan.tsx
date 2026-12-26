@@ -18,7 +18,8 @@ import { Checkbox } from '@/components/ui/input'
 import { InfoPopover } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Opportunity, PlanResponse, PositionRow } from '@/lib/api'
-import { buyKey, SALES_A_DAY, salesToDo, todoCount, useDone } from '@/lib/done'
+import { waitingText } from '@/lib/crafting'
+import { buyKey, craftKey, SALES_A_DAY, salesToDo, todoCount, useDone } from '@/lib/done'
 import { formatInt, formatPct } from '@/lib/format'
 import { adviceLabel } from '@/lib/ledger'
 import { useFlash } from '@/lib/motion'
@@ -33,7 +34,6 @@ import { ADVICE_FLAG, AdviceOptions, positionAlert, soldInit } from '@/pages/Inv
 
 /** A share of the budget as a bar width, 0 to 100. */
 const usedPct = (copper: number, budget: number) => (budget > 0 ? Math.max(0, Math.min(100, (100 * copper) / budget)) : 0)
-const craftKey = (o: Opportunity) => `craft:${o.buy_house}:${o.recipe_id ?? o.sku_id}`
 const sellKey = (p: PositionRow) => `sell:${p.house_id}:${p.sku_id}`
 
 // One grid for every action row, so the figures line up down the card. In a window of 1240 px or
@@ -224,6 +224,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
 
   const buys = p?.buys ?? []
   const crafts = p?.crafts ?? []
+  const cooldowns = p?.cooldowns ?? []
   const sells = p?.sells ?? []
   const sellRows = allSells ? sells : sells.slice(0, SALES_A_DAY)
   const sparks = useSparks([
@@ -496,6 +497,9 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                     </Link>{' '}
                     lists every recipe; your professions are set in Settings.
                   </Empty>
+                )}
+                {cooldowns.length > 0 && (
+                  <Empty>{cooldowns.map((c) => `${waitingText(c)}.`).join(' ')} Read from the logged crafts.</Empty>
                 )}
               </div>
             </>

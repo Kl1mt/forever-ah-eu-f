@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
+from fah.strategy.cooldowns import key_of
 from fah.strategy.strategies import Opportunity
 
 CLASS_SHARE = 0.5
@@ -71,8 +72,7 @@ def cooldown_key(o: Opportunity) -> str | None:
     section 2) or its own recipe. None without a cooldown."""
     if o.strategy != "craft" or not o.details.get("cooldown_s"):
         return None
-    group = o.details.get("cooldown_group")
-    return str(group) if group else f"recipe {o.details.get('recipe_id')}"
+    return key_of(o.details.get("recipe_id"), o.details.get("cooldown_group"))
 
 
 def cooldown_rate(o: Opportunity) -> float:

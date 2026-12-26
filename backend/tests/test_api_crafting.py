@@ -4,18 +4,19 @@ craft list."""
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from fah.api.app import create_app, make_pool
 from fah.db.migrate import migrate
-from fah.strategy import craft_job
+from fah.strategy import cooldowns, craft_job
 from tests import conftest
 from tests.craft_seed import PRODUCT, R1, R2, RECIPE, SUB, SUB_RECIPE, seed_example
 from tests.test_api import BASE, CSRF, PASSWORD, _settings
@@ -48,6 +49,18 @@ def ctx(tmp_path: Path) -> Iterator[tuple[TestClient, psycopg.Connection]]:
                 yield c, db
         finally:
             pool.close()
+
+
+def _hours(ago: float) -> datetime:
+    return NOW - timedelta(hours=ago)
+
+
+def _iso(ago: float) -> str:
+    return _hours(ago).isoformat()
+
+
+def _time(s: str) -> datetime:
+    return datetime.fromisoformat(s)
 
 
 def _get(c: TestClient, url: str, status: int = 200) -> Any:
@@ -167,6 +180,139 @@ def test_the_plan_uses_a_shared_cooldown_once(
     d = _get(c, "/api/plan")
     assert [r["recipe_id"] for r in d["crafts"]] == [RECIPE]  # half the score, twice the profit
     assert d["skipped"] == {"share a cooldown with a craft in the plan": 1}
+
+
+def test_the_plan_names_the_crafts_the_cooldown_allows_now(
+    ctx: tuple[TestClient, psycopg.Connection],
+) -> None:
+    """Spec 08 section 4: with 47 hours two smiths can make 4 in two days (section 2), which is
+    what the Crafting page calculates. The advice is one each, everywhere."""
+    c, db = ctx
+    setting(db, "budget", 1_000_000)
+    setting(db, "min_profit", 1)
+    setting(db, "allow_subcraft", False)
+
+    def advised(cooldown_s: int | None, smiths: int) -> tuple[int, int, dict[int, int]]:
+        """The best quantity of the recipe's page, the crafts of the plan and their reagents."""
+        db.execute("UPDATE recipe SET cooldown_s = %s WHERE recipe_id = %s", (cooldown_s, RECIPE))
+        smith = {"house_id": 111, "professions": [{"id": 164, "skill": 300}]}
+        setting(db, "characters", [{"name": f"S{n}", **smith} for n in range(smiths)])
+        craft_job.run_house(db, 111, NOW)
+        page = _get(c, f"/api/recipes/{RECIPE}")
+        [flip] = _get(c, "/api/opportunities?strategy=craft")["rows"]
+        d = _get(c, "/api/plan")
+        [row] = d["crafts"]
+        shopping = row["details"]["shopping"]
+        assert d["totals"]["capital"] == row["buy_cost"] == sum(s["cost"] for s in shopping)
+        assert row["details"]["units"] == row["qty"]
+        for k in ("qty", "buy_cost", "exp_profit", "cons_profit"):
+            assert flip[k] == page["opportunity"][k] == row[k]
+        return page["calc"]["best_qty"], row["qty"], {s["item_id"]: s["qty"] for s in shopping}
+
+    assert advised(169_200, 0) == (2, 1, {R1: 3, R2: 1})  # no character entered: one
+    assert advised(169_200, 1) == (2, 1, {R1: 3, R2: 1})
+    assert advised(169_200, 2) == (4, 2, {R1: 6, R2: 2})
+    assert advised(None, 2) == (5, 5, {R1: 15, R2: 5})  # no cooldown: nothing is cut
+
+
+def _plan(c: TestClient) -> tuple[list[int], list[dict[str, Any]]]:
+    d = _get(c, "/api/plan")
+    return [r["qty"] for r in d["crafts"]], d["cooldowns"]
+
+
+def test_a_logged_craft_holds_its_cooldown(
+    ctx: tuple[TestClient, psycopg.Connection], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 08 section 4, "Who is waiting", with two smiths and 47 hours: from "I crafted this"
+    to the plan, Flips and the recipe's page."""
+    c, db = ctx
+    monkeypatch.setattr(craft_job, "cooldown_groups", lambda: {RECIPE: "transmute"})
+    monkeypatch.setattr(cooldowns, "cooldown_groups", lambda: {RECIPE: "transmute"})
+    setting(db, "budget", 1_000_000)
+    setting(db, "min_profit", 1)
+    setting(db, "allow_subcraft", False)
+    db.execute("UPDATE recipe SET cooldown_s = 169200 WHERE recipe_id = %s", (RECIPE,))
+    smith = {"house_id": 111, "professions": [{"id": 164, "skill": 300}]}
+    setting(db, "characters", [{"name": n, **smith} for n in ("One", "Two")])
+    craft_job.run_house(db, 111, NOW)
+    free = {
+        "characters": 2,
+        "waiting": 0,
+        "ready_at": None,
+        "cast_at": None,
+        "recipe": None,
+        "shared": True,
+    }
+    assert _plan(c) == ([2], [])
+    assert _get(c, "/api/plan")["crafts"][0]["cooldown"] == free
+    assert _get(c, f"/api/recipes/{RECIPE}")["cooldown"] == free
+
+    ore = _get(c, "/api/opportunities?strategy=craft")["rows"][0]["details"]["shopping"]
+    sku = next(s["sku_id"] for s in ore if s["item_id"] == R1)
+    buy = {"house_id": 111, "sku_id": sku, "side": "buy", "qty": 60, "unit_price": 100}
+    assert c.post("/api/trades", json={**buy, "ts": _iso(100)}).status_code == 201
+
+    def log(hours: float) -> list[int]:
+        body = {"recipe_id": RECIPE, "crafts": 1, "house_id": 111, "ts": _iso(hours)}
+        r = c.post("/api/trades/craft", json=body)
+        assert r.status_code == 201, r.text
+        return list(r.json()["trade_ids"])
+
+    log(47.1)  # over
+    assert _plan(c) == ([2], [])
+
+    log(10)
+    qty, [one] = _plan(c)
+    assert (qty, one["characters"], one["waiting"]) == ([1], 2, 1)
+    assert (one["recipe"], one["shared"]) == ("Synthetic Blade", True)
+    assert (_time(one["ready_at"]), _time(one["cast_at"])) == (_hours(10 - 47), _hours(10))
+    assert _get(c, "/api/plan")["crafts"][0]["cooldown"] == one
+
+    last = log(3)
+    qty, [both] = _plan(c)
+    assert (qty, both["waiting"], _time(both["ready_at"])) == ([], 2, _hours(10 - 47))
+    assert _get(c, "/api/opportunities?strategy=craft")["rows"] == []
+    page = _get(c, f"/api/recipes/{RECIPE}")
+    assert page["opportunity"] is None and page["cooldown"] == both
+    assert page["calc"]["best_qty"] == 4  # the page calculates with the cooldown ready
+
+    assert c.delete(f"/api/trades/{last[-1]}").status_code == 200  # logged by mistake
+    assert _plan(c)[0] == [1]
+
+
+def test_a_cast_the_addon_saw_holds_its_cooldown(
+    ctx: tuple[TestClient, psycopg.Connection],
+) -> None:
+    """Before it is booked, and not of a character the user left out of the import."""
+    c, db = ctx
+    setting(db, "budget", 1_000_000)
+    setting(db, "min_profit", 1)
+    db.execute("UPDATE recipe SET cooldown_s = 169200 WHERE recipe_id = %s", (RECIPE,))
+    craft_job.run_house(db, 111, NOW)
+    [uid] = db.execute("SELECT user_id FROM app_user").fetchone() or [None]
+    db.execute(
+        "INSERT INTO addon_character (guid, user_id, name, faction, house_id, include)"
+        " VALUES ('P-1', %s, 'One', 'Alliance', 111, true)",
+        (uid,),
+    )
+
+    def record(n: int, hours: float, kind: str, **data: Any) -> None:
+        db.execute(
+            "INSERT INTO addon_record (user_id, record_id, guid, ts, kind, payload)"
+            " VALUES (%s, %s, 'P-1', %s, %s, %s)",
+            (uid, f"db-1-{n}", _hours(hours), kind, Jsonb(data)),
+        )
+
+    record(1, 5, "recipe", spell=7, ability=1, item=PRODUCT, makes=1, need=[[R1, 3], [R2, 1]])
+    record(2, 5, "recipe", spell=8, ability=RECIPE, item=PRODUCT, makes=1, need=[[SUB, 1]])
+    record(3, 4, "cast", spell=8)  # the same product of something else
+    record(4, 4, "cast", spell=9)  # a spell without a recipe
+    assert _plan(c) == ([1], [])
+    record(5, 4, "cast", spell=7)
+    qty, [one] = _plan(c)
+    assert (qty, one["waiting"], _time(one["ready_at"])) == ([], 1, _hours(4 - 47))
+    db.execute("UPDATE addon_character SET include = false")
+    assert _plan(c) == ([1], [])
 
 
 def test_settings_save_recalculates(ctx: tuple[TestClient, psycopg.Connection]) -> None:

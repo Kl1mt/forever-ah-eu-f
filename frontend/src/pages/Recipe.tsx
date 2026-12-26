@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { CraftPart, RecipeDetail, RecipeItem, ShoppingLine } from '@/lib/api'
-import { SOURCE_LABEL, STOP_LABEL, formatCooldown, formatYield, makeOrBuy, paybackText, skillText } from '@/lib/crafting'
+import { SOURCE_LABEL, STOP_LABEL, formatCooldown, formatYield, makeOrBuy, paybackText, skillText, waitingText } from '@/lib/crafting'
 import { formatGold, formatInt, formatPct, formatRate } from '@/lib/format'
 import { durationLabel, flagLabel, formatDaysToSell, houseName, shoppingText } from '@/lib/opportunities'
 import { useRecipe } from '@/lib/queries'
@@ -327,12 +327,15 @@ export function RecipePage() {
                     </span>
                   </div>
                 ) : (
-                  best > 0 && (
+                  best > 0 &&
+                  (d.cooldown?.waiting ? (
+                    <p className="text-xs text-muted">Not in today’s recommendations. {waitingText(d.cooldown)}, by your logged crafts.</p>
+                  ) : (
                     <p className="text-xs text-muted">
                       Not in today’s recommendations: it misses a rule of your risk profile (minimum profit or return, the product’s tier or
                       history), the conservative case loses money, or vendors sell the product for less.
                     </p>
-                  )
+                  ))
                 )}
                 {d.payback && (
                   <p>
@@ -350,7 +353,7 @@ export function RecipePage() {
               {flags.map((f) => (
                 <li key={f} className="flex items-start gap-1.5 text-warn">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                  {f === 'cooldown' ? `Cooldown ${formatCooldown(r.cooldown_s)}: one craft per cooldown, whatever the quantity says.` : flagLabel(f)}
+                  {f === 'cooldown' ? `Cooldown ${formatCooldown(r.cooldown_s)}: the best quantity counts two days, the recommendation one craft per character.` : flagLabel(f)}
                 </li>
               ))}
             </ul>

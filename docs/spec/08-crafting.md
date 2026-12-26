@@ -97,6 +97,9 @@ tailor: 1 Mooncloth is crafted for 6 (options ah 100, craft 6); 2 Mooncloth need
 above the cap of 1, so both are bought for 200. With the worked example of section 3 and a
 cap of 2, the walk stops at `best_qty` 2, `profit_total` 418, stop `cooldown`.
 
+This cap is for the Crafting page (`best_qty`) and for sub-crafts. What the tool advises is
+cut to the crafts that can be made now (section 4, "Crafts with a cooldown").
+
 **Shared cooldown** (2026-12-24). Arcanite, Legionite and the eight essence transmutes share
 one cooldown (FACTS.md, section 1, reported by players): `cooldown_group: transmute` in
 `recipe_overrides.yaml`, read at run time (`recipes.cooldown_groups`), not stored in
@@ -273,6 +276,66 @@ its shopping list; `details` carries the shopping list. Confidence as in spec 07
 product's statistics, times 0.9 for each reagent sourced from the auction house whose
 book holds less than twice the needed quantity. Score as in spec 07, with
 `days_to_sell` of the base sale plan.
+
+**Crafts with a cooldown (2026-12-26).** The stored `qty` counts what fits in the horizon
+(section 2), and nobody can make that at once: a user with two alchemists read "Craft 4 ×
+Transmute: Arcanite". So the API cuts the craft for the daily plan, Flips, alerts and the
+recipe page's recommendation to one per character able to make it, `max(1, c)`
+(`personal.castable`; `details.characters` holds `c`). Everything goes in proportion: units
+down, each reagent and its cost up, `buy_cost` their sum, profits down, deposit up; return,
+days to sell, confidence and score stay. The rules above (`MIN_PROFIT`, `MIN_ROI`) are
+checked before the cut, on the horizon's profit. The characters that still wait are taken off
+(below); the backtest does the same with the crafts it made (spec 11).
+
+| Recipe | cooldown | c | stored `qty` | advised |
+|---|---|---|---|---|
+| Transmute: Arcanite | 169,200 s | 2 | 4 | 2 |
+| Transmute: Arcanite | 169,200 s | 1 | 2 | 1 |
+| Transmute: Arcanite | 169,200 s | 0 (none entered) | 2 | 1 |
+| Transmute: Iron to Gold | 3,600 s | 1 | 49 | 1 |
+| a recipe without a cooldown | - | 2 | 5 | 5 |
+
+Example: 4 crafts, 12 units, 8 reagents for 402, expected 1,000, conservative 602, two
+characters: 2 crafts, 6 units, 4 reagents for 201, expected 500, conservative 301.
+
+**Who is waiting (2026-12-26, `strategy/cooldowns.py`).** Two sources, read when a plan is
+asked for:
+
+- **The ledger:** the crafts (a `batch` with its `craft_in` and `craft_out` rows, whether from
+  "I crafted this", a CSV or the addon's import). The ledger does not say who crafted, so each
+  craft holds one character.
+- **The addon's `cast` records** (spec 12), booked or not, of characters that the user takes in.
+  They name the character, so each holds one character, until the last end of its casts.
+
+A trade has no recipe, and the addon's `ability` is not proven to be the API's id (FACTS.md A18).
+So a craft is known by its product and its reagents: a recipe with `cooldown_s` that makes this
+product, with every reagent used among its own. A Gold Bar smelted from ore is no Transmute:
+Iron to Gold. The number of crafts is the units of the reagent that says most, over the units of
+one craft, rounded up (the import takes off what came back).
+
+A craft holds its cooldown (the group, or the recipe alone) for its own length: Earth to Water
+blocks Arcanite for 23 hours. A booked cast is in both sources, so the source with more
+characters waiting counts, not the sum. Two alchemists, Arcanite at 0 h, Earth to Water at 10 h:
+
+| Logged | seen by the addon | at | wait until | "Craft n ×" |
+|---|---|---|---|---|
+| - | - | 1 h | - | 2 |
+| Arcanite | - | 1 h | 47 h | 1 |
+| Arcanite, Water | - | 11 h | 33 h, 47 h | none |
+| Arcanite, Water | - | 33 h | 47 h | 1 |
+| Arcanite, Water | - | 47 h | - | 2 |
+| Arcanite | Arcanite by A | 1 h | 47 h | 1 |
+| Arcanite | Arcanite by A, Water by B | 11 h | 33 h, 47 h | none |
+
+`ready_at` is when one more character can craft: the first end when somebody is free already, and
+with more crafts logged than characters (one alchemist writes down five evenings at once) the
+surplus ends first. With the two crafts above at 11 h: 33 h for two alchemists, 47 h for one.
+
+A craft for which nobody is ready leaves the plan, Flips, alerts and the recommendation of the
+recipe's page; the plan and that page say until when. The Crafting page still calculates with the
+cooldown ready. Known limits: a cast that is neither logged nor recorded is not known; a craft
+written down late counts from the time in the log; sub-crafts through cooldown recipes (section
+2, `cooldowns_ready`) follow the user's switch only.
 
 Example continued with `s_cons` 615: `s_c` = min(615, 599) = 599, so `revenue_c` = 2,843.
 Auction-house part of the cost = 1,700, 5% = 85, `cost_c` = 2,035. `cons_profit` = 808.

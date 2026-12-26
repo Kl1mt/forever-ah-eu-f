@@ -51,6 +51,49 @@ def craft_for(o: Opportunity, tier: str | None, settings: StrategySettings) -> O
     return replace(o, confidence=conf, score=o.score * conf / o.confidence)
 
 
+def cap_crafts(o: Opportunity, crafts: int) -> Opportunity | None:
+    """The craft `o` made only `crafts` times, everything in proportion (reagents rounded
+    up, money and units down); None when none is left."""
+    if crafts >= o.qty:
+        return o
+    if crafts < 1:
+        return None
+
+    def up(n: int) -> int:
+        return -(-n * crafts // o.qty)
+
+    d = dict(o.details)
+    d["units"] = math.floor(d["units"] * crafts / o.qty + EPS)
+    if d["units"] < 1:
+        return None
+    d["shopping"] = [{**s, "qty": up(s["qty"]), "cost": up(s["cost"])} for s in d["shopping"]]
+    d |= {k: up(d[k]) for k in ("deposit", "cost_cons") if d.get(k) is not None}
+    return replace(
+        o,
+        qty=crafts,
+        buy_cost=sum(s["cost"] for s in d["shopping"]),
+        exp_profit=o.exp_profit * crafts // o.qty,
+        cons_profit=o.cons_profit * crafts // o.qty,
+        details=d,
+    )
+
+
+def characters(o: Opportunity) -> int:
+    """How many can make this craft: one when no character is entered, and for a row stored
+    before `characters` was."""
+    return max(1, o.details.get("characters") or 0)
+
+
+def castable(o: Opportunity, waiting: int = 0) -> Opportunity | None:
+    """A craft cut to the cooldowns that are up: one per character able to make it, less
+    those still `waiting`; None when none is left. The stored quantity counts what fits in
+    the horizon (spec 08 section 2), which nobody can make at once. Without a cooldown as
+    it is."""
+    if o.strategy != "craft" or not o.details.get("cooldown_s"):
+        return o
+    return cap_crafts(o, characters(o) - waiting)
+
+
 def size(
     o: Opportunity, settings: StrategySettings, replan: Replan, position_cost: int = 0
 ) -> Opportunity | None:
