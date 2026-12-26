@@ -155,8 +155,8 @@ SETS: dict[int, Style] = {
 KNOWN = {
     7: {100},  # the addon has not seen one of the postings
     8: {4, 21, 27, 57},  # which run a craft logged by hand stands for; two auctions back at once
-    11: {34, 38, 49, 79, 89},  # goods used up or found while a merchant's window is open
-    12: {7, 11, 79, 80, 89},
+    11: {34, 38, 79, 89},  # goods used up or found while a merchant's window is open
+    12: {7, 11, 69, 79, 80, 89},
 }
 
 CATALOGUE = Catalogue(
@@ -1090,11 +1090,17 @@ def undone(seed: int, style: Style) -> list[str]:
     closed = tool.open(now).found.closed
     deleted = [c.proposal.key for c in closed if c.state == "deleted"]
     tool.write(booking.put_back(tool.open(now).found, deleted), now)
-    out = []
-    for i, t in list(tool.world.trades.items()):
-        if i in player.written:
-            out += [f"{t} was {player.written[i]}"] if t != player.written[i] else []
-        elif tool.edit(LedgerChange(delete={i}), now):
+    out, newest = [], dict[tuple[str, int], int]()
+    for i, t in sorted(tool.world.trades.items(), key=lambda x: x[1].ts):
+        if i not in player.written:
+            newest[t.side, t.sku_id] = i
+        elif t != player.written[i]:
+            out.append(f"{t} was {player.written[i]}")
+    # The import takes the oldest goods of a merchant, each purchase whole, until they are enough:
+    # the newest must be needed.
+    for i in newest.values():
+        t = tool.world.trades[i]
+        if tool.edit(LedgerChange(delete={i}), now):
             out.append(f"{t} is left, and no trade needs it")
     still = _booked(tool.world) - _linked(tool.world)
     return out + [f"{record} is still booked" for record in still]

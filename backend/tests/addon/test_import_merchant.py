@@ -119,6 +119,20 @@ def delete(world: World, *ids: int) -> None:
             id="gold for 10 robes and 3 cloth, neither ticked",
         ),
         pytest.param(
+            [(POTION, -1, 25, 0, 0), (SWORD, -1, 5_000, 0, 0)],
+            5_000,
+            [(SWORD, 1, 5_000)],
+            [False],
+            id="just the gold of the sword",
+        ),
+        pytest.param(
+            [(POTION, -1, 25, 0, 0), (ROBE, -1, 25, 0, 0), (SWORD, -1, 5_000, 0, 0)],
+            25,
+            [(POTION, 1, 25)],
+            [False],
+            id="just the gold of one of two: the first",
+        ),
+        pytest.param(
             [(CLOTH, -7, 5, 0, 0), (POTION, -3, 5, 0, 0)],
             47,
             [(CLOTH, 7, 35), (POTION, 3, 15)],
@@ -226,6 +240,15 @@ def test_the_gold_goes_from_line_to_line() -> None:
     play.shop(100, (PEARL, 3, 0, 500, 1), (THREAD, 20, 0, 10, 1), fall=200)
     # Three pearls out of a clam: 200 copper buy none of them, but all of the thread.
     assert [(b.sku, b.units, b.total) for b in read(World(play)).bought] == [(THREAD, 20, 200)]
+
+
+def test_gold_that_is_just_what_one_line_costs_was_paid_for_it() -> None:
+    """A sword is bought back, and a pearl was found while the window was open."""
+    play = Play()
+    play.shop(100, (SWORD, -1, 5_000, 0, 0))
+    play.shop(200, (PEARL, 1, 100, 0, 0), (SWORD, 1, 5_000, 0, 0), fall=5_000)
+    seen = read(World(play, trades=stock(SWORD)))
+    assert (seen.entries, seen.ticked) == ([(SWORD, 1, 5_000)], [False])
 
 
 @pytest.mark.parametrize(
@@ -361,6 +384,13 @@ def test_an_open_sale_holds_the_lines_that_bought_units_back() -> None:
     seen = read(world)
     assert (seen.entries, seen.ticked) == ([(CLOTH, 5, 125)], [True])
     assert seen.found.proposals[0].records == records
+
+
+def test_goods_take_nothing_back_from_the_sale_of_others() -> None:
+    play = Play()
+    play.shop(100, (CLOTH, -10, 33, 0, 0))
+    play.shop(200, (SWORD, 1, 5_000, 0, 0))  # nobody saw it sold
+    assert read(World(play, trades=stock(CLOTH))).entries == [(CLOTH, 10, 330)]
 
 
 def test_the_newest_sale_loses_its_units_first() -> None:

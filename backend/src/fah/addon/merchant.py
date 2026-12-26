@@ -137,13 +137,15 @@ def _visits(
 
 def _paid(lines: Sequence[_Line], gold: int) -> tuple[dict[str, int], bool]:
     """How many units of each line the gold of the visit pays for, and whether that is all of
-    them. When it is not enough, the lines are paid one after the other as long as it lasts."""
+    them. When it is not enough, it was paid for a line that costs just as much. Without such a
+    line they are paid one after the other as long as it lasts."""
     left = 2 * gold  # half coppers
     worth = [(x.record.id, abs(x.net), *x.worth) for x in lines]
     if sum(least * units // pack for _, units, _, least, pack in worth) <= left:
         return {record: units for record, units, *_ in worth}, True
+    just = [x for x in worth if x[2] * x[1] // x[4] == left]
     out = {}
-    for record, units, full, least, pack in worth:
+    for record, units, full, least, pack in just or worth:
         n = out[record] = min(units, ((left + 1) * pack - 1) // least)
         left = max(0, left - full * n // pack)
     return out, False

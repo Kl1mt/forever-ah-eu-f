@@ -437,8 +437,9 @@ nothing to correct.
 merchant to merchant, and goods are used up or found while the window is open. `rise` and `fall`
 (spec 12 section 7) say how much can have been sold and bought. When `rise` pays for all lines
 below 0 with a `sell` together (half a copper a unit less is enough, because `sell` is rounded),
-all of them were sold. Otherwise they are paid for one after the other, in the order of the rows,
-as long as the gold lasts, and what is not paid for was used up. None of the visit's sales is
+all of them were sold. Otherwise, when one of the lines costs just as much, that one was sold (the
+first, if there are several). If not, they are paid for one after the other, in the order of the
+rows, as long as the gold lasts. What is not paid for was used up. None of the visit's sales is
 ticked then, and the entry asks whether it was really sold: an addon that sells and repairs at one
 moment can make `rise` too small, so the user decides. `fall` pays in the same way for the lines
 above 0 with a `price` (bought) or only a `sell` (bought back); what it does not pay for was found,
@@ -461,8 +462,11 @@ repairs is in `rise` and `fall` too and can hide such a case.
 | potion -2, sell 25, `rise` 0 | nothing sold |
 | robe -10, sell 30, `rise` 90 | 3 sold for 90, not ticked |
 | robe -10, sell 30, then cloth -10, sell 33, `rise` 420 | 10 sold for 300 and 3 for 99, both not ticked |
+| potion -1, sell 25, then sword -1, sell 5,000, `rise` 5,000 | the sword sold for 5,000, not ticked |
+| potion -1, robe -1, both sell 25, then sword -1, sell 5,000, `rise` 25 | the potion sold for 25, not ticked |
 | cloth -7, sell 5, and potion -3, sell 5, `rise` 47 | all sold, for 35 and 15 |
 | pearl +3, sell 200, `fall` 0; two pearls were sold the day before | nothing, that sale stands |
+| pearl +1, sell 100, then sword +1, sell 5,000, `fall` 5,000; it was sold for 5,000 before | that sale is not ticked, the pearl was found |
 | pearl +3, price 500, pack 1, `fall` 0 | nothing |
 
 - **Sold** gives a `vendor_sell` row, but only for units the ledger holds, from the character's
@@ -971,17 +975,19 @@ searching again helps.
 ## 11. Tests
 
 - Every table and example of this spec is a test.
-- One test runs a whole evening through addon, file, upload and booking, twice.
+- Two tests run whole evenings through addon, file, upload and booking. One of them is the evening
+  of play in the phase file of P18, step by step.
 - **Simulated evenings:** a small game that knows the truth (several characters and professions,
   partial and merged sales, price cuts, goods mailed between own characters, gathered goods,
   crafts, merchants, letters taken days later, uploads in the middle of a purchase, two computers,
   trades also logged by hand, proposals left open) plays random evenings; total gold, units and
   profit per item must equal the truth. Some evenings do not hold the answer: in about 1 of 100
-  runs `deposit_lost` may differ (several auctions of one item come back at the maintenance while
-  the letter of a sale is on its way, the addon missed a posting, or a `cancel` is uploaded after
-  its letter), the cost of some units (goods bought back at a later visit), or what a hand row
-  stands for (it fits two entries, or the ledger refuses the booking and names it, 3.8). With goods
-  used up or found while a merchant's window is open it is about 8 of 100.
+  runs `deposit_lost` may differ (several auctions of one item come back at once, at the
+  maintenance or because the player cancels them, while the letter of a sale is on its way; the
+  addon missed a posting; or a `cancel` is uploaded after its letter), the cost of some units
+  (goods bought back at a later visit), or what a hand row stands for (it fits two entries, or the
+  ledger refuses the booking and names it, 3.8). With goods used up or found while a merchant's
+  window is open it is about 8 of 100.
 - With the same allowance, the result does not depend on how the records are split over uploads.
   (A difference of 2 copper in the profit of an item is none: a total is shared over other lots.)
 - **Files made by hand** must not stop the import for everybody: thousands of equal letters,
