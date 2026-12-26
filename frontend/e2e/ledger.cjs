@@ -187,7 +187,7 @@ const placeholder = path.join(__dirname, '../public/icon-placeholder.svg')
     assert.match(await card.innerText(), /Realized today[\s\S]*7 days[\s\S]*30 days[\s\S]*Net worth/)
     const plan = await api('/plan')
     const sells = page.getByTestId('plan-sells').getByTestId('action-row')
-    if (plan.sells.length) assert.equal(await sells.count(), Math.min(25, plan.sells.length))
+    if (plan.sells.length) assert.equal(await sells.count(), Math.min(10, plan.sells.length))
   })
 
   await check('csv: export has the documented header; a dry run writes nothing', async () => {

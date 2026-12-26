@@ -11,19 +11,26 @@ trade" (on this page and the Item page) takes the item, the type, the house, the
 and the price (each or in total; [how to type gold](/help/faq#typing-gold)). The cut is computed when left empty; the time is now when
 left empty. When you edit a sale, the cut follows the new price and quantity unless you
 typed your own cut. An edit keeps the trade's time unless you change it, and it keeps the
-plan the trade was logged from. Types:
+plan the trade was logged from. A purchase from a cross-house plan is logged together with the
+move to the other house: when you edit or delete the purchase, the move follows. Types:
 
 - **Buy**, **Sale**, **Vendor sale**;
 - **Craft** (the product of a craft), **Lost deposit** (a listing that expired);
 - **Move** (units carried to another house, at their cost), **Adjustment** (a correction).
 
+An [in-game addon](/help/addon) that writes your trades down for you is in trial; only the
+admin gets it for now.
+
 "I bought this" and "I crafted this" on a plan, and "Sold" on a sell advice, fill the form
 for you. "I bought this" starts with the plan's quantity and the plan's limit as the price
-each: change them to what you bought and what you paid. Trades can also be imported from a CSV file (checked first, then saved) and
-exported. An import always adds its rows: importing the same file twice doubles those
-trades. "Check" says how many rows of the file are already in your ledger (same time,
-house, item, type, quantity and total). In the exported file a note that starts with =, +, - or @ has an apostrophe in
-front, so that a spreadsheet does not run it as a formula; the import takes it off again.
+each: change them to what you bought and what you paid.
+
+"Export" saves your trades as a CSV file, and "Import" opens the page that adds trades from
+one: choose the file, "Check" it, then import it. A CSV file always adds its rows: importing
+the same one twice doubles those trades. "Check" says how many rows of the file are already
+in your ledger (same time, house, item, type, quantity and total). In the exported file a
+note that starts with =, +, - or @ has an apostrophe in front, so that a spreadsheet does
+not run it as a formula; the import takes it off again.
 
 ## Positions and profit
 

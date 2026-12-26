@@ -335,7 +335,11 @@ export function SectionBar({ sections }: { sections: { id: string; label: string
           aria-current={s.id === active ? 'true' : undefined}
           onClick={(e) => {
             e.preventDefault()
-            document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            const section = document.getElementById(s.id)
+            section?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            // As a link does by itself: the next Tab goes on in the section.
+            section?.setAttribute('tabindex', '-1')
+            section?.focus({ preventScroll: true })
             setActive(s.id)
           }}
           className={cn(

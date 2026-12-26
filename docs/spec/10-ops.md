@@ -14,7 +14,9 @@ PR description ends with those commands.
 | `caddy` | `caddy:2.11.9`, built with the rate-limit module `mholt/caddy-ratelimit` at `v0.1.0` (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve`, or by Caddy itself in public mode (section 3) | 100 MB |
 
 - One backend image (multi-stage Dockerfile, `python:3.13.18-slim-trixie`, `uv` 0.11.32, `uv sync --frozen`). The
-  frontend is built in a Node stage and copied into the Caddy image.
+  frontend is built in a Node stage and copied into the Caddy image. The backend image also holds the
+  repository's `addon/` (`/app/addon`, named by `ADDON_DIR` in the image), which the API offers
+  as a download (spec 12 section 11).
 - All services `restart: unless-stopped`, with health checks, and log rotation
   (`max-size: 10m`, `max-file: 3`).
 - Nothing is reachable from the internet: the VPS joins the user's Tailscale network and
@@ -29,6 +31,10 @@ PR description ends with those commands.
   password only, P09B), `ADMIN_USERNAME`, `SESSION_SECRET`,
   `SITE_ADDRESS`, `CADDY_PORT`, `PUBLIC_DOMAIN` (public mode only), `DISCORD_ADMIN_WEBHOOK_URL` and
   `DISCORD_USER_WEBHOOKS` (both optional, spec 09 section 4), retention values.
+- The api reads the whole ledger of a user for each view of it, 70 MB for 100,000 trades.
+  The Dashboard asks for four such views at once, Inventory for six; so only one ledger is
+  in memory at a time (`one_at_a_time` in `fah.ledger.store`, P18). With 150,000 trades the
+  api needs 221 MB for the Dashboard then, before 482, and as long as before.
 - The worker is one process with one loop: poll every 3 minutes, and every 20 s
   around the expected hourly snapshot (spec 01 section 2); run the pipeline for
   each new snapshot one at a time; run hourly jobs after the pipeline; run daily jobs at
@@ -70,7 +76,9 @@ up -d --build` in Tailscale mode. In the public-domain mode (section 3, live sin
 deploy/docker-compose.public.yml`: an `up` with the first alone takes ports 80 and 443
 from Caddy and the public address stops answering. `docs/operations.md` section 2 has
 the steps. Migrations run automatically when the worker starts (`fah migrate`), before
-the poller.
+the poller. Older code refuses a database that newer code has migrated: the pages open,
+but the worker restarts in a loop and collects nothing. The way back is in
+`deploy/README.md` ("Back to the code before P18").
 
 ## 3. HTTPS and access
 
@@ -287,7 +295,14 @@ maintenance; retried an hour after a failure, never every cycle):
   to 14 days, spec 01 section 3), deletes the
   rows of `job_run`, `diagnostic` and `alert_event` older than 90 days (P15; spec 02
   section 7 lists the rows it keeps; the counts are in the job's detail as
-  `logs_pruned`), vacuums, records table sizes and disk use in `diagnostic`.
+  `logs_pruned`) and what the in-game addon recorded in sessions that began more than 90
+  days ago (P18, spec 13 section 9; `addon_records_pruned`), vacuums, records table sizes
+  and disk use in `diagnostic`.
+- What the in-game addon costs on the disk (P18; from 76 evenings on PostgreSQL 17): a
+  user who records 5,000 things every evening has 130 MB of records after 90 days, and no
+  more after that; the trades made of them and their links are 0.6 MB an evening and stay
+  for good. A dump grows by about 4 MB. Each evening writes 6 MB of WAL, which stays
+  within `max_wal_size` (1 GB) as before.
 - Built-in alerts go to the admins' Discord channel (`DISCORD_ADMIN_WEBHOOK_URL`) and
   to no user's channel. Without it they appear only in the app, for admins; the System
   page shows a banner for any active built-in alert. `fah discord-test` (in the `api` or
@@ -354,6 +369,20 @@ values in its environment. Never ask the user to paste a secret into the chat.
 - No secret in the repository, the images or the logs. `.env` is mode 600.
 - Session cookie flags as in spec 09; login rate limit; argon2 hash; CSRF header and
   origin check on writes; rate limits per user (P09B).
+- The size of a request's body is limited by Caddy and again by the api, which reads a
+  body whole (P13): 6 MB, and 8 MB for the saved file of the in-game addon
+  (`POST /api/addon/upload`, P18). Caddy lets 16 KB through for a login.
+- The import of that file needs much of the api's 400 MB, so upload, inbox, booking,
+  undo, the switch of a character and the deletion work on one request at a time over all
+  users, in the order in which they come (P18, spec 13 section 1, "Memory"); whoever has
+  waited 25 seconds gets a 503. An upload over a slow line holds one of the two places for
+  files in memory as long as it takes: 8 MB at 100 kB a second came through in 78 seconds.
+  A user has one of them at most, so one guest cannot keep the others out. Caddy ends an
+  upload of which nothing has come for 60 seconds (30 over HTTP/3; measured with 2.11.9),
+  so a browser that sleeps keeps nobody waiting for longer.
+- A known gap, older than P18: the bodies of all other routes have no such places. A user
+  who is logged in and leaves 58 requests of 5.9 MB each unfinished brings the api over its
+  400 MB (measured 2026-12-25). Docker then starts it again, and nothing is lost.
 - The login lock (spec 09 section 1) is kept in the api's memory: five wrong passwords
   in 15 minutes, or twenty in a day, per username and per address. A locked user is let
   in again with `fah users unlock <name>` (no restart, P15); a restart of the api

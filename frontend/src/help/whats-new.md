@@ -2,6 +2,21 @@
 
 Changes you can see, newest first.
 
+## 2026-12-25 · Importing trades has its own page
+
+- **"Import" on Inventory opens a page** instead of a window. Everything on it works as
+  before: choose the CSV file, "Check" it, then import it. After an import the page says how
+  many trades came in and starts again from the beginning, so that a second click cannot add
+  them twice.
+- **Pick an item without the mouse.** Where you search for an item (logging a trade, an alert
+  rule), the arrow keys mark a hit and Enter takes it.
+- **A shorter sell list on the Dashboard.** It shows the ten goods that should earn the most;
+  "Show all" opens the rest. "To do" counts at most ten sales a day, so with full bags you
+  can still finish the list.
+- **A purchase and its move belong together.** "I bought this" on a plan that sells in the
+  other house logs both. If you edit or delete the purchase on [Inventory](/inventory), the
+  move now follows; before, it stayed behind and later sales were refused.
+
 ## 2026-12-24 · One big transmute at a time, and stricter advice
 
 - **The daily plan names one big transmute, not several.** Arcanite, Legionite and the

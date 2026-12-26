@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { EChartsOption } from 'echarts'
 import { Bell, Eye, EyeOff } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { AlertRuleDialog, type AlertRuleInit } from '@/components/AlertRuleDialog'
 import { ChangePct } from '@/components/Change'
@@ -62,6 +62,7 @@ export function buyLimitOn(rows: Opportunity[] | undefined, house: number | null
 
 export function ItemPage() {
   const { skuId } = useParams()
+  const { hash } = useLocation()
   const sku = Number(skuId)
   const [params, setParams] = useSearchParams()
   const settings = useSettings()
@@ -90,6 +91,12 @@ export function ItemPage() {
     }),
     [a, avgCost, plan, rows, shown, own],
   )
+
+  // A link can name a place on the page (`#position`), which is there once the item is loaded.
+  const ready = detail.data != null && !positions.isPending
+  useEffect(() => {
+    if (ready && hash) document.getElementById(hash.slice(1))?.scrollIntoView()
+  }, [ready, hash, sku])
 
   if (!valid) return <p className="text-sm text-neg">Not an item id: {skuId}</p>
   if (detail.isError) return <p className="text-sm text-neg">{detail.error.message}</p>

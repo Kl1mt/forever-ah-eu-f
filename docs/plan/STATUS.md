@@ -65,7 +65,12 @@ Updated by every session. Newest notes at the top of each section.
   tuning, factors, findings; see the Resume note of session 2**
 - [ ] P17 Closing pass (new 2026-12-17: the tasks of the old hardening phase that need the
   backtest or older data, a review of the backtest, the open real-data checks)
-- [ ] P18 Optional: in-game companion addon (was P14)
+- [ ] P18 In-game companion addon and trade import (was P14). Agreed with the user 2026-12-24
+  (`docs/spec/12-addon.md`, `docs/spec/13-addon-import.md`, facts in `FACTS.md` section 4b).
+  **Sessions A1, A2, B1, B2 and C are built (2026-12-25)**: the recorder, its download, "Copy for
+  TSM" and the import with its page, all for the admin only, because nothing has run in the game
+  yet. **Next: the user's evening of play, then session C2** (what the evening shows; the addon for
+  every user), later D
 
 **Phase numbers changed on 2026-12-17.** Old P12 (backtest) is P16 and old P14 (addon) is
 P18; P13 is still hardening. Every reference in the code, specs, phase files and the
@@ -88,7 +93,8 @@ Finished phases kept their numbers, P09B included.
   `HOURLY_RETENTION_DAYS` stays 70 (first hourly drop 2027-03-12). The first archive day
   (2026-12-15) is deleted about 2027-01-14, so a replay reaches the whole history until
   about 2027-01-13, and P16 finds its 21 days on 2027-01-05. About 1.25 GB more disk
-  than option A below (69% at 3 months, 85% at 12). It can go back to 14 after P16.
+  than option A below (69% at 3 months, 85% at 12). It can go back to 14 after P16 and
+  after session D of P18, which follows the user's own auctions through the archive.
 - **Retention since P13 (user, 2026-12-17, option A): `HOURLY_RETENTION_DAYS=70`,
   `RAW_RETENTION_DAYS=14`, Docker build cache capped at 1 GB**, and `sku_hour` in week
   pieces (migration 0016), so the database holds at most 77 days of hourly rows. 70
@@ -141,6 +147,18 @@ Finished phases kept their numbers, P09B included.
 
 ## User answers
 
+- **P18 (2026-12-25):** build as much as possible now, also for the website; the user tests later.
+  So sessions A2 to C were built in one go, before the first evening of play.
+- **P18 scope (2026-12-24), four answers, all as recommended** (asked in a dialog once the plan
+  stood):
+  - Version 1 of the addon writes down **everything**: purchases, postings, sales, expired and
+    cancelled auctions, crafts, goods sold to merchants, stock and gold.
+  - Goods that were not bought cost **0, or what the user types** when the page asks.
+  - What TSM has recorded since launch is **not read in now** (possible until about mid-February;
+    spec 13 section 8).
+  - **Lua** for the addon, `lupa` and `luacheck` for its tests only, never on the server: **yes**.
+  - Told without an objection: the user uploads the file by hand; friends get the addon as a
+    download from the tool, not from CurseForge; `RAW_RETENTION_DAYS` stays 30 until session D.
 - **P14 decisions (2026-12-18, session 1).** Reference sites: "do all", so each mockup is
   steered to its own family (trading terminal: TradingView and broker terminals; modern
   fintech: Linear, Stripe, Vercel; Warcraft-flavoured: Wowhead, TradeSkillMaster,
@@ -605,11 +623,193 @@ files puts it back). `exec`, `logs`, `ps` and `run` work with the main file alon
 Deploy files and first install: `deploy/README.md`.
 CI (`.github/workflows/ci.yml`) runs lint, types and all tests against PostgreSQL 17.
 
+In-game addon and import of its records (P18):
+
+```bash
+cd backend && uv run pytest tests/addon         # addon in a fake client (Lua 5.1), import, evenings (about 3 min)
+uv run python -m tests.addon.test_mailbox 1 3   # long mailbox simulation, two seeds (about 3 min)
+uv run python -m tests.addon.evenings --help    # more simulated evenings than the tests play
+uv run fah addon-check --file ForeverAHTrader.lua [--records]   # what a saved file holds
+uv run fah addon-check [--user NAME]            # what the stored records say about the game
+uv run python -m tests.seed_addon               # the admin with two evenings, for the import page
+uv run python -m tests.seed_addon FOLDER        # writes evening-1.lua and evening-2.lua to upload by hand
+cd ../addon && luacheck .                       # Ubuntu package lua-check
+```
+
+Page checks: `frontend/e2e/addon.cjs` (download, "Copy for TSM", second user) on `tests.seed_users`,
+`frontend/e2e/addon-import.cjs` (the import page) on `tests.seed_addon`; it calls `uv` to write its
+files.
+
 ## Hand-off notes
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-25, P18 sessions A2, B1, B2 and C in one go: the whole addon and the import of its
+  records.** Branch `claude/p18-addon-import`. Migration 0023 (three tables), `PIPELINE_VERSION`
+  stays 4: no replay. The user wished to have everything built before testing, so **nothing of it
+  has run in the game**, and the addon, "Copy for TSM" and the tab "Addon" are shown to the admin
+  only (`useAddonTrial` in `frontend/src/lib/queries.ts`).
+  - **Built.** *Addon* (0.2.0): `Merchant.lua`, `Crafts.lua`, `Bags.lua`, `Character.lua` and
+    `Slash.lua` beside the files of A1; `GET /api/addon/download` makes the zip from the folder in
+    the image. *Import*: `backend/src/fah/addon/` works everything out from the stored records at
+    every visit of the page (`interpret` calls `where`, `letters`, `purchases`, `auctions`,
+    `sales`, `crafts`, `merchant`, `hand`, `stock`); nothing in between is stored. `booking` and
+    `fill` turn the answers into one change of the ledger, `store` holds all SQL, `inbox` the JSON
+    of the page, `fah.api.addon` the routes. *Page*: Inventory, "Import" (`/inventory/import`) with
+    the tabs "Addon" and "CSV file"; the CSV import moved there from its dialog and stays open to
+    everybody. *Report*: `fah addon-check --file`, and on the VPS `fah addon-check [--user]`
+    (`report`, `archive`, `deposits`, `delay`). The Dashboard's sell list shows its best ten rows,
+    because after an import every kind of goods in the bags is a position.
+  - **How it was checked.** Every table and example of specs 12 and 13 is a test (4,387 backend
+    tests, before P18 1,427), and so is the evening of play of the phase file, step by step, with
+    the real addon and the real API. Simulated evenings with a known truth go through the whole
+    import, up to the ledger: 5,000 players over four evenings each (10 ways to play, 500 seeds of
+    each; the tests play 12 of each): 4,956 ledgers are the true one. In the other 44 the records
+    do not tell the truth, mostly about a lost deposit: 1 silver in the middle and 56 silver at
+    most, of 104 gold traded. When goods are used up or found while a merchant's window is open, 75
+    of 1,000 are off, by 12 silver at most (a tunic that was bought back counts as sold). The real
+    addon plays evenings in the fake client, and the import books its files: 3 of 2,600 evenings
+    end with a wrong deposit. Each package had a reviewer who took rules out to see that a test
+    fails. Two readers compared the addon with Blizzard's own interface code of this build
+    (1.60.1.71619), call by call and window by window. One agent played the user for three
+    evenings, by mouse, by keyboard and as a phone, and kept books of its own: equal. One ran the
+    whole stack in Docker with PostgreSQL 17.12: update from main (the API is away for 3 s), the
+    way back (`deploy/README.md`, "Back to the code before P18"), backup, both restores, the memory
+    limits. At the end six reviewers read the whole branch, for the money, for security, for the
+    words, for what can go, for the changes that came last, and for what the tests prove (166 rules
+    of the import taken out one at a time: each time a test fails): seven faults in what is offered
+    or booked, one in the uploads and eight texts repaired, and what nobody used is out.
+  - **Not checked: anything in the running game.** Every row of `FACTS.md` section 4b that is
+    `ASSUMED` still is. The phase file lists what the first evening has to show, with the first ten
+    minutes step by step (its `/run` line prints only errors that are not packed yet, that is of
+    the last 500 records or so; the saved file has them all). Two acceptance criteria of the phase
+    are open for this reason: a real evening in the ledger that agrees with the letters (C2), and
+    the deposit table from recorded postings (D).
+  - **Decided while building** (each stands in its spec):
+    - The addon records, the server decides. Most corrections after the first evening need no new
+      version of the addon and no new upload: "Import" reads all stored records again. **So the
+      server has to run this version before the first file is uploaded, the other way round costs
+      nothing.**
+    - "Stock" and "Gold" change only by a click of the user.
+    - A purchase linked to a plan that sells in the other house gets the `move` that "I bought this"
+      writes, too.
+    - One import at a time over all users, in the order in which they come; others wait up to 25 s
+      and then get a 503. A user has one upload at a time.
+    - A purchase for the other house and its `move` are one on the page: an edit changes both, and
+      deleting the purchase deletes the move. Before, the move stayed behind and the ledger refused
+      the next trade.
+  - **Known limits.**
+    - *Cannot be told from the records:* which of several equal auctions was sold or came back,
+      when this happens in the same minute (who takes everything back and posts it cheaper all
+      evening: 5 of 125 evenings, up to 4 silver of lost deposits or 10 units too many in "Stock");
+      what a posting cost that the addon has not seen; goods used up or found while a merchant's
+      window is open; which run of a recipe a craft logged by hand stands for. Purchases the addon
+      did not see, beside others logged by hand: about 1 in 40 such evenings joins the wrong ones.
+      Goods bought at a merchant and logged by hand days later, too, can stand twice. A sale logged
+      by hand as one trade whose letters come in two uploads: after "This one is mine" for the
+      first, the second is offered beside it.
+    - *Two computers:* both files should be there before anything is booked (the help says so).
+      What was booked without the other file can keep a wrong lost deposit (20 of 480 runs, once 1
+      gold), and the fee of a cancellation that only the other file knows is missing.
+    - *The last moment:* what the server answers after the mailbox or the bank has closed counts
+      twice or not at all until the next visit there (the page says so beside the row). The bank of
+      the account is not read.
+    - *Undo:* a trade that it gives back counts as logged by hand; about 1 in 1,000 to 4,000 random
+      undos does not bring back every number (which lots a merchant sale takes). No rule of the
+      ledger is broken by it. The user's own edits of a trade go with the booking that wrote it.
+    - *Ledger:* units with a typed cost stay when their purchase is imported later, so they stand
+      twice until "Stock" is answered. The gold entry has the time of the newest reading of any
+      character: what another one sold between its last reading and that time is missing until the
+      next entry (and in that day's point of the net worth). Goods of a cross-house plan that were
+      sold at home after all, and logged by hand, can stop a later booking with "a trade logged by
+      hand would lack N units": a move back, logged by hand, solves it.
+    - *Load:* the api needs 292 MB of its 400 at most after 90 evenings of heavy trading beside a
+      ledger of 150,000 trades, and 364 MB beside 300,000 (16 months of 620 trades an evening).
+      After that only a higher `mem_limit` in `docker-compose.yml` helps, 70 MB for every further
+      100,000 trades. A forged file of somebody with a login can bring the api over its limit
+      whenever they open the page: Docker starts it again, nothing is lost, and "Delete the addon's
+      data" ends it. Measured on another machine with PostgreSQL 16 and in Docker with 17, not on
+      the VPS. The Model page asks the database once for every sale (1.7 s for 10,000 sales);
+      session D makes it one query, as planned.
+    - *Page:* lost deposits, and one craft logged by hand in several rows, are asked one by one. An
+      import purchase is ticked on the Dashboard only with the next plan. TSM's own text format is
+      not proved (check C8), and long lists are not shortened. Tried in Chromium only, on no real
+      phone and with no screen reader.
+    - Letters read by a client in another language do not find a posting recorded in English.
+    - *Users:* a character belongs to the account that uploads it first (`docs/operations.md`,
+      section 5, says how to move it). "Delete the addon's data" leaves the links between trades
+      and records, and backups hold the deleted records until they are rotated.
+    - Should the game hide only `canReply` and show the sender, the letter of a player with a
+      subject like that of the auction house would be recorded with that player's name. Unlikely.
+      Look for it first in C2: `fah addon-check --file FILE --records` shows every `from`.
+  - **Found on the way, not part of P18:** the page check `market.cjs` fails at "gear item with two
+    variants" with the development dataset of 2026-12-23, because that one lacks sku 34572; on
+    main, too. A login ends after 30 days, however often the tool is used. In every money field of
+    the tool a number alone means gold. **A gap that is still open:** a user who is logged in and
+    leaves some 60 requests of 6 MB each unfinished brings the api over its 400 MB, and Docker
+    starts it again (spec 10 section 8). A way out: at most 256 KB for every path but the upload,
+    the CSV import and `POST /api/addon/book`, in `api/app.py` and the Caddyfile, and one large
+    body per user on those three. Repaired: from about 45 requests at once on, the api stood still
+    for 30 s (`THREADS` in `api/app.py`).
+  - **For C2.** The phase file has the steps. The user's file goes to `data/` (ignored by git),
+    never into the repository. The shortest way to a local stack with it: `tests.seed_addon` for
+    the admin, then upload the file on the page. If a fact of the game turns out otherwise, its row
+    in `FACTS.md` section 4b names the rule that depends on it. `docs/plan/p18-prototypes/` is
+    gone: the simulated evenings of `backend/tests/addon/` do its work with the real code.
+  - **Deploy** with both compose files, as always. The migration runs by itself.
+- **2026-12-25, P18 session A1: the addon's recorder for the auction house and the letters.**
+  Branch `claude/tender-sagan-jwz8qq`. No migration, no page changed, **nothing to deploy**: the
+  server image does not hold the addon yet, the download comes with A2.
+  - **Built.** `addon/ForeverAHTrader/`: `Core.lua` (hooks, events, timers and visits, each under
+    a guard, so an error in the addon never reaches the game), `Store.lua` (records, sessions,
+    parts, saved file), `Auction.lua` (purchases, bids, postings, cancellations, own auctions),
+    `Mail.lua` (letters). The reader `fah.addon.chunks` with every limit of spec 13 section 1, and
+    `fah addon-check --file`. Tests in `backend/tests/addon/` with a fake client; `luacheck` in CI.
+  - **How it was checked.** Every table of spec 12 up to section 6 is a test. The mailbox is
+    simulated in 21 settings: of 294,442 letters 29 were lost, 28 recorded twice and 325 recorded
+    only in part (`part` = 1: taken before the game had loaded them). Four reviewers read the code
+    (26 findings). The rules for the letters were rewritten after that, and three more checked
+    them, the spec against the code, and whether A2 can be built from its text (18 findings). All
+    are built in or named in the spec. Nearly every rule of the addon was then taken out once to
+    see that a test fails.
+  - **Not checked: anything in the running game.** Two things nobody could tell us are handled
+    either way: whether the days left of a letter stand still while the client keeps its list, and
+    whether its texts load again after a /reload (check C12).
+  - **For A2.** The user's answers (phase file, end of A1) come with the first message. If the days
+    left of a letter drop once it is clicked, every auction letter that is read before it is taken
+    would be recorded twice: then change rule 1 of spec 12 section 6 before anything else.
+    `ns.setState(name, fields)` exists and is tested, nothing calls it yet. A new file goes into
+    `ForeverAHTrader.toc`; the tests read the list from there. A new function of the game is looked
+    up and added to `addon/.luacheckrc`, a new event to `EVENTS` in
+    `backend/tests/addon/client/game.lua`.
+  - **For B1.** Uploads: request bodies are limited to 6 MB in `deploy/Caddyfile` and in
+    `api/app.py` (`MAX_BODY_BYTES`), a saved file may have 8 MB. If many `own` rows of the real
+    evening have no name, the addon can ask for it with `C_Item.RequestLoadItemDataByID`.
+- **2026-12-24, P18 planning: researched, designed, checked and agreed; no code.** Same branch.
+  No migration, nothing to deploy.
+  - **Viable.** An addon can read every purchase, posting, sale, fee and expiry in the
+    running game. Facts and sources: `FACTS.md` section 4b (A1 to A28), checks C6 to C13 in
+    section 5. The user agreed the scope the same day ("User answers").
+  - **How it was checked.** Five readers looked for errors, two others tried to refute what they
+    found: 106 findings, all of them built in. The rewritten specs went through a second round (111
+    findings, among them that two sessions could not have been built from the text they were told
+    to read). Prototypes of the letter rule (now the simulated mailbox in `backend/tests/addon/`)
+    and of the import (simulated evenings with the real ledger code, in
+    `docs/plan/p18-prototypes/`, deleted 2026-12-25) stand behind the rules. The merchant rule
+    (spec 12 section 7, spec 13 section 3.7) replaced one that followed the buyback list and still
+    lost 0.6 to 4% of the sales.
+  - **Not checked:** anything in the game. No other addon for Forever joins purchase,
+    house, deposit and craft, so there is no example to compare with.
+  - **Found on the way, not part of P18: for some items merchants pay less than the item data
+    says** (`FACTS.md` A19, reported by three addon authors). Example: Blizzard's API said
+    15,495 copper for item 7734, merchants pay 12,002, and Wowhead shows 12,002. We take
+    Blizzard's price first (`metadata/parse.py`), and the vendor flip buys up to that price,
+    so a wrong one costs gold. How many items it concerns is unknown. To see what we store:
+    `SELECT item_id, name, source, vendor_sell, fetched_at FROM item WHERE item_id IN (2865,
+    4390, 7734);` (paid: 577, 125, 12,002). Once the addon runs, it shows the gold really paid
+    (spec 13 section 7). Open question for the user: should the lower of the two prices count
+    until then?
 - **2026-12-23, outside the phases: the backend suite has no warning and no expected
   failure any more.** Branch `claude/laughing-ptolemy-g9wwk1`. No migration, no page
   changed, `PIPELINE_VERSION` stays 4: no replay.
@@ -722,7 +922,8 @@ what the next session must know, open problems.
        user's call); an age limit for `job_failed`; the tick on craft and sell rows (the
        user's call); four wording points on the pages; `schema: behind` in `/api/health`;
        a deadline for the icon download.
-    8. Close the phase: tick it, run date for the next backtest, retention back to 14.
+    8. Close the phase: tick it, run date for the next backtest. Retention back to 14 only
+       when session D of P18 is done too.
   - **Built.** `fah tune` (`backtest/tune.py`), `fah track-record` (`backtest/track.py`),
     the sales check (`backtest/truth.py`), `GET /api/backtests`, `/api/backtests/{id}`,
     `/api/model-quality` (`api/backtests.py`), the Model page, the record of its strategy
@@ -2868,6 +3069,22 @@ what the next session must know, open problems.
 
 ## Deviations from the plan
 
+- P18 (sessions A2 to C): built in one session before any evening of play, at the user's wish. So
+  the fixtures of a real evening and the addon for every user moved to the new session C2.
+  Corrected in the specs, because the first text could not hold: spec 12: merchant visits (`after`,
+  `rise`, `fall`; a price proves no sale), the cost of a cancellation, `cast` and `made` in either
+  order, the last moment of mailbox and bank, `/fah`; spec 13: which posting a letter belongs to
+  (3.3, 3.4; the newest auction first, as check C4 measured, an id corrected also across visits,
+  both ids of a mixed-up pair moved), crafts (3.6), merchants (3.7), units that a booking lacks
+  (3.8), trades logged by hand (3.9), plans (3.10, with the `move` to the other house), "Undo" and
+  "Put back" (4), the page and its texts (6), the limits of a file (1). Spec 02 has the three
+  tables, spec 09 the page `/inventory/import`, "Copy for TSM", the trial, and that a purchase for
+  the other house and its move are edited and deleted together, spec 10 the body limits, retention
+  and backup, spec 07 section 6 the short sell list, spec 11 section 6 what one sale is for the
+  sales check: all sales of a user, a house, an item and a price on one day count as one, because
+  the letters of an evening are many and a sale typed by hand is one. Of spec 13 section 7
+  everything is built except the auctions followed one by one through the archive, the sales check
+  from the records and the use of what the report shows (session D).
 - P16 (session 2), each written into its spec: unsold stock of a backtest is worth at most
   its fair value, not the lowest listing (spec 11 section 2 said "liquidation, spec 09");
   runs carry a simulator version and older ones are hidden; the track record is kept per

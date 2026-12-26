@@ -1,6 +1,6 @@
 // Pure helpers for the Flips page, the dashboard plan and the Item page (P08, spec 07).
 import { HOUSE_NAMES, type Opportunity, type ShoppingLine, type Strategy, type TrackRecord } from '@/lib/api'
-import { formatGold, formatInt, formatPct } from '@/lib/format'
+import { formatGold, formatInt, formatPct, goldParts } from '@/lib/format'
 
 export const STRATEGY_LABEL: Record<Strategy, string> = {
   dip: 'Dip buy',
@@ -115,6 +115,39 @@ export function shoppingList(rows: Opportunity[]): string {
   const houses = [...new Set(rows.map((o) => o.buy_house))]
   if (houses.length <= 1) return block(rows)
   return houses.map((h) => `# ${houseName(h)}\n${block(rows.filter((o) => o.buy_house === h))}`).join('\n\n')
+}
+
+/** What the rows buy on one auction house, as text for TSM. */
+export interface TsmList {
+  house: number
+  /** Empty when only gear with a suffix is to be bought there. */
+  text: string
+  /** Items that are not in the text: gear with a suffix. */
+  leftOut: number
+}
+
+/** A price as TSM reads it: `1g20s`, without the parts that are zero. */
+function tsmPrice(copper: number): string {
+  const p = goldParts(copper)
+  return `${p.gold ? `${p.gold}g` : ''}${p.silver ? `${p.silver}s` : ''}${p.copper ? `${p.copper}c` : ''}`
+}
+
+/**
+ * "Copy for TSM" (spec 13 section 10): the auction-house lines of the shopping list for the
+ * search box of TSM's Shopping tab, one text per house, because a character buys on the one
+ * it stands at. Each entry is `i:<item>/<highest price of one>/x<units>`. TSM refuses the
+ * whole text when it cannot read one part, so nothing else is in it, not even a space. Gear
+ * with a suffix has the item number of every other suffix too, so it is counted instead.
+ */
+export function tsmLists(rows: Opportunity[]): TsmList[] {
+  const houses = [...new Set(rows.map((o) => o.buy_house))].sort((a, b) => a - b)
+  return houses.flatMap((house) => {
+    const lines = merge(rows.filter((o) => o.buy_house === house).flatMap((o) => purchases(o).ah))
+    if (lines.length === 0) return []
+    const items = lines.filter((l) => l.key.startsWith('item:'))
+    const text = items.map((l) => `${l.key.replace('item:', 'i:')}/${tsmPrice(l.price)}/x${l.qty}`).join(';')
+    return [{ house, text, leftOut: lines.length - items.length }]
+  })
 }
 
 /** Days to sell in words: hours under a day. Vendor flips sell at once. */

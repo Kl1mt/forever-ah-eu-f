@@ -11,7 +11,7 @@ import { GoldAmount } from '@/components/GoldAmount'
 import { ItemIcon, ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
 import { ReadinessNote } from '@/components/Readiness'
-import { CopyShoppingList, NewBadge, OpportunityPlan, OthersBadge, PlanSentence, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
+import { CopyForTsm, CopyShoppingList, NewBadge, OpportunityPlan, OthersBadge, PlanSentence, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { SavedViews } from '@/components/SavedViews'
 import { SparkCell, SparkContext } from '@/components/SparkCell'
 import { Sparkline } from '@/components/Sparkline'
@@ -300,7 +300,12 @@ export function FlipsPage() {
               renderExpanded={(o) => <OpportunityPlan o={o} />}
               hidden={hidden}
               onHiddenChange={setHidden}
-              toolbar={<CopyShoppingList rows={rows} />}
+              toolbar={
+                <>
+                  <CopyShoppingList rows={rows} />
+                  <CopyForTsm rows={rows} />
+                </>
+              }
               empty={data.isPending ? 'Loading…' : 'No opportunity passes the rules right now.'}
             />
           </Card>

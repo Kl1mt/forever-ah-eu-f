@@ -1,0 +1,16 @@
+## Interface: 16001, 16002
+## Title: Forever AH Trader
+## Notes: Writes down your own trades for the Forever AH Trader web tool. It only reads: it never buys, posts or cancels.
+## Version: 0.2.0
+## SavedVariables: ForeverAHTraderDB
+
+Core.lua
+Store.lua
+Bags.lua
+# before the other windows: the record of a merchant comes first when one of them opens
+Merchant.lua
+Auction.lua
+Mail.lua
+Crafts.lua
+Character.lua
+Slash.lua

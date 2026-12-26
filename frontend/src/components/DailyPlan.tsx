@@ -7,7 +7,7 @@ import { GoldAmount } from '@/components/GoldAmount'
 import { ItemIcon, ItemLink } from '@/components/ItemLink'
 import { PageHeader } from '@/components/Layout'
 import { Tick } from '@/components/Motion'
-import { CopyShoppingList, OpportunityPlan, OthersBadge, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
+import { CopyForTsm, CopyShoppingList, OpportunityPlan, OthersBadge, SnapshotAges, StrategyBadge } from '@/components/OpportunityPlan'
 import { ReadinessNote } from '@/components/Readiness'
 import { Sparkline } from '@/components/Sparkline'
 import { boughtInit, CraftDialog, TradeDialog } from '@/components/TradeForm'
@@ -18,7 +18,7 @@ import { Checkbox } from '@/components/ui/input'
 import { InfoPopover } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Opportunity, PlanResponse, PositionRow } from '@/lib/api'
-import { buyKey, todoCount, useDone } from '@/lib/done'
+import { buyKey, SALES_A_DAY, salesToDo, todoCount, useDone } from '@/lib/done'
 import { formatInt, formatPct } from '@/lib/format'
 import { adviceLabel } from '@/lib/ledger'
 import { useFlash } from '@/lib/motion'
@@ -131,7 +131,7 @@ function SectionHead({ title, count, info, children }: { title: string; count: s
       <h2 className="text-h2">{title}</h2>
       <span className="text-table font-medium text-muted">{count}</span>
       {info}
-      <div className="ml-auto flex items-center gap-2">{children}</div>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{children}</div>
     </div>
   )
 }
@@ -179,6 +179,12 @@ function SellDetail({ p, onSold }: { p: PositionRow; onSold?: () => void }) {
   )
 }
 
+/** Why the server left deals out of the plan, after their number. */
+const LEFT_OUT: Record<string, string> = {
+  'does not fit': 'without room in the budget',
+  'sku already in the plan': 'of an item already in the plan',
+}
+
 type Form = { kind: 'buy'; o: Opportunity; key: string } | { kind: 'craft'; o: Opportunity; key: string } | { kind: 'sell'; p: PositionRow; key: string }
 
 function HeroStat({ label, info, children, className }: { label: React.ReactNode; info?: React.ReactNode; children: React.ReactNode; className?: string }) {
@@ -203,19 +209,21 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
   const user = useSession().data?.user.user_id
   const done = useDone(readOnly ? undefined : user)
   const [form, setForm] = useState<Form | null>(null)
+  const [allSells, setAllSells] = useState(false)
 
   const buys = p?.buys ?? []
   const crafts = p?.crafts ?? []
   const sells = p?.sells ?? []
+  const sellRows = allSells ? sells : sells.slice(0, SALES_A_DAY)
   const sparks = useSparks([
     ...buys.map((o) => ({ house: o.sell_house, sku: o.sku_id })),
     ...crafts.map((o) => ({ house: o.sell_house, sku: o.sku_id })),
-    ...sells.map((s) => ({ house: s.house_id, sku: s.sku_id })),
+    ...sellRows.map((s) => ({ house: s.house_id, sku: s.sku_id })),
   ])
   const home = p?.settings.home_house
   const used = new Set<number>([...buys, ...crafts].flatMap((o) => [o.buy_house, o.sell_house]).concat(sells.map((s) => s.house_id)))
   if (home != null) used.add(home)
-  const todo = todoCount([...buys.map(buyKey), ...crafts.map(craftKey), ...sells.map(sellKey)], done.keys)
+  const todo = todoCount([...buys.map(buyKey), ...crafts.map(craftKey), ...salesToDo(sells.map(sellKey), done.keys)], done.keys)
   const skipped = p ? Object.entries(p.skipped).filter(([, n]) => n > 0) : []
   const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
   const t = p?.totals
@@ -338,6 +346,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                   }
                 >
                   <CopyShoppingList rows={[...buys, ...crafts]} />
+                  <CopyForTsm rows={[...buys, ...crafts]} />
                 </SectionHead>
                 {buys.length > 0 && <ColumnHeads cost="Cost" profit="Expected" />}
                 <ul>
@@ -401,7 +410,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                       : 'Nothing to buy right now: no opportunity passes the rules, or none fits the budget.'}
                   </Empty>
                 )}
-                {skipped.length > 0 && <Empty>Left out: {skipped.map(([why, n]) => `${formatInt(n)} ${why}`).join(', ')}.</Empty>}
+                {skipped.length > 0 && <Empty>Left out: {skipped.map(([why, n]) => `${formatInt(n)} ${LEFT_OUT[why] ?? why}`).join(', ')}.</Empty>}
               </div>
 
               <div data-testid="plan-crafts">
@@ -484,7 +493,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
           <div data-testid="plan-sells">
             <SectionHead title="Sell" count={sells.length === 1 ? '1 position' : `${sells.length} positions`} />
             <ul>
-              {sells.map((s) => {
+              {sellRows.map((s) => {
                 const key = sellKey(s)
                 const a = s.advice
                 const name = s.name ?? `sku ${s.sku_id}`
@@ -534,6 +543,11 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                 )
               })}
             </ul>
+            {sells.length > SALES_A_DAY && (
+              <Button size="sm" variant="ghost" className="mx-1 mt-1 md:mx-2" aria-expanded={allSells} onClick={() => setAllSells((all) => !all)}>
+                {allSells ? `Show the best ${SALES_A_DAY} only` : `Show all ${formatInt(sells.length)}`}
+              </Button>
+            )}
             {sells.length === 0 && <Empty>No open positions. Log a buy, or enter what you hold on the Inventory page.</Empty>}
           </div>
           {!p.needs_budget && buys.length === 0 && crafts.length === 0 && <ReadinessNote className="px-3 pt-2 md:px-4" />}

@@ -78,13 +78,35 @@ def test_the_flows_of_the_day_before_a_logged_sale(db: psycopg.Connection) -> No
                 (sku[0], ts, snap[0], h, h * 1_000),
             )
         for at in (t0 + timedelta(hours=2), T, t0 + timedelta(hours=60)):
-            db.execute(
-                "INSERT INTO trade (user_id, ts, house_id, sku_id, side, qty, unit_price, total)"
-                " VALUES (%s, %s, 111, %s, 'sell', 10, 1000, 10000)",
-                (uid[0], at, sku[0]),
-            )
+            sold(db, uid[0], sku[0], at, 10, 10_000)
     [(sale, flows)] = load(db)
     assert sale == Sale(T, 10, 10_000)
     # 13:03 on the 19th (hour 13) to 13:03 on the 20th (hour 37)
     assert [f.sold for f in flows] == list(range(13, 38))
     assert verdict(sale, flows) == "match"
+
+    # P18: the addon's import writes a sale for every letter. One posting that sold in many
+    # letters is still one sale, else it alone would fill the 30 and look seen in full.
+    for hours in range(1, 4):
+        sold(db, uid[0], sku[0], T - timedelta(hours=hours), 200, 200_000)
+    [(sale, flows)] = load(db)
+    assert sale == Sale(T, 610, 610_000)
+    assert sum(f.sold for f in flows) == 625
+    # Another sale: of the realm day before, which ends at 23:00 UTC (with the one of 02:03 that
+    # day), at another price, of another user.
+    sold(db, uid[0], sku[0], T - timedelta(hours=13, minutes=31), 10, 10_000)
+    sold(db, uid[0], sku[0], T - timedelta(hours=1), 10, 10_010)
+    sold(db, 1, sku[0], T, 10, 10_000)
+    assert [sale.qty for sale, _ in load(db)] == [20, 610, 10, 10]
+    # Absurd sums of one user do not take the check from all the others.
+    for _ in range(3):
+        sold(db, 1, sku[0], T, 1, 4 * 10**18)
+    assert load(db)[-1][0] == Sale(T, 3, 12 * 10**18)
+
+
+def sold(db: psycopg.Connection, user: int, sku: int, at: datetime, qty: int, total: int) -> None:
+    db.execute(
+        "INSERT INTO trade (user_id, ts, house_id, sku_id, side, qty, unit_price, total)"
+        " VALUES (%s, %s, 111, %s, 'sell', %s, %s, %s)",
+        (user, at, sku, qty, total // qty, total),
+    )

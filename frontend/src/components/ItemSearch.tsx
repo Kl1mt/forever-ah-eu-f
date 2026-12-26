@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ItemLink } from '@/components/ItemLink'
 import { Input } from '@/components/ui/input'
@@ -7,8 +7,9 @@ import type { SearchItem } from '@/lib/api'
 import { useItemSearch } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
-/** Search items by name (or id) and open the item page. Enter opens the first hit. With
- * `onPick` it is a picker: the hit is handed over instead (the trade form, P10). */
+/** Search items by name (or id) and open the item page. Enter opens the marked hit, at first the
+ * first one; the arrow keys mark another. With `onPick` it is a picker: the hit is handed over
+ * instead (the trade form, P10). */
 export function ItemSearch({
   className,
   onPick,
@@ -21,6 +22,8 @@ export function ItemSearch({
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  const list = useId()
   const box = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const results = useItemSearch(q)
@@ -39,13 +42,17 @@ export function ItemSearch({
   }, [])
 
   const items = results.data?.items ?? []
-  const go = (sku: number) => {
+  const shown = open && q.length >= 2
+  const at = Math.min(active, Math.max(0, items.length - 1))
+  const mark = (to: number) => {
+    setActive(to)
+    document.getElementById(`${list}-${to}`)?.scrollIntoView({ block: 'nearest' })
+  }
+  const go = (hit: SearchItem) => {
     setOpen(false)
     setText('')
-    const hit = items.find((it) => it.sku_id === sku)
-    if (onPick) {
-      if (hit) onPick(hit)
-    } else navigate(`/item/${sku}`)
+    if (onPick) onPick(hit)
+    else navigate(`/item/${hit.sku_id}`)
   }
 
   return (
@@ -56,30 +63,42 @@ export function ItemSearch({
         onChange={(e) => {
           setText(e.target.value)
           setOpen(true)
+          setActive(0)
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && items[0]) go(items[0].sku_id)
           if (e.key === 'Escape') setOpen(false)
+          if (!shown || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return
+          e.preventDefault()
+          if (e.key === 'ArrowDown') mark(Math.min(at + 1, items.length - 1))
+          else if (e.key === 'ArrowUp') mark(Math.max(at - 1, 0))
+          // For a moment the hits are still those of the text before.
+          else if (items[at] && q === text.trim()) go(items[at])
         }}
         placeholder={placeholder}
         aria-label={placeholder.replace('…', '')}
+        role="combobox"
+        aria-expanded={shown}
+        aria-controls={list}
+        aria-activedescendant={shown && items.length ? `${list}-${at}` : undefined}
         className="h-9 pl-8"
       />
-      {open && q.length >= 2 && (
-        <div className="absolute right-0 left-0 z-40 mt-1 max-h-80 overflow-auto rounded-md border bg-surface p-1 shadow-lg" role="listbox">
+      {shown && (
+        <div id={list} className="absolute right-0 left-0 z-40 mt-1 max-h-80 overflow-auto rounded-md border bg-surface p-1 shadow-lg" role="listbox">
           {results.isPending ? (
             <div className="px-2 py-1.5 text-sm text-muted">Searching…</div>
           ) : items.length === 0 ? (
             <div className="px-2 py-1.5 text-sm text-muted">No item matches “{q}”.</div>
           ) : (
-            items.map((it) => (
+            items.map((it, i) => (
               <div
                 key={it.item_id}
+                id={`${list}-${i}`}
                 role="option"
-                aria-selected={false}
-                className="flex items-center justify-between gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2"
-                onClick={() => (onPick ? go(it.sku_id) : setOpen(false))}
+                aria-selected={i === at}
+                className={cn('flex items-center justify-between gap-2 rounded px-2 py-1.5 text-sm', i === at && 'bg-surface-2')}
+                onMouseMove={() => setActive(i)}
+                onClick={() => (onPick ? go(it) : setOpen(false))}
               >
                 <ItemLink skuId={it.sku_id} name={it.name} quality={it.quality} icon={it.icon} link={!onPick} />
                 <span className="shrink-0 text-xs text-muted">

@@ -1,6 +1,7 @@
 // P12: the help articles, in the order the help index lists them, and which article
 // belongs to which page. Add an article: write `<slug>.md` (first line `# Title`, numbers
 // as `{{key}}` from GET /api/help/values), import it here and list it in ARTICLES.
+import addon from './addon.md?raw'
 import admin from './admin.md?raw'
 import alerts from './alerts.md?raw'
 import crafting from './crafting.md?raw'
@@ -28,6 +29,7 @@ export const ARTICLES: HelpDoc[] = [
   doc('flips', flips, 'Buy-and-resell plans and their strategies'),
   doc('crafting', crafting, 'Which recipes make money, and where reagents come from'),
   doc('inventory', inventory, 'Logging trades, positions, profit and sell advice'),
+  doc('addon', addon, 'What the in-game addon writes down, how to install it, and what to do every evening (in trial, admins)'),
   doc('alerts', alerts, 'Alert rules, the daily plan message and Discord'),
   doc('model', model, 'How the advice did on past prices, and how good the estimates are'),
   doc('glossary', glossary, 'Tier, confidence, fair value, break-even and the other words'),
@@ -54,6 +56,7 @@ export const PAGE_HELP: [prefix: string, target: string][] = [
   ['/flips', 'flips'],
   ['/crafting', 'crafting'],
   ['/inventory', 'inventory'],
+  ['/inventory/import', 'addon'],
   ['/model', 'model'],
   ['/alerts', 'alerts'],
   ['/settings', 'getting-started#settings'],

@@ -29,7 +29,7 @@ Nothing of it is kept; P01 deletes it.
 | Data source | Blizzard Battle.net API directly, with your own API client |
 | Scope | EU, Normal ruleset; all three houses collected; Alliance is the home house; Horde ready when you make a character |
 | Hosting | Your Debian 13 VPS (2 cores, 4 GB), Docker Compose |
-| Item names and vendor prices | Blizzard first; Wowhead's tooltip endpoint for the half of items Blizzard lacks (tested, works). An in-game addon is only a fallback |
+| Item names and vendor prices | Blizzard first; Wowhead's tooltip endpoint for the half of items Blizzard lacks (tested, works). No addon is needed for names (P18) |
 | Building | Claude Opus 5.5, one phase per session, each kept to roughly half of its context |
 | Review | The complete code and logic review (P15) and the review of the backtest (P17) run on Claude Fable, not on the model that wrote the code (2026-12-17) |
 
@@ -88,7 +88,7 @@ Each phase is one session. Kickoff prompt for every session:
 | P15 | Complete code and logic review (on Claude Fable) | P14 | start the sessions on Fable; read the summary; agree a replay if one is needed |
 | P16 | Backtest and calibration | P15, three weeks of data | deploy |
 | P17 | Closing pass (capacity, backtest review, open checks, clean-up) | P16, two months of data for the retention check | open checks on the VPS |
-| P18 | Optional: in-game companion addon | P10 | install the addon |
+| P18 | In-game companion addon and trade import (sessions A1, then A2 to C in one, C2 after the first evening of play, D; all but D can run next to P16) | P10; the last session also P16 | agree the scope; try one line in TSM; install the addon; one evening of play with it, then its file into session C2; deploy three times; three commands on the VPS (one for C2, two for D) |
 
 **Renumbered on 2026-12-17.** P12, P14, P15 and P17 are new. The backtest was P12 and is
 now P16; the addon was P14 and is now P18; hardening keeps P13 but moved in front of the
@@ -190,4 +190,4 @@ with "Continue phase PNN" (the rule is in CLAUDE.md). Nothing is lost by splitti
 | `docs/plan/STATUS.md` | progress, hand-off notes, how to run |
 | `docs/plan/FACTS.md` | game and API facts with certainty |
 | `docs/plan/phases/PNN-*.md` | the work order of each session |
-| `docs/spec/01` to `11` | behaviour specifications with worked examples |
+| `docs/spec/01` to `13` | behaviour specifications with worked examples |

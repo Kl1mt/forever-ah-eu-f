@@ -123,6 +123,7 @@ def test_plan_needs_budget(ctx: tuple[TestClient, psycopg.Connection]) -> None:
     d = _get(c, "/api/plan")
     assert d["needs_budget"] is True and d["buys"] == []
     assert d["crafts"] == [] and d["sells"] == []
+    assert d["addon_ts"] is None  # P18: with records of the addon in test_ledger_api.py
 
 
 def test_plan_fits_budget_and_class_cap(ctx: tuple[TestClient, psycopg.Connection]) -> None:

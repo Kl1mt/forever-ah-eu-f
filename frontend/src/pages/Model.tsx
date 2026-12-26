@@ -409,8 +409,8 @@ function SalesCard({ q }: { q: ModelQuality }) {
       <CardContent className="text-sm">
         {!s.enough || !s.verdicts ? (
           <p className="max-w-3xl text-muted">
-            <b className="tabular text-text">{s.n}</b> of the {s.needed} logged sales this needs. Every auction sale you log on the Inventory page counts, with the time it was
-            sold; all users&rsquo; sales count together.
+            <b className="tabular text-text">{s.n}</b> of the {s.needed} logged sales this needs. Every auction sale in the ledger counts, with the time it was sold; those of
+            one item at one price on one day count as one. All users&rsquo; sales count together.
           </p>
         ) : (
           <>

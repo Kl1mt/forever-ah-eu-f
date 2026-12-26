@@ -78,3 +78,19 @@ mistyped quantity cannot empty the plan for everyone else.
 
 See [how recommendations work](/help/how-recommendations-work) for how a plan is built,
 and the [Dashboard](/help/dashboard#reading-a-plan) for an example.
+
+## Copy for TSM {#tsm}
+
+**In trial:** only the admin sees this button for now.
+
+"Copy shopping list" above the table copies what its rows buy as plain text. "Copy for TSM"
+beside it copies the same as a search for the addon TradeSkillMaster: each item with the
+highest price for one unit and the number of units. Paste it into the search box of TSM's
+Shopping tab. It only searches; you do the buying. When the rows buy on more than one
+house, each house has its own button: use the one of the house you are at.
+
+- What a vendor sells is not in the text.
+- Gear with a suffix ("of the Bear") is left out, and a message says how many items that
+  were: the text names items by number, which is the same for every suffix.
+- "The specified item was not found" means that the game has not loaded one of the items yet.
+  Search again.

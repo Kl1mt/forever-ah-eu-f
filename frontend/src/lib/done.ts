@@ -49,6 +49,16 @@ export function todoCount(rowKeys: readonly string[], done: readonly string[]): 
   return { done: done.length, total: shown.size + done.filter((k) => !shown.has(k)).length }
 }
 
+/** So many sales a day are "to do" at most, and the sell list shows as many rows before "Show
+ * all": after an import of the whole stock every kind of goods in the bags is a position. */
+export const SALES_A_DAY = 10
+
+/** The sales still to do today: the best open rows, less those that were ticked. */
+export function salesToDo(sellKeys: readonly string[], done: readonly string[]): string[] {
+  const left = SALES_A_DAY - done.filter((k) => k.startsWith('sell:')).length
+  return sellKeys.filter((k) => !done.includes(k)).slice(0, Math.max(0, left))
+}
+
 export function useDone(user: number | undefined) {
   const day = realmDay()
   // the ticks live in localStorage; `version` re-reads them after a write

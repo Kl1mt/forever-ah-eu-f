@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buyKey, readDone, realmDay, todoCount } from '@/lib/done'
+import { buyKey, readDone, realmDay, SALES_A_DAY, salesToDo, todoCount } from '@/lib/done'
 
 describe('realmDay', () => {
   it('is the day in Europe/Paris', () => {
@@ -27,6 +27,28 @@ describe('todoCount', () => {
     expect(todoCount(['a', 'b', 'c'], [])).toEqual({ done: 0, total: 3 })
     expect(todoCount(['a', 'b', 'c'], ['a'])).toEqual({ done: 1, total: 3 })
     expect(todoCount(['b', 'c'], ['a', 'b'])).toEqual({ done: 2, total: 3 })
+  })
+})
+
+// After an import of the whole stock the sell list has a row for every kind of goods.
+describe('salesToDo', () => {
+  const sells = Array.from({ length: 74 }, (_, n) => `sell:111:${n}`)
+  it('is the best ten rows', () => {
+    expect(SALES_A_DAY).toBe(10)
+    expect(salesToDo(sells, [])).toEqual(sells.slice(0, 10))
+    expect(salesToDo(sells.slice(0, 3), [])).toEqual(sells.slice(0, 3))
+  })
+  it('no next row takes the place of a sale that was ticked, so the ten can be finished', () => {
+    // the first was sold out and has left the list, the third is ticked and still there
+    const done = ['buy:111:6@x', 'sell:111:0', 'sell:111:2']
+    const rows = salesToDo(sells.slice(1), done)
+    expect(rows).toEqual([1, 3, 4, 5, 6, 7, 8, 9].map((n) => `sell:111:${n}`))
+    expect(todoCount(rows, done)).toEqual({ done: 3, total: 11 }) // ten sales and the buy
+  })
+  it('more than ten ticked sales leave nothing to do', () => {
+    const done = sells.slice(0, 12)
+    expect(salesToDo(sells, done)).toEqual([])
+    expect(todoCount([], done)).toEqual({ done: 12, total: 12 })
   })
 })
 

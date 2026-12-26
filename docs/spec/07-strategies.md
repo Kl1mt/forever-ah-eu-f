@@ -288,7 +288,9 @@ Input: active opportunities, `budget`, open positions.
 3. Output: the buy list (item, quantity, limit price, cost), the craft list, the sell list
    from the sell advisor, totals (capital used, expected profit, conservative profit).
    As built (P10): the sell list holds every open position with advice, the best
-   expected profit against cost first; it does not depend on the budget.
+   expected profit against cost first; it does not depend on the budget. The Dashboard
+   shows the first ten until "Show all", and its "To do" counts ten sales a day at most,
+   less those ticked (P18: after an import every kind of goods in the bags is a position).
 
 As built (P08): "a sku is bought once" means across houses too: after step 1 the walk
 skips a sku already taken, so the next-best house's opportunity for it can only be taken

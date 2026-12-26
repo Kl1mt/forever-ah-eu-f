@@ -733,6 +733,8 @@ export interface PlanResponse {
   /** `held`: cost of the stock held; `used`: `held` plus what the plan's rows take from the budget (P15). */
   totals: { budget: number; held: number; used: number; capital: number; exp_profit: number; cons_profit: number } | null
   skipped: Record<string, number>
+  /** Trades of the in-game addon are here up to this time; null without any, and in the view of another user. */
+  addon_ts: string | null
 }
 
 /** `GET /api/sku/{id}/tooltip`: sanitised Wowhead tooltip HTML (P08). `suffix` names a
@@ -1063,6 +1065,8 @@ export interface PositionsResponse {
   snapshots: HouseSnapshot[]
   wallet: WalletState
   net_worth: number | null
+  /** As in `PlanResponse`. */
+  addon_ts: string | null
 }
 
 export type PnlGroup = 'day' | 'item' | 'strategy' | 'house'
@@ -1380,4 +1384,278 @@ export interface SparksResponse {
   /** Per sku id: `[bucket, copper]`, bucket 0 to `days * 24 / bucket_hours - 1`. */
   series: Record<string, [number, number][]>
   snapshot_ts: string | null
+}
+
+// ------------------------------------------------------------------ P18 import of the addon's records (spec 13)
+
+export type AddonKind = 'purchase' | 'sale' | 'craft' | 'merchant' | 'lost' | 'correction'
+
+/** `POST /api/addon/upload`, whose body is the saved file. The headers of sessions are not counted. */
+export interface AddonUpload {
+  /** Parts that could not be read. */
+  damaged: number
+  new: number
+  known: number
+  /** Known, and stored with other content; the first version stays. */
+  changed: number
+  /** Of sessions that began more than 80 days ago. */
+  too_old: number
+  /** Records the reader left out, by reason. */
+  skipped: Record<string, number>
+  /** New records that did not fit into this upload: "Book these, then upload the file again." */
+  left_over: number
+  /** Every character of the file. Only `accepted` and `off` were stored. */
+  characters: { name: string; faction: string; result: 'accepted' | 'off' | 'region' | 'ruleset' | 'other_user' }[]
+}
+
+/** Times are those of the last look, null: never. */
+export interface AddonCharacter {
+  guid: string
+  name: string
+  faction: string
+  include: boolean
+  gold_ts: string | null
+  bags_ts: string | null
+  bank_ts: string | null
+  mail_ts: string | null
+  /** Letters that did not fit into the mailbox at that look. */
+  more: number
+}
+
+export interface AddonItem {
+  item_id: number
+  name: string
+  suffix_name: string | null
+  /** Tells two items apart that look the same otherwise. */
+  bonus_key: string
+  quality: number | null
+  icon: string | null
+}
+
+/** One cause, one question: the answer holds for every entry that names its id. */
+export interface AddonQuestion {
+  id: string
+  what: 'house' | 'sku'
+  /** Houses or skus to choose from. Empty: the user searches for the item. */
+  choices: number[]
+  /** The item as the letter names it. */
+  name: string | null
+}
+
+export type AddonHandAnswer = 'take' | 'mine' | 'both'
+
+/** Trades logged by hand that may be the same trade. */
+export interface AddonHand {
+  /** With an `answer`: together they are it. Without: one of them may be it, the best first, at most 5. */
+  trades: { trade_id: number; ts: string; house_id: number; sku_id: number; qty: number; total: number }[]
+  /** Chosen beforehand. Null: the units do not fit, and the user must choose. */
+  answer: 'take' | 'mine' | null
+}
+
+/** One entry of the list. At the start it is ticked when it is not `short` and
+ * - it has a `hand` with an `answer`: `take` and `mine` write no row of its own, so neither `questions` nor
+ *   `after` count (with `both` they do), or
+ * - it has no `hand`, no `questions`, and every key in `after` is ticked. */
+export interface AddonEntry {
+  key: string
+  kind: AddonKind
+  guid: string
+  ts: string
+  /** Null while it is asked, and for a sale to a vendor: the ledger decides whose units those are. */
+  house_id: number | null
+  sku_id: number | null
+  /** What the letter calls the goods, while the item is asked. */
+  name?: string
+  /** Of a craft the units of the product, of a correction the change. */
+  qty: number
+  /** Of a craft 0, of a correction the change. */
+  total: number
+  /** A sale's cut. */
+  cut?: number
+  /** A craft. */
+  crafts?: number
+  reagents?: { sku_id: number; qty: number }[]
+  /** A purchase: units that letters have shown, 0 for "no letter seen yet". Left out: all of them. */
+  letter_units?: number
+  /** A ticked sale to a vendor: units the ledger holds, when those are fewer. The rest is loot. */
+  held?: number
+  /** A sale to a vendor, or its correction: the gold of the visit does not cover all its lines. */
+  short?: true
+  /** Ids of its questions. */
+  questions?: string[]
+  hand?: AddonHand
+  /** Keys of open purchases and crafts of what it takes: they come first. Some may stand in `not_booked`. */
+  after?: string[]
+  /** A plan that was active then. Never linked by itself. */
+  plan?: { opp_id: number; strategy: Strategy }
+  /** A correction: the trade it changes, as it is now. */
+  trade?: AddonTradeRef
+}
+
+/** Why something is not booked. `left` and `deleted` can be put back. */
+export type AddonReason =
+  | 'item'
+  | 'deposit'
+  | 'unpaid'
+  | 'no_quote'
+  | 'no_answer'
+  | 'no_product'
+  | 'no_reagents'
+  | 'hidden'
+  | 'other_product'
+  | 'no_price'
+  | 'not_loaded'
+  | 'left'
+  | 'deleted'
+
+export interface AddonNotBooked {
+  key: string
+  reason: AddonReason
+  kind: AddonKind
+  ts: string
+  sku_id: number | null
+  name: string | null
+  qty: number
+}
+
+/** Units in the ledger against units in the game. */
+export interface AddonStockRow {
+  sku_id: number
+  ledger: number
+  game: number
+  /** An entry with this item is open: no difference is offered. */
+  open?: true
+}
+
+export interface AddonGold {
+  copper: number
+  characters: { guid: string; ts: string | null; gold: number; letters: number; deposits: number }[]
+}
+
+/** Units without a purchase. The field "cost of one" is sent as `costs["<house_id>:<sku_id>"]`. */
+export interface AddonUnknown {
+  house_id: number
+  sku_id: number
+  qty: number
+}
+
+export interface AddonTradeRef {
+  trade_id: number
+  ts: string
+  side: TradeSide
+  house_id: number
+  sku_id: number
+  qty: number
+  total: number
+}
+
+/** Why the ledger refuses, and at which of its trades. Also the body of a 400 of `book` and `undo`. */
+export interface AddonRefusal {
+  error: string
+  trade: AddonTradeRef | null
+}
+
+/** The body of a 400 of `book` for an answer that cannot be booked. */
+export interface AddonAnswerRefusal {
+  error: string
+  /** The entry; of a stock answer its sku, of the gold "". */
+  key: string
+}
+
+export interface AddonInbox {
+  /** Goes back with the answers; 409 when the list has changed since. */
+  rev: string
+  /** Time of the newest record, null before the first upload. */
+  addon_ts: string | null
+  version: { yours: string | null; offered: string | null }
+  characters: AddonCharacter[]
+  /** Periods of which records are missing. */
+  missing: { from: string; to: string; records: number }[]
+  /** Records from before this time were dropped for want of room. Null: none. */
+  complete_from: string | null
+  /** A character was looked at after its newest record here, so the rest of the file is still to come:
+   * no stock, no gold. */
+  behind: boolean
+  /** Every sku this answer names. */
+  items: Record<string, AddonItem>
+  questions: AddonQuestion[]
+  entries: AddonEntry[]
+  /** What a booking of everything that is ticked would add as "no purchase known". */
+  unknown: AddonUnknown[]
+  /** Why the ledger refuses that booking. */
+  refused: AddonRefusal | null
+  /** Only the lines that differ; `stock_equal` counts the others. */
+  stock: AddonStockRow[]
+  stock_equal: number
+  gold: AddonGold | null
+  /** The newest 200 of `not_booked_total`. */
+  not_booked: AddonNotBooked[]
+  not_booked_total: number
+  /** The newest 10 that can still be undone. `at` goes back with the number. */
+  bookings: { booking: number; at: string; entries: number }[]
+}
+
+export interface AddonAnswer {
+  do: 'book' | 'leave'
+  /** Answers to `questions`. */
+  house_id?: number
+  sku_id?: number
+  hand?: AddonHandAnswer
+  /** Which of `hand.trades`, when the units do not fit. */
+  row?: number
+  opp_id?: number
+}
+
+export interface AddonStockAnswer {
+  do: 'used' | 'lost' | 'add'
+  /** Of `add`: cost of one, 0 when left out. */
+  cost?: number
+}
+
+/** `POST /api/addon/book`. An entry without an answer stays open. */
+export interface AddonBookRequest {
+  rev: string
+  answers: Record<string, AddonAnswer>
+  /** `"<house_id>:<sku_id>"` -> cost of one. 0 is the same as nothing. */
+  costs: Record<string, number>
+  stock: Record<string, AddonStockAnswer>
+  wallet: boolean
+}
+
+/** The answer with `?dry_run=true`. */
+export interface AddonPreview {
+  /** Rows that the ledger does not hold in this form yet. */
+  rows: {
+    ts: string
+    side: TradeSide
+    house_id: number
+    to_house?: number
+    sku_id: number
+    qty: number
+    total: number
+    /** Left out: a row of the entry itself. */
+    why?: 'move' | 'merchant' | 'vendor' | 'unknown' | 'stock'
+  }[]
+  /** Trades that get other numbers: trades logged by hand and corrections. */
+  changed: { before: AddonTradeRef; after: AddonTradeRef }[]
+  /** Trades that go: those of a correction, and guesses that are not needed any more. */
+  deleted: AddonTradeRef[]
+  unknown: AddonUnknown[]
+  items: Record<string, AddonItem>
+  refused: AddonRefusal | null
+}
+
+/** `booking` is null when the answers wrote, changed or linked no trade: then there is nothing to undo.
+ * What was left out, the stock table and the gold are written all the same. */
+export interface AddonBooked {
+  booking: number | null
+  entries: number
+}
+
+/** `POST /api/addon/undo`: a booking as `bookings` names it, or entries of "Not booked". */
+export type AddonUndoRequest = { booking: number; at: string } | { keys: string[] }
+
+export interface AddonUndone {
+  /** Records that are open again. */
+  opened: number
 }

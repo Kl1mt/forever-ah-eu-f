@@ -45,16 +45,19 @@ than it began), the cost, the expected and the conservative profit, and the
 - **Buy**: "In N other plans" means other users have the same deal in their plan today:
   you compete with them for the same units.
 - **Craft**: the crafts, the reagents to buy and the price to list the product at.
-- **Sell**: the goods you hold (from your logged trades) with the advice for each.
+- **Sell**: the goods you hold (from your logged trades) with the advice for each. The ten
+  that should earn the most come first; "Show all" opens the rest.
 
 Click a row for the whole plan and the reasons behind it. Tick a row when you have done
 it: the trade form opens, filled with the plan's quantity, price and house, and the row is
-ticked once you save it, so your inventory follows. "To do" counts the rows not ticked yet.
+ticked once you save it, so your inventory follows. "To do" counts the buys, the crafts and
+at most ten sales a day.
 Ticks are kept in this browser and start again each day. A tick on a buy is for that
 one offer: when a later snapshot makes the plan offer the same item again, the new row
 is open, and the buy you ticked still counts as done. "Copy shopping list" copies
-`item; quantity; max price` lines for everything to buy. Plans are refreshed after every
-hourly snapshot.
+`item; quantity; max price` lines for everything to buy, and "Copy for TSM" the same as a
+search for the addon TradeSkillMaster ([in trial](/help/flips#tsm), only the admin sees it).
+Plans are refreshed after every hourly snapshot.
 
 ## Reading a plan: an example {#reading-a-plan}
 

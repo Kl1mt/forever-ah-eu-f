@@ -253,7 +253,7 @@ not known (`no_market` rows have only `cost_one`). The job replaces an owner's r
 house each run; craft opportunities carry `recipe_id` and `user_id` and are replaced by
 the crafting job only (flip generation leaves them alone).
 
-## 5. User data (P05, P09B, P10, P11, P12)
+## 5. User data (P05, P09B, P10, P11, P12, P18)
 
 ```sql
 setting(key TEXT PK, value JSONB, updated_at timestamptz)  -- installation-wide: strategy
@@ -291,7 +291,9 @@ trade(trade_id BIGSERIAL PK, user_id INT FK app_user ON DELETE CASCADE, ts times
       cut BIGINT, strategy TEXT, opp_id BIGINT,
       batch BIGINT,          -- P10: ties a craft's craft_in rows to its craft_out
       to_house SMALLINT,     -- P10: destination of a move (set exactly for moves)
-      note TEXT, source TEXT, created_at timestamptz)   -- index (user_id, ts, trade_id)
+      note TEXT,
+      source TEXT,           -- where the row comes from, see below
+      created_at timestamptz)   -- index (user_id, ts, trade_id)
 wallet_log(user_id INT FK app_user ON DELETE CASCADE, ts timestamptz, copper BIGINT,
            PRIMARY KEY (user_id, ts))          -- P10: each wallet gold entry
 trade_advice(trade_id BIGINT PK FK trade ON DELETE CASCADE,
@@ -301,6 +303,17 @@ trade_advice(trade_id BIGINT PK FK trade ON DELETE CASCADE,
              days_to_sell REAL, created_at timestamptz)
              -- P10: the opportunity as the user saw it when logging "I bought this";
              -- the realized side comes from the ledger (advice scoring, P16)
+addon_character(guid TEXT PK, user_id INT FK app_user ON DELETE CASCADE, name TEXT,
+                faction TEXT, house_id SMALLINT, include BOOL,
+                state JSONB NULL)                        -- P18; index (user_id)
+addon_record(user_id INT FK app_user ON DELETE CASCADE, record_id TEXT, guid TEXT,
+             ts timestamptz, kind TEXT, payload JSONB NULL,
+             decision TEXT NULL CHECK (decision IN ('booked','left')),
+             PRIMARY KEY (user_id, record_id))           -- P18; index (user_id, ts)
+addon_trade(trade_id BIGINT FK trade ON DELETE CASCADE,
+            user_id INT FK app_user ON DELETE CASCADE, record_id TEXT, booking INT,
+            booked_at timestamptz, before JSONB NULL,
+            PRIMARY KEY (trade_id, record_id))           -- P18; index (user_id, record_id)
 alert_rule(rule_id SERIAL PK, user_id INT NULL FK app_user ON DELETE CASCADE, kind TEXT,
            params JSONB, enabled BOOL, created_at timestamptz, updated_at timestamptz)
            -- P11: user_id NULL = built in (four seeded rows, unique per kind)
@@ -348,6 +361,30 @@ admin's profile, vendor rows NULL) and `opportunity.user_id`, `craft_calc.user_i
 rows go to user 1 when the admin has professions, else to 0) and `app_user.last_seen_at`
 (from `last_login_at`).
 
+`trade.source` says where a row comes from: `form` (what the user stated: a trade logged or
+edited in the app, P18 also a cost or a stock difference entered at a booking of the addon's
+records), `craft` (a craft logged in the app), `csv` (imported; a file with a `source` column
+keeps what it says), and from P18 on `addon` (booked from what the in-game addon recorded) and
+`addon-fill` (a guess without which such a booking would not hold; every booking makes these
+again, spec 13 section 3.8).
+
+Migration 0023 (P18) creates the three tables of the in-game addon; spec 13 has their rules.
+
+- `addon_character`: a character belongs to the first user who uploads it. `house_id` is its home
+  house (111 or 114). With `include` false its records are kept and not read. `state` is what it
+  held when the addon last looked (`gold`, `bags`, `bank`, `mail`), each part with its own time.
+- `addon_record`: one row per record of the addon, and per line of a visit to a merchant.
+  `record_id` is `<file>-<session>-<number>`, for such a line with its place behind it; a session
+  is known by the second in which it began. Its header is record 0, kind `session`, and all that
+  is kept of a character that was refused or belongs to somebody else. `payload` NULL: the
+  content was dropped, because the user has more content than is kept (section 7);
+  number, kind, time and decision stay, so the record is known when it comes again. `decision`
+  NULL: still open.
+- `addon_trade`: the records a trade rests on. There is no foreign key to the record, because the
+  trade and its links outlive it. `booking` counts a user's bookings. `before` is what "Undo"
+  needs: NULL when the booking wrote the trade; `{}` when it only linked one that was there; else
+  the `ts` (ISO text), `qty`, `unit_price`, `total` and `cut` that the trade had before.
+
 ## 6. Indexes
 
 - `sku_hour`: the primary key serves item history. Add `(house_id, ts)` for whole-snapshot
@@ -388,6 +425,8 @@ planning estimate:
 | `book_level` | 180,000 rows, replaced hourly | latest only |
 | normalized raw archive | 2.9 MB per hour, 70 MB per day (VPS: 78) | `RAW_RETENTION_DAYS=14` (P13) |
 | raw JSON (zstd level 6) | 5.6 MB per hour, 134 MB per day | 3 days; a body not processed yet up to 14 days (spec 01 section 3) |
+| `addon_record` (P18) | about 4,700 records on a heavy evening (300 purchases, 300 posts, 400 letters, 200 crafts); 60,000 with content are 18 MB, a million without content 200 MB, with indexes. After 76 such evenings, each stored and booked as it came (393,000 records on PostgreSQL 17, 2026-12-25), the table has 114 MB: a quarter is room that dropped content left and new records take | 90 days from the beginning of their session: the daily maintenance deletes whole sessions, so that no record loses its header (`addon_records_pruned` in its detail). Per user at most 60,000 records with content and 10 MB of it as text (60,000 of a trader have 5; above either the oldest sessions lose their `payload`), because the import reads these into memory, with their decisions and links; and 20,000 sessions, 1,000,000 records and 5 MB of `state` as text (an upload that goes beyond is refused). Spec 13 section 1 has the reasons and what the memory of the API allows. `addon_character` and `addon_trade` have no limit in time |
+| `addon_trade`, `trade` (P18) | about 2,100 links and 620 trades on such an evening, 0.6 MB with indexes | forever. The import and every page that shows the ledger read all trades of a user, 70 MB of the API's 400 for every 100,000 |
 | `job_run`, `diagnostic`, `alert_event` | not measured on the VPS; the P15 review estimates about 490,000 rows and 350 MB a year together | 90 days (`LOG_RETENTION_DAYS` in `fah.db.jobs`; the user's decision of 2026-12-18, review P15 C-8): the daily maintenance deletes older rows, except the rows below |
 
 Rows the 90-day delete keeps whatever their age, because a reader asks for them (P15;

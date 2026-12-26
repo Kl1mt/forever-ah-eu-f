@@ -77,8 +77,8 @@ reasons, for example "In the backtest: 64% of 212 such trades made money".
 Blizzard publishes no sales. The tool infers them from listings that disappear. The only
 check is the sales you log on [Inventory](/inventory): for each one, did the tool see that
 item sell within {{sales_check_price}} of your price in the day before? The answer appears
-once all users together have logged {{sales_check_min}} auction sales. Enter the time of the
-sale if you log it later.
+once all users together have logged {{sales_check_min}} auction sales. Those of one item at
+one price on one day count as one. Enter the time of the sale if you log it later.
 
 ## The price forecast {#the-price-forecast}
 
