@@ -456,7 +456,8 @@ class Simulator:
                 r = self.reprice(view, t)
                 if r is None:
                     continue
-                t.price, t.duration, t.post_at = r.price, r.duration, r.post_at
+                # the hour it has waited for stays: `metrics.overdue` counts from there
+                t.price, t.duration, t.post_at = r.price, r.duration, r.post_at or t.post_at
                 t.needs_price = False
                 if r.to_vendor:
                     self._vendor(t, r.price)

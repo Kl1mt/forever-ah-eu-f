@@ -11,6 +11,7 @@ from functools import partial
 import pytest
 
 from fah.backtest.decide import Advisor
+from fah.backtest.metrics import overdue
 from fah.backtest.sim import (
     Leg,
     Order,
@@ -148,6 +149,20 @@ def test_a_posting_that_ends_inside_a_pause_gets_its_part_of_the_sales() -> None
     s.step(view(6, {A: {}}, {(A, 1): 10}))  # up for 2 of the 5 hours: 4 of the 10 sales
     t = only(s)
     assert (t.left, t.first_sold, t.after_pause) == (6, 4, True)
+
+
+def test_a_trade_that_waited_is_late_only_after_its_time_for_sale() -> None:
+    """Spec 11 section 3, "Overdue": the time runs from the hour a cycle trade waited for,
+    also when its first listing has expired. Bought at hour 1, for sale from hour 30: with
+    two days allowed it is late after hour 78, not after hour 49."""
+    waits = order(1, 10, 1000, 1500, 480, "cycle", post_at=at(30))
+    s = sim({at(0): [waits]}, relist=Relist(1300, 480))
+    book = {A: {1: [(900, 10)]}}
+    for h in range(80):
+        s.step(view(h, book, {}))
+    t = only(s)
+    assert t.opened == at(1) and t.n_expired >= 5
+    assert not overdue(t, at(78)) and overdue(t, at(78.1))
 
 
 def test_the_same_listing_is_not_bought_twice() -> None:

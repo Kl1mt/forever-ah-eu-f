@@ -63,7 +63,8 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` 
   Runs without the key are version 1 (cooldowns ignored, stock valued at the lowest
   listing however dear); 2 has both fixed; 3 no longer sells Blinding Powder to a vendor
   (spec 01 section 6); 4 lets the big transmutes share one
-  cooldown, does not resell over a vendor's price and judges the plans that never sold.
+  cooldown, plans no resale over a vendor's price and judges the plans that never sold (what
+  is listed again after an expiry follows the sell advisor, which does not know that price).
 
 - Order at a snapshot: sales and expiries, buy fills, postings, new decisions. A flip
   bought at `t` is posted at `t`; its first sales are those of `(t, t_next]`.
@@ -134,7 +135,9 @@ expired, worst running loss. Also the calibration of predictions: predicted
 **Overdue** (2026-12-24; the user left the rule to the session). A trade with units left at
 the end of the run is overdue, and counts as one that made no money, when it was for sale for more than
 `max(2 days, 2 * predicted days_to_sell)` and what sold has not paid for the whole purchase.
-The time runs from the purchase, or from the hour it waited for to sell. A craft that lacks
+The time runs from the purchase, or from the hour it waited for to sell, also when its first
+listing has expired (`test_a_trade_that_waited_is_late_only_after_its_time_for_sale`: bought
+at hour 1, for sale from hour 30, two days allowed: late after hour 78). A craft that lacks
 a reagent (`unmade`) is not judged. Hit rate = hits / (closed + overdue). On the first VPS
 run 1 of 48 crafts of one item had sold and the hit rate was 100%. Examples
 (`test_a_plan_unsold_long_after_its_date_made_no_money`; the run ends on day 10): predicted

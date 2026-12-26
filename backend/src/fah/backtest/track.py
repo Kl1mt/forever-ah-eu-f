@@ -21,7 +21,7 @@ from fah.strategy.settings import PROFILES, TRACK_SETTING, track_key
 # neither shown nor used. 1: runs from before the version was stored (craft cooldowns
 # ignored, unsold stock valued at the lowest listing however dear); 2: both fixed; 3:
 # Blinding Powder is no longer sold to a vendor who does not take it; 4: the big transmutes
-# share one cooldown, nothing is resold over a vendor's price, plans that never sold are judged.
+# share one cooldown, no plan resells over a vendor's price, plans that never sold are judged.
 SIM_VERSION = 4
 VERSION_SQL = "coalesce((params->>'simulator')::int, 1)"
 STANDARD_SQL = (
