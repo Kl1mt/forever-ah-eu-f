@@ -377,6 +377,7 @@ def test_every_route_but_health_and_login_needs_a_session(nodb_client: TestClien
         "/api/session",
     } <= paths
     for path, method in api_routes:
+        path = re.sub(r"\{[^}]+\}", "1", path)
         r = nodb_client.request(method, path, json={"x": 1})
         assert r.status_code == 401, (path, method, r.text)
         assert r.json() == {"error": "not logged in"}
@@ -434,12 +435,16 @@ def _api_routes() -> list[APIRoute]:
 
 
 def test_who_takes_a_large_body_takes_one_of_each_user() -> None:
-    """A place that comes after the body is of no use: by then it is in memory."""
-    large = [r for r in _api_routes() if r.path in MAX_BODIES]
-    assert sorted(r.path for r in large) == sorted(MAX_BODIES)
-    for route in large:
+    """Whatever route a path leads to, with any method: the limit asks for the path alone. A place
+    that comes after the body is of no use, because by then it is in memory."""
+    large = set()
+    for route in _api_routes():
         order = [dep.call for dep in route.dependant.dependencies]
-        assert order.index(places.own_place) < order.index(read_body), route.path
+        for path in MAX_BODIES:
+            if route.path_regex.match(path) and read_body in order:
+                assert places.own_place in order[: order.index(read_body)], (route.methods, path)
+                large.add(path)
+    assert large == set(MAX_BODIES)
 
 
 def test_caddy_has_the_same_limits_as_the_api() -> None:

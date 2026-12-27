@@ -1289,6 +1289,13 @@ def test_a_user_has_one_place_for_a_large_body(
     assert answered(second) == 400
 
 
+@pytest.mark.parametrize("path", MAX_BODIES)
+def test_nobody_reads_the_body_of_another_method(port: int, me: TestClient, path: str) -> None:
+    """The answer is there before the end of the body. "import" is no `{trade_id}`."""
+    for method in ("PUT", "PATCH", "DELETE"):
+        assert answered(connect(port, me, method, path, b"{}", kept=1)) == 404
+
+
 def test_clients_that_do_not_read_their_answer(
     port: int, me: TestClient, bob: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -48,7 +48,7 @@ SLOW_MS = 300.0
 MAX_BODY_BYTES = 256_000
 MAX_BODIES = {
     "/api/addon/upload": MAX_FILE,
-    "/api/addon/book": 5_000_000,  # a list has at most 60,000 entries, whose answers are 4.9 MB
+    "/api/addon/book": 5_000_000,  # the longest list, 60,000 entries, has answers of 4.9 MB
     "/api/trades/import": 6_000_000,  # the import itself allows a CSV of 5 MB
 }
 # Worker threads at most. A request waits in one for its connection and needs one again to go on,
