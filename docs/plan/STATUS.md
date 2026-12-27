@@ -651,6 +651,24 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-27, outside the phases: The dev export reads its tables in parts.** Branch
+  `claude/gallant-dijkstra-0hcxhw`. No migration, no replay; it works only after a deploy.
+  - `_frame` (`devdata.py`) held every row of a table as Python values. It now turns them into
+    frames in parts of 20,000. Measured on a scratch copy of the dataset brought to January's size
+    (822,000 hourly rows, 260,000 pairs of house and sku in the ranking, order books of the
+    server's size): **2,238 MB before, about 370 MB after**, with the same tables and snapshots.
+  - Beside the worker that should fit into the container's 1,500 MB, but the worker's own peak was
+    last read on 2026-12-17 (1,016 MB), before its first weekly recompute. Read it again before the
+    export of January, and before a deploy, which sets it back to zero:
+    `$DC exec worker cat /sys/fs/cgroup/memory.peak` (`docs/operations.md`).
+  - What moves the peak: twice as many pairs in the ranking add 40 MB. The number of order books
+    (240 tried) and the size of a part (2,000 to 20,000 rows) do not matter.
+  - **The size limit of the export is 250 MB instead of 200 MB** (the user's decision). A day is
+    9.0 MB of order books and 0.6 MB of tables. With `--days 30 --raw-days 22` that makes about
+    201 MB on 2027-01-05 and 213 MB on 2027-01-13, by projection from the present dataset.
+    `publish-dev-data.sh` checks the size after the export and publishes nothing above the limit;
+    then take a smaller `--raw-days`. No file comes near GitHub's 100 MB for a single one.
+
 - **2026-12-27, outside the phases: Sku ids and the dev export.** Branch
   `claude/sku-ids-dev-export`. No migration, `PIPELINE_VERSION` stays 4: no replay. Both work
   only after a deploy.
@@ -671,12 +689,8 @@ what the next session must know, open problems.
     export added both, and all 14 steps of `market.cjs` ran and passed after the import. The
     published dataset is still the old one, so the "NOT CHECKED" and the fallback in
     `tests/test_devdata_pages.py` stay until the next publish (P16's RESUME list).
-  - **Open: the export of January needs too much memory.** `export_dev` holds all hourly rows as
-    Python values. Measured, the same before and after this change: 406 MB for 111,000 rows,
-    about 700 MB for the 223,000 of the present dataset (8 days). 22 to 30 days are 600,000 to
-    800,000 rows, by that measure 1.7 to 2.2 GB, and the worker's container, in which it
-    runs beside the worker, has 1,500 MB. Not changed here. Reading `sku_hour` in parts would
-    solve it.
+  - Found on the way: the export of January would have needed more memory than the worker's
+    container has. Repaired, see the entry above this one.
 
 - **2026-12-27, outside the phases: the page check `market.cjs` finds its items itself.** Branch
   `claude/gallant-dijkstra-0hcxhw`. Only the check changed: no migration, nothing to deploy.
@@ -1140,11 +1154,11 @@ what the next session must know, open problems.
        `fah backtest --all`, `fah backtest --profile balanced --certain`,
        `fah tune --profile <each of the three>`, then `fah track-record` (no `--apply`).
        Also a new dev export (`fah export-dev --days 30 --raw-days 22`; 14 raw days were
-       80 MB for 8 days of data, so check the 200 MB limit first). **Before it, see to the
-       memory of the export** (hand-off 2026-12-27, "Sku ids and the dev export"): as it is, it
-       would need more than the worker's container has. The user publishes it with
+       80 MB for 8 days of data; by projection it will have 201 to 213 MB, and the limit is
+       250 MB since 2026-12-27). The user publishes it with
        `bash /opt/fah/deploy/publish-dev-data.sh --days 30 --raw-days 22`, after a deploy of
-       that hand-off's changes. Then run `frontend/e2e/market.cjs` against the new dataset by
+       the changes of 2026-12-27: without them it needs more memory than the worker's container
+       has, and lacks two variants. Then run `frontend/e2e/market.cjs` against the new dataset by
        hand (CI does not): all steps must run. If they do, its "NOT CHECKED" can become a
        failure, and `tests/test_devdata_pages.py` can drop its fallback for a dataset
        without variants.
