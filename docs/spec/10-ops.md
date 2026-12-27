@@ -393,17 +393,28 @@ values in its environment. Never ask the user to paste a secret into the chat.
   files in memory as long as it takes: 8 MB at 100 kB a second came through in 78 seconds.
   A user has one of them at most, so one guest cannot keep the others out. Caddy ends an
   upload of which nothing has come for 60 seconds (30 over HTTP/3; measured with 2.11.9),
-  so a browser that sleeps keeps nobody waiting for longer.
+  so a browser that sleeps keeps nobody waiting for longer, and any upload after 5 minutes.
 - A body is in memory from its first byte until its request ends, also when the rest never
   comes. So each of the three paths takes one body of a user at a time (`fah.api.places`):
   the next one waits outside, where nobody reads it, and gets a 503 after 25 seconds.
   Before, with 6 MB for every path, a user who was logged in and left 58 requests of 5.9 MB
   each unfinished (60 writes a minute are allowed) brought the api over its 400 MB in 3
   seconds. Now the same takes 24 MB at most, and 58 bodies as large as each path allows
-  take 38 (measured 2026-12-27). Still open: Caddy does not end a connection that gets a
-  byte now and then, so who does that on purpose can leave 58 ordinary bodies more every
-  minute. Those are 21 MB, which would fill the api in a quarter of an hour. Docker then
-  starts it again, and nothing is lost.
+  take 38 (measured 2026-12-27).
+- A whole body may take 5 minutes, on every path (`read_body` in the Caddyfile). Without
+  that, a byte now and then keeps an unfinished one in memory for ever, and one user can
+  leave 60 more behind every minute: over HTTP/1.1 Caddy was out of memory after 9 minutes,
+  over HTTP/2 after 12, and over HTTP/3 the api after 16. Now one user has 360 of them at
+  most: writes are counted by the minute, and 5 minutes touch six of those. With that many,
+  renewed again and again, the api has 230 MB at most and Caddy 78 of its 100, over all
+  three protocols (measured 2026-12-27 with 2.11.9). The 60 seconds without data count as
+  before.
+- The 5 minutes are a compromise, because they count for the upload too: 8 MB need a line
+  of 27 kB a second, and the 5 MB that the addon writes at most (spec 12) one of 17. A
+  slower upload is ended, and the page says that the file could not be sent. Still open:
+  the 360 are for each user, and nothing limits what Caddy holds in all. About 600
+  unfinished bodies over HTTP/1.1 fill its 100 MB. Docker then starts it again, and nothing
+  is lost.
 - The login lock (spec 09 section 1) is kept in the api's memory: five wrong passwords
   in 15 minutes, or twenty in a day, per username and per address. A locked user is let
   in again with `fah users unlock <name>` (no restart, P15); a restart of the api
