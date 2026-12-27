@@ -651,6 +651,43 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-27, request bodies of at most 256 KB** (asked for by the user: the gap that the P18
+  note named). A user who was logged in and left 58 requests of 5.9 MB each unfinished brought the
+  api over its 400 MB in 3 seconds, and Docker restarted it.
+  - Three paths may still send more (`MAX_BODIES` in `api/app.py`): the upload of the addon's file
+    8 MB, the CSV import 6 MB, the booking 5 MB. The Caddyfile has the same numbers, and a test
+    compares the two for every route. The 5 MB come from the lists of
+    `tests/addon/test_import_load.py`: 17 heavy evenings are a request of 0.5 MB, and 60,000
+    entries, the most that a list can have, one of 3.7 MB (4.9 with house and item answered).
+  - The CSV import and the booking now take one body of a user at a time, as the upload does. The
+    waiting moved from `api/addon.py` to `api/places.py`, because `ledger.py` cannot import from
+    `addon.py`. A route that is added to `MAX_BODIES` needs an `OwnPlace` before its
+    `raw: RawBody`; a test fails without it.
+  - The limit goes by the path alone, so every route that such a path leads to needs the place.
+    `PUT /api/trades/{trade_id}` was one, with "import" as the id: FastAPI reads the body before it
+    looks at the id. The id of a trade is now a number in the route (`{trade_id:int}`), anything
+    else a 404 instead of a 422.
+  - *The place is for a user and a path, not one for all three paths.* An upload over a slow line
+    takes over a minute, and with one place it would turn away the same user's bookings and CSV
+    import after 25 s. So a user can have 19 MB in memory, not 8.
+  - Two imports of one user at the same moment now run one after the other, so the second one
+    counts the rows of the first as `duplicates`. Before, both ran and neither saw the other. Of
+    more than two, only the newest one waits, and the others get the 503 at once.
+  - Measured in the layout of the server (api limited to 400 MB, Caddy 2.11.9, PostgreSQL 17): the
+    58 requests took the api from 79 MB over its limit on every path, with and without a
+    `Content-Length`. Now it has 103 MB at most and does not restart, and 117 MB with 58 bodies as
+    large as each path allows. A file of 8 MB, a CSV of 5 MB and a booking of 30,000 entries (1.4
+    MB) still get through. A list of 60,000 entries (made by hand) does not: the api runs out of
+    memory while it makes the list or books it, before this change as well (spec 13 section 1).
+  - Still open (spec 10 section 8): Caddy ends only a connection of which nothing has come for 60
+    seconds. Who keeps them alive with a byte now and then can leave 58 ordinary bodies more every
+    minute, 21 MB. A way out: `servers { timeouts { read_body 5m } }` in the Caddyfile limits the
+    time for a whole body (tried with 4 s on Caddy 2.11.9, over HTTP/1.1 only), so that there are
+    never more than five minutes' worth. It counts for the upload too: 8 MB in 5 minutes need a
+    line of 27 kB a second.
+  - No migration, and nothing to do in `.env`. The Caddyfile is part of the image of Caddy, so the
+    usual update (`up -d --build`, with both compose files) brings everything.
+
 - **2026-12-27, outside the phases: the page check `market.cjs` finds its items itself.** Branch
   `claude/gallant-dijkstra-0hcxhw`. Only the check changed: no migration, nothing to deploy.
   - It named four skus of the first dataset (34572, 37715, 698, 30516); that of 2026-12-23 holds
@@ -960,12 +997,8 @@ what the next session must know, open problems.
       subject like that of the auction house would be recorded with that player's name. Unlikely.
       Look for it first in C2: `fah addon-check --file FILE --records` shows every `from`.
   - **Found on the way, not part of P18:** a login ends after 30 days, however often the tool is
-    used. In every money field of the tool a number alone means gold. **A gap that is still open:**
-    a user who is logged in and leaves some 60 requests of 6 MB each unfinished brings the api over
-    its 400 MB, and Docker starts it again (spec 10 section 8). A way out: at most 256 KB for every
-    path but the upload, the CSV import and `POST /api/addon/book`, in `api/app.py` and the
-    Caddyfile, and one large body per user on those three. Repaired: from about 45 requests at once
-    on, the api stood still for 30 s (`THREADS` in `api/app.py`).
+    used. In every money field of the tool a number alone means gold. Repaired: from about 45
+    requests at once on, the api stood still for 30 s (`THREADS` in `api/app.py`).
   - **For C2.** The phase file has the steps. The user's file goes to `data/` (ignored by git),
     never into the repository. The shortest way to a local stack with it: `tests.seed_addon` for
     the admin, then upload the file on the page. If a fact of the game turns out otherwise, its row

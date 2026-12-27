@@ -370,8 +370,12 @@ values in its environment. Never ask the user to paste a secret into the chat.
 - Session cookie flags as in spec 09; login rate limit; argon2 hash; CSRF header and
   origin check on writes; rate limits per user (P09B).
 - The size of a request's body is limited by Caddy and again by the api, which reads a
-  body whole (P13): 6 MB, and 8 MB for the saved file of the in-game addon
-  (`POST /api/addon/upload`, P18). Caddy lets 16 KB through for a login.
+  body whole (P13): 256 KB, and more on three paths only. The saved file of the in-game
+  addon (`POST /api/addon/upload`, P18) may have 8 MB, the trades CSV
+  (`POST /api/trades/import`) 6 MB, of which the import accepts 5, and the answers to the
+  list of the addon's records (`POST /api/addon/book`) 5 MB: 60,000 entries, the most that
+  a list can have, are 3.7 MB in the load tests, and would be 4.9 if house and item were
+  asked for each. Caddy lets 16 KB through for a login.
 - The import of that file needs much of the api's 400 MB, so upload, inbox, booking,
   undo, the switch of a character and the deletion work on one request at a time over all
   users, in the order in which they come (P18, spec 13 section 1, "Memory"); whoever has
@@ -380,9 +384,16 @@ values in its environment. Never ask the user to paste a secret into the chat.
   A user has one of them at most, so one guest cannot keep the others out. Caddy ends an
   upload of which nothing has come for 60 seconds (30 over HTTP/3; measured with 2.11.9),
   so a browser that sleeps keeps nobody waiting for longer.
-- A known gap, older than P18: the bodies of all other routes have no such places. A user
-  who is logged in and leaves 58 requests of 5.9 MB each unfinished brings the api over its
-  400 MB (measured 2026-12-25). Docker then starts it again, and nothing is lost.
+- A body is in memory from its first byte until its request ends, also when the rest never
+  comes. So each of the three paths takes one body of a user at a time (`fah.api.places`):
+  the next one waits outside, where nobody reads it, and gets a 503 after 25 seconds.
+  Before, with 6 MB for every path, a user who was logged in and left 58 requests of 5.9 MB
+  each unfinished (60 writes a minute are allowed) brought the api over its 400 MB in 3
+  seconds. Now the same takes 24 MB at most, and 58 bodies as large as each path allows
+  take 38 (measured 2026-12-27). Still open: Caddy does not end a connection that gets a
+  byte now and then, so who does that on purpose can leave 58 ordinary bodies more every
+  minute. Those are 21 MB, which would fill the api in a quarter of an hour. Docker then
+  starts it again, and nothing is lost.
 - The login lock (spec 09 section 1) is kept in the api's memory: five wrong passwords
   in 15 minutes, or twenty in a day, per username and per address. A locked user is let
   in again with `fah users unlock <name>` (no restart, P15); a restart of the api
