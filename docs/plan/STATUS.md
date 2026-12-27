@@ -651,6 +651,40 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-27, a whole request body may take 5 minutes** (asked for by the user: what the note
+  below had left open). Caddy ended only a body of which nothing had come for 60 seconds. A byte
+  now and then kept an unfinished one in memory for ever, and one user could leave 60 more behind
+  every minute.
+  - `servers { timeouts { read_body 5m } }` in the global options of the Caddyfile. It counts for
+    every path and in both access modes. One user now has 360 unfinished bodies at most: 60 writes
+    a minute are allowed, and 5 minutes touch six of the minutes in which they are counted.
+  - *Why 5 minutes.* The time counts for the upload too. 8 MB need a line of 27 kB a second then,
+    and the 5 MB that the addon writes at most one of 17. With 3 minutes the 8 MB would need 44.
+    With 10, one user could have 660, and Caddy was out of memory before it had 600 (over
+    HTTP/1.1). A test in `test_api.py` holds both sides.
+  - Measured in the layout of the server (api limited to 400 MB, Caddy 2.11.9 to 100, PostgreSQL
+    17): one user leaves 60 more unfinished every minute and sends each a byte every 20 seconds,
+    for 20 minutes. Before, Caddy was out of memory after 9 minutes over HTTP/1.1 and after 12
+    over HTTP/2, and the api after 16 over HTTP/3. Now each one ends after 300 seconds, 300 are
+    open at most, and nothing restarts: the api has 191 MB at most, and Caddy 78 over HTTP/1.1 and
+    70 over the other two.
+  - *Over HTTP/1.1 and HTTP/2 Caddy is full first, and not the api,* which the spec had expected.
+    With 360 at once, the most that one user can have, renewed again and again, the api has 230 MB
+    at most and Caddy 78, over all three protocols.
+  - 8 MB at 28 kB a second, sent beside such waves, came through after 290 to 292 seconds. At 26 kB
+    they were ended after 300, and the page says "The file could not be sent. Choose it again."
+  - The 60 seconds without data still count (30 over HTTP/3, because the connection itself ends
+    then; 60 if the client keeps it alive). When one request is ended, others on the same HTTP/2 or
+    HTTP/3 connection go on. A download that takes longer is not cut (tried with a limit of 20
+    seconds).
+  - Still open (spec 10 section 8): the 360 are for each user, and nothing limits what Caddy holds
+    in all. About 600 unfinished bodies over HTTP/1.1 fill its 100 MB, and Docker starts it again.
+  - If it is ever too strict for slow lines, or 360 are too many: `read_body_idle 1m 20000` gives a
+    body a minute, and for what has come so far the time that it takes at 20 kB a second. With it a
+    byte now and then was ended after 73 seconds, over all three protocols. Tried only, not built.
+  - No migration, and nothing to do in `.env`. The Caddyfile is part of the image of Caddy, so the
+    usual update (`up -d --build`, with both compose files) brings it.
+
 - **2026-12-27, request bodies of at most 256 KB** (asked for by the user: the gap that the P18
   note named). A user who was logged in and left 58 requests of 5.9 MB each unfinished brought the
   api over its 400 MB in 3 seconds, and Docker restarted it.
@@ -681,12 +715,8 @@ what the next session must know, open problems.
     30,000 entries (1.4 MB) still get through. A list of 60,000 entries (made by hand) does not:
     the api runs out of memory while it makes the list or books it, before this change as well
     (spec 13 section 1).
-  - Still open (spec 10 section 8): Caddy ends only a connection of which nothing has come for 60
-    seconds. Who keeps them alive with a byte now and then can leave 58 ordinary bodies more every
-    minute, 21 MB. A way out: `servers { timeouts { read_body 5m } }` in the Caddyfile limits the
-    time for a whole body (tried with 4 s on Caddy 2.11.9, over HTTP/1.1 only), so that there are
-    never more than five minutes' worth. It counts for the upload too: 8 MB in 5 minutes need a
-    line of 27 kB a second.
+  - Left open here: who keeps unfinished requests alive with a byte now and then could leave 58
+    ordinary bodies more every minute, 21 MB. Closed, see the entry above this one.
   - No migration, and nothing to do in `.env`. The Caddyfile is part of the image of Caddy, so the
     usual update (`up -d --build`, with both compose files) brings everything.
 

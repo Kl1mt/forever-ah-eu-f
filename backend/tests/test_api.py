@@ -30,6 +30,7 @@ SECRET = "s" * 48
 BASE = "https://testserver"  # the cookie is Secure: httpx only sends it over https
 CSRF = {"X-Requested-With": "fah"}  # required on state-changing requests (P09B)
 PUBLIC = {("/api/health", "GET"), ("/api/login", "POST")}
+CADDYFILE = Path(__file__).resolve().parents[2] / "deploy" / "Caddyfile"
 
 
 def _settings(tmp_path: Path, db_url: str = "") -> Settings:
@@ -449,7 +450,7 @@ def test_who_takes_a_large_body_takes_one_of_each_user() -> None:
 
 def test_caddy_has_the_same_limits_as_the_api() -> None:
     """P18: every `request_body` that matches a request limits it, so the smallest one wins."""
-    text = (Path(__file__).resolve().parents[2] / "deploy" / "Caddyfile").read_text()
+    text = CADDYFILE.read_text()
     named = dict(re.findall(r"^\t(@\w+) \{\n(.*?)^\t\}", text, re.M | re.S))
     rules = re.findall(r"^\trequest_body (\S+) \{\n\t\tmax_size (\d+)([KM])B\n\t\}", text, re.M)
     assert len(rules) == text.count("max_size")
@@ -467,6 +468,20 @@ def test_caddy_has_the_same_limits_as_the_api() -> None:
         path: MAX_BODIES.get(path, MAX_BODY_BYTES) for path in paths
     }
     assert limit("/api/login") == 16_000  # without a session, so Caddy lets even less through
+
+
+def test_caddy_gives_a_whole_body_a_few_minutes() -> None:
+    """By itself it ends only a body of which nothing comes, so a byte now and then would keep any
+    number of them in memory. The time is a compromise between the two lines below: a longer one
+    lets more of them pile up, a shorter one shuts out slow lines (spec 10 section 8)."""
+    block = r"^\tservers \{\n(?:\t\t.*\n)*?\t\ttimeouts \{\n\t\t\tread_body (\d+)m\n\t\t\}"
+    (found,) = re.findall(block, CADDYFILE.read_text(), re.M)
+    minutes = int(found)
+    # The largest file gets through on a line of 27 kB a second.
+    assert max(MAX_BODIES.values()) / (minutes * 60) <= 27_000
+    # One user can leave as many unfinished as were measured to fit into Caddy's 100 MB: 360. The
+    # writes are counted in windows of a minute, and that time touches one more of them.
+    assert auth.WRITE_RATE_PER_MINUTE * (minutes + 1) <= 360
 
 
 def test_unknown_api_path_is_json_404(nodb_client: TestClient) -> None:
