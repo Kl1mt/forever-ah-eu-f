@@ -152,7 +152,9 @@ A distribution of `mkt_price` at horizons `h` = 6, 24, 72, 168 hours.
 Walk-forward residuals are expensive. Cache per sku the residual sample in a compact
 table or Parquet and add only the new hours each run; recompute fully once a day for
 tiers A and B, and weekly for the rest. P07 measures the run time and adjusts this
-schedule so the hourly job finishes within 5 minutes on the 2-core VPS.
+schedule so the hourly job finishes within 5 minutes on the 2-core VPS. The sample is kept
+in Parquet files, 32 parts per house (spec 02 section 3), because the table of a large house
+does not fit into the worker's memory: see "Memory" in section 7.
 
 ## 6. Running order each hour
 
@@ -219,6 +221,16 @@ runs; `fah stats`, `fah model-quality`). Decisions the sections above left open:
   band; outside 70% to 90%, `factor` = the 80th percentile of `|r - q50|` over the band's
   half-width on that side (clipped to 0.5 to 3), applied around the median by the next
   live forecasts. Each week's factor is measured on the raw quantiles.
+- **Memory.** Everything that needs only a sku's own history (fair value, trend, forecast,
+  its cache rows, the recompute, its own quantiles) is computed for one of 32 parts of the
+  house's skus after the other. The pooled quantiles need every residual of a group: they are
+  read back one horizon and one of `r` and `rn` at a time, and taken group by group. The
+  weekly quality run goes the same way. Measured in a process of its own, with 32,000 skus,
+  25,000 of them priced in every hour, and 28 days of history (67 million cache rows): hourly
+  run 456 MiB, recompute of every sku 608, quality 279, seasonal run 475. Before, 12.5 days of
+  history already took 1,945, 2,482 and 2,076 (hourly, recompute, quality). The worker holds
+  about 270 more. A step that loads a whole house's hours, profiles or cache at once
+  brings the problem back.
 - **Loads.** The hourly run reads `sku_day` for 38 days and `sku_hour` for 8 days for skus
   with a covered day in the last six (the rest: 26 hours), all through COPY. Until P15
   it took two such days, the least a fair value needs; a sku with yesterday and today

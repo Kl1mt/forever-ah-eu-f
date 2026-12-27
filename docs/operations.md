@@ -313,7 +313,7 @@ backups of another database"). Run `restore.sh live` as above and backups go on.
 | `retention_refused` alert (the daily clean-up kept a piece of old hourly history) | System page, Diagnostics, `hourly_retention`: the piece, the house and the day | `$DC exec worker fah rollup --from DAY --to DAY`. For "no lock": a session holds `sku_hour` (a dump, a transaction left open); the next daily run tries again. |
 | `job_failed` (a job failed twice in a row) | System page, Jobs, its error; `$DC logs worker` | Fix the cause; the job reruns on its own schedule. |
 | `schema_drift` (Blizzard changed a field) | System page, Diagnostics; the raw body stays in `data/raw/json` | Collection of that stream stops until the format returns or the code is changed. Open a session with the diagnostic. |
-| Worker restarts repeatedly | `$DC ps`; `docker inspect --format '{{.State.OOMKilled}}' $( $DC ps -q worker )` | Out of memory: note the `memory.peak` (`$DC exec worker cat /sys/fs/cgroup/memory.peak`) in a session; `mem_limit` is in `docker-compose.yml`. |
+| Worker restarts repeatedly | `$DC ps`; `docker inspect --format '{{.State.OOMKilled}}' $( $DC ps -q worker )` | Out of memory: `mem_limit` is in `docker-compose.yml`. `memory.peak` alone says little, because it counts file cache too and stops at the limit. Note in a session what went to swap (`$DC exec worker cat /sys/fs/cgroup/memory.swap.peak`), the kills (`$DC exec worker cat /sys/fs/cgroup/memory.events`) and the output of "The worker's memory by day" below the table. |
 | Worker restarts repeatedly, and its log says `database has migrations unknown to this code` | `$DC logs --tail 50 worker` | Older code runs on a database that a newer version has migrated: `deploy/README.md`, "Back to the code before P18". Or go forward again: `git checkout main && git pull`, then the update as always. |
 | Database will not start | `$DC logs --tail 100 db` | Disk full: free space first. Corruption: section 4. |
 | One user is locked out of login (429 "too many failed logins") | the alert "Login lockout" in the app names the account | `$DC exec worker fah users unlock <name>`. The lock on the name, and on the addresses the wrong passwords came from, is lifted at that user's next login; nothing restarts. Five wrong passwords in 15 minutes lock a name (15 minutes, then 1 hour, 6 hours, a day); twenty in a day lock it for a day. |
@@ -322,6 +322,16 @@ backups of another database"). Run `restore.sh live` as above and backups go on.
 | After an upload of the addon's file the page says that a character "belongs to another user of this tool" (P18) | whose it is: `$DC exec db psql -U fah -d fah -c "SELECT username, name FROM addon_character JOIN app_user USING (user_id)"` | A character belongs to the account that uploaded it first. In that account: Inventory, "Import", "Characters", "Delete the addon's data" (its trades stay), then upload the file again in the right one. Without that account: `$DC exec db psql -U fah -d fah -c "DELETE FROM addon_character WHERE name = '<name>'"`. |
 | Certificate error in public mode | `$DC logs caddy \| grep -i acme` | DNS A record still points at the VPS; ports 80 and 443 open (`ufw status`). |
 | A page is slow | System page, Performance (slowest routes since the api started, job durations) | Report it with the route and its p95. |
+
+**The worker's memory by day.** `worker_peak_mb` is the most that the worker's process has held
+since it started, so a low value after a high one is a restart. It cannot show more than the
+container's limit: a value that stays just above 1,500 means that the rest went to swap.
+`million_rows` is the largest residual cache of the day, `longest_stats_s` its longest
+statistics run.
+
+```bash
+$DC exec db psql -U fah -d fah -P pager=off -c "SELECT started_at::date AS day, round(max((detail->>'peak_rss_mb')::numeric)) AS worker_peak_mb, round(max((detail->>'cache_rows')::numeric) / 1e6, 1) AS million_rows, round(max((detail->'seconds'->>'total')::numeric)) AS longest_stats_s, count(*) FILTER (WHERE status = 'failed') AS failed FROM job_run WHERE job IN ('pipeline', 'stats') GROUP BY 1 ORDER BY 1"
+```
 
 ## 6. Rotating secrets
 

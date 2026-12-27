@@ -219,13 +219,19 @@ backtest_trade(run_id INT, trade_no INT, strategy TEXT, tier CHAR(1) NULL, sku_i
   (`"6"`, `"24"`, `"72"`, `"168"` hours) with the model band, `naive` with the naive bands, and
   (added in P08) `level`, the forecast level `l` at the newest slot (a natural-log price,
   spec 06 section 5). Cycle trades price from `level` (spec 07 section 4).
-- **Residual cache** (spec 06 section 5): not a table. One Parquet file per house,
-  `data/state/forecast/<house>.parquet`, rewritten atomically by each run, columns
+- **Residual cache** (spec 06 section 5): not a table. 32 Parquet files per house,
+  `data/state/forecast/<house>/<part>.parquet` with `part = sku_id // 100 % 32` (`00` to
+  `31`; a part without rows has no file), each rewritten atomically by each run, columns
   `sku_id INT32, h INT16, u INT32` (issue hour slot, hours since the Unix epoch),
   `yhat, ynaive, r, rn FLOAT32` (`r`, `rn` NULL while the target hour is ahead). Issue
-  slots of the last 28 days; about 9 million rows (100 MB) for a synthetic house of 17,500
-  listed skus. Losing it costs nothing but skill: the next daily run refills tiers A and
-  B, Monday's run every sku.
+  slots of the last 28 days; 67 million rows (about 820 MB in the files, 1,760 MB in memory)
+  for a synthetic house of 32,000 listed skus with a forecast for 25,000. No run holds the
+  whole table (spec 06 section 7, "Memory"). The rows of a file are ordered by `h`, so that
+  one horizon can be read alone. Until 2026-12-27 a house had one file,
+  `data/state/forecast/<house>.parquet`: the first run deals it out to the parts and removes
+  it when all are written. A run that is killed leaves some parts of its own hour and some of
+  the hour before; the next run works with both. Losing the cache costs nothing but skill:
+  the next daily run refills tiers A and B, Monday's run every sku.
 
 Each generation run marks the previous opportunities of the same house inactive and
 inserts the new set. Inactive rows are kept 90 days: they are the record of what the tool
