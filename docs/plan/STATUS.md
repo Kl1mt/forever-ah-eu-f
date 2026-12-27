@@ -651,6 +651,17 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-27, outside the phases: Sku ids and the dev export.** Branch
+  `claude/sku-ids-dev-export`. No migration, `PIPELINE_VERSION` stays 4: no replay. Both work
+  only after a deploy.
+  - **Sku ids no longer run out.** `assign_skus` (`pipeline/run.py`) inserted every key of a
+    snapshot with `ON CONFLICT DO NOTHING`, and PostgreSQL draws the next number before it sees
+    the conflict: about 69,000 ids an hour (the highest was 21,959,449 on 2026-12-21), so the
+    32-bit serial would have ended about mid-2030, sooner with every full replay. It now inserts
+    only the missing keys. Existing ids stay, and so does the gap in the numbers. To check after
+    the deploy: `SELECT last_value FROM sku_sku_id_seq` grows from hour to hour only by the
+    number of new skus.
+
 - **2026-12-27, outside the phases: the page check `market.cjs` finds its items itself.** Branch
   `claude/gallant-dijkstra-0hcxhw`. Only the check changed: no migration, nothing to deploy.
   - It named four skus of the first dataset (34572, 37715, 698, 30516); that of 2026-12-23 holds
@@ -670,13 +681,8 @@ what the next session must know, open problems.
     size of the first dataset's list; this one has 392, so a filter that did nothing passed. It
     must now give the number of commodities the API lists. "Not enough history" stands on every
     item page of this dataset, so the step now looks at the row "Sold per day".
-  - **Found on the way, not changed: a sku that is known already uses up an id at every
-    snapshot.** `assign_skus` (`pipeline/run.py`) inserts all keys with `ON CONFLICT DO NOTHING`,
-    and PostgreSQL draws the next number before it sees the conflict. About 69,000 an hour: the
-    highest id was 21,959,449 on 2026-12-21, with some 41,000 skus on the first day. The column is
-    a 32-bit `SERIAL`, so the ids end about mid-2030, sooner with every replay of the whole
-    history, and then this insert fails for every snapshot. Inserting only the keys that are
-    missing solves it.
+  - Found on the way: a sku that is known already used up an id at every snapshot. Repaired,
+    see the entry above this one.
 
 - **2026-12-26, lost deposits get a column, gold charts get units** (asked for by the user on
   the first evening with the addon: their ledger said -81c for a sale, "Realized profit" said

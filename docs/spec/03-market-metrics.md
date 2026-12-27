@@ -29,6 +29,8 @@ One row per auction, both kinds in the same shape:
   auctions row whose `buyout // quantity` is 0 has no `unit_price` (it is kept only for
   its bid). A stored price is always at least 1 copper.
 - `sku_id` is assigned after normalization by looking up or creating `(item_id, bonus_key)`.
+  Only missing pairs are inserted: a known one that ran into `ON CONFLICT` would use up a
+  number of the 32-bit serial at every snapshot.
 
 ## 2. Price levels (the order book)
 
