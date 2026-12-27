@@ -19,7 +19,7 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from fah.api import addon, auth, common, routes
+from fah.api import addon, auth, common, places, routes
 from fah.api.app import create_app, make_pool
 from fah.config import Secret, Settings
 from fah.db import users
@@ -85,9 +85,9 @@ def _calls(dependant: Any) -> Iterator[Any]:
 
 def test_no_route_runs_on_the_event_loop(tmp_path: Path) -> None:
     """h1-2: every handler and every dependency is a plain `def` (FastAPI runs those in
-    worker threads), so the pool, argon2 and SQL never block the event loop. Three only wait,
-    and do that on the loop: `common.read_body` for the request body, `turn` and `body_place`
-    of `fah.api.addon` for other imports."""
+    worker threads), so the pool, argon2 and SQL never block the event loop. Four only wait,
+    and do that on the loop: `common.read_body` for the request body, `places.own_place`, and
+    `turn` and `body_place` of `fah.api.addon` for other requests."""
     create_app(_settings(tmp_path), pool=object())  # type: ignore[arg-type]
     seen, waiting = 0, set()
     for route in [*routes.public.routes, *routes.private.routes, *routes.admin.routes]:
@@ -98,7 +98,7 @@ def test_no_route_runs_on_the_event_loop(tmp_path: Path) -> None:
             if inspect.iscoroutinefunction(call) or inspect.isasyncgenfunction(call):
                 waiting.add(call)
     assert seen > 50
-    assert waiting == {common.read_body, addon.turn, addon.body_place}
+    assert waiting == {common.read_body, places.own_place, addon.turn, addon.body_place}
 
 
 def test_a_client_that_goes_away_while_it_sends_is_no_error(tmp_path: Path) -> None:

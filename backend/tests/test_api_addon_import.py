@@ -30,9 +30,9 @@ from psycopg.pq import TransactionStatus
 from fah.addon import inbox as answers
 from fah.addon import plans, store
 from fah.addon.model import DAY
-from fah.api import addon, auth
+from fah.api import addon, auth, places
 from fah.api import ledger as ledger_api
-from fah.api.app import MAX_BODY_BYTES, create_app, make_pool
+from fah.api.app import MAX_BODIES, MAX_BODY_BYTES, create_app, make_pool
 from fah.api.routes import get_conn, user_id
 from fah.db import users
 from fah.db.migrate import migrate
@@ -72,6 +72,7 @@ ME, BOB = 1, 2
 BOB_PW = "bob's long password"
 UPLOAD, INBOX, BOOK, UNDO = (f"/api/addon/{name}" for name in ("upload", "inbox", "book", "undo"))
 WHO, DATA = f"/api/addon/characters/{ALDA}", "/api/addon/data"
+CSV = "/api/trades/import"
 CALLS = [
     ("POST", UPLOAD),
     ("GET", INBOX),
@@ -179,9 +180,9 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 def nothing_is_held() -> Iterator[None]:
     """Whatever a test has asked, and however that ended, the next request gets its turn."""
     yield
-    until(lambda: not any(addon._queues.values()))
+    until(lambda: not any(places._queues.values()))
     until(lambda: not addon._working.locked() and addon._bodies._value == 2)
-    until(lambda: not any(own.locked() for own in addon._own.values()))
+    until(lambda: not any(own.locked() for own in places._own.values()))
 
 
 def until(true: Callable[[], bool]) -> None:
@@ -990,7 +991,7 @@ def test_a_body_that_is_no_object(
         b'{"keys": ["\\ud800"]}': "a text is not valid Unicode",
     }.items():
         refused(me.request(method, path, content=raw), 400, why)
-    large = me.request(method, path, content=b" " * (MAX_BODY_BYTES + 1))
+    large = me.request(method, path, content=b" " * (MAX_BODIES.get(path, MAX_BODY_BYTES) + 1))
     refused(large, 413, "request body too large")
     assert tables(db) == before
 
@@ -1042,7 +1043,7 @@ def test_a_body_that_asks_for_nothing_we_know(me: TestClient, db: psycopg.Connec
 
 def waits(uid: int, path: str, gate: object = addon._working) -> None:
     """Returns when such a request of this user waits, for its turn if nothing else is said."""
-    until(lambda: (uid, path) in addon._queues[gate])
+    until(lambda: (uid, path) in places._queues[gate])
 
 
 def at_once(calls: list[Callable[[], Any]]) -> list[Any]:
@@ -1061,8 +1062,7 @@ def test_two_uploads_and_two_bookings_of_two_users_at_the_same_moment(
     me: TestClient, bob: TestClient, db: psycopg.Connection
 ) -> None:
     """Every record comes in once, and an entry is booked once or not at all: an upload that is
-    faster changes the list. Who sends the same again while the first one waits gets the answer
-    to the second one alone."""
+    faster changes the list. The same sent again waits for the first one."""
     days, new, sold = 5, Counter[int](), Counter[int]()
     for day in range(days):
         calls: list[Callable[[], Any]] = []
@@ -1101,7 +1101,7 @@ def test_who_waits_too_long(
 ) -> None:
     upload(me, shopping()[0])
     before = tables(db)
-    monkeypatch.setattr(addon, "WAIT", 0.1)
+    monkeypatch.setattr(places, "WAIT", 0.1)
     with addon._working:
         for method, path in CALLS:
             r = me.request(method, path, json={})
@@ -1111,6 +1111,10 @@ def test_who_waits_too_long(
     with addon._bodies, addon._bodies:
         refused(me.post(UPLOAD, content=b""), 503, RUNNING)
         assert me.get(INBOX).status_code == 200
+    # One of the user's own is in memory already.
+    for path in MAX_BODIES:
+        with places._own[ME, path]:
+            refused(me.post(path, content=b""), 503, RUNNING)
     assert tables(db) == before
 
 
@@ -1158,7 +1162,7 @@ def test_other_pages_answer_meanwhile(
         assert began.wait(10)
         try:
             waiting = [pool.submit(c.request, *call, json={}) for c in (me, bob) for call in CALLS]
-            until(lambda: len(addon._queues[addon._working]) == len(waiting))
+            until(lambda: len(places._queues[addon._working]) == len(waiting))
             until(lambda: connections_in_use(app) == 1)
             log_by_hand(me, trade(0, HOUR, "buy", 5, 400, sku=LEATHER))
             for c in (me, bob):
@@ -1222,7 +1226,7 @@ def test_clients_that_send_slowly_and_go_away(
 ) -> None:
     """None of them has a turn, so all else goes on. Two of them have the places for an upload,
     until they are gone."""
-    monkeypatch.setattr(addon, "WAIT", 1)
+    monkeypatch.setattr(places, "WAIT", 1)
     file = saved(shopping()[0])
     slow = [connect(port, c, "POST", UPLOAD, file, kept=100) for c in (me, bob)]
     until(full)
@@ -1246,7 +1250,7 @@ def test_an_upload_that_does_not_arrive_replaces_none(port: int, me: TestClient)
         older = connect(port, me, "POST", UPLOAD, file)
         waits(ME, UPLOAD)
         newer = connect(port, me, "POST", UPLOAD, file, kept=1)
-        waits(ME, UPLOAD, addon._own[ME])
+        waits(ME, UPLOAD, places._own[ME, UPLOAD])
         time.sleep(0.2)  # the older one looks around again
     assert answered(older) == 200
     newer.close()
@@ -1258,11 +1262,38 @@ def test_a_user_has_one_place_for_uploads(port: int, me: TestClient, bob: TestCl
     first = connect(port, bob, "POST", UPLOAD, file, kept=1)
     until(lambda: addon._bodies._value == 1)
     second = connect(port, bob, "POST", UPLOAD, file, kept=1)
-    waits(BOB, UPLOAD, addon._own[BOB])
+    waits(BOB, UPLOAD, places._own[BOB, UPLOAD])
     assert answered(connect(port, me, "POST", UPLOAD, file)) == 200
     for s in (first, second):
         s.sendall(file[-1:])
         assert answered(s) == 200
+
+
+@pytest.mark.parametrize(("path", "other"), [(BOOK, CSV), (CSV, BOOK)])
+def test_a_user_has_one_place_for_a_large_body(
+    port: int, me: TestClient, bob: TestClient, path: str, other: str
+) -> None:
+    """The second one waits outside, where nobody reads it. Everybody else goes on, and the same
+    user elsewhere. The first one goes away, as when its page is loaded anew."""
+    place = places._own[BOB, path]
+    first = connect(port, bob, "POST", path, b"{}", kept=1)
+    until(place.locked)
+    second = connect(port, bob, "POST", path, b"{}", kept=1)
+    waits(BOB, path, place)
+    for c, goes_on in ((me, path), (bob, other), (bob, UPLOAD)):
+        assert answered(connect(port, c, "POST", goes_on, b"{}")) == 400  # there is nothing in it
+    waits(BOB, path, place)
+    first.close()
+    until(lambda: not places._queues[place])
+    second.sendall(b"}")
+    assert answered(second) == 400
+
+
+@pytest.mark.parametrize("path", MAX_BODIES)
+def test_nobody_reads_the_body_of_another_method(port: int, me: TestClient, path: str) -> None:
+    """The answer is there before the end of the body. "import" is no `{trade_id}`."""
+    for method in ("PUT", "PATCH", "DELETE"):
+        assert answered(connect(port, me, method, path, b"{}", kept=1)) == 404
 
 
 def test_clients_that_do_not_read_their_answer(
@@ -1270,7 +1301,7 @@ def test_clients_that_do_not_read_their_answer(
 ) -> None:
     """They hold neither the turn nor a place for an upload nor one of the pool's connections:
     the next one gets its answer all the same."""
-    monkeypatch.setattr(addon, "WAIT", 1)
+    monkeypatch.setattr(places, "WAIT", 1)
     long = {"rev": "a" * 8_000_000}  # more than the buffers between the two take
     monkeypatch.setattr(answers, "page", lambda *_, **__: long)
     monkeypatch.setattr("fah.api.addon.asdict", lambda _: long)

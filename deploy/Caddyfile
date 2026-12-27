@@ -64,23 +64,30 @@ http://:8081 {
 		}
 	}
 
-	# Request body limits (P13): the API reads a body whole before parsing it, so an
-	# unlimited one could exhaust its memory. The largest legitimate bodies are the saved
-	# file of the in-game addon (8 MB, addon/chunks.py) and the trades CSV import (5 MB,
-	# ledger.py); a login body is tiny. Every rule that matches a request limits it and
-	# the smallest wins, so the 6 MB must leave out the path that may send more.
+	# Request body limits: the API keeps a body in memory from its first byte until the request
+	# ends, so many unfinished large ones would fill it. 256 KB are plenty for every request but
+	# three: the saved file of the in-game addon, the CSV of the trades import and the answers to
+	# the list of the addon's records. The API has the same numbers (MAX_BODIES in api/app.py) and
+	# takes one body of a user at a time on each of the three. Every rule that matches a request
+	# limits it and the smallest wins, so the general one must leave out the three paths.
 	request_body /api/login {
 		max_size 16KB
 	}
 	request_body /api/addon/upload {
 		max_size 8MB
 	}
-	@api_but_addon_upload {
-		path /api/*
-		not path /api/addon/upload
-	}
-	request_body @api_but_addon_upload {
+	request_body /api/trades/import {
 		max_size 6MB
+	}
+	request_body /api/addon/book {
+		max_size 5MB
+	}
+	@api_with_small_bodies {
+		path /api/*
+		not path /api/addon/upload /api/trades/import /api/addon/book
+	}
+	request_body @api_with_small_bodies {
+		max_size 256KB
 	}
 
 	handle /api/* {

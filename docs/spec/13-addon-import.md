@@ -69,7 +69,8 @@ every 100,000 trades. So parts are unpacked and stored one by one. Upload, inbox
 the switch of a character and the deletion run one at a time for all users, in the order in which
 they come: who has waited 25 seconds, or has sent the same request again meanwhile, gets a 503 and
 tries again. Two files at most are in memory at a time, and one of each user: two that never arrive
-would keep everybody else out.
+would keep everybody else out. Of the bookings, whose answers have up to 5 MB, one of each user is
+read at a time too, so a second file or booking waits for the first (spec 10 section 8).
 
 The server keeps at most 60,000 records with content per user, and at most 10 MB of it as text:
 60,000 records of a trader have 5, but as many letters with 16 goods each would need 600 MB here.

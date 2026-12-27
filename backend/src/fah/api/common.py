@@ -101,12 +101,12 @@ def query_refusal(request: Request) -> Response | None:
 
 
 async def read_body(request: Request) -> bytes:
-    """The request body, as a dependency (`raw: RawBody`). Beside `turn` and `body_place` of
-    `fah.api.addon`, which wait without a thread, it is the only one among the routes and
-    their dependencies that runs on the event loop: every handler is a plain `def`, which
-    FastAPI runs in a worker thread, so waiting for a pooled connection, argon2 and SQL
-    never block the event loop (P15 h1-2). Name it before `Conn` in a handler: the body is
-    then read before a connection is taken, and a slow upload holds none."""
+    """The request body, as a dependency (`raw: RawBody`). Beside `own_place` of `fah.api.places`
+    and `turn` and `body_place` of `fah.api.addon`, which wait without a thread, it is the only
+    one among the routes and their dependencies that runs on the event loop: every handler is a
+    plain `def`, which FastAPI runs in a worker thread, so waiting for a pooled connection,
+    argon2 and SQL never block the event loop (P15 h1-2). Name it before `Conn` in a handler: the
+    body is then read before a connection is taken, and a slow upload holds none."""
     return await request.body()
 
 

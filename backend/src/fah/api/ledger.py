@@ -33,6 +33,7 @@ from fah.api.common import (
     utc_now,
 )
 from fah.api.market import _st, _uid
+from fah.api.places import OwnPlace
 from fah.api.routes import Conn, private
 from fah.ledger import core, csvio, store
 from fah.metadata.vendor_refuses import VENDOR_REFUSES
@@ -356,7 +357,8 @@ def create_trade(request: Request, raw: RawBody, conn: Conn) -> Response:
     return JSON({"trade_ids": ids}, status_code=201)
 
 
-@private.put("/trades/{trade_id}")
+# `:int`, or "import" would be an id too: a PUT there may send 6 MB and has no `OwnPlace`.
+@private.put("/trades/{trade_id:int}")
 def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> Response:
     """Edit a trade: the body replaces the row, with two exceptions. The trade keeps its
     `opp_id` and the body's is ignored (the prediction was kept when the trade was logged;
@@ -428,7 +430,7 @@ def _merchant_sale(conn: psycopg.Connection, trade_id: int) -> set[int]:
     return {i for (i,) in rows}
 
 
-@private.delete("/trades/{trade_id}")
+@private.delete("/trades/{trade_id:int}")
 def delete_trade(request: Request, conn: Conn, trade_id: int) -> Response:
     """Delete a trade; a craft row deletes its whole craft (the `batch`), a purchase the move
     that was logged with it, a sale to a merchant what the import wrote for it on the other
@@ -693,7 +695,7 @@ def _line_of(exc: core.LedgerError, lines: list[int], base: int) -> dict[str, An
 
 @private.post("/trades/import")
 def import_trades(
-    request: Request, raw: RawBody, conn: Conn, dry_run: bool = Query(False)
+    request: Request, _place: OwnPlace, raw: RawBody, conn: Conn, dry_run: bool = Query(False)
 ) -> Response:
     """Append trades from CSV text (the body; columns in `fah.ledger.csvio`). `dry_run`
     reports what would be imported and writes nothing."""

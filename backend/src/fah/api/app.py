@@ -41,11 +41,16 @@ from fah.db import users
 
 log = logging.getLogger(__name__)
 SLOW_MS = 300.0
-# Largest request body accepted (P13): the trades CSV import allows 5 MB, the addon's file has
-# a limit of its own (P18). Caddy limits bodies too (deploy/Caddyfile), also those sent without
-# a Content-Length.
-MAX_BODY_BYTES = 6 * 1024 * 1024
-MAX_BODIES = {"/api/addon/upload": MAX_FILE}
+# Largest request body accepted (spec 10 section 8): little on every path, more only on the three
+# that need it. Those have an `OwnPlace` (places.py), because a body stays in memory until its
+# request ends. Caddy has the same numbers (deploy/Caddyfile), also for a body without a
+# Content-Length.
+MAX_BODY_BYTES = 256_000
+MAX_BODIES = {
+    "/api/addon/upload": MAX_FILE,
+    "/api/addon/book": 5_000_000,  # the longest list, 60,000 entries, has answers of 4.9 MB
+    "/api/trades/import": 6_000_000,  # the import itself allows a CSV of 5 MB
+}
 # Worker threads at most. A request waits in one for its connection and needs one again to go on,
 # so there must be more of them than requests that come at once: with anyio's 40, sixty requests
 # waited for each other until the pool's timeout (P18).
