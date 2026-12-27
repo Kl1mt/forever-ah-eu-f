@@ -349,6 +349,9 @@ Later phases need real history to develop against. Two mechanisms:
    `fah import-dev --src ../data/export/dev` (into an empty database; `--force` replaces
    the market tables). The data is market data only; trades and settings are never
    exported.
+   The export runs beside the worker, in its container, so it reads the tables in parts of
+   20,000 rows (`PART_ROWS`): 30 days (822,000 hourly rows) then take about 370 MB of memory,
+   and 2.2 GB when all rows are Python values at once.
    The backtest needs more order books than 48 hours: `--raw-days 14` sets the days of
    normalized snapshots, and the size limit went from 50 to 200 MB for that export (P16,
    2026-12-23; `SIZE_LIMIT` in `fah.devdata` and `LIMIT` in the publish script).

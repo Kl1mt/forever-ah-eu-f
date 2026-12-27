@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tracemalloc
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -179,6 +180,46 @@ def test_raw_days_widens_the_window_of_books(db: psycopg.Connection, tmp_path: P
     assert (m["norm_snapshots"], m["norm_hours"]) == (2, 72)
     m = devdata.export_dev(db, data, top=5, raw_days=14, now=now)
     assert m["norm_snapshots"] == 3
+
+
+# `late` is NULL in every row of the first parts, `never` in all
+_TABLE = (
+    "SELECT i AS n, CASE WHEN i > 6 THEN i * 1.5::float8 END AS late, NULL::int AS never,"
+    " 'sku ' || i AS name, timestamptz '2026-12-15 12:03:28Z' + i * interval '1 hour' AS ts"
+    " FROM generate_series(1, %s) i ORDER BY i"
+)
+
+
+@pytest.mark.parametrize("part", [1, 3, 5, 10, 11])
+def test_a_table_read_in_parts_is_complete(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch, part: int
+) -> None:
+    monkeypatch.setattr(devdata, "PART_ROWS", part)
+    frame = devdata._frame(db, _TABLE, (10,))
+    assert frame.rows() == db.execute(_TABLE, (10,)).fetchall()
+    types = [pl.Int64, pl.Float64, pl.Null, pl.String]
+    assert [frame.schema[c] for c in ("n", "late", "never", "name")] == types
+    empty = devdata._frame(db, _TABLE, (0,))
+    assert (empty.height, empty.columns) == (0, ["n", "late", "never", "name", "ts"])
+
+
+def test_a_large_table_is_not_in_memory_as_python_values(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """30 days of hourly rows took 2.2 GB that way; the worker's container, in which the export
+    runs, has 1.5 GB."""
+    monkeypatch.setattr(devdata, "PART_ROWS", 1_000)
+
+    def peak(rows: int) -> int:
+        tracemalloc.start()
+        try:
+            assert devdata._frame(db, _TABLE, (rows,)).height == rows
+            return tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    # two parts at most: the one that is read and the one before it
+    assert peak(20_000) < 2 * peak(2_000)
 
 
 def _auction(id_: int, item: int, bonus: int | None, qty: int = 1) -> dict[str, Any]:
