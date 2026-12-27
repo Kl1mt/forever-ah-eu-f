@@ -28,6 +28,14 @@
 	order rate_limit before basic_auth
 	servers {
 		import client-ip-{$CLIENT_IP_MODE:tailscale}
+		# The time for a whole request body. By itself Caddy ends only one of which nothing has
+		# come for 60 seconds, so a byte now and then would keep unfinished ones in memory for
+		# ever, here and in the API, and more of them every minute. It counts for every path:
+		# 5 minutes let the largest file of the in-game addon (8 MB) through on a line of 27 kB
+		# a second.
+		timeouts {
+			read_body 5m
+		}
 	}
 }
 
