@@ -15,17 +15,14 @@ import io
 import logging
 import re
 import threading
-import time
 import zipfile
-from collections import defaultdict
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import suppress
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
 
-import anyio
 import psycopg
 from fastapi import Depends, Request
 from fastapi.responses import Response
@@ -37,6 +34,7 @@ from fah.addon.model import AnswerError, LedgerChange, Opened
 from fah.api.common import JSON, ApiError, RawBody, utc_now
 from fah.api.ledger import _body, advice_for
 from fah.api.market import _st
+from fah.api.places import OwnPlace, inside
 from fah.api.routes import get_conn, private, user_id
 from fah.ledger.core import LedgerError
 from fah.ledger.store import item_fields
@@ -94,53 +92,24 @@ def download(request: Request) -> Response:
 
 # -- one import at a time (spec 13 section 1, "Memory") ----------------------------------
 
-WAIT = 25  # seconds a request waits before it is told to come back
 _working = threading.Lock()  # upload, inbox, book, undo, characters and delete: one at a time
 _bodies = threading.BoundedSemaphore(2)  # uploads in memory, 8 MB each
-_own: defaultdict[int, threading.Lock] = defaultdict(threading.Lock)  # one upload of each user
-# Who waits for which of these, the oldest first: user and path -> their newest request.
-_queues: defaultdict[object, dict[tuple[int, str], Request]] = defaultdict(dict)
-
-
-@asynccontextmanager
-async def _inside(
-    gate: threading.Lock | threading.BoundedSemaphore, request: Request
-) -> AsyncIterator[None]:
-    """Waits for the gate without a thread, so that the other pages go on. Who came first goes
-    first. A newer request of the same user for the same thing takes the place of the older one:
-    a page that was loaded anew has given that one up, and nobody would read its answer."""
-    queue, key = _queues[gate], (user_id(request), request.url.path)
-    queue[key] = request  # a dict keeps its order, also when a value is replaced
-    end = time.monotonic() + WAIT
-    try:
-        while next(iter(queue.values())) is not request or not gate.acquire(blocking=False):
-            await anyio.sleep(0.05)
-            if queue.get(key) is not request or time.monotonic() > end:
-                message = "another import is running; try again in a moment"
-                raise ApiError(503, message, headers={"Retry-After": "10"})
-    finally:
-        if queue.get(key) is request:
-            del queue[key]
-    try:
-        yield
-    finally:
-        gate.release()
 
 
 async def body_place(request: Request) -> AsyncIterator[None]:
-    """One for each user, whose second file waits outside: two that never arrive would keep
-    everybody else out."""
-    async with _inside(_own[user_id(request)], request), _inside(_bodies, request):
+    async with inside(_bodies, request):
         yield
 
 
 async def turn(request: Request) -> AsyncIterator[None]:
-    async with _inside(_working, request):
+    async with inside(_working, request):
         yield
 
 
 # "function": all three end before the answer is sent, so a client that reads it slowly keeps
-# nobody waiting. A route names them in this order, `raw: RawBody` before its `Turn`.
+# nobody waiting. The order in a route: `OwnPlace`, `BodyPlace`, `raw: RawBody`, `Turn`. With its
+# own place first a user can hold one of the two for files, not both, which would keep everybody
+# else out.
 BodyPlace = Annotated[None, Depends(body_place, scope="function")]
 Turn = Annotated[None, Depends(turn, scope="function")]
 Conn = Annotated[Any, Depends(get_conn, scope="function")]
@@ -156,7 +125,9 @@ def _now() -> int:
 
 
 @private.post("/addon/upload")
-def upload(request: Request, _place: BodyPlace, raw: RawBody, _turn: Turn, conn: Conn) -> Response:
+def upload(
+    request: Request, _own: OwnPlace, _place: BodyPlace, raw: RawBody, _turn: Turn, conn: Conn
+) -> Response:
     """Stores the addon's saved file, which is the body as it is (`AddonUpload`)."""
     now = _now()
     try:
@@ -198,7 +169,12 @@ def _offered(request: Request) -> str | None:
 
 @private.post("/addon/book")
 def book(
-    request: Request, raw: RawBody, _turn: Turn, conn: Conn, dry_run: bool = False
+    request: Request,
+    _own: OwnPlace,
+    raw: RawBody,
+    _turn: Turn,
+    conn: Conn,
+    dry_run: bool = False,
 ) -> Response:
     """Books the answers to the list as one change of the ledger (`AddonBooked`). With `dry_run`
     it writes nothing and says what that change would be (`AddonPreview`)."""

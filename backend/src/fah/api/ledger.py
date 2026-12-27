@@ -33,6 +33,7 @@ from fah.api.common import (
     utc_now,
 )
 from fah.api.market import _st, _uid
+from fah.api.places import OwnPlace
 from fah.api.routes import Conn, private
 from fah.ledger import core, csvio, store
 from fah.metadata.vendor_refuses import VENDOR_REFUSES
@@ -693,7 +694,7 @@ def _line_of(exc: core.LedgerError, lines: list[int], base: int) -> dict[str, An
 
 @private.post("/trades/import")
 def import_trades(
-    request: Request, raw: RawBody, conn: Conn, dry_run: bool = Query(False)
+    request: Request, _place: OwnPlace, raw: RawBody, conn: Conn, dry_run: bool = Query(False)
 ) -> Response:
     """Append trades from CSV text (the body; columns in `fah.ledger.csvio`). `dry_run`
     reports what would be imported and writes nothing."""

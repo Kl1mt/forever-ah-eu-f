@@ -16,10 +16,9 @@ from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
-from fah.addon.chunks import MAX_FILE
-from fah.api import auth, routes, usersettings
-from fah.api.app import create_app, make_pool
-from fah.api.common import ApiError, Page, to_json
+from fah.api import auth, places, routes, usersettings
+from fah.api.app import MAX_BODIES, MAX_BODY_BYTES, create_app, make_pool
+from fah.api.common import ApiError, Page, read_body, to_json
 from fah.config import Secret, Settings
 from fah.db import users
 from fah.db.migrate import migrate
@@ -408,35 +407,61 @@ def test_an_address_cannot_steer_the_terminal_that_shows_the_log(
     assert "red" in line and line.isprintable()
 
 
-def test_only_the_file_of_the_addon_may_be_larger(nodb_client: TestClient) -> None:
-    """P18: up to 8,000,000 bytes, the trades CSV and every other body 6 MB."""
+def test_only_three_paths_take_a_large_body(nodb_client: TestClient) -> None:
+    """Every other one takes at most 256,000 bytes. With 6 MB for all of them one user filled the
+    container's memory, by not finishing the requests that they may send in a minute."""
 
     def refused(path: str, size: int) -> bool:
         r = nodb_client.post(path, content=b"x", headers={"content-length": str(size)})
+        assert r.status_code != 413 or r.json() == {"error": "request body too large"}
         return r.status_code == 413
 
-    assert refused("/api/addon/upload", 8_000_001)
-    assert not refused("/api/addon/upload", 8_000_000)
-    assert refused("/api/addon/book", 7 * 1024 * 1024)
+    for path, most in {
+        "/api/addon/upload": 8_000_000,
+        "/api/trades/import": 6_000_000,
+        "/api/addon/book": 5_000_000,
+        "/api/addon/undo": 256_000,
+        "/api/trades": 256_000,
+        "/api/login": 256_000,
+        "/api/trades/import/": 256_000,  # no such path
+    }.items():
+        assert (refused(path, most), refused(path, most + 1)) == (False, True), path
 
 
-def test_caddy_lets_the_file_of_the_addon_through() -> None:
+def _api_routes() -> list[APIRoute]:
+    routers = (routes.public, routes.private, routes.admin)
+    return [r for router in routers for r in router.routes if isinstance(r, APIRoute)]
+
+
+def test_who_takes_a_large_body_takes_one_of_each_user() -> None:
+    """A place that comes after the body is of no use: by then it is in memory."""
+    large = [r for r in _api_routes() if r.path in MAX_BODIES]
+    assert sorted(r.path for r in large) == sorted(MAX_BODIES)
+    for route in large:
+        order = [dep.call for dep in route.dependant.dependencies]
+        assert order.index(places.own_place) < order.index(read_body), route.path
+
+
+def test_caddy_has_the_same_limits_as_the_api() -> None:
     """P18: every `request_body` that matches a request limits it, so the smallest one wins."""
     text = (Path(__file__).resolve().parents[2] / "deploy" / "Caddyfile").read_text()
     named = dict(re.findall(r"^\t(@\w+) \{\n(.*?)^\t\}", text, re.M | re.S))
     rules = re.findall(r"^\trequest_body (\S+) \{\n\t\tmax_size (\d+)([KM])B\n\t\}", text, re.M)
+    assert len(rules) == text.count("max_size")
 
     def limit(path: str) -> int:
         sizes = []
         for matcher, size, unit in rules:
-            paths = re.findall(r"(not )?path (\S+)", named.get(matcher, f"path {matcher}"))
-            if all(fnmatch(path, pattern) != bool(no) for no, pattern in paths):
+            lines = re.findall(r"(not )?path (.+)", named.get(matcher, f"path {matcher}"))
+            if all(any(fnmatch(path, p) for p in paths.split()) != bool(no) for no, paths in lines):
                 sizes.append(int(size) * {"K": 1_000, "M": 1_000_000}[unit])
         return min(sizes)
 
-    assert limit("/api/addon/upload") == MAX_FILE == 8_000_000
-    assert limit("/api/login") == 16_000
-    assert {limit(path) for path in ("/api/addon/book", "/api/trades/import")} == {6_000_000}
+    paths = {r.path for r in _api_routes()} - {"/api/login"}
+    assert {path: limit(path) for path in paths} == {
+        path: MAX_BODIES.get(path, MAX_BODY_BYTES) for path in paths
+    }
+    assert limit("/api/login") == 16_000  # without a session, so Caddy lets even less through
 
 
 def test_unknown_api_path_is_json_404(nodb_client: TestClient) -> None:
