@@ -168,9 +168,13 @@ def assign_skus(
             (ts,),
         )
         new_items = cur.rowcount
+        # Only the missing keys: the 32-bit `sku_id` draws its number before the conflict is
+        # seen, so a known key would use one up. The conflict clause is for a second writer.
         cur.execute(
             "INSERT INTO sku (item_id, bonus_key, first_seen)"
-            " SELECT item_id, bonus_key, %s FROM tmp_keys ON CONFLICT DO NOTHING",
+            " SELECT item_id, bonus_key, %s FROM tmp_keys k WHERE NOT EXISTS"
+            " (SELECT 1 FROM sku s WHERE s.item_id = k.item_id AND s.bonus_key = k.bonus_key)"
+            " ON CONFLICT DO NOTHING",
             (ts,),
         )
         new_skus = cur.rowcount

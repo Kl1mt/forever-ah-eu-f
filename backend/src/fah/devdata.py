@@ -3,7 +3,8 @@ development sessions. Market data only; trades and settings are never exported.
 
 `export_dev` writes Parquet files and a manifest to `data/export/dev/`; `import_dev`
 loads them into an empty database and data directory. The normalized snapshots are cut
-to the exported skus to stay under the size budget.
+to the exported skus to stay under the size budget. The skus are the most traded ones of
+each house, and a few more where the page checks need an item that is not among them.
 """
 
 from __future__ import annotations
@@ -19,7 +20,12 @@ import polars as pl
 import psycopg
 from psycopg import sql
 
-from fah.analytics.latest import refresh_all
+from fah.analytics.latest import (
+    RATE_WINDOW_DAYS,
+    house_as_of,
+    newest_snapshot,
+    refresh_all,
+)
 from fah.collector import archive
 from fah.pipeline.run import PIPELINE_VERSION
 
@@ -56,18 +62,149 @@ def _frame(
     return pl.DataFrame(rows, schema=names, orient="row", infer_schema_length=None)
 
 
-def top_skus(conn: psycopg.Connection, since: datetime, top: int) -> pl.DataFrame:
-    """`(house_id, sku_id)`: the `top` skus per house by gold traded since `since`
+_RANKED_SCHEMA = {
+    "house_id": pl.Int64,
+    "sku_id": pl.Int64,
+    "item_id": pl.Int64,
+    "bonus_key": pl.String,
+    "gold": pl.Int64,
+    "qty": pl.Int64,
+    "rk": pl.Int64,
+}
+
+
+def _ranked_skus(conn: psycopg.Connection, since: datetime) -> pl.DataFrame:
+    """Every sku seen on a house since `since`, ranked per house by gold traded
     (estimated sales value, then listed quantity for skus without flows yet)."""
-    return _frame(
-        conn,
-        "SELECT house_id, sku_id FROM ("
-        " SELECT house_id, sku_id, row_number() OVER (PARTITION BY house_id"
-        "   ORDER BY coalesce(sum(sold_value), 0) DESC, sum(qty) DESC, sku_id) AS rk"
-        " FROM sku_hour WHERE ts > %s GROUP BY house_id, sku_id) r"
-        " WHERE rk <= %s ORDER BY 1, 2",
-        (since, top),
+    rows = conn.execute(
+        "SELECT h.house_id, h.sku_id, s.item_id, s.bonus_key, h.gold, h.qty,"
+        " row_number() OVER (PARTITION BY h.house_id ORDER BY h.gold DESC, h.qty DESC, h.sku_id)"
+        " FROM (SELECT house_id, sku_id, coalesce(sum(sold_value), 0)::bigint AS gold,"
+        "   sum(qty)::bigint AS qty FROM sku_hour WHERE ts > %s GROUP BY house_id, sku_id) h"
+        " JOIN sku s USING (sku_id)",
+        (since,),
+    ).fetchall()
+    return pl.DataFrame(rows, schema=_RANKED_SCHEMA, orient="row")
+
+
+def _top(ranked: pl.DataFrame, top: int) -> pl.DataFrame:
+    return (
+        ranked.filter(pl.col("rk") <= top).select("house_id", "sku_id").sort("house_id", "sku_id")
     )
+
+
+def top_skus(conn: psycopg.Connection, since: datetime, top: int) -> pl.DataFrame:
+    """`(house_id, sku_id)`: the `top` skus per house by gold traded since `since`."""
+    return _top(_ranked_skus(conn, since), top)
+
+
+def _market_now(conn: psycopg.Connection) -> pl.DataFrame:
+    """`(house_id, sku_id, kind, young)` of every sku on the market at the newest snapshot
+    of its stream, as `sku_latest` will hold them once the export is loaded. `young`: too few
+    covered hours for a sales rate (spec 04 section 6)."""
+    listed: list[tuple[int, int, str, bool]] = []
+    streams = conn.execute("SELECT DISTINCT house_id, kind FROM snapshot ORDER BY 1, 2").fetchall()
+    young: dict[int, set[int]] = {}
+    for house in {int(h) for h, _ in streams}:
+        rows = conn.execute(
+            "SELECT sku_id FROM sales_rates(%s, %s, %s) WHERE sold_per_day IS NULL",
+            (house, house_as_of(conn, house), RATE_WINDOW_DAYS),
+        )
+        young[house] = {int(r[0]) for r in rows}
+    for house, kind in streams:
+        newest = newest_snapshot(conn, house, kind)
+        if newest is None:
+            continue
+        rows = conn.execute(
+            "SELECT sku_id FROM sku_hour"
+            " WHERE house_id = %s AND ts = %s AND snapshot_id = %s AND qty > 0",
+            (house, newest[1], newest[0]),
+        )
+        listed += [(house, int(r[0]), kind, int(r[0]) in young[house]) for r in rows]
+    return pl.DataFrame(
+        listed,
+        schema={"house_id": pl.Int64, "sku_id": pl.Int64, "kind": pl.String, "young": pl.Boolean},
+        orient="row",
+    ).unique(["house_id", "sku_id"], keep="first", maintain_order=True)
+
+
+# The items that the page checks need beside the most traded ones (frontend/e2e/market.cjs)
+VARIANTS = "gear item with two variants"
+LITTLE_HISTORY = "item with little history"
+
+
+def _variants(skus: pl.DataFrame) -> pl.DataFrame:
+    """Two skus of one gear item, at least one of them on the market: both on the same house
+    if there are such, else on two houses, else one of them off the market. Among those, the
+    item that needs the fewest additions, then the most traded. Empty if there is none."""
+    best_first = skus.filter(pl.col("kind").is_null() | (pl.col("kind") == "auctions")).sort(
+        [pl.col("kind").is_not_null(), "chosen", "gold", "qty", "sku_id", "house_id"],
+        descending=[True, True, True, True, False, False],
+    )
+    listed = best_first.filter(pl.col("kind").is_not_null())
+    for pool, key in ((listed, ["house_id", "item_id"]), (best_first, ["item_id"])):
+        pairs = (
+            pool.unique([*key, "sku_id"], keep="first", maintain_order=True)
+            .filter(pl.int_range(pl.len()).over(key) < 2)
+            .filter(
+                pl.len().over(key) == 2,
+                # the page check finds a single listed variant by its bonus key
+                (pl.col("kind").is_not_null() & (pl.col("bonus_key") != "")).any().over(key)
+                | pl.col("kind").is_not_null().all().over(key),
+            )
+            .with_columns(
+                n_chosen=pl.col("chosen").sum().over(key),
+                n_listed=pl.col("kind").is_not_null().sum().over(key),
+                pair_gold=pl.col("gold").sum().over(key),
+            )
+            .sort(
+                ["n_listed", "n_chosen", "pair_gold", *key, "sku_id"],
+                descending=[True, True, True, *(False for _ in key), False],
+            )
+        )
+        if pairs.height:
+            return pairs.head(2).select(skus.columns)
+    return skus.clear()
+
+
+def _little_history(skus: pl.DataFrame) -> pl.DataFrame:
+    """The most traded sku on the market without a sales rate for lack of hours."""
+    return (
+        skus.filter(pl.col("young").fill_null(False))
+        .sort(
+            ["gold", "qty", "sku_id", "house_id"],
+            descending=[True, True, False, False],
+        )
+        .head(1)
+    )
+
+
+def missing_examples(skus: pl.DataFrame) -> tuple[pl.DataFrame, list[str]]:
+    """What the chosen skus lack for the page checks: `(house_id, sku_id, why)` to add, and
+    the kinds of item that no sku of the window can serve. Pure. `skus`: one row per house and
+    sku with `item_id, bonus_key, gold, qty, chosen` and, for those on the market at the newest
+    snapshot, `kind` and `young`."""
+    added: list[tuple[int, int, str]] = []
+    lacking: list[str] = []
+    for why, find in ((VARIANTS, _variants), (LITTLE_HISTORY, _little_history)):
+        if find(skus.filter("chosen")).height:
+            continue
+        found = find(skus)
+        if not found.height:
+            lacking.append(why)
+        new = found.filter(~pl.col("chosen")).select("house_id", "sku_id")
+        added += [(h, s, why) for h, s in new.iter_rows()]
+        # an added variant may be the item with little history too
+        skus = skus.with_columns(
+            chosen=pl.col("chosen")
+            | pl.struct("house_id", "sku_id").is_in(new.to_struct().implode())
+        )
+    frame = pl.DataFrame(
+        added,
+        schema={"house_id": pl.Int64, "sku_id": pl.Int64, "why": pl.String},
+        orient="row",
+    )
+    return frame, lacking
 
 
 def export_dev(
@@ -90,8 +227,20 @@ def export_dev(
         shutil.rmtree(out)
     out.mkdir(parents=True)
 
-    sel = top_skus(conn, since, top)
     with conn.transaction():
+        # One view of the database: the worker goes on storing snapshots meanwhile, and an
+        # added sku must be on the market of the newest snapshot that is exported.
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        ranked = _ranked_skus(conn, since)
+        added, lacking = missing_examples(
+            ranked.join(_market_now(conn), on=["house_id", "sku_id"], how="left").with_columns(
+                chosen=pl.col("rk") <= top
+            )
+        )
+        sel = pl.concat([_top(ranked, top), added.select("house_id", "sku_id")]).sort(
+            "house_id", "sku_id"
+        )
+        del ranked
         conn.execute("CREATE TEMP TABLE tmp_sel (house_id INT, sku_id INT) ON COMMIT DROP")
         with conn.cursor() as cur, cur.copy("COPY tmp_sel FROM STDIN") as cp:
             for h, s in sel.iter_rows():
@@ -137,6 +286,8 @@ def export_dev(
         "created_at": now.isoformat(),
         "days": days,
         "top": top,
+        "added": added.to_dicts(),
+        "lacking": lacking,
         "norm_hours": norm_hours,
         "pipeline_version": PIPELINE_VERSION,
         "migrations": [
@@ -148,6 +299,8 @@ def export_dev(
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str) + "\n")
     manifest["bytes"] = _dir_size(out)
+    for what in lacking:
+        log.warning("dev dataset lacks a %s: the market has none", what)
     if manifest["bytes"] > SIZE_LIMIT:
         log.warning(
             "dev dataset is %.1f MB, over the %d MB budget",

@@ -107,6 +107,36 @@ def test_same_snapshot_twice_changes_nothing(mdb: psycopg.Connection, root: Path
     assert run.recover(mdb, root, 111, "auctions") == []
 
 
+def test_known_skus_use_up_no_ids(mdb: psycopg.Connection, root: Path) -> None:
+    """`sku_id` is a 32-bit serial: a snapshot draws one id per new sku and none for the
+    skus that are known, or the ids run out."""
+
+    def last_id() -> int:
+        row = mdb.execute("SELECT last_value FROM sku_sku_id_seq").fetchone()
+        assert row is not None
+        return int(row[0])
+
+    first = _ingest(mdb, root, "auctions", AUC)
+    before = mdb.execute("SELECT * FROM sku ORDER BY 1").fetchall()
+    assert first.new_skus == len(before) == last_id()
+
+    again = _ingest(mdb, root, "auctions", AUC, TS + timedelta(hours=1))
+    assert (again.status, again.new_skus, last_id()) == ("processed", 0, len(before))
+    assert mdb.execute("SELECT * FROM sku ORDER BY 1").fetchall() == before
+
+    rows = orjson.loads(AUC)["auctions"]
+    known = rows[0]["item"]
+    # a new variant of a known item: the key is the pair, not the item
+    fresh = {**rows[0], "id": 1, "item": {"id": known["id"], "bonus_lists": [999_999]}}
+    body = orjson.dumps({"auctions": [*rows, fresh]})
+    third = _ingest(mdb, root, "auctions", body, TS + timedelta(hours=2))
+    assert (third.new_skus, third.new_items) == (1, 0)
+    assert mdb.execute("SELECT * FROM sku WHERE bonus_key = '999999'").fetchall() == [
+        (len(before) + 1, known["id"], "999999", None, TS + timedelta(hours=2))
+    ]
+    assert last_id() == len(before) + 1
+
+
 def test_crash_between_archive_and_commit_is_recovered(
     mdb: psycopg.Connection, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

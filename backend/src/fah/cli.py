@@ -765,6 +765,10 @@ def _cmd_export_dev(args: argparse.Namespace) -> int:
             out=Path(args.out) if args.out else None,
         )  # fmt: skip
     print(f"rows {m['rows']}, {m['norm_snapshots']} normalized snapshots")
+    for a in m["added"]:
+        print(f"added sku {a['sku_id']} of house {a['house_id']}: {a['why']}")
+    for what in m["lacking"]:
+        print(f"lacks a {what}: the market has none")
     print(f"size {m['bytes'] / 2**20:.1f} MB")
     return 0
 

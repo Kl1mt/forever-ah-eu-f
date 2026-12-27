@@ -56,6 +56,8 @@ def test_export_import_round_trip(db: psycopg.Connection, tmp_path: Path) -> Non
 
     m = devdata.export_dev(db, data, days=21, top=5, now=now)
     assert m["rows"]["sku"] == 5 and m["norm_snapshots"] == 2
+    # nothing to add: all of it is two hours old, and no gear is on the market
+    assert (m["added"], m["lacking"]) == ([], [devdata.VARIANTS])
     assert m["bytes"] < devdata.SIZE_LIMIT
     skus = [r[0] for r in db.execute("SELECT sku_id FROM sku ORDER BY 1").fetchall()]
     chosen = devdata.top_skus(db, now - timedelta(days=21), 5)["sku_id"].to_list()
@@ -177,3 +179,172 @@ def test_raw_days_widens_the_window_of_books(db: psycopg.Connection, tmp_path: P
     assert (m["norm_snapshots"], m["norm_hours"]) == (2, 72)
     m = devdata.export_dev(db, data, top=5, raw_days=14, now=now)
     assert m["norm_snapshots"] == 3
+
+
+def _auction(id_: int, item: int, bonus: int | None, qty: int = 1) -> dict[str, Any]:
+    ref: dict[str, Any] = {"id": item}
+    if bonus is not None:
+        ref["bonus_lists"] = [bonus]
+    price = {"buyout": 5000} if bonus is not None else {"unit_price": 50}
+    return {"id": id_, "item": ref, "quantity": qty, "time_left": "VERY_LONG", **price}
+
+
+def test_export_adds_variants_and_an_item_with_little_history(
+    db: psycopg.Connection, tmp_path: Path
+) -> None:
+    """The page checks need items that are seldom among the most traded skus."""
+    migrate(db)
+    data = tmp_path / "data"
+    old_goods = [_auction(i, 100 + i, None, 1000 * i) for i in range(1, 6)]
+    gear = [_auction(20, 200, 12742), _auction(21, 201, 12742), _auction(22, 201, 12727)]
+    steps = 18  # 51 hours: over 48 for everything but the newcomer
+    for step in range(steps):
+        ts = TS + timedelta(hours=3 * step)
+        goods = old_goods + ([_auction(9, 109, None, 3)] if step == steps - 1 else [])
+        for kind, rows in (("commodities", goods), ("auctions", gear)):
+            body = orjson.dumps({"auctions": rows})
+            run.ingest(db, data / "raw", house=111, kind=kind, ts=ts, body=body, fetched_at=ts)  # type: ignore[arg-type]
+    rollup.rollup_range(db, TS.date(), ts.date())
+    now = ts + timedelta(minutes=30)
+    sku_of = {
+        (i, b): s for i, b, s in db.execute("SELECT item_id, bonus_key, sku_id FROM sku").fetchall()
+    }
+    variants = {sku_of[201, "12742"], sku_of[201, "12727"]}
+    newcomer = sku_of[109, ""]
+
+    everything = devdata.export_dev(db, data, top=50, now=now)
+    assert (everything["added"], everything["lacking"]) == ([], [])
+
+    m = devdata.export_dev(db, data, top=2, raw_days=3, now=now)
+    chosen = set(devdata.top_skus(db, now - timedelta(days=21), 2)["sku_id"].to_list())
+    assert chosen == {sku_of[105, ""], sku_of[104, ""]}
+    assert {(a["house_id"], a["sku_id"], a["why"]) for a in m["added"]} == {
+        *((111, s, devdata.VARIANTS) for s in variants),
+        (111, newcomer, devdata.LITTLE_HISTORY),
+    }
+    assert m["lacking"] == []
+
+    added = [*variants, newcomer]
+    before = _dump(db, added)
+    db.execute("DROP SCHEMA public CASCADE")
+    db.execute("CREATE SCHEMA public")
+    fresh = tmp_path / "fresh"
+    counts = devdata.import_dev(db, fresh, data / "export" / "dev")
+    assert counts["sku"] == 5
+    assert _dump(db, added) == before
+    assert len(before["sku_hour"]) == 2 * steps + 1 and len(before["sku_day"]) > 2
+    # what market.cjs looks for: both variants on the market, the newcomer without a rate
+    latest = db.execute("SELECT sku_id, sold_per_day IS NULL, kind FROM sku_latest").fetchall()
+    assert set(latest) == {
+        *((s, False, "commodities") for s in chosen),
+        *((s, False, "auctions") for s in variants),
+        (newcomer, True, "commodities"),
+    }
+    in_books = db.execute("SELECT DISTINCT sku_id FROM book_level").fetchall()
+    assert {s for (s,) in in_books} == chosen | set(added)
+    for kind, items in (("auctions", {201}), ("commodities", {104, 105, 109})):
+        norm = archive.list_snapshots(fresh / "raw", "norm", 111, kind)
+        assert len(norm) == steps
+        assert set(archive.read_norm(norm[-1].path)["item_id"].to_list()) == items
+
+
+def _skus(*rows: tuple[int, int, int, str, int, str | None, bool, bool]) -> pl.DataFrame:
+    """`(house, sku, item, bonus key, gold, kind if on the market, young, chosen)`"""
+    names = ["house_id", "sku_id", "item_id", "bonus_key", "gold", "kind", "young", "chosen"]
+    return pl.DataFrame(rows, schema=names, orient="row").with_columns(
+        pl.col("kind").cast(pl.String), qty=pl.lit(1)
+    )
+
+
+A = "auctions"
+OLD_STOCK = (111, 1, 10, "", 900, "commodities", False, True)
+YOUNG_STOCK = (111, 2, 11, "", 800, "commodities", True, True)
+
+
+@pytest.mark.parametrize(
+    ("rows", "added"),
+    [
+        # both on the market of one house, before a more traded pair on two houses
+        (
+            [
+                (111, 3, 20, "7", 5, A, False, False),
+                (111, 4, 20, "8", 5, A, False, False),
+                (111, 5, 21, "7", 70, A, False, False),
+                (112, 6, 21, "8", 70, A, False, False),
+            ],
+            {(111, 3), (111, 4)},
+        ),
+        # the item with a chosen variant needs one more only, its most traded
+        (
+            [
+                (111, 3, 20, "7", 50, A, False, False),
+                (111, 4, 20, "8", 50, A, False, False),
+                (111, 5, 21, "7", 9, A, False, True),
+                (111, 6, 21, "8", 2, A, False, False),
+                (111, 7, 21, "9", 3, A, False, False),
+            ],
+            {(111, 7)},
+        ),
+        # two houses, before a more traded pair with one off the market
+        (
+            [
+                (111, 3, 20, "7", 5, A, False, False),
+                (112, 4, 20, "8", 5, A, False, False),
+                (111, 5, 21, "7", 70, A, False, False),
+                (111, 6, 21, "8", 70, None, False, False),
+            ],
+            {(111, 3), (112, 4)},
+        ),
+        # one off the market; the listed one must have a bonus key for the page check
+        (
+            [
+                (111, 3, 20, "", 70, A, False, False),
+                (111, 4, 20, "8", 70, None, False, False),
+                (111, 5, 21, "7", 5, A, False, False),
+                (111, 6, 21, "8", 5, None, False, False),
+            ],
+            {(111, 5), (111, 6)},
+        ),
+        # the chosen skus hold a pair already
+        (
+            [
+                (111, 3, 20, "7", 5, A, False, True),
+                (112, 4, 20, "8", 5, None, False, True),
+                (111, 5, 21, "7", 70, A, False, False),
+                (111, 6, 21, "8", 70, A, False, False),
+            ],
+            set(),
+        ),
+    ],
+)
+def test_choice_of_variants(rows: list[Any], added: set[tuple[int, int]]) -> None:
+    frame, lacking = devdata.missing_examples(_skus(OLD_STOCK, YOUNG_STOCK, *rows))
+    assert set(frame.select("house_id", "sku_id").iter_rows()) == added
+    assert set(frame["why"].to_list()) <= {devdata.VARIANTS} and lacking == []
+
+
+def test_no_variants_to_choose() -> None:
+    """One sku on two houses is no pair, nor are two that are both off the market."""
+    rows = [
+        (111, 3, 20, "7", 5, A, False, False),
+        (112, 3, 20, "7", 5, A, False, False),
+        (111, 5, 21, "7", 70, None, False, False),
+        (111, 6, 21, "8", 70, None, False, False),
+    ]
+    frame, lacking = devdata.missing_examples(_skus(OLD_STOCK, YOUNG_STOCK, *rows))
+    assert frame.is_empty() and lacking == [devdata.VARIANTS]
+
+
+def test_choice_of_little_history() -> None:
+    pair = [(111, 3, 20, "7", 5, A, False, True), (111, 4, 20, "8", 5, A, False, True)]
+    young = [
+        (111, 5, 12, "", 3, "commodities", True, False),
+        (112, 6, 13, "", 9, "commodities", True, False),
+        (112, 7, 14, "", 99, None, False, False),
+    ]
+    frame, lacking = devdata.missing_examples(_skus(OLD_STOCK, *pair, *young))
+    assert frame.rows() == [(112, 6, devdata.LITTLE_HISTORY)] and lacking == []
+    # an added variant that is young itself serves for both
+    pair = [(111, 3, 20, "7", 5, A, True, False), (111, 4, 20, "8", 5, A, False, False)]
+    frame, lacking = devdata.missing_examples(_skus(OLD_STOCK, *pair, *young))
+    assert set(frame["sku_id"].to_list()) == {3, 4} and lacking == []
