@@ -663,12 +663,11 @@ what the next session must know, open problems.
     `$DC exec worker cat /sys/fs/cgroup/memory.peak` (`docs/operations.md`).
   - What moves the peak: twice as many pairs in the ranking add 40 MB. The number of order books
     (240 tried) and the size of a part (2,000 to 20,000 rows) do not matter.
-  - **Open: the export of January will be about as large as the limit, or larger.** A day is
+  - **The size limit of the export is 250 MB instead of 200 MB** (the user's decision). A day is
     9.0 MB of order books and 0.6 MB of tables. With `--days 30 --raw-days 22` that makes about
-    201 MB on 2027-01-05 and 213 MB on 2027-01-13. The limit is 200 MB, and
-    `publish-dev-data.sh` checks it after the export and then publishes nothing. Ways out: a
-    higher limit (`SIZE_LIMIT` in `devdata.py`, `LIMIT` in the script, spec 10 section 6), or
-    `--raw-days 20` (about 195 MB). No file comes near GitHub's 100 MB for a single one.
+    201 MB on 2027-01-05 and 213 MB on 2027-01-13, by projection from the present dataset.
+    `publish-dev-data.sh` checks the size after the export and publishes nothing above the limit;
+    then take a smaller `--raw-days`. No file comes near GitHub's 100 MB for a single one.
 
 - **2026-12-27, outside the phases: Sku ids and the dev export.** Branch
   `claude/sku-ids-dev-export`. No migration, `PIPELINE_VERSION` stays 4: no replay. Both work
@@ -1155,9 +1154,8 @@ what the next session must know, open problems.
        `fah backtest --all`, `fah backtest --profile balanced --certain`,
        `fah tune --profile <each of the three>`, then `fah track-record` (no `--apply`).
        Also a new dev export (`fah export-dev --days 30 --raw-days 22`; 14 raw days were
-       80 MB for 8 days of data). **By projection it will have 201 to 213 MB, and the limit is
-       200 MB:** raise the limit first or take `--raw-days 20` (hand-off 2026-12-27, "The dev
-       export reads its tables in parts"). The user publishes it with
+       80 MB for 8 days of data; by projection it will have 201 to 213 MB, and the limit is
+       250 MB since 2026-12-27). The user publishes it with
        `bash /opt/fah/deploy/publish-dev-data.sh --days 30 --raw-days 22`, after a deploy of
        the changes of 2026-12-27: without them it needs more memory than the worker's container
        has, and lacks two variants. Then run `frontend/e2e/market.cjs` against the new dataset by

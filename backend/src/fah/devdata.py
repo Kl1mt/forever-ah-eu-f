@@ -32,7 +32,7 @@ from fah.pipeline.run import PIPELINE_VERSION
 
 log = logging.getLogger(__name__)
 
-SIZE_LIMIT = 200 * 1024 * 1024  # as LIMIT in deploy/publish-dev-data.sh
+SIZE_LIMIT = 250 * 1024 * 1024  # as LIMIT in deploy/publish-dev-data.sh
 NORM_HOURS = 48  # the default window of normalized snapshots; `raw_days` widens it
 PART_ROWS = 20_000  # `_frame` turns the rows of a table into frames in parts of this size
 
