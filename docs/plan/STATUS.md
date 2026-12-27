@@ -479,7 +479,7 @@ PAGES="item-weekly=/item/1?house=111,item-daily=/item/2?house=111" node frontend
 `frontend/e2e/market.cjs` needs the dev dataset (`scripts/seed-dev.sh`). It looks for its items
 in the loaded dataset; where none fits, it fails and names what the dataset lacks. Only the step
 for variants then reads "NOT CHECKED" and the script passes: no item in the dataset of 2026-12-23
-has two variants.
+has two variants. The next published dataset has some (`fah export-dev` adds them).
 
 Opportunities (P08):
 
@@ -651,6 +651,33 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-27, outside the phases: Sku ids and the dev export.** Branch
+  `claude/sku-ids-dev-export`. No migration, `PIPELINE_VERSION` stays 4: no replay. Both work
+  only after a deploy.
+  - **Sku ids no longer run out.** `assign_skus` (`pipeline/run.py`) inserted every key of a
+    snapshot with `ON CONFLICT DO NOTHING`, and PostgreSQL draws the next number before it sees
+    the conflict: about 69,000 ids an hour (the highest was 21,959,449 on 2026-12-21), so the
+    32-bit serial would have ended about mid-2030, sooner with every full replay. It now inserts
+    only the missing keys. Existing ids stay, and so does the gap in the numbers. To check after
+    the deploy: `SELECT last_value FROM sku_sku_id_seq` grows from hour to hour only by the
+    number of new skus.
+  - **`fah export-dev` adds what the page checks need** (`missing_examples` in `devdata.py`, spec
+    10 section 6): two variants of a gear item, and an item with under 48 covered hours, where the
+    most traded skus lack them. It prints them, and the manifest lists them (`added`, `lacking`).
+    On the dataset of 2026-12-23 (top 300) the old and the new code wrote the same tables and
+    snapshots. The choice and the tables are now read in one database transaction (repeatable
+    read), so a snapshot stored meanwhile cannot take an added item off the market.
+  - Tried on a copy of that dataset with a variant and a young item put outside the top 300: the
+    export added both, and all 14 steps of `market.cjs` ran and passed after the import. The
+    published dataset is still the old one, so the "NOT CHECKED" and the fallback in
+    `tests/test_devdata_pages.py` stay until the next publish (P16's RESUME list).
+  - **Open: the export of January needs too much memory.** `export_dev` holds all hourly rows as
+    Python values. Measured, the same before and after this change: 406 MB for 111,000 rows,
+    about 700 MB for the 223,000 of the present dataset (8 days). 22 to 30 days are 600,000 to
+    800,000 rows, by that measure 1.7 to 2.2 GB, and the worker's container, in which it
+    runs beside the worker, has 1,500 MB. Not changed here. Reading `sku_hour` in parts would
+    solve it.
+
 - **2026-12-27, outside the phases: the page check `market.cjs` finds its items itself.** Branch
   `claude/gallant-dijkstra-0hcxhw`. Only the check changed: no migration, nothing to deploy.
   - It named four skus of the first dataset (34572, 37715, 698, 30516); that of 2026-12-23 holds
@@ -664,19 +691,13 @@ what the next session must know, open problems.
     one house, on two houses, one of them off the market, three variants.
   - **The next dataset may fail at "item with little history".** In this one a single item has
     under 48 observed hours (46.2). The message names it; the page is not at fault.
-  - A way out of both, not built: `fah export-dev` always adds the variants of one item and an
-    item of the last two days (`fah.devdata`), then the user publishes a new dataset.
+  - Both are solved for the next dataset, see the entry above this one.
   - Two comparisons were too weak for this dataset. The type filter was held against 398, the
     size of the first dataset's list; this one has 392, so a filter that did nothing passed. It
     must now give the number of commodities the API lists. "Not enough history" stands on every
     item page of this dataset, so the step now looks at the row "Sold per day".
-  - **Found on the way, not changed: a sku that is known already uses up an id at every
-    snapshot.** `assign_skus` (`pipeline/run.py`) inserts all keys with `ON CONFLICT DO NOTHING`,
-    and PostgreSQL draws the next number before it sees the conflict. About 69,000 an hour: the
-    highest id was 21,959,449 on 2026-12-21, with some 41,000 skus on the first day. The column is
-    a 32-bit `SERIAL`, so the ids end about mid-2030, sooner with every replay of the whole
-    history, and then this insert fails for every snapshot. Inserting only the keys that are
-    missing solves it.
+  - Found on the way: a sku that is known already used up an id at every snapshot. Repaired,
+    see the entry above this one.
 
 - **2026-12-26, lost deposits get a column, gold charts get units** (asked for by the user on
   the first evening with the addon: their ledger said -81c for a sale, "Realized profit" said
@@ -1119,7 +1140,14 @@ what the next session must know, open problems.
        `fah backtest --all`, `fah backtest --profile balanced --certain`,
        `fah tune --profile <each of the three>`, then `fah track-record` (no `--apply`).
        Also a new dev export (`fah export-dev --days 30 --raw-days 22`; 14 raw days were
-       80 MB for 8 days of data, so check the 200 MB limit first).
+       80 MB for 8 days of data, so check the 200 MB limit first). **Before it, see to the
+       memory of the export** (hand-off 2026-12-27, "Sku ids and the dev export"): as it is, it
+       would need more than the worker's container has. The user publishes it with
+       `bash /opt/fah/deploy/publish-dev-data.sh --days 30 --raw-days 22`, after a deploy of
+       that hand-off's changes. Then run `frontend/e2e/market.cjs` against the new dataset by
+       hand (CI does not): all steps must run. If they do, its "NOT CHECKED" can become a
+       failure, and `tests/test_devdata_pages.py` can drop its fallback for a dataset
+       without variants.
     2. Task 5: apply a change only when `fah tune` proposes it for the setting; one table
        per change here, tuning and test part, before and after.
     3. Task 6: look at the proposed factors with the user, then `--apply`.

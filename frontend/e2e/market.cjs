@@ -7,8 +7,8 @@
 //
 // Every export of the dataset holds other items, so no step names one: it looks for one that
 // fits through the API, and fails with what the dataset lacks when there is none. Only the
-// step for variants says NOT CHECKED instead and lets the rest pass: an export takes the most
-// traded skus of each house, and those are seldom two variants of one item (none on 2026-12-23).
+// step for variants says NOT CHECKED instead and lets the rest pass: the dataset
+// of 2026-12-23 has no two variants of one item. Exports made since 2026-12-27 add some.
 //
 // Env: BASE_URL, DEV_USER, DEV_PASSWORD. Uses the globally installed Playwright (see screens.cjs).
 const assert = require('node:assert/strict')
