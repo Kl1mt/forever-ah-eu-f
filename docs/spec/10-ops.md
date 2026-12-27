@@ -335,7 +335,13 @@ Later phases need real history to develop against. Two mechanisms:
    bonus suffixes without Wowhead's tooltip text, the vendor list, the snapshot rows, and
    48 hours of normalized snapshots cut to those skus) into `data/export/dev/`, under
    200 MB, with a `manifest.json`. "Most traded" is the estimated gold sold in the window
-   (then listed quantity). No watchlist, no statistics, no account data: a watchlist is
+   (then listed quantity). Where those skus lack an item that the page checks need, the
+   export adds the most traded one, with its rows in every file for its house (nothing is
+   added otherwise): two variants of one gear item, both on the market of one house if there
+   are such, else at least one of them; and a sku on the market with under 48 covered hours,
+   so without a sales rate (spec 04). "On the market" means the newest snapshot. The manifest
+   and the command's output name what was added (`added`) and what no sku could serve
+   (`lacking`). No watchlist, no statistics, no account data: a watchlist is
    a user's data, and the branch is public. `deploy/publish-dev-data.sh`
    commits that folder as a single fresh commit to the orphan branch `dev-data` and
    force-pushes it (the branch never accumulates history). A session loads it with
