@@ -674,11 +674,13 @@ what the next session must know, open problems.
     counts the rows of the first as `duplicates`. Before, both ran and neither saw the other. Of
     more than two, only the newest one waits, and the others get the 503 at once.
   - Measured in the layout of the server (api limited to 400 MB, Caddy 2.11.9, PostgreSQL 17): the
-    58 requests took the api from 79 MB over its limit on every path, with and without a
-    `Content-Length`. Now it has 103 MB at most and does not restart, and 117 MB with 58 bodies as
-    large as each path allows. A file of 8 MB, a CSV of 5 MB and a booking of 30,000 entries (1.4
-    MB) still get through. A list of 60,000 entries (made by hand) does not: the api runs out of
-    memory while it makes the list or books it, before this change as well (spec 13 section 1).
+    58 requests took the api from 79 MB over its limit on an ordinary path and on the CSV import,
+    with and without a `Content-Length`, and on the booking (tried with one only); spread over
+    these and the upload they took 359 MB. Now it has 103 MB at most and does not restart, and 117
+    MB with 58 bodies as large as each path allows. A file of 8 MB, a CSV of 5 MB and a booking of
+    30,000 entries (1.4 MB) still get through. A list of 60,000 entries (made by hand) does not:
+    the api runs out of memory while it makes the list or books it, before this change as well
+    (spec 13 section 1).
   - Still open (spec 10 section 8): Caddy ends only a connection of which nothing has come for 60
     seconds. Who keeps them alive with a byte now and then can leave 58 ordinary bodies more every
     minute, 21 MB. A way out: `servers { timeouts { read_body 5m } }` in the Caddyfile limits the
