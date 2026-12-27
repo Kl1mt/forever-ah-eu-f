@@ -476,7 +476,10 @@ node frontend/e2e/analytics.cjs
 PAGES="item-weekly=/item/1?house=111,item-daily=/item/2?house=111" node frontend/e2e/screens.cjs docs/plan/screens/P07
 ```
 
-`frontend/e2e/market.cjs` needs the dev dataset (`scripts/seed-dev.sh`).
+`frontend/e2e/market.cjs` needs the dev dataset (`scripts/seed-dev.sh`). It looks for its items
+in the loaded dataset; where none fits, it fails and names what the dataset lacks. Only the step
+for variants then reads "NOT CHECKED" and the script passes: no item in the dataset of 2026-12-23
+has two variants.
 
 Opportunities (P08):
 
@@ -647,6 +650,33 @@ files.
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-27, outside the phases: the page check `market.cjs` finds its items itself.** Branch
+  `claude/gallant-dijkstra-0hcxhw`. Only the check changed: no migration, nothing to deploy.
+  - It named four skus of the first dataset (34572, 37715, 698, 30516); that of 2026-12-23 holds
+    only the last. It now takes its items from `/api/market` and the endpoints of the item page,
+    and says in one sentence what a dataset lacks.
+  - **The step for variants does not run on the dataset of 2026-12-23: no item in it has two
+    variants** (571 skus of 571 items; that of 2026-12-21 had none either, see
+    `tests/test_devdata_pages.py`). `fah export-dev` takes the 400 most traded skus of each house,
+    and two suffixes of one item are seldom among them. The script then says "NOT CHECKED" and
+    passes. The step itself was run on copies of the dataset with variants added by hand: both on
+    one house, on two houses, one of them off the market, three variants.
+  - **The next dataset may fail at "item with little history".** In this one a single item has
+    under 48 observed hours (46.2). The message names it; the page is not at fault.
+  - A way out of both, not built: `fah export-dev` always adds the variants of one item and an
+    item of the last two days (`fah.devdata`), then the user publishes a new dataset.
+  - Two comparisons were too weak for this dataset. The type filter was held against 398, the
+    size of the first dataset's list; this one has 392, so a filter that did nothing passed. It
+    must now give the number of commodities the API lists. "Not enough history" stands on every
+    item page of this dataset, so the step now looks at the row "Sold per day".
+  - **Found on the way, not changed: a sku that is known already uses up an id at every
+    snapshot.** `assign_skus` (`pipeline/run.py`) inserts all keys with `ON CONFLICT DO NOTHING`,
+    and PostgreSQL draws the next number before it sees the conflict. About 69,000 an hour: the
+    highest id was 21,959,449 on 2026-12-21, with some 41,000 skus on the first day. The column is
+    a 32-bit `SERIAL`, so the ids end about mid-2030, sooner with every replay of the whole
+    history, and then this insert fails for every snapshot. Inserting only the keys that are
+    missing solves it.
 
 - **2026-12-26, lost deposits get a column, gold charts get units** (asked for by the user on
   the first evening with the addon: their ledger said -81c for a sale, "Realized profit" said
@@ -929,15 +959,13 @@ what the next session must know, open problems.
     - Should the game hide only `canReply` and show the sender, the letter of a player with a
       subject like that of the auction house would be recorded with that player's name. Unlikely.
       Look for it first in C2: `fah addon-check --file FILE --records` shows every `from`.
-  - **Found on the way, not part of P18:** the page check `market.cjs` fails at "gear item with two
-    variants" with the development dataset of 2026-12-23, because that one lacks sku 34572; on
-    main, too. A login ends after 30 days, however often the tool is used. In every money field of
-    the tool a number alone means gold. **A gap that is still open:** a user who is logged in and
-    leaves some 60 requests of 6 MB each unfinished brings the api over its 400 MB, and Docker
-    starts it again (spec 10 section 8). A way out: at most 256 KB for every path but the upload,
-    the CSV import and `POST /api/addon/book`, in `api/app.py` and the Caddyfile, and one large
-    body per user on those three. Repaired: from about 45 requests at once on, the api stood still
-    for 30 s (`THREADS` in `api/app.py`).
+  - **Found on the way, not part of P18:** a login ends after 30 days, however often the tool is
+    used. In every money field of the tool a number alone means gold. **A gap that is still open:**
+    a user who is logged in and leaves some 60 requests of 6 MB each unfinished brings the api over
+    its 400 MB, and Docker starts it again (spec 10 section 8). A way out: at most 256 KB for every
+    path but the upload, the CSV import and `POST /api/addon/book`, in `api/app.py` and the
+    Caddyfile, and one large body per user on those three. Repaired: from about 45 requests at once
+    on, the api stood still for 30 s (`THREADS` in `api/app.py`).
   - **For C2.** The phase file has the steps. The user's file goes to `data/` (ignored by git),
     never into the repository. The shortest way to a local stack with it: `tests.seed_addon` for
     the admin, then upload the file on the page. If a fact of the game turns out otherwise, its row
