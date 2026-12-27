@@ -13,6 +13,7 @@ import json
 import logging
 import shutil
 from datetime import UTC, datetime, timedelta
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -31,8 +32,9 @@ from fah.pipeline.run import PIPELINE_VERSION
 
 log = logging.getLogger(__name__)
 
-SIZE_LIMIT = 200 * 1024 * 1024  # as LIMIT in deploy/publish-dev-data.sh
+SIZE_LIMIT = 250 * 1024 * 1024  # as LIMIT in deploy/publish-dev-data.sh
 NORM_HOURS = 48  # the default window of normalized snapshots; `raw_days` widens it
+PART_ROWS = 20_000  # `_frame` turns the rows of a table into frames in parts of this size
 
 # table -> SELECT list; JSON columns as text so Parquet and COPY handle them plainly.
 # `item.raw` (the stored API documents) is left out: large and not needed.
@@ -54,12 +56,20 @@ _SNAPSHOT_COLS = (
 def _frame(
     conn: psycopg.Connection, query: sql.Composable | str, params: Any = None
 ) -> pl.DataFrame:
-    cur = conn.execute(query, params)  # type: ignore[arg-type]
-    names = [d.name for d in cur.description or []]
-    rows = cur.fetchall()
-    if not rows:
-        return pl.DataFrame(schema=dict.fromkeys(names, pl.String))
-    return pl.DataFrame(rows, schema=names, orient="row", infer_schema_length=None)
+    """The rows of `query`, read in parts: the export runs beside the worker, in its container.
+    An hourly row takes about 2.7 KB as Python values and under 0.2 KB in a frame, and 30 days
+    of the exported skus are 800,000 rows."""
+    parts: list[pl.DataFrame] = []
+    with conn.cursor() as cur:
+        stream = cur.stream(query, params, size=1_000)  # type: ignore[arg-type]
+        for rows in batched(stream, PART_ROWS, strict=False):
+            names = [d.name for d in cur.description or []]
+            parts.append(pl.DataFrame(rows, schema=names, orient="row", infer_schema_length=None))
+    if not parts:  # a stream without rows does not name its columns
+        empty = conn.execute(query, params)  # type: ignore[arg-type]
+        return pl.DataFrame(schema={d.name: pl.String for d in empty.description or []})
+    # relaxed: a column that is NULL in every row of a part has no type there
+    return pl.concat(parts, how="vertical_relaxed")
 
 
 _RANKED_SCHEMA = {

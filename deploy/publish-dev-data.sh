@@ -11,7 +11,7 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/opt/fah}"
 KEY="${DEV_DATA_KEY:-/root/.ssh/fah_dev_data}"
 REMOTE="${DEV_DATA_REMOTE:-git@github.com:Kl1mt/forever-ah-eu-f.git}"
-LIMIT=$((200 * 1024 * 1024))
+LIMIT=$((250 * 1024 * 1024))  # as SIZE_LIMIT in backend/src/fah/devdata.py
 
 [ -f "$KEY" ] || { echo "no deploy key at $KEY: run bootstrap.sh (or set DEV_DATA_KEY)" >&2; exit 1; }
 cd "$APP_DIR"
@@ -21,7 +21,7 @@ SRC="$APP_DIR/data/export/dev"
 [ -f "$SRC/manifest.json" ] || { echo "export failed: no manifest in $SRC" >&2; exit 1; }
 size=$(du -sb "$SRC" | cut -f1)
 if [ "$size" -gt "$LIMIT" ]; then
-    echo "export is $((size / 1048576)) MB, over 200 MB; rerun with a smaller --raw-days, --top or --days" >&2
+    echo "export is $((size / 1048576)) MB, over $((LIMIT / 1048576)) MB; rerun with a smaller --raw-days, --top or --days" >&2
     exit 1
 fi
 

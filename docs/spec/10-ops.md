@@ -334,7 +334,7 @@ Later phases need real history to develop against. Two mechanisms:
    (items, skus, `sku_hour` and `sku_day` for the 400 most traded skus per house, the
    bonus suffixes without Wowhead's tooltip text, the vendor list, the snapshot rows, and
    48 hours of normalized snapshots cut to those skus) into `data/export/dev/`, under
-   200 MB, with a `manifest.json`. "Most traded" is the estimated gold sold in the window
+   250 MB, with a `manifest.json`. "Most traded" is the estimated gold sold in the window
    (then listed quantity). Where those skus lack an item that the page checks need, the
    export adds the most traded one, with its rows in every file for its house (nothing is
    added otherwise): two variants of one gear item, both on the market of one house if there
@@ -349,9 +349,13 @@ Later phases need real history to develop against. Two mechanisms:
    `fah import-dev --src ../data/export/dev` (into an empty database; `--force` replaces
    the market tables). The data is market data only; trades and settings are never
    exported.
+   The export runs beside the worker, in its container, so it reads the tables in parts of
+   20,000 rows (`PART_ROWS`): 30 days (822,000 hourly rows) then take about 370 MB of memory,
+   and 2.2 GB when all rows are Python values at once.
    The backtest needs more order books than 48 hours: `--raw-days 14` sets the days of
    normalized snapshots, and the size limit went from 50 to 200 MB for that export (P16,
-   2026-12-23; `SIZE_LIMIT` in `fah.devdata` and `LIMIT` in the publish script).
+   2026-12-23) and to 250 MB for one with `--raw-days 22` (2026-12-27; `SIZE_LIMIT` in
+   `fah.devdata` and `LIMIT` in the publish script).
 
    Pushing from the VPS needs a deploy key with write access; `bootstrap.sh` creates the
    key (`/root/.ssh/fah_dev_data`) and prints the public half for the user to add in the
