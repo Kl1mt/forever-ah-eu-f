@@ -2,6 +2,33 @@
 
 Changes you can see, newest first.
 
+## 2026-12-28 · Crafts with a cooldown, from the plan to the log
+
+- **As many crafts as your cooldowns allow now.** The daily plan, Flips and alerts said
+  "Craft 4 × Transmute: Arcanite" to somebody with two alchemists, because they counted the
+  next cast two days ahead. Now they say 2, one for each character, with the reagents and the
+  profit of those 2. The same goes for every recipe with a cooldown.
+- **The plan knows which cooldowns are running.** Log a transmute with "I crafted this", and it
+  leaves the plan until the character is ready again. Below the crafts, on the recipe's page and
+  on an empty Flips page you read until when, and whether your log or the addon says so. More
+  under [Running cooldowns](/help/crafting#cooldowns).
+- **The plan no longer sells what its crafts need.** Reagents for a craft of the plan, or for one
+  that waits for its cooldown, stay off the sell list. A line below it says what is kept.
+- **"I crafted this" does more.** It opens with the number of the plan. If you smelted the bars
+  yourself, it logs the smelting along with the transmute and says so, instead of refusing it.
+- **The tool knows the skill that the transmutes need.** An alchemist below it no longer counts.
+- **Only characters who can trade on your auction house count for its crafts:** those on your home
+  house and on Blackwater. Check the house and the skill of yours in [Settings](/settings).
+- **No more crafts than buyers take.** What your characters made in the last two days now counts
+  against it, so the plan does not offer the same craft to the next alchemist when one is enough.
+- **The shopping list on a recipe's page** is for the crafts that are recommended now, and its
+  heading says for how many.
+- **"Advice against outcome"** on [Inventory](/inventory) showed too high a prediction for crafts
+  that make several units at once. It is right now, for old trades too.
+- **A craft you logged by mistake and deleted** is open again in the plan, not ticked.
+- **Narrow windows and large letters:** the figures at the top of the plan no longer run into each
+  other, and "I crafted this" stays inside a phone's window.
+
 ## 2026-12-26 · Lost deposits have their own column
 
 - **"Realized profit" shows the lost deposits.** The tables by item and by strategy on
@@ -22,13 +49,6 @@ Changes you can see, newest first.
 - **The daily plan names one big transmute, not several.** Arcanite, Legionite and the
   essence transmutes share one cooldown, so nobody can do them all. The plan takes the one
   that earns most per hour of cooldown. More under [Transmutes](/help/crafting#transmutes).
-- **As many crafts as your cooldowns allow now.** The daily plan, Flips and alerts said
-  "Craft 4 × Transmute: Arcanite" to somebody with two alchemists, because they counted the
-  next cast two days ahead. Now they say 2, one for each character, with the reagents and the
-  profit of those 2. The same goes for every recipe with a cooldown.
-- **The plan knows which cooldowns are running.** Log a transmute with "I crafted this", and it
-  leaves the plan until the character is ready again; below the crafts you read until when. More
-  under [Running cooldowns](/help/crafting#cooldowns).
 - **No plan resells goods for more than a vendor asks.** Flips and crafting drop plans to buy
   or make goods such as Mild Spices, Spinefin Halibut, Thunder Ale or Cherry Grog and sell
   them above the price of the vendors, who have them without limit. The Item page shows that

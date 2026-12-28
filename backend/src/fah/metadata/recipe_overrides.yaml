@@ -13,8 +13,8 @@
 # Cooldowns: Wowhead Forever spell tooltips (nether.wowhead.com/forever/tooltip/spell/<id>),
 # read 2026-12-16 (P09). They differ from Classic (Iron to Gold is 1 hour, not 1 day).
 # Tooltips round: "1.958 days" is 47 h, "3.958 days" is 95 h.
-# The group `transmute` is what players report (FACTS.md): using one blocks the others for
-# its own cooldown. The two hourly transmutes each have their own.
+# The group `transmute` is what players report (FACTS.md). That using one blocks the others for
+# its own cooldown is assumed (FACTS.md, not measured). The two hourly ones each have their own.
 recipes:
   6020: {cooldown_s: 3600, note: "Transmute: Iron to Gold, spell 11479, 1 hour"}
   6021: {cooldown_s: 3600, note: "Transmute: Mithril to Truesilver, spell 11480, 1 hour"}

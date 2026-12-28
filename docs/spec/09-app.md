@@ -371,7 +371,14 @@ profit figures with the stop reason in words, the active craft opportunity or wh
 none, the recipe-item payback, the reagent table (per craft, needed, source, unit cost,
 total, limit, make or buy with every source's cost, sub-crafts indented under their
 reagent, "made by" links), the cost curve (cost, revenue, profit in gold against crafts,
-best quantity marked) and the shopping list with a copy button. A cooldown shows as a
+best quantity marked) and the shopping list with a copy button, headed "Shopping list for N
+crafts" (28 December 2026: those of the active opportunity, else the best quantity). Crafts that
+pass the rules and have to wait (`waitTexts` in `lib/crafting.ts`) are named with the reason: on the
+recipe's page, below the plan's crafts and, when nothing else is listed, below the Flips table.
+The cooldown says until when and its source ("Read from the logged crafts.", "Read from the casts
+the addon recorded.", or both); a full market says how many were made in two days and when the
+next one fits. An empty craft list then says "Nothing to craft right now: a craft that passes the
+rules has to wait, ..." and not that no craft passes them. A cooldown shows as a
 badge on the table and the recipe page. Flips has the Crafting tab; a craft row expands to
 "Buy the reagents below ..., craft k x recipe, then list u at s each for D" with the
 shopping list table and an "Open recipe" link. "Copy shopping list" expands a craft row
@@ -526,7 +533,9 @@ the plan always did). Example: a buy ticked on the row of 05:02; the plan of 06:
 the item again: that row is open and "1 of 1 done" becomes "1 of 2 done". A craft
 with a cooldown (2026-12-26) has the tick of its offer, too: house, recipe, the newest craft that
 started the cooldown and how many wait (`craftKey`). The API leaves out what was logged, so
-after one of two casts the row says "Craft 1", is open, and "To do" says "1 of 2 done". Other
+after one of two casts the row says "Craft 1", is open, and "To do" says "1 of 2 done". Such a row
+is always still to do (28 December 2026): a stored tick for it is of a craft that was deleted
+since, and the count, the box and the click pass it over (`validTicks`). Other
 crafts and sales keep one tick per house and recipe or item for the realm day, as before (a
 tick stored before this change, without a snapshot, counts as done and is on no row).
 Flips: when `GET /api/opportunities` answers `truncated`, the eyebrow adds "The best N
@@ -781,7 +790,14 @@ its value changes), `useFlash` (the class that flashes a row once), `Rise` and t
 layout's keyed page container (blocks rise on a page change), `withViewTransition`. A
 first value after loading does not tick or flash; skeletons do not pulse (nothing loops).
 
-**Breakpoints** (Tailwind `md:` is 761 px and up, `xl:` 1181 px and up). 1180 px: hero figures and the Item facts wrap.
+**Breakpoints** (Tailwind `md:` is 761 px and up, `xl:` 1181 px and up). 1180 px: the Item facts wrap.
+The capital used, the conservative profit and "To do" stand beside the expected profit from
+1240 px on (`plan-oneline`, like a row of the plan) and below it in a narrower window. They share a
+line where 12,345g 67s 89c has room in each (`hero-three`: 34rem and 544 px are left for them),
+otherwise the capital has a line of its own; with large letters beside the side navigation each
+has one (`hero-one`, under 22rem). They ask for the width that is left, not for the window's
+(28 December 2026: from 761 to 824 px, and with large letters in much wider windows, they ran into
+each other).
 A row of the daily plan is one line from 1240 px on. In a narrower window a name has no room
 beside the figures: from 940 px the 7-day line, the cost, the profit and the confidence are a
 second line under the name and the sentence; below that, as on a phone, the second line is the

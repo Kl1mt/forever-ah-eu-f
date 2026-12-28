@@ -30,7 +30,7 @@ The plan needs a budget (in [Settings](/settings)). It takes the best plans by
 and marked "resized"; a craft that does not fit is left out. Of the
 [big transmutes](/help/crafting#transmutes), which share one cooldown, it takes the one
 that earns most per hour of it. A craft with a cooldown is planned once for each character
-who can make it, less those who [still wait](/help/crafting#cooldowns) after a craft you logged.
+who can make it, less those who [still wait](/help/crafting#cooldowns) after a craft.
 
 The budget is the gold you are willing to have tied up at one time, so **the stock you
 hold counts**: the plan spends the budget less what your open positions in
@@ -51,7 +51,9 @@ see the cost and the confidence.
   you compete with them for the same units.
 - **Craft**: the crafts, the reagents to buy and the price to list the product at.
 - **Sell**: the goods you hold (from your logged trades) with the advice for each. The ten
-  that should earn the most come first; "Show all" opens the rest.
+  that should earn the most come first; "Show all" opens the rest. Reagents that a craft of the
+  plan needs, or one that waits for its cooldown, are not offered for sale: a line below the list
+  says what is kept for which craft.
 
 Click a row for the whole plan and the reasons behind it. Tick a row when you have done
 it: the trade form opens, filled with the plan's quantity, price and house, and the row is
@@ -59,7 +61,8 @@ ticked once you save it, so your inventory follows. "To do" counts the buys, the
 at most ten sales a day.
 Ticks are kept in this browser and start again each day. A tick on a buy is for that
 one offer: when a later snapshot makes the plan offer the same item again, the new row
-is open, and the buy you ticked still counts as done. "Copy shopping list" copies
+is open, and the buy you ticked still counts as done. A craft with a cooldown that is in the plan
+is always still to do. "Copy shopping list" copies
 `item; quantity; max price` lines for everything to buy, and "Copy for TSM" the same as a
 search for the addon TradeSkillMaster ([in trial](/help/flips#tsm), only the admin sees it).
 Plans are refreshed after every hourly snapshot.
