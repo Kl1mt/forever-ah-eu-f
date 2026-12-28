@@ -642,6 +642,11 @@ uv run python -m tests.seed_addon FOLDER        # writes evening-1.lua and eveni
 cd ../addon && luacheck .                       # Ubuntu package lua-check
 ```
 
+Crafts with a cooldown: `uv run python -m tests.seed_transmutes` (replaces database `fah`; four users
+with the same password, see its head), then `scripts/dev-stack.sh` and
+`node frontend/e2e/transmutes.cjs` (from the plan to the log and back; it logs trades, so seed again
+before the next run).
+
 Page checks: `frontend/e2e/addon.cjs` (download, "Copy for TSM", second user) on `tests.seed_users`,
 `frontend/e2e/addon-import.cjs` (the import page) on `tests.seed_addon`; it calls `uv` to write its
 files.
@@ -651,6 +656,34 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-28, outside the phases: Twenty flaws of crafts with a cooldown repaired** (found on
+  2026-12-26 in a check of PR 70; asked for by the user). Branch `claude/fix-crafting-plan-flaws`.
+  Migrations 0024 to 0026, nothing in `.env`, no replay. **Once after the deploy: `fah recipes load`**
+  (about 4 minutes). Only this command looks for the items that teach recipes; the worker's weekly
+  refresh does not. The metadata job then fetches them in its next runs, and from then on the tool
+  knows the skill that 13 transmutes need.
+  - *What the crafts keep* (spec 07 section 6, `strategy/reagents.py`): the plan's sell list leaves out
+    what its crafts need, and those that wait. The Inventory page still advises on everything.
+  - *"I crafted this"* (spec 09 section 3) logs a sub-craft with the craft when its product is
+    missing (`trade.made_for`, migration 0025). Deleting the craft deletes both. A CSV export loses the
+    tie. The form opens with the plan's number.
+  - *Recipe names* (spec 08 section 5, migration 0024): "Recipe: Transmute Arcanite" teaches "Transmute:
+    Arcanite". Checked with all 2,494 recipes and 1,972 recipe items: 18 more pairs, each one right.
+  - *Who waits* (spec 08 section 4): the casts of the addon plus the logged crafts that no cast
+    explains. *What the market takes*: crafts of the last two days come off the stored quantity. The
+    backtest calls the same function without them, so its results and `SIM_VERSION` 4 stay.
+  - *Characters* (spec 08 section 2) count on the house they are entered for; those on Blackwater
+    everywhere, and with Blackwater as home all. Somebody whose characters are all on the other
+    faction is treated as if none were entered. A new character starts on the home house.
+  - *Advice scores* (spec 09): `trade_advice.units` (migration 0026), filled in from the
+    opportunities, which are kept for 90 days, longer than there are such rows.
+  - *Assumed, not measured* (FACTS.md, check C14 for the user): a transmute blocks its group for its
+    own length, and every character has cooldowns of their own. The code counts so. If the game
+    shows 47 hours after an essence transmute, `Made.until` in `strategy/cooldowns.py` is the place.
+  - *Found on the way, not repaired*: (1) with a budget that only just holds a craft, buying its
+    reagents makes the craft too dear for the plan (they count as stock and again as cost), so it
+    takes a cheaper transmute and offers the reagents for sale; (2) with letters of 24 px the search
+    box in the top bar wraps in windows under about 880 px.
 - **2026-12-28, outside the phases: The statistics in parts, checked again and a little faster.**
   Branch `claude/inspiring-fermi-hqmr7z`. The task of the note below was started a second time after
   PR 76 had been merged, so this session measured the merged code and changed one function. No
