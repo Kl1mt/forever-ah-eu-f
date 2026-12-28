@@ -518,6 +518,9 @@ def opportunities(
             "counts": counts,
             "rows": rows,
             "truncated": len(adv.rows) > len(rows),
+            # crafts that pass the rules and have to wait (spec 08 section 4)
+            "cooldowns": adv.cooldowns,
+            "full": adv.full,
         }
     )
 

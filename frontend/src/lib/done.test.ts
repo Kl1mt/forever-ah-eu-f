@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buyKey, craftKey, readDone, realmDay, SALES_A_DAY, salesToDo, todoCount } from '@/lib/done'
+import { buyKey, craftKey, readDone, realmDay, SALES_A_DAY, salesToDo, todoCount, validTicks } from '@/lib/done'
 
 describe('realmDay', () => {
   it('is the day in Europe/Paris', () => {
@@ -74,8 +74,8 @@ describe('buyKey', () => {
 
 // A logged cast is left out by the API, so a craft row with a cooldown is always still to do.
 describe('craftKey', () => {
-  const free = { characters: 2, waiting: 0, ready_at: null, cast_at: null, recipe: null, shared: true }
-  const one = { ...free, waiting: 1, ready_at: '2026-12-28T10:00:00Z', cast_at: '2026-12-26T11:00:00Z', recipe: 'Transmute: Arcanite' }
+  const free = { characters: 2, waiting: 0, ready_at: null, cast_at: null, recipe: null, shared: true, by: null, made: 0, full_until: null }
+  const one = { ...free, waiting: 1, ready_at: '2026-12-28T10:00:00Z', cast_at: '2026-12-26T11:00:00Z', recipe: 'Transmute: Arcanite', by: 'ledger' as const, made: 1 }
   const row = { buy_house: 111, recipe_id: 9840, sku_id: 5 }
   it('is one key a day without a cooldown', () => {
     expect(craftKey(row)).toBe('craft:111:9840')
@@ -86,6 +86,16 @@ describe('craftKey', () => {
     const left = craftKey({ ...row, cooldown: one })
     expect(ticked).not.toContain(left)
     expect(todoCount([left], ticked)).toEqual({ done: 1, total: 2 })
+  })
+  it('the second of three casts written down with the time of the first is a tick of its own', () => {
+    const [first, second] = [1, 2].map((waiting) => craftKey({ ...row, cooldown: { ...one, characters: 3, waiting } }))
+    expect(second).not.toBe(first)
+  })
+  it('a tick counts only for a craft with a cooldown that is not in the plan', () => {
+    const [now, before] = [craftKey({ ...row, cooldown: one }), craftKey({ ...row, cooldown: free })]
+    expect(validTicks([before, now, 'buy:111:6@x'], [{ ...row, cooldown: one }])).toEqual([before, 'buy:111:6@x'])
+    expect(validTicks([before, now], [])).toEqual([before, now])
+    expect(validTicks([craftKey(row)], [row])).toEqual([craftKey(row)]) // no cooldown: a tick for the day
   })
   it('an hour later the hourly transmute is offered again', () => {
     expect(craftKey({ ...row, cooldown: { ...one, waiting: 0, ready_at: null } })).not.toBe(craftKey({ ...row, cooldown: free }))

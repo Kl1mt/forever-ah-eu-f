@@ -19,6 +19,7 @@ import { Card } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { BLACKWATER, HOUSE_NAMES, type Opportunity, type Strategy } from '@/lib/api'
+import { mustWait, waitTexts } from '@/lib/crafting'
 import { ageMinutes, formatDuration, formatGold, formatInt, formatPct, formatTime } from '@/lib/format'
 import { STRATEGY_HELP, STRATEGY_LABEL, STRATEGY_TABS, firstSeen, formatDaysToSell, itemLabel } from '@/lib/opportunities'
 import { useOpportunities, useSparks } from '@/lib/queries'
@@ -180,6 +181,8 @@ export function FlipsPage() {
   const [hidden, setHidden] = useState<string[]>(DEFAULT_HIDDEN)
   const sparks = useSparks(useMemo(() => rows.slice(0, 200).map((o) => ({ house: o.sell_house, sku: o.sku_id })), [rows]))
   const best = rows[0]
+  const { cooldowns = [], full = [] } = data.data ?? {}
+  const held = data.data?.rows.length === 0 && mustWait(cooldowns, full)
 
   const counts = data.data?.counts ?? {}
   const total = Object.values(counts).reduce((s, n) => s + (n ?? 0), 0)
@@ -212,6 +215,10 @@ export function FlipsPage() {
                   ) : (
                     <>no budget set, so no size cap from it.</>
                   )}
+                </p>
+                <p>
+                  A craft with a cooldown can earn less than that: the minimum profit counts what your characters can make in two days, the row what
+                  they can make now.
                 </p>
                 <p>
                   Sorted by score: conservative profit per copper per day, weighted by confidence. A row opens the full plan. The 7-day line is the
@@ -306,7 +313,13 @@ export function FlipsPage() {
                   <CopyForTsm rows={rows} />
                 </>
               }
-              empty={data.isPending ? 'Loading…' : 'No opportunity passes the rules right now.'}
+              empty={
+                data.isPending
+                  ? 'Loading…'
+                  : held
+                    ? `Nothing to do right now: a craft that passes the rules has to wait, and nothing else passes them. ${waitTexts(cooldowns, full).join(' ')}`
+                    : 'No opportunity passes the rules right now.'
+              }
             />
           </Card>
         </SparkContext.Provider>

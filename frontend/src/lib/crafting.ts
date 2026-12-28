@@ -1,5 +1,5 @@
 // Pure helpers for the Crafting pages (P09, spec 08 section 5).
-import type { CraftCooldown, CraftingRow, CraftLogged, CraftPart, CraftStop, KeptRow } from '@/lib/api'
+import type { CraftCooldown, CraftingRow, CraftLogged, CraftPart, CraftStop, FullCraft, KeptRow } from '@/lib/api'
 import { formatInt, formatTime } from '@/lib/format'
 import { flagLabel, houseName } from '@/lib/opportunities'
 
@@ -73,6 +73,31 @@ export function waitingText(c: CraftCooldown): string {
   return `${what} on cooldown ${until}${c.characters > 1 ? `, when the first of ${formatInt(c.characters)} characters is ready` : ''}`
 }
 
+const READ_FROM = {
+  ledger: 'Read from the logged crafts.',
+  addon: 'Read from the casts the addon recorded.',
+  both: 'Read from the logged crafts and the casts the addon recorded.',
+}
+
+/** Why crafts that pass the rules are not advised now: their cooldown, and who knows of it, or
+ * what the market takes. Empty when none has to wait. */
+export function waitTexts(cooldowns: CraftCooldown[], full: FullCraft[]): string[] {
+  const waits = cooldowns.filter((c) => c.waiting > 0)
+  const by = new Set(waits.map((c) => c.by).filter((b) => b != null))
+  return [
+    ...waits.map((c) => `${waitingText(c)}.`),
+    ...(by.size ? [READ_FROM[by.size > 1 ? 'both' : [...by][0]]] : []),
+    ...full.map(
+      (f) => `The market takes no more ${f.recipe} for now: ${formatInt(f.made)} made in the last two days, the next one from ${formatTime(f.until)}.`,
+    ),
+  ]
+}
+
+/** Whether a craft is left out only because it has to wait. */
+export function mustWait(cooldowns: CraftCooldown[], full: FullCraft[]): boolean {
+  return full.length > 0 || cooldowns.some((c) => c.waiting >= c.characters)
+}
+
 /** The length of a cooldown, and that the big transmutes share theirs. */
 export function cooldownTitle(r: Pick<CraftingRow, 'cooldown_s' | 'flags'>): string {
   const own = `Cooldown ${formatCooldown(r.cooldown_s)}`
@@ -98,7 +123,7 @@ export function keptTexts(kept: KeptRow[], home: number | undefined): string[] {
       line.units.push(`${formatInt(craft.qty)} ${row.name ?? `item ${row.item_id}`}`)
     }
   return [...by.values()].map(({ craft, house, units }) => {
-    const wait = craft.ready_at ? ` (cooldown ready at ${formatTime(craft.ready_at)})` : ''
+    const wait = craft.ready_at ? ` (possible from ${formatTime(craft.ready_at)})` : ''
     return `Kept for ${formatInt(craft.crafts)} × ${craft.recipe}${wait}: ${units.join(', ')}${house === home ? '' : ` on ${houseName(house)}`}.`
   })
 }

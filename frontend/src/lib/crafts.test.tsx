@@ -5,8 +5,10 @@ import { Route, Routes } from 'react-router'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DailyPlan } from '@/components/DailyPlan'
+import { realmDay } from '@/lib/done'
 import { formatTime } from '@/lib/format'
 import { json, mockApi, show } from '@/lib/testing'
+import { FlipsPage } from '@/pages/Flips'
 import { RecipePage } from '@/pages/Recipe'
 
 vi.mock('@/components/Chart', async (original) => (await import('@/lib/testing')).noCanvas(original))
@@ -18,7 +20,11 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const FREE = { characters: 2, waiting: 0, ready_at: null, cast_at: null, recipe: null, shared: true }
+const FREE = { characters: 2, waiting: 0, ready_at: null, cast_at: null, recipe: null, shared: true, by: null, made: 0, full_until: null }
+const LATER = '2026-12-30T09:00:00Z'
+/** Everybody waits after an Arcanite. */
+const WAITS = { ...FREE, characters: 1, waiting: 1, ready_at: LATER, cast_at: '2026-12-28T10:00:00Z', recipe: 'Transmute: Arcanite', by: 'ledger', made: 1 }
+const FULL = { recipe_id: 9840, recipe: 'Transmute: Arcanite', made: 1, until: LATER }
 const LINES = [{ item_id: 10620, name: 'Thorium Ore', quality: 1, icon: null, sku_id: 1, qty: 2, limit: 3_000, cost: 6_000, source: 'ah' }]
 
 /** Craft row of the plan: 2 × Transmute: Arcanite. */
@@ -32,7 +38,7 @@ const ARCANITE = {
 
 const plan = (more: object = {}) => ({
   settings: { profile: 'balanced', budget: 1_000_000, home_house: 111 },
-  snapshots: [], needs_budget: false, buys: [], crafts: [ARCANITE], cooldowns: [], kept: [], sells: [], skipped: {}, addon_ts: null,
+  snapshots: [], needs_budget: false, buys: [], crafts: [ARCANITE], cooldowns: [], full: [], kept: [], sells: [], skipped: {}, addon_ts: null,
   totals: { budget: 1_000_000, held: 0, used: 290_000, capital: 290_000, exp_profit: 60_000, cons_profit: 50_000 },
   ...more,
 })
@@ -65,11 +71,13 @@ const page = () => (
   </Routes>
 )
 
-function server(state: { plan?: object; recipe?: object; craft?: (body: unknown) => unknown }) {
+function server(state: { flips?: object; plan?: object; recipe?: object; craft?: (body: unknown) => unknown }) {
   return mockApi((url, method, body) => {
     if (url === '/api/trades/craft' && method === 'POST') return state.craft?.(body) ?? { trade_ids: [1], batch: 1, made: [] }
     if (url === '/api/plan') return state.plan
     if (url.startsWith('/api/recipes/')) return state.recipe
+    if (url.startsWith('/api/opportunities')) return state.flips
+    if (url === '/api/settings') return { settings: { views: { market: [], flips: [] } } }
     if (url === '/api/session') return { user: { user_id: 1, username: 'anna', is_admin: false } }
     if (url.startsWith('/api/sparks')) return { days: 7, bucket_hours: 4, series: {} }
     return {}
@@ -108,7 +116,7 @@ describe('a logged craft', () => {
     const state: { recipe: object; craft: () => unknown } = {
       recipe: recipe(1),
       craft: () => {
-        state.recipe = recipe(null, { cooldown: { ...FREE, characters: 1, waiting: 1, ready_at: '2026-12-30T09:00:00Z', recipe: 'Transmute: Arcanite' } })
+        state.recipe = recipe(null, { cooldown: WAITS })
         return { trade_ids: [1, 2, 3], batch: 1, made: [] }
       },
     }
@@ -165,10 +173,126 @@ describe('the units the plan keeps', () => {
     const list = await screen.findByTestId('plan-sells')
     const when = formatTime('2026-12-30T09:00:00Z')
     expect(within(list).getAllByTestId('plan-kept').map((e) => e.textContent)).toEqual([
-      `Kept for 2 × Transmute: Arcanite (cooldown ready at ${when}): 2 Thorium Bar.`,
-      `Kept for 2 × Transmute: Arcanite (cooldown ready at ${when}): 1 Thorium Bar on Horde.`,
+      `Kept for 2 × Transmute: Arcanite (possible from ${when}): 2 Thorium Bar.`,
+      `Kept for 2 × Transmute: Arcanite (possible from ${when}): 1 Thorium Bar on Horde.`,
     ])
     expect(list.textContent).toContain('Nothing to sell: what you hold is kept for your crafts.')
     expect(list.textContent).not.toContain('No open positions')
+  })
+})
+
+describe('a craft that has to wait', () => {
+  const when = formatTime(LATER)
+  const onCooldown = `The big transmutes are on cooldown until ${when}.`
+  const full = `The market takes no more Transmute: Arcanite for now: 1 made in the last two days, the next one from ${when}.`
+
+  it('is the reason why the plan has no craft', async () => {
+    for (const [more, text] of [
+      [{ cooldowns: [WAITS] }, `${onCooldown} Read from the logged crafts.`],
+      [{ cooldowns: [{ ...WAITS, by: 'addon' }] }, `${onCooldown} Read from the casts the addon recorded.`],
+      [{ cooldowns: [{ ...WAITS, by: 'both' }] }, `${onCooldown} Read from the logged crafts and the casts the addon recorded.`],
+      [{ full: [FULL] }, full],
+    ] as const) {
+      server({ plan: plan({ crafts: [], ...more }) })
+      show(<DailyPlan />)
+      const list = await screen.findByTestId('plan-crafts')
+      expect(within(list).getByTestId('plan-waits').textContent).toBe(text)
+      expect(list.textContent).toContain('Nothing to craft right now: a craft that passes the rules has to wait')
+      expect(list.textContent).not.toContain('No craft passes the rules')
+      cleanup()
+    }
+  })
+
+  it('is not the reason when one of two could craft, or nobody waits', async () => {
+    const one = { ...WAITS, characters: 2 }
+    for (const [cooldowns, text] of [[[one], 'the next one is ready at'], [[], null]] as const) {
+      server({ plan: plan({ crafts: [], cooldowns }) })
+      show(<DailyPlan />)
+      const list = await screen.findByTestId('plan-crafts')
+      expect(list.textContent).toContain('No craft passes the rules today or fits the budget.')
+      expect(within(list).queryByTestId('plan-waits')?.textContent ?? null).toEqual(text && expect.stringContaining(text))
+      cleanup()
+    }
+  })
+
+  it('is the reason why Flips is empty', async () => {
+    const flips = (more: object) => ({
+      settings: { profile: 'balanced', budget: 1_000_000, home_house: 111, tiers: ['A'], min_roi: 0.1, min_profit: 10_000, vendor_min_profit: 5_000, max_position_pct: 0.2 },
+      houses: [111], snapshots: [], counts: {}, rows: [], truncated: false, cooldowns: [], full: [], ...more,
+    })
+    for (const [more, text] of [
+      [{ cooldowns: [WAITS] }, `Nothing to do right now: a craft that passes the rules has to wait, and nothing else passes them. ${onCooldown} Read from the logged crafts.`],
+      [{}, 'No opportunity passes the rules right now.'],
+    ] as const) {
+      server({ flips: flips(more) })
+      show(<FlipsPage />)
+      expect(await screen.findByText(text)).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it("is named on the recipe's page with its reason", async () => {
+    const market = { ...FREE, made: 1, full_until: LATER }
+    for (const [cooldown, text] of [
+      [{ ...WAITS, by: 'addon' }, `Not in today’s recommendations. ${onCooldown} Read from the casts the addon recorded.`],
+      [market, `Not in today’s recommendations. ${full}`],
+      [{ ...WAITS, full_until: LATER }, `Not in today’s recommendations. ${onCooldown} Read from the logged crafts. ${full}`],
+    ] as const) {
+      server({ recipe: recipe(null, { cooldown }) })
+      show(page(), RECIPE_PATH)
+      expect(await screen.findByText(text)).toBeTruthy()
+      cleanup()
+    }
+    // nobody waits and the market takes more: a rule of the profile is the reason
+    server({ recipe: recipe(null) })
+    show(page(), RECIPE_PATH)
+    expect(await screen.findByText(/it misses a rule of your risk profile/)).toBeTruthy()
+  })
+})
+
+describe("the shopping list on a recipe's page", () => {
+  it('is for the crafts that are recommended, else for the best quantity, and says so', async () => {
+    const copied = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
+    for (const [advised, title, ore] of [[2, 'Shopping list for 2 crafts', 2], [1, 'Shopping list for 1 craft', 2], [null, 'Shopping list for 4 crafts', 4]] as const) {
+      server({ recipe: recipe(advised) })
+      show(page(), RECIPE_PATH)
+      expect(await screen.findByText(title)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Copy shopping list' }))
+      expect(copied).toHaveBeenLastCalledWith(`Thorium Ore; ${ore}; 30s 00c`)
+      cleanup()
+    }
+  })
+})
+
+describe('the tick of a craft with a cooldown', () => {
+  const tickOf = (waiting: number) => `craft:111:9840@${waiting ? '2026-12-28T10:00:00Z' : ''}:${waiting}`
+  const tick = (...keys: string[]) => localStorage.setItem('fah.done.v1', JSON.stringify({ user: 1, day: realmDay(), keys }))
+  const box = () => screen.findByRole('checkbox', { name: 'I crafted Transmute: Arcanite' })
+
+  it('is not set on a craft that is in the plan: it was logged by mistake and deleted', async () => {
+    tick(tickOf(0))
+    server({ plan: plan() })
+    show(<DailyPlan />)
+    expect(await box()).toHaveProperty('checked', false)
+    expect(screen.getByTestId('plan-todo').textContent).toBe('0 of 1 done')
+    fireEvent.click(await box()) // opens the form instead of taking a tick away
+    expect(screen.getByTestId('craft-form')).toBeTruthy()
+  })
+
+  it('counts once the craft has left the plan, also beside the next one', async () => {
+    tick(tickOf(0))
+    server({ plan: plan({ crafts: [{ ...ARCANITE, qty: 1, cooldown: { ...FREE, waiting: 1, cast_at: '2026-12-28T10:00:00Z' } }] }) })
+    show(<DailyPlan />)
+    expect(await box()).toHaveProperty('checked', false)
+    expect(screen.getByTestId('plan-todo').textContent).toBe('1 of 2 done')
+  })
+
+  it('stays on a craft without a cooldown, which the plan offers all day', async () => {
+    tick('craft:111:9840')
+    server({ plan: plan({ crafts: [{ ...ARCANITE, cooldown: undefined }] }) })
+    show(<DailyPlan />)
+    expect(await box()).toHaveProperty('checked', true)
+    expect(screen.getByTestId('plan-todo').textContent).toBe('1 of 1 done')
   })
 })

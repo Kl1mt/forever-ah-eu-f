@@ -80,7 +80,7 @@ describe('a shared cooldown', () => {
 describe('who waits for a cooldown', () => {
   const ready_at = '2026-12-28T10:00:00Z'
   const at = formatTime(ready_at)
-  const c: CraftCooldown = { characters: 1, waiting: 1, ready_at, cast_at: '2026-12-26T11:00:00Z', recipe: 'Mooncloth', shared: false }
+  const c: CraftCooldown = { characters: 1, waiting: 1, ready_at, cast_at: '2026-12-26T11:00:00Z', recipe: 'Mooncloth', shared: false, by: 'ledger', made: 1, full_until: null }
   it('names the recipe, or all big transmutes', () => {
     expect(waitingText(c)).toBe(`Mooncloth is on cooldown until ${at}`)
     expect(waitingText({ ...c, recipe: 'Transmute: Arcanite', shared: true })).toBe(`The big transmutes are on cooldown until ${at}`)

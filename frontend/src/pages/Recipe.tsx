@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { CraftPart, RecipeDetail, RecipeItem, ShoppingLine } from '@/lib/api'
-import { SOURCE_LABEL, STOP_LABEL, formatCooldown, formatYield, makeOrBuy, paybackText, skillText, waitingText } from '@/lib/crafting'
+import { SOURCE_LABEL, STOP_LABEL, formatCooldown, formatYield, makeOrBuy, paybackText, skillText, waitTexts } from '@/lib/crafting'
 import { formatGold, formatInt, formatPct, formatRate } from '@/lib/format'
 import { durationLabel, flagLabel, formatDaysToSell, houseName, shoppingText } from '@/lib/opportunities'
 import { useRecipe } from '@/lib/queries'
@@ -166,7 +166,7 @@ export function RecipePage() {
   const shopping: ShoppingLine[] = useMemo(() => {
     const d = q.data
     if (!d?.calc) return []
-    return d.calc.details.shopping.map((s) => {
+    return (d.opportunity ?? d.calc.details).shopping.map((s) => {
       const it = d.items[String(s.item_id)]
       return { ...s, name: it?.name, quality: it?.quality, icon: it?.icon, sku_id: it?.sku_id }
     })
@@ -181,6 +181,9 @@ export function RecipePage() {
   const perCraft = new Map(d.reagents.map((g) => [g.item_id, g.qty]))
   const flags = det?.flags ?? []
   const best = c?.best_qty ?? 0
+  const listed = d.opportunity?.qty ?? Math.max(1, best) // crafts the shopping list is for
+  const full = d.cooldown?.full_until ? [{ recipe_id: r.recipe_id, recipe: r.name, made: d.cooldown.made, until: d.cooldown.full_until }] : []
+  const waits = d.cooldown ? waitTexts([d.cooldown], full) : []
 
   return (
     <div className="flex flex-col gap-4">
@@ -329,8 +332,8 @@ export function RecipePage() {
                   </div>
                 ) : (
                   best > 0 &&
-                  (d.cooldown?.waiting ? (
-                    <p className="text-xs text-muted">Not in today’s recommendations. {waitingText(d.cooldown)}, by your logged crafts.</p>
+                  (waits.length ? (
+                    <p className="text-xs text-muted">Not in today’s recommendations. {waits.join(' ')}</p>
                   ) : (
                     <p className="text-xs text-muted">
                       Not in today’s recommendations: it misses a rule of your risk profile (minimum profit or return, the product’s tier or
@@ -413,7 +416,7 @@ export function RecipePage() {
                   infoTo="/help/crafting"
                   info="Limit = the highest price paid for that reagent in today’s books. Buy at or below it; the book may have moved since the snapshot."
                 >
-                  Shopping list
+                  Shopping list for {formatInt(listed)} {listed === 1 ? 'craft' : 'crafts'}
                 </CardTitle>
                 <CopyButton text={shoppingText(shopping)} />
               </CardHeader>

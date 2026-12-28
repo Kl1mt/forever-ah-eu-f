@@ -18,8 +18,8 @@ import { Checkbox } from '@/components/ui/input'
 import { InfoPopover } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Opportunity, PlanResponse, PositionRow } from '@/lib/api'
-import { keptTexts, waitingText } from '@/lib/crafting'
-import { buyKey, craftKey, SALES_A_DAY, salesToDo, todoCount, useDone } from '@/lib/done'
+import { keptTexts, mustWait, waitTexts } from '@/lib/crafting'
+import { buyKey, craftKey, SALES_A_DAY, salesToDo, todoCount, useDone, validTicks } from '@/lib/done'
 import { formatInt, formatPct } from '@/lib/format'
 import { adviceLabel } from '@/lib/ledger'
 import { useFlash } from '@/lib/motion'
@@ -229,6 +229,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
   const buys = p?.buys ?? []
   const crafts = p?.crafts ?? []
   const cooldowns = p?.cooldowns ?? []
+  const full = p?.full ?? []
   const sells = p?.sells ?? []
   const kept = p?.kept ?? []
   const heldOf = (s: PositionRow) => {
@@ -244,11 +245,14 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
   const home = p?.settings.home_house
   const used = new Set<number>([...buys, ...crafts].flatMap((o) => [o.buy_house, o.sell_house]).concat(sells.map((s) => s.house_id)))
   if (home != null) used.add(home)
-  const todo = todoCount([...buys.map(buyKey), ...crafts.map(craftKey), ...salesToDo(sells.map(sellKey), done.keys)], done.keys)
+  const ticks = validTicks(done.keys, crafts)
+  const isDone = (key: string) => ticks.includes(key)
+  const todo = todoCount([...buys.map(buyKey), ...crafts.map(craftKey), ...salesToDo(sells.map(sellKey), ticks)], ticks)
+  const waits = waitTexts(cooldowns, full)
   const skipped = p ? Object.entries(p.skipped).filter(([, n]) => n > 0) : []
   const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
   const t = p?.totals
-  const tick = (key: string, open: Form) => () => (done.has(key) ? done.set(key, false) : setForm(open))
+  const tick = (key: string, open: Form) => () => (isDone(key) ? done.set(key, false) : setForm(open))
   const spark = (house: number, sku: number) => <Sparkline points={sparks.get(house, sku)} span={sparks.span} className="h-[26px] w-[84px] max-w-full plan-oneline:h-auto plan-oneline:w-24" />
   const elsewhere = (house: number) => (house !== home ? <> on {houseName(house)}</> : null)
 
@@ -377,7 +381,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                       <ActionRow
                         key={key}
                         rowKey={key}
-                        done={readOnly ? undefined : done.has(key)}
+                        done={readOnly ? undefined : isDone(key)}
                         onTick={readOnly ? undefined : tick(key, { kind: 'buy', o, key })}
                         tickLabel={`I bought ${itemLabel(o)}`}
                         flashOn={`${o.qty}:${o.max_buy_price}`}
@@ -444,7 +448,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                       <ActionRow
                         key={key}
                         rowKey={key}
-                        done={readOnly || o.recipe_id == null ? undefined : done.has(key)}
+                        done={readOnly || o.recipe_id == null ? undefined : isDone(key)}
                         onTick={readOnly || o.recipe_id == null ? undefined : tick(key, { kind: 'craft', o, key })}
                         tickLabel={`I crafted ${recipe}`}
                         flashOn={`${o.qty}:${o.sell_price}`}
@@ -500,16 +504,17 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                 </ul>
                 {crafts.length === 0 && (
                   <Empty>
-                    No craft passes the rules today or fits the budget. The{' '}
+                    {mustWait(cooldowns, full)
+                      ? 'Nothing to craft right now: a craft that passes the rules has to wait, and no other passes them or fits the budget.'
+                      : 'No craft passes the rules today or fits the budget.'}{' '}
+                    The{' '}
                     <Link to="/crafting" className="text-accent-ink hover:underline">
                       Crafting page
                     </Link>{' '}
                     lists every recipe; your professions are set in Settings.
                   </Empty>
                 )}
-                {cooldowns.length > 0 && (
-                  <Empty>{cooldowns.map((c) => `${waitingText(c)}.`).join(' ')} Read from the logged crafts.</Empty>
-                )}
+                {waits.length > 0 && <Empty testid="plan-waits">{waits.join(' ')}</Empty>}
               </div>
             </>
           )}
@@ -525,7 +530,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                   <ActionRow
                     key={key}
                     rowKey={key}
-                    done={readOnly ? undefined : done.has(key)}
+                    done={readOnly ? undefined : isDone(key)}
                     onTick={readOnly ? undefined : tick(key, { kind: 'sell', p: s, key })}
                     tickLabel={`I sold ${name}`}
                     flashOn={`${s.qty}:${a?.option?.name}:${a?.option?.price}`}
