@@ -405,9 +405,11 @@ def goods_held(
     # what was bought to be sold again, and of the rest the reagents of the crafts that wait
     aside = units(lambda lot: lot.strategy not in (None, "craft") and lot.opp_id not in fresh)
     for r, o in waiting(adv):
+        if (recipe := by_id.get(r["recipe_id"])) is None:
+            continue  # gone since the crafts were calculated
         h, casts = o.buy_house, adv.casts[r["opp_id"]]
         rest = {i: n - just_bought[h].get(i, 0) - aside[h].get(i, 0) for i, n in held[h].items()}
-        for i, n in reserve(by_id[r["recipe_id"]], casts, rest, makers, limits).items():
+        for i, n in reserve(recipe, casts, rest, makers, limits).items():
             aside[h][i] = aside[h].get(i, 0) + n
     return Goods(
         held=held,

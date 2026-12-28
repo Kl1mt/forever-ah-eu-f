@@ -532,6 +532,22 @@ def test_what_was_bought_to_be_sold_again_stays_for_sale(two_alchemists: Trader)
     assert planned(t) == {TO_WATER: 2} and offered(t) == {CRYSTAL: 10}
 
 
+def test_a_recipe_that_is_gone_since_the_crafts_were_calculated(two_alchemists: Trader) -> None:
+    """The recipes are read again between two calculations. The goods of one that is gone are
+    for sale, whether its craft is in the plan or waits, and the plan can still be shown."""
+    t = two_alchemists
+    t.buy(BAR, 4, 9_400)
+    t.buy(CRYSTAL, 4, 142_000)
+    assert planned(t) == {ARCANITE: 2} and offered(t) == {BAR: 2, CRYSTAL: 2}
+    t.db.execute("UPDATE recipe SET status = 'excluded' WHERE recipe_id = %s", (ARCANITE,))
+    assert planned(t) == {ARCANITE: 2} and offered(t) == {BAR: 4, CRYSTAL: 4}
+    t.db.execute("UPDATE recipe SET status = 'ok' WHERE recipe_id = %s", (ARCANITE,))
+    t.craft(ARCANITE, 2)
+    assert offered(t) == {ARCANITE_BAR: 2}
+    t.db.execute("UPDATE recipe SET status = 'excluded' WHERE recipe_id = %s", (ARCANITE,))
+    assert offered(t) == {ARCANITE_BAR: 2, BAR: 2, CRYSTAL: 2}
+
+
 def recipe_without_cooldown(t: Trader) -> int:
     """Arcanite Bars of a crystal and an essence for 162,000, as often as one likes."""
     rid = 990
@@ -598,9 +614,17 @@ def test_a_craft_that_was_logged_is_off_the_plan_until_the_next_prices(me: Trade
     assert planned(t) == {reforge: whole}
     t.db.execute("UPDATE trade SET made_for = NULL")
     assert planned(t) == {reforge: whole - 2}
-    # the next prices are of a market that has seen it
+    # the next prices are of a market that has seen it; every row counts from its own
     next_prices(t)
     assert planned(t) == {reforge: whole}
+    t.db.execute(
+        "INSERT INTO opportunity SELECT (jsonb_populate_record(o, jsonb_build_object("
+        "'opp_id', opp_id + 1000, 'recipe_id', 991, 'sku_id', %s::int,"
+        " 'snapshot_ts', snapshot_ts - interval '3 hours'))).*"
+        " FROM opportunity o WHERE active AND recipe_id = %s",
+        (t.skus[ORE], reforge),
+    )
+    assert planned(t) == {reforge: whole, 991: whole}
 
 
 def test_every_edit_of_a_trade_is_seen_by_the_counter_of_other_plans(me: Trader) -> None:
