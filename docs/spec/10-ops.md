@@ -11,7 +11,7 @@ PR description ends with those commands.
 | `db` | `postgres:17.12-trixie` (pinned in P13; `docs/operations.md` for upgrades) | database, volume `pgdata` | 1.5 GB |
 | `worker` | backend image | poller, pipeline, hourly and daily jobs | 1.5 GB (1.2 GB until P13) |
 | `api` | backend image | FastAPI on port 8000 (internal) | 400 MB |
-| `caddy` | `caddy:2.11.9`, built with the rate-limit module `mholt/caddy-ratelimit` at `v0.1.0` (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve`, or by Caddy itself in public mode (section 3) | 100 MB |
+| `caddy` | `caddy:2.11.9`, built with the rate-limit module `mholt/caddy-ratelimit` at `v0.1.0` and our own `deploy/caddy-limits` (section 8) (`Dockerfile.caddy`) | serves the built frontend and `/icons`, proxies `/api`; TLS by `tailscale serve`, or by Caddy itself in public mode (section 3) | 256 MB (100 MB until 2026-12-28) |
 
 - One backend image (multi-stage Dockerfile, `python:3.13.18-slim-trixie`, `uv` 0.11.32, `uv sync --frozen`). The
   frontend is built in a Node stage and copied into the Caddy image. The backend image also holds the
@@ -124,7 +124,7 @@ SSH, the API, PostgreSQL and the worker stay unreachable from the internet.
 How it is built:
 
 - `deploy/docker-compose.public.yml`, used together with the main file, publishes Caddy
-  on `80`, `443` and `443/udp` (HTTP/3) on all addresses and sets `SITE_ADDRESS` from
+  on `80` and `443` (TCP) on all addresses and sets `SITE_ADDRESS` from
   `PUBLIC_DOMAIN`; compose refuses to start without it, so the app is never served over
   plain HTTP on the bare address. An `up` without the file leaves Caddy on `127.0.0.1`.
 - The Caddyfile picks where the client address comes from by `CLIENT_IP_MODE`:
@@ -392,7 +392,7 @@ values in its environment. Never ask the user to paste a secret into the chat.
   waited 25 seconds gets a 503. An upload over a slow line holds one of the two places for
   files in memory as long as it takes: 8 MB at 100 kB a second came through in 78 seconds.
   A user has one of them at most, so one guest cannot keep the others out. Caddy ends an
-  upload of which nothing has come for 60 seconds (30 over HTTP/3; measured with 2.11.9),
+  upload of which nothing has come for 60 seconds (measured with 2.11.9),
   so a browser that sleeps keeps nobody waiting for longer, and any upload after 5 minutes.
 - A body is in memory from its first byte until its request ends, also when the rest never
   comes. So each of the three paths takes one body of a user at a time (`fah.api.places`):
@@ -401,26 +401,39 @@ values in its environment. Never ask the user to paste a secret into the chat.
   each unfinished (60 writes a minute are allowed) brought the api over its 400 MB in 3
   seconds. Now the same takes 24 MB at most, and 58 bodies as large as each path allows
   take 38 (measured 2026-12-27).
-- A whole body may take 5 minutes, on every path (`read_body` in the Caddyfile). Without
-  that, a byte now and then keeps an unfinished one in memory for ever, and one user can
-  leave 60 more behind every minute: over HTTP/1.1 Caddy was out of memory after 9 minutes,
-  over HTTP/2 after 12, and over HTTP/3 the api after 16. Now one user has 360 of them at
-  most: writes are counted by the minute, and 5 minutes touch six of those. With that many,
-  renewed again and again, the api has 230 MB at most and Caddy 78 of its 100, over all
-  three protocols (measured 2026-12-27 with 2.11.9). The 60 seconds without data count as
-  before.
+- A whole body may take 5 minutes, on every path (`read_body` in the Caddyfile). One user can
+  then have 360 unfinished at most: writes are counted by the minute, and 5 minutes touch six
+  of those. With that many, renewed again and again, the api has 230 MB at most (measured
+  2026-12-27). The 60 seconds without data count as before.
 - The 5 minutes are a compromise, because they count for the upload too: 8 MB need a line
   of 27 kB a second, and the 5 MB that the addon writes at most (spec 12) one of 17. A
-  slower upload is ended, and the page says that the file could not be sent. Still open:
-  the 360 are for each user, and nothing limits what Caddy holds in all. About 600
-  unfinished bodies over HTTP/1.1 fill its 100 MB. Docker then starts it again, and nothing
-  is lost.
+  slower upload is ended, and the page says that the file could not be sent.
+- An answer must be sent 7 minutes after its request began (`write`). That is longer than the
+  5 minutes, so that the slowest upload, its wait of 25 seconds included, still gets an answer.
+- Caddy limits what it serves at once, with and without a login (`deploy/caddy-limits`, a
+  small module of our own, because Caddy has no such setting). An address is an IPv4 address
+  or the /64 of an IPv6 one. The container itself (health check) is not counted.
+
+  | | per address | in all | above it |
+  |---|---|---|---|
+  | open connections (`conn_limit`) | 64, in public mode only | 400 | closed at once |
+  | running requests (`active_limit`) | 100 | 250 | 429 |
+
+  A request counts until its answer is sent. Behind Tailscale all connections have the same
+  address, so only their sum is limited there. Ten signed-in people behind one address who
+  open the same page at the same moment stay below the limits (measured 2026-12-28 with the
+  Dashboard, Market, Crafting, Inventory and Flips). Many addresses together can still use up
+  the sums; others are then refused until places are free, but Caddy keeps running.
+- No HTTP/3 (`protocols h1 h2`; `443/udp` is not published): `conn_limit` counts TCP only.
+- The frontend's files are compressed with brotli and gzip when the image is built
+  (`deploy/precompress.mjs`), and Caddy sends those. It compresses only the api's answers
+  itself, with gzip.
 - The login lock (spec 09 section 1) is kept in the api's memory: five wrong passwords
   in 15 minutes, or twenty in a day, per username and per address. A locked user is let
   in again with `fah users unlock <name>` (no restart, P15); a restart of the api
   clears every lock.
 - No port open to the internet (`ufw status`: only `tailscale0` allowed); no Docker port
-  published on `0.0.0.0`. In public mode (section 3): only `80/tcp` and `443` (tcp, udp)
+  published on `0.0.0.0`. In public mode (section 3): only `80/tcp` and `443/tcp`
   are open, both Caddy's, and `ss -tlnp` shows nothing else listening on a public
   address; SSH by key only (the user confirms); Tailscale key expiry is
   off for the server.

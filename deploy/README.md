@@ -8,7 +8,7 @@ Target: Debian 13 VPS, 2 cores, 4 GB RAM (spec 10).
 | `restore.sh` | Test restore into a scratch database, or a live restore (`docs/operations.md` section 4) |
 | `docker-compose.yml` | `db` (PostgreSQL 17), `worker`, `api` (FastAPI), `caddy` (frontend, `/api` proxy, `/icons`) |
 | `Dockerfile.backend` | One image for the worker and the API |
-| `Dockerfile.caddy` | Builds the frontend and Caddy with the login rate-limit module |
+| `Dockerfile.caddy` | Builds the frontend (its files compressed by `precompress.mjs`) and Caddy with the login rate-limit module and our own `caddy-limits/` (connections and requests at once) |
 | `docker-compose.public.yml` | Public-domain mode: publishes 80 and 443, Caddy's own certificate for `PUBLIC_DOMAIN` (see below) |
 | `Caddyfile` | Security headers, rate limit on `/api/login`, static files |
 | `env.example` | Every configuration variable; `bootstrap.sh` turns it into `deploy/.env` |

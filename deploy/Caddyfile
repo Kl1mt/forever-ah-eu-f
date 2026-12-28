@@ -15,11 +15,25 @@
 	# tailnet address of the browser; trust it only from private ranges.
 	trusted_proxies static private_ranges
 	client_ip_headers X-Forwarded-For
+	# Every connection comes from the same address here, so only their sum counts.
+	listener_wrappers {
+		conn_limit {
+			total 400
+		}
+		tls
+	}
 }
 
 (client-ip-public) {
 	# No proxy in front: the client address is the connection's own, and any
 	# X-Forwarded-For a browser sends is ignored.
+	listener_wrappers {
+		conn_limit {
+			per_address 64
+			total 400
+		}
+		tls
+	}
 }
 
 {
@@ -33,9 +47,14 @@
 		# ever, here and in the API, and more of them every minute. It counts for every path:
 		# 5 minutes let the largest file of the in-game addon (8 MB) through on a line of 27 kB
 		# a second.
+		# The time for the answer runs from the start of the request, so it is longer: a slow
+		# upload still gets its answer.
 		timeouts {
 			read_body 5m
+			write 7m
 		}
+		# No HTTP/3: conn_limit counts TCP connections only.
+		protocols h1 h2
 	}
 }
 
@@ -45,8 +64,6 @@ http://:8081 {
 }
 
 {$SITE_ADDRESS::80} {
-	encode zstd gzip
-
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
@@ -57,6 +74,13 @@ http://:8081 {
 		# Charts and React set inline style attributes; no inline scripts anywhere.
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		-Server
+	}
+
+	# Requests that run at once, for one address and in all; 429 above that. Together with
+	# conn_limit above this bounds Caddy's memory (spec 10 section 8).
+	active_limit {
+		per_address 100
+		total 250
 	}
 
 	# Login rate limit (on top of the API's lockout of five failures per 15 minutes).
@@ -98,7 +122,10 @@ http://:8081 {
 		max_size 256KB
 	}
 
+	# Only the api's answers are compressed here, with gzip, which needs the least memory. The
+	# frontend's files are compressed when the image is built (precompress.mjs).
 	handle /api/* {
+		encode gzip
 		reverse_proxy api:8000 {
 			header_up X-Real-IP {client_ip}
 		}
@@ -114,13 +141,17 @@ http://:8081 {
 	handle /assets/* {
 		root * /srv
 		header Cache-Control "public, max-age=31536000, immutable"
-		file_server
+		file_server {
+			precompressed br gzip
+		}
 	}
 
 	handle {
 		root * /srv
 		header Cache-Control "no-cache"
 		try_files {path} /index.html
-		file_server
+		file_server {
+			precompressed br gzip
+		}
 	}
 }

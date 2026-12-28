@@ -312,7 +312,7 @@ def _compose(name: str = "docker-compose.yml") -> dict[str, Any]:
 
 def test_the_services_are_as_spec_10_lists_them() -> None:
     """Spec 10 section 1: four services with memory limits of 1.5 GB (`db`, `worker`),
-    400 MB (`api`) and 100 MB (`caddy`); "All services `restart: unless-stopped`, with
+    400 MB (`api`) and 256 MB (`caddy`); "All services `restart: unless-stopped`, with
     health checks, and log rotation (`max-size: 10m`, `max-file: 3`)"; the worker's
     health check wants a heartbeat of the last 10 minutes; "any published port binds to
     `127.0.0.1` or the Tailscale address, never `0.0.0.0`. PostgreSQL is not
@@ -321,7 +321,7 @@ def test_the_services_are_as_spec_10_lists_them() -> None:
     services = _compose()["services"]
     assert set(services) == {"db", "worker", "api", "caddy"}
     limits = {name: s["mem_limit"] for name, s in services.items()}
-    assert limits == {"db": "1536m", "worker": "1500m", "api": "400m", "caddy": "100m"}
+    assert limits == {"db": "1536m", "worker": "1500m", "api": "400m", "caddy": "256m"}
     for s in services.values():
         assert s["restart"] == "unless-stopped"
         assert s["healthcheck"]["test"]
@@ -337,7 +337,7 @@ def test_the_services_are_as_spec_10_lists_them() -> None:
     }
     public = _compose("docker-compose.public.yml")["services"]
     assert set(public) == {"caddy"}
-    assert public["caddy"]["ports"] == ["80:80", "443:443", "443:443/udp"]
+    assert public["caddy"]["ports"] == ["80:80", "443:443"]
 
 
 def test_the_alert_timer_runs_30_s_after_start_and_then_every_300_s(

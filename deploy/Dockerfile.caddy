@@ -6,9 +6,13 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
+COPY deploy/precompress.mjs /precompress.mjs
+RUN node /precompress.mjs dist
 
 FROM caddy:2.11.9-builder AS caddy
-RUN xcaddy build v2.11.9 --with github.com/mholt/caddy-ratelimit@v0.1.0
+COPY deploy/caddy-limits /caddy-limits
+RUN xcaddy build v2.11.9 --with github.com/mholt/caddy-ratelimit@v0.1.0 --with fah/caddy-limits=/caddy-limits
+RUN cd /caddy-limits && go test .
 
 FROM caddy:2.11.9
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy

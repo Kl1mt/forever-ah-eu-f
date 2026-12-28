@@ -474,14 +474,34 @@ def test_caddy_gives_a_whole_body_a_few_minutes() -> None:
     """By itself it ends only a body of which nothing comes, so a byte now and then would keep any
     number of them in memory. The time is a compromise between the two lines below: a longer one
     lets more of them pile up, a shorter one shuts out slow lines (spec 10 section 8)."""
-    block = r"^\tservers \{\n(?:\t\t.*\n)*?\t\ttimeouts \{\n\t\t\tread_body (\d+)m\n\t\t\}"
+    times = r"\t\ttimeouts \{\n\t\t\tread_body (\d+)m\n\t\t\twrite (\d+)m\n\t\t\}"
+    block = rf"^\tservers \{{\n(?:\t\t.*\n)*?{times}"
     (found,) = re.findall(block, CADDYFILE.read_text(), re.M)
-    minutes = int(found)
+    minutes, answer = int(found[0]), int(found[1])
+    # It runs from the start of the request: the slowest upload waits 25 s and is then worked on.
+    assert answer >= minutes + 2
     # The largest file gets through on a line of 27 kB a second.
     assert max(MAX_BODIES.values()) / (minutes * 60) <= 27_000
-    # One user can leave as many unfinished as were measured to fit into Caddy's 100 MB: 360. The
-    # writes are counted in windows of a minute, and that time touches one more of them.
+    # One user can leave as many unfinished as were measured to fit into the api's memory: 360.
+    # The writes are counted in windows of a minute, and that time touches one more of them.
     assert auth.WRITE_RATE_PER_MINUTE * (minutes + 1) <= 360
+
+
+def test_caddy_limits_connections_and_running_requests() -> None:
+    """Spec 10 section 8. Behind Tailscale every connection has the same address, so there only
+    their sum is limited."""
+    text = CADDYFILE.read_text()
+
+    def limits(block: str) -> list[dict[str, int]]:
+        found = re.findall(rf"^\t+{block} \{{\n(.*?)^\t+\}}", text, re.M | re.S)
+        return [{k: int(n) for k, n in re.findall(r"(\w+) (\d+)", body)} for body in found]
+
+    assert limits("conn_limit") == [{"total": 400}, {"per_address": 64, "total": 400}]
+    assert limits("active_limit") == [{"per_address": 100, "total": 250}]
+    assert "protocols h1 h2\n" in text  # conn_limit counts TCP only
+    # The frontend's files are compressed in the image, and only the api's answers by Caddy.
+    assert re.findall(r"^(\t+)encode (.+)$", text, re.M) == [("\t\t", "gzip")]
+    assert text.count("precompressed br gzip") == 2
 
 
 def test_unknown_api_path_is_json_404(nodb_client: TestClient) -> None:
