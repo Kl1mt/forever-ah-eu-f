@@ -160,17 +160,18 @@ def payback(
     conn: psycopg.Connection, name: str, house: int, profit_one: int | None
 ) -> dict[str, Any] | None:
     """The recipe item (`<Prefix>: <recipe name>`, class Recipe) listed on the house: its
-    lowest price and the crafts it takes to pay it back (spec 08 section 5)."""
-    names = [f"{p}: {name}" for p in PAYBACK_PREFIXES]
+    lowest price and the crafts it takes to pay it back (spec 08 section 5). Names are
+    compared as in the view `recipe_skill` (spec 08 section 2b)."""
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute(
             "SELECT i.item_id, i.name, i.quality, i.icon, i.icon_status, s.sku_id,"
             " min(b.unit_price) AS min_price"
             " FROM item i JOIN sku s ON s.item_id = i.item_id AND s.bonus_key = ''"
             " JOIN book_level b ON b.sku_id = s.sku_id AND b.house_id = %s"
-            " WHERE i.class_id = %s AND i.name = ANY(%s)"
+            " WHERE i.class_id = %s AND split_part(i.name, ': ', 1) = ANY(%s)"
+            " AND taught_name(i.name) = plain_name(%s)"
             " GROUP BY i.item_id, s.sku_id ORDER BY min(b.unit_price) LIMIT 1",
-            (house, RECIPE_CLASS, names),
+            (house, RECIPE_CLASS, list(PAYBACK_PREFIXES), name),
         ).fetchone()
     if row is None:
         return None
@@ -334,7 +335,7 @@ def teaches(
         ).fetchone()
         if it is None or not it["name"]:
             return []
-        prefix, sep, rest = str(it["name"]).partition(": ")
+        prefix, sep, _ = str(it["name"]).partition(": ")
         if not sep or prefix not in PAYBACK_PREFIXES:
             return []
         rows = cur.execute(
@@ -342,8 +343,8 @@ def teaches(
             " FROM recipe r JOIN profession p USING (profession_id)"
             " LEFT JOIN craft_calc c ON c.recipe_id = r.recipe_id AND c.house_id = %s"
             " AND c.user_id = %s"
-            " WHERE r.status = 'ok' AND r.name = %s ORDER BY r.recipe_id",
-            (house, owner, rest),
+            " WHERE r.status = 'ok' AND plain_name(r.name) = taught_name(%s) ORDER BY r.recipe_id",
+            (house, owner, it["name"]),
         ).fetchall()
     price = it["min_price"]
     for r in rows:

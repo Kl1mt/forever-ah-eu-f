@@ -123,7 +123,28 @@ results in one page (`resultCountCapped`) and omits `preview_item`, so it is pag
 `<Prefix>: <recipe name>` are queued for the metadata job. View `recipe_skill`: a recipe's
 `required_skill` is the lowest `skill_level` of the class-9 items whose name after the
 first `": "` is the recipe's name and whose `skill_profession_id` is the recipe's
-profession. Recipes taught by a trainer, and recipe items only Wowhead knows, have no
+profession.
+
+**Names are compared by their letters and digits**, not by punctuation or case (28 December
+2026): Blizzard writes "Transmute: Arcanite" (recipe 9840) and "Recipe: Transmute Arcanite"
+(item 12958, Alchemy 275). SQL `plain_name` and `taught_name` (migration 0024), the same rule in
+Python (`fah.metadata.recipes`), used wherever a recipe item meets its recipe: the search above,
+`recipe_skill`, the payback and `teaches` (section 5). Checked with all names on that day: 1,773
+of the 1,972 items match exactly and 1,791 by this rule. The 18 more are the 13 transmutes,
+Mildly-Irradiated Rejuvenation Potion, Dimensional Transporter: Mt. Hyjal and three Enchant Off
+Hand formulas, each with its own recipe; no two recipes share such a name.
+
+| Item | Recipe | same |
+|---|---|---|
+| Recipe: Transmute Arcanite | Transmute: Arcanite | yes |
+| Schematic: Dimensional Transporter: Mt. Hyjal | Dimensional Transporter - Mt. Hyjal | yes |
+| Recipe: Arcanite | Transmute: Arcanite | no |
+
+Only `fah recipes load` looks for these items; the weekly refresh of the worker loads the
+recipes alone. A rule that finds more items needs that command once, and the metadata job then
+fetches them within its next runs.
+
+Recipes taught by a trainer, and recipe items only Wowhead knows, have no
 required skill (unknown).
 
 A character is **able** to craft a recipe when it has the recipe's profession and its
@@ -353,8 +374,8 @@ recipe table but writes no opportunity; the return of 893 / 1,950 = 0.458 would 
   `best_qty` crafts, and a shopping list (reagent, quantity, limit price = the highest
   book price used).
 - **Used in**: on an item page, the recipes that consume the item and those that make it.
-- **Recipe item payback**: when an item of class Recipe named `<Prefix>: <recipe name>` is
-  listed, show its lowest price and `price / profit_one` crafts to pay it back (rounded
+- **Recipe item payback**: when an item of class Recipe named `<Prefix>: <recipe name>`
+  (compared as in section 2b) is listed, show its lowest price and `price / profit_one` crafts to pay it back (rounded
   up; prefixes Recipe, Plans, Pattern, Schematic, Formula, Manual).
 
 `craft_calc.details` (what the UI reads): `product` (item, sku, price `s`, `fv`, tier,

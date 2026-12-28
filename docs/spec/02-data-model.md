@@ -51,7 +51,9 @@ profession and skill a recipe item needs (Blizzard's `preview_item.requirements.
 NULL for every other item; partial index `item_recipe_skill` on `skill_profession_id`),
 and the view `recipe_skill(recipe_id, required_skill)`: per recipe the lowest
 `skill_level` of the class-9 items named `<prefix>: <recipe name>` that need the recipe's
-profession (spec 08 section 2b). A recipe taught only by a trainer has no row.
+profession (spec 08 section 2b). Migration 0024 adds the SQL functions `plain_name(text)` and
+`taught_name(text)`, with which the view compares names whatever their punctuation and case. A
+recipe taught only by a trainer has no row.
 
 A **sku** is the unit of trade: an item id plus its bonus key (spec 03). Every fact table
 is keyed by `sku_id`.

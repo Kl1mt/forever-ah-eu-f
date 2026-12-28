@@ -28,9 +28,11 @@ from tests.transmute_seed import (
     CRYSTAL,
     MINING,
     ORE,
+    RECIPE_ITEM,
     SMELT,
     alchemist,
     seed_transmutes,
+    teach_arcanite,
 )
 
 pytestmark = pytest.mark.db
@@ -74,6 +76,11 @@ class Trader:
 
     def trades(self) -> list[dict[str, Any]]:
         return list(self.get("/api/trades?limit=200")["items"])
+
+
+def planned(t: Trader) -> dict[int, int]:
+    """Recipe id -> crafts of the daily plan."""
+    return {r["recipe_id"]: r["qty"] for r in t.get("/api/plan")["crafts"]}
 
 
 def iso(ago: float) -> str:
@@ -207,3 +214,28 @@ def test_what_cannot_be_made_is_refused_with_the_way_out(me: Trader) -> None:
     assert "not held yet at the time of the craft" in said and "earlier time" in said
     assert "Log their purchase first" in said  # the bar, which is not there today either
     me.craft(ARCANITE, ts=iso(0.5))
+
+
+# -- the skill --------------------------------------------------------------------------
+
+
+def test_a_transmute_knows_the_skill_it_needs(me: Trader) -> None:
+    """Blizzard calls the recipe "Transmute: Arcanite" and the item that teaches it "Recipe:
+    Transmute Arcanite" (spec 08 section 2b)."""
+    me.set(characters=[alchemist("Young", 150)], budget=10_000_000, min_profit=1)
+    page = me.get(f"/api/recipes/{ARCANITE}")
+    assert page["recipe"]["required_skill"] is None and page["able"] is True  # not known yet
+    assert planned(me) == {ARCANITE: 1}
+
+    teach_arcanite(me.db)
+    me.set()
+    page = me.get(f"/api/recipes/{ARCANITE}")
+    assert page["recipe"]["required_skill"] == 275 and page["able"] is False
+    assert page["opportunity"] is None and ARCANITE not in planned(me)
+    assert page["payback"]["item_id"] == RECIPE_ITEM and page["payback"]["min_price"] == 1_500_000
+    [taught] = me.get(f"/api/items/{RECIPE_ITEM}/recipes")["teaches"]
+    assert (taught["recipe_id"], taught["min_price"]) == (ARCANITE, 1_500_000)
+
+    me.set(characters=[alchemist("Young", 150), alchemist("Aldra")])
+    assert planned(me) == {ARCANITE: 1}  # one of the two
+    assert me.get(f"/api/recipes/{ARCANITE}")["cooldown"]["characters"] == 1

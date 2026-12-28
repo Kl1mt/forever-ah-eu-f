@@ -10,6 +10,7 @@ queued for metadata (status `pending`).
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cache
@@ -333,14 +334,24 @@ def class_items(search: SearchPage) -> list[tuple[int, str]]:
         after = max(ids)
 
 
+def plain_name(name: str) -> str | None:
+    """The letters and digits of a name in lower case, None when it has none: Blizzard writes
+    "Transmute: Arcanite" for the recipe and "Recipe: Transmute Arcanite" for the item that
+    teaches it. The SQL function of this name is the same rule (migration 0024)."""
+    return re.sub(r"[^A-Za-z0-9]+", "", name).lower() or None
+
+
+def taught_name(item_name: str) -> str | None:
+    """What a recipe item named `<Prefix>: <recipe name>` teaches, as `plain_name` writes it
+    (also in SQL)."""
+    _, sep, rest = item_name.partition(": ")
+    return plain_name(rest) if sep else None
+
+
 def match_recipe_items(items: Iterable[tuple[int, str]], recipe_names: set[str]) -> list[int]:
     """Ids of the items named `<Prefix>: <recipe name>` for a known recipe name (pure)."""
-    out = []
-    for item_id, name in items:
-        _, sep, rest = name.partition(": ")
-        if sep and rest in recipe_names:
-            out.append(item_id)
-    return sorted(set(out))
+    wanted = {plain_name(n) for n in recipe_names} - {None}
+    return sorted({item_id for item_id, name in items if taught_name(name) in wanted})
 
 
 def queue_items(conn: psycopg.Connection, item_ids: list[int]) -> int:

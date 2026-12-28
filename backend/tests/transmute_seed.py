@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 ALCHEMY, MINING = 171, 186
 ORE, BAR, CRYSTAL, ARCANITE_BAR = 10620, 12359, 12363, 12360
 UNDEATH, WATER, RECIPE_ITEM = 12808, 7080, 12958
-ARCANITE, SMELT, TO_WATER = 9840, 5230, 9947  # recipe ids; 5230 is made up
+ARCANITE, SMELT, TO_WATER = 9840, 8796, 9947  # recipe ids
 H47, H23 = 169_200, 82_800
 
 _ITEMS = [  # id, name, quality, class, vendor pays
@@ -98,3 +98,19 @@ def seed_transmutes(db: psycopg.Connection, now: datetime, house: int = 111) -> 
         for item, qty in reagents:
             db.execute("INSERT INTO recipe_reagent VALUES (%s, %s, %s)", (rid, item, qty))
     return skus
+
+
+def teach_arcanite(db: psycopg.Connection, price: int = 1_500_000, house: int = 111) -> None:
+    """The item that teaches Arcanite, Alchemy 275, as Blizzard spells it, and one for sale."""
+    db.execute(
+        "INSERT INTO item (item_id, name, is_commodity, status, quality, class_id, source,"
+        " skill_profession_id, skill_level) VALUES (%s, 'Recipe: Transmute Arcanite', false,"
+        " 'ok', 1, 9, 'blizzard', %s, 275)",
+        (RECIPE_ITEM, ALCHEMY),
+    )
+    db.execute(
+        "WITH s AS (INSERT INTO sku (item_id, bonus_key) VALUES (%s, '') RETURNING sku_id)"
+        " INSERT INTO book_level (house_id, kind, sku_id, unit_price, qty, n_auctions)"
+        " SELECT %s, 'auctions', sku_id, %s, 1, 1 FROM s",
+        (RECIPE_ITEM, house, price),
+    )

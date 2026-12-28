@@ -238,6 +238,84 @@ def test_match_recipe_items() -> None:
     assert rl.match_recipe_items(items, names) == [7, 9, 10, 14526]
 
 
+# The 18 of Blizzard's 1,972 recipe items whose name differs from their recipe's in punctuation
+# or case (read on 2026-12-28; all others are equal or teach no known recipe).
+SPELLED_OTHERWISE = [
+    (9304, "Recipe: Transmute Iron to Gold", "Transmute: Iron to Gold"),
+    (9305, "Recipe: Transmute Mithril to Truesilver", "Transmute: Mithril to Truesilver"),
+    (12958, "Recipe: Transmute Arcanite", "Transmute: Arcanite"),
+    (13482, "Recipe: Transmute Air to Fire", "Transmute: Air to Fire"),
+    (13483, "Recipe: Transmute Fire to Earth", "Transmute: Fire to Earth"),
+    (13484, "Recipe: Transmute Earth to Water", "Transmute: Earth to Water"),
+    (13485, "Recipe: Transmute Water to Air", "Transmute: Water to Air"),
+    (13486, "Recipe: Transmute Undeath to Water", "Transmute: Undeath to Water"),
+    (13487, "Recipe: Transmute Water to Undeath", "Transmute: Water to Undeath"),
+    (13488, "Recipe: Transmute Life to Earth", "Transmute: Life to Earth"),
+    (13489, "Recipe: Transmute Earth to Life", "Transmute: Earth to Life"),
+    (20761, "Recipe: Transmute Elemental Fire", "Transmute: Elemental Fire"),
+    (
+        215163,
+        "Recipe: Mildly-Irradiated Rejuvenation Potion",
+        "Mildly Irradiated Rejuvenation Potion",
+    ),
+    (
+        264233,
+        "Schematic: Dimensional Transporter: Mt. Hyjal",
+        "Dimensional Transporter - Mt. Hyjal",
+    ),
+    (
+        274391,
+        "Formula: Enchant Off Hand - Superior Intellect",
+        "Enchant Off-Hand - Superior Intellect",
+    ),
+    (
+        274392,
+        "Formula: Enchant Off Hand - Excellent Spirit",
+        "Enchant Off-Hand - Excellent Spirit",
+    ),
+    (274393, "Formula: Enchant Off Hand - Wisdom", "Enchant Off-Hand - Wisdom"),
+    (284871, "Recipe: Transmute Legionite", "Transmute: Legionite"),
+]
+
+
+def test_recipe_items_match_whatever_the_punctuation() -> None:
+    names = {recipe for _, _, recipe in SPELLED_OTHERWISE} | {"...", "Smelt Iron"}
+    items = [(i, item) for i, item, _ in SPELLED_OTHERWISE]
+    other = [
+        (1, "Recipe: Transmute Arcanite Bar"),
+        (2, "Recipe: Arcanite"),
+        (3, "Transmute: Arcanite"),  # the part after the colon is the name
+        (4, "Transmute Arcanite"),
+        (5, "Recipe: -"),
+        (6, "Recipe: "),
+    ]
+    assert rl.match_recipe_items(items + other, names) == sorted(i for i, _ in items)
+
+
+@pytest.mark.db
+def test_the_database_compares_names_by_the_same_rule(db: psycopg.Connection) -> None:
+    migrate(db)
+    names = [n for _, *two in SPELLED_OTHERWISE for n in two]
+    names += ["Recipe: ", ": x", "a:b", "a: b: c", "", "...", "Élune's  Güld_1", "x  -: Y: 'Z'"]
+    for name in names:
+        row = db.execute("SELECT plain_name(%s), taught_name(%s)", (name, name)).fetchone()
+        assert row == (rl.plain_name(name), rl.taught_name(name)), name
+    db.execute("INSERT INTO profession VALUES (171, 'Alchemy')")
+    for i, item, recipe in SPELLED_OTHERWISE:
+        db.execute(
+            "INSERT INTO recipe (recipe_id, profession_id, name, source, status, raw)"
+            " VALUES (%s, 171, %s, 'blizzard', 'ok', '{}')",
+            (i, recipe),
+        )
+        db.execute(
+            "INSERT INTO item (item_id, name, status, class_id, source, skill_profession_id,"
+            " skill_level) VALUES (%s, %s, 'ok', 9, 'blizzard', 171, 275)",
+            (i, item),
+        )
+    got = db.execute("SELECT recipe_id, required_skill FROM recipe_skill ORDER BY 1").fetchall()
+    assert got == [(i, 275) for i, _, _ in SPELLED_OTHERWISE]
+
+
 @pytest.mark.db
 def test_load_queues_recipe_items(db: psycopg.Connection, tmp_path: Path) -> None:
     migrate(db)
