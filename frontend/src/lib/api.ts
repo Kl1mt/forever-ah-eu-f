@@ -689,6 +689,20 @@ export interface CraftCooldown {
   recipe: string | null
   /** The one cooldown of the big transmutes. */
   shared: boolean
+  /** Who says that they wait; null when nobody does. */
+  by: 'ledger' | 'addon' | 'both' | null
+  /** Crafts of the recipe in the last two days, which count against what the market takes. */
+  made: number
+  /** When the market takes one more if it takes no more now; else null. */
+  full_until: string | null
+}
+
+/** A craft that waits because the market takes no more of it for now: `made` in the last two days. */
+export interface FullCraft {
+  recipe_id: number
+  recipe: string
+  made: number
+  until: string
 }
 
 /** Closed trades of a strategy and tier in the reported part of the newest backtest. */
@@ -736,6 +750,27 @@ export interface OpportunitiesResponse {
   /** The 1,000 best scores at most; `truncated` says when more matched. */
   rows: Opportunity[]
   truncated: boolean
+  /** As in the plan, of the crafts that match the filters. */
+  cooldowns: CraftCooldown[]
+  full: FullCraft[]
+}
+
+/** `qty` units of the `held` that the plan does not offer for sale, and the crafts they are for. */
+export interface KeptRow extends Partial<ItemCols> {
+  house_id: number
+  sku_id: number
+  qty: number
+  held: number
+  /** `qty`: the units for this craft, made `crafts` times; `ready_at`: when it can be made again, null when it is in the plan. */
+  crafts: { recipe_id: number; recipe: string; crafts: number; qty: number; ready_at: string | null }[]
+}
+
+/** What `POST /api/trades/craft` answers. `made`: crafts logged along with it, because their
+ * product was missing (Smelt Thorium for a transmute). */
+export interface CraftLogged {
+  trade_ids: number[]
+  batch: number
+  made: { recipe_id: number; recipe: string; crafts: number; batch: number; item_id: number; name: string; qty: number; used: { item_id: number; name: string; qty: number }[] }[]
 }
 
 export interface PlanResponse {
@@ -746,8 +781,12 @@ export interface PlanResponse {
   crafts: Opportunity[]
   /** Those that keep a craft out of the plan or cut its number. */
   cooldowns: CraftCooldown[]
-  /** Open positions with sell advice, best expected profit first (P10). */
+  /** Crafts left out because the market takes no more of them for now. */
+  full: FullCraft[]
+  /** Open positions with sell advice, best expected profit first (P10), less the units `kept`. */
   sells: PositionRow[]
+  /** Units of the stock that a craft of the plan needs, or one that has to wait. */
+  kept: KeptRow[]
   /** `held`: cost of the stock held; `used`: `held` plus what the plan's rows take from the budget (P15). */
   totals: { budget: number; held: number; used: number; capital: number; exp_profit: number; cons_profit: number } | null
   skipped: Record<string, number>
@@ -913,7 +952,9 @@ export interface RecipeDetail {
     complete: boolean
     details: CraftDetails
   } | null
+  /** `shopping`: the reagents of its `qty`; those in `calc` are for the best quantity. */
   opportunity: {
+    shopping: ShoppingLine[]
     opp_id: number
     qty: number
     buy_cost: number

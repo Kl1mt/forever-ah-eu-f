@@ -391,6 +391,16 @@ def houses(request: Request, conn: Conn) -> Response:
     return JSON({"items": items, "snapshot_ts": max(newest) if newest else None})
 
 
+def _crafting_professions(
+    conn: psycopg.Connection, settings: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """What the characters can craft for the home house (spec 08 section 2)."""
+    neutral = generate.blackwater(generate.load_houses(conn))
+    return usersettings.professions_of(
+        usersettings.crafters(settings["characters"], settings["home_house"], neutral)
+    )
+
+
 def settings_body(conn: psycopg.Connection, uid: int, houses: tuple[int, ...]) -> dict[str, Any]:
     """A user's settings with defaults, options and the union of professions."""
     settings = users.read_settings(conn, uid, houses)
@@ -408,7 +418,7 @@ def settings_body(conn: psycopg.Connection, uid: int, houses: tuple[int, ...]) -
     }
     return {
         "settings": settings,
-        "professions": usersettings.professions_of(settings["characters"]),
+        "professions": _crafting_professions(conn, settings),
         "defaults": usersettings.DEFAULTS,
         "options": {
             "home_house": list(houses),
@@ -454,7 +464,7 @@ def put_settings(request: Request, raw: RawBody, conn: Conn) -> Response:
     return JSON(
         {
             "settings": settings,
-            "professions": usersettings.professions_of(settings["characters"]),
+            "professions": _crafting_professions(conn, settings),
             "recalculated": recalculated,
         }
     )

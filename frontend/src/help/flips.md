@@ -61,6 +61,9 @@ more than 1,000 plans match, the table holds the 1,000 with the best score and t
 above the title says so; the item filter then searches these only, so narrow the list
 by strategy, house or confidence first.
 
+When the list is empty because a craft has to wait for its
+[cooldown](/help/crafting#cooldowns), the line below the table says until when.
+
 A green **New** chip beside the item marks a plan that was not in the list when you last
 looked at this page in this browser. Reloading keeps the chips; after a break of more
 than 30 minutes the next look starts afresh. The first time you

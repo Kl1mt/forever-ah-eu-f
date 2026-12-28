@@ -35,7 +35,7 @@ describe('onboarding helpers', () => {
   it('describes a profile from its parameters', () => {
     const p = { min_roi: 0.25, tiers: ['A' as const], max_position_pct: 0.1, min_profit: 10_000 }
     expect(profileSummary(p, 3_000_000)).toBe(
-      'Items with tier A only; at least 25% return on the gold spent and 1g 00s 00c profit per deal; at most 10% of the budget in one item (30g 00s 00c of your budget).',
+      'Items with tier A only; at least 25% return on the gold spent and 1g 00s 00c profit per deal (a craft with a cooldown can earn less: the minimum counts what you can make in two days); at most 10% of the budget in one item (30g 00s 00c of your budget).',
     )
     expect(profileSummary({ ...p, tiers: ['A', 'B'] }, 0)).toContain('tiers A, B;')
     expect(profileSummary(p, 0)).not.toContain('of your budget)')

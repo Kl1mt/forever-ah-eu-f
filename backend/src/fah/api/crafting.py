@@ -24,7 +24,7 @@ from fah.strategy.allocator import cooldown_key
 
 RECIPE_CLASS = 9  # item class "Recipe"
 PAYBACK_PREFIXES = ("Recipe", "Plans", "Pattern", "Schematic", "Formula", "Manual")
-# what the recipe page shows of the recipe's opportunity
+# what the recipe page shows of the recipe's opportunity, beside its shopping list
 _OPP_KEYS = ("opp_id", "qty", "buy_cost", "sell_price", "exp_profit", "cons_profit", "roi",
              "days_to_sell", "confidence", "score")  # fmt: skip
 
@@ -67,7 +67,7 @@ def crafting(
     `profitable` and sorts by the estimate at today's lowest listing (spec 08 section 3a)
     instead of the history-based figures."""
     h = _house(request, conn, house)
-    cs = craft_job.load_craft_settings(conn, _uid(request))
+    cs = craft_job.load_craft_settings(conn, _uid(request), h)
     owner = craft_job.craft_owner(cs, _uid(request))
     where = ["c.house_id = %s", "c.user_id = %s"]
     args: list[Any] = [h, owner]
@@ -160,17 +160,18 @@ def payback(
     conn: psycopg.Connection, name: str, house: int, profit_one: int | None
 ) -> dict[str, Any] | None:
     """The recipe item (`<Prefix>: <recipe name>`, class Recipe) listed on the house: its
-    lowest price and the crafts it takes to pay it back (spec 08 section 5)."""
-    names = [f"{p}: {name}" for p in PAYBACK_PREFIXES]
+    lowest price and the crafts it takes to pay it back (spec 08 section 5). Names are
+    compared as in the view `recipe_skill` (spec 08 section 2b)."""
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute(
             "SELECT i.item_id, i.name, i.quality, i.icon, i.icon_status, s.sku_id,"
             " min(b.unit_price) AS min_price"
             " FROM item i JOIN sku s ON s.item_id = i.item_id AND s.bonus_key = ''"
             " JOIN book_level b ON b.sku_id = s.sku_id AND b.house_id = %s"
-            " WHERE i.class_id = %s AND i.name = ANY(%s)"
+            " WHERE i.class_id = %s AND split_part(i.name, ': ', 1) = ANY(%s)"
+            " AND taught_name(i.name) = plain_name(%s)"
             " GROUP BY i.item_id, s.sku_id ORDER BY min(b.unit_price) LIMIT 1",
-            (house, RECIPE_CLASS, names),
+            (house, RECIPE_CLASS, list(PAYBACK_PREFIXES), name),
         ).fetchone()
     if row is None:
         return None
@@ -187,7 +188,7 @@ def recipe_detail(
     """One recipe on one house: product, reagents with sources and the make-or-buy
     comparison, cost curve, shopping list, recipe-item payback."""
     h = _house(request, conn, house)
-    cs = craft_job.load_craft_settings(conn, _uid(request))
+    cs = craft_job.load_craft_settings(conn, _uid(request), h)
     owner = craft_job.craft_owner(cs, _uid(request))
     with conn.cursor(row_factory=dict_row) as cur:
         r = cur.execute(
@@ -226,15 +227,12 @@ def recipe_detail(
     # the rule of the feed and the plan (spec 08 section 4).
     cooldown = None
     if opp is not None:
-        fits = personal.craft_for(
-            _to_opp(opp),
-            (opp["details"] or {}).get("tier"),
-            generate.load_settings(conn, _uid(request)),
-        )
-        if fits and (key := cooldown_key(fits)) is not None:
-            waits = cooldowns.load(conn, _uid(request), datetime.now(UTC))
-            cooldown = cooldown_view(fits, waits.get(key))
-            fits = personal.castable(fits, cooldown["waiting"])
+        settings = generate.load_settings(conn, _uid(request))
+        fits = personal.craft_for(_to_opp(opp), (opp["details"] or {}).get("tier"), settings)
+        if fits and cooldown_key(fits) is not None:
+            days = settings.horizon_days
+            done = cooldowns.load(conn, _uid(request), h, datetime.now(UTC), days)
+            cooldown, fits = cooldown_view(fits, done, days)
         opp = fits and {**opp, **_numbers(fits)}
     ids = {int(g["item_id"]) for g in reagents}
     if r["crafted_item_id"] is not None:
@@ -260,7 +258,8 @@ def recipe_detail(
             "product": items.get(int(r["crafted_item_id"])) if r["crafted_item_id"] else None,
             "items": {str(k): v for k, v in items.items()},
             "calc": calc,
-            "opportunity": opp and {k: opp[k] for k in _OPP_KEYS},
+            "opportunity": opp
+            and {**{k: opp[k] for k in _OPP_KEYS}, "shopping": opp["details"]["shopping"]},
             "cooldown": cooldown,
             "payback": payback(conn, r["name"], h, calc["profit_one"] if calc else None),
             "mine": r["profession_id"] in cs.professions,
@@ -280,7 +279,9 @@ def item_recipes(
     house (Item page, spec 08 section 5). The id is echoed without a lookup, so it is
     bounded here: an id over 64 bits could not be written as JSON (P15, h2-5)."""
     h = _house(request, conn, house)
-    owner = craft_job.craft_owner(craft_job.load_craft_settings(conn, _uid(request)), _uid(request))
+    owner = craft_job.craft_owner(
+        craft_job.load_craft_settings(conn, _uid(request), h), _uid(request)
+    )
     sql = (
         "SELECT r.recipe_id, r.name, p.name AS profession, r.profession_id,"  # noqa: S608
         " r.crafted_item_id, {qty}, c.cost_one, c.profit_one, c.best_qty, c.profit_total,"
@@ -334,7 +335,7 @@ def teaches(
         ).fetchone()
         if it is None or not it["name"]:
             return []
-        prefix, sep, rest = str(it["name"]).partition(": ")
+        prefix, sep, _ = str(it["name"]).partition(": ")
         if not sep or prefix not in PAYBACK_PREFIXES:
             return []
         rows = cur.execute(
@@ -342,8 +343,8 @@ def teaches(
             " FROM recipe r JOIN profession p USING (profession_id)"
             " LEFT JOIN craft_calc c ON c.recipe_id = r.recipe_id AND c.house_id = %s"
             " AND c.user_id = %s"
-            " WHERE r.status = 'ok' AND r.name = %s ORDER BY r.recipe_id",
-            (house, owner, rest),
+            " WHERE r.status = 'ok' AND plain_name(r.name) = taught_name(%s) ORDER BY r.recipe_id",
+            (house, owner, it["name"]),
         ).fetchall()
     price = it["min_price"]
     for r in rows:

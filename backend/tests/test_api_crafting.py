@@ -242,6 +242,9 @@ def test_a_logged_craft_holds_its_cooldown(
         "cast_at": None,
         "recipe": None,
         "shared": True,
+        "by": None,
+        "made": 0,
+        "full_until": None,
     }
     assert _plan(c) == ([2], [])
     assert _get(c, "/api/plan")["crafts"][0]["cooldown"] == free

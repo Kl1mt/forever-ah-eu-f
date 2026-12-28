@@ -294,6 +294,7 @@ Input: active opportunities, `budget`, open positions.
    expected profit against cost first; it does not depend on the budget. The Dashboard
    shows the first ten until "Show all", and its "To do" counts ten sales a day at most,
    less those ticked (P18: after an import every kind of goods in the bags is a position).
+   Since 28 December 2026 without the units that its crafts need ("What the crafts keep").
 
 As built (P08): "a sku is bought once" means across houses too: after step 1 the walk
 skips a sku already taken, so the next-best house's opportunity for it can only be taken
@@ -317,7 +318,8 @@ Where step 1 keeps such a craft, it keeps the best other opportunity of the same
 when Arcanite takes the cooldown, a dip of Essence of Water can still be in the plan
 (`test_a_flip_follows_the_craft_that_loses_its_cooldown`).
 How often the craft is made is another cut, before the walk: once per character able to make
-it who does not wait for the cooldown after a logged craft (spec 08 section 4).
+it who does not wait for the cooldown after a logged craft, and no more often than the market
+takes in the horizon, less what was made in it (spec 08 section 4).
 Two known limits. It is one craft per group for all characters together: when the market takes
 fewer than several alchemists can make, the others get nothing from the plan. And a dear
 transmute with a low score stands in front with its group, where it can push better flips out
@@ -342,8 +344,46 @@ plan's rows) and `used` (`held` plus what the rows take; never over the budget u
 taken and the third is cut to the 16,000 left. Example (`test_a_purchase_logged_from_a_
 row_is_not_counted_twice`): 127,000 in stock, the three rows use the budget to the
 copper; after the 24,000 row is bought and logged, `held` is 151,000, the other two rows
-stay whole and `used` is still 200,000. Reagents bought for a craft are stock like any
-other: the craft row then stands for a further craft.
+stay whole and `used` is still 200,000. For the budget, reagents bought for a craft are
+stock like any other: `held` counts their cost, and the craft row takes its whole cost once
+more, as if it stood for a further craft. They are not for sale all the same:
+
+**What the crafts keep (28 December 2026).** Units that a craft needs are not on the sell
+list. Before, the plan said "Craft 2 x Transmute: Arcanite" and, once the user had bought the
+reagents and logged them, offered them for sale below their cost. The claims on the stock, in
+this order, a unit being kept once:
+
+1. each craft of the plan: its number of crafts, with a cooldown at least one for every
+   character who can make it (at most the stored quantity), those who still wait included;
+2. each craft that is left out only because its cooldown is running or the market takes no
+   more of it for now (spec 08 section 4), of
+   crafts that share a cooldown the one the plan would take, and none when one of them is in
+   the plan: one for every character who can make it, at most the stored quantity.
+
+A claim takes the reagents of the recipe from the stock on the house of the craft (an item with
+variants: the base one). For the units of a reagent that are missing it takes what the user's
+professions make them of, by the recipes the calculation may use (spec 08 section 2), as far as
+that is held: ore while the bars are missing. The shopping list does not decide this: it can
+name ore while the bars are in the bags, and it changes from bars to ore and back with the
+hour's prices. What is held beyond the claims stays on the sell list with the smaller quantity
+and the cost of the units that leave first. `GET /api/plan` answers `kept`: per house and item
+the units kept (`qty`) and held, and the crafts they are for; the page names them under the
+sell list. Without a budget there is no plan and nothing is kept, and the Inventory page still
+advises on everything.
+
+Example (`tests/test_api_transmutes.py`), two alchemists, one of them a miner, plan "2 x
+Transmute: Arcanite" (1 Thorium Bar and 1 Arcane Crystal each):
+
+| Held | On the sell list | Kept |
+|---|---|---|
+| 2 bars, 2 crystals | nothing | 2 bars, 2 crystals |
+| 7 bars, 1 crystal | 5 bars | 2 bars, 1 crystal |
+| 6 ore | 4 ore | 2 ore |
+| 6 ore, 1 bar | 5 ore | 1 bar, 1 ore |
+| 3 bars, 5 crystals, both alchemists wait | 1 bar, 3 crystals | 2 bars, 2 crystals |
+
+A known limit: a craft that no longer fits the budget once its reagents are in the stock leaves
+the plan like any row that does not fit, and then its reagents are for sale.
 
 ## 6b. Several users (P09B)
 

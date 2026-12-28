@@ -10,7 +10,7 @@ ledger (P09B decision 2).
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
@@ -37,7 +37,8 @@ from fah.api.places import OwnPlace
 from fah.api.routes import Conn, private
 from fah.ledger import core, csvio, store
 from fah.metadata.vendor_refuses import VENDOR_REFUSES
-from fah.strategy import advisor, generate
+from fah.strategy import advisor, craft_job, generate, reagents
+from fah.strategy import crafting as cr
 from fah.strategy import strategies as st
 
 STRATEGIES = ("dip", "route", "vendor", "cycle", "craft")
@@ -125,12 +126,18 @@ def _money(
     return unit, total, cut
 
 
+def base_skus(conn: psycopg.Connection, items: Collection[int]) -> dict[int, int]:
+    """The sku without variant of each item, or its first one; none for an item never listed."""
+    rows = conn.execute(
+        "SELECT DISTINCT ON (item_id) item_id, sku_id FROM sku WHERE item_id = ANY(%s)"
+        " ORDER BY item_id, (bonus_key <> ''), sku_id",
+        (sorted(items),),
+    ).fetchall()
+    return {int(i): int(s) for i, s in rows}
+
+
 def _base_sku(conn: psycopg.Connection, item_id: int) -> int | None:
-    row = conn.execute(
-        "SELECT sku_id FROM sku WHERE item_id = %s ORDER BY (bonus_key <> ''), sku_id LIMIT 1",
-        (item_id,),
-    ).fetchone()
-    return None if row is None else int(row[0])
+    return base_skus(conn, [item_id]).get(item_id)
 
 
 def _sku_exists(conn: psycopg.Connection, sku: int) -> bool:
@@ -242,13 +249,14 @@ def advice_for(
         rows = cur.execute(
             "SELECT opp_id, strategy, profile, snapshot_ts, qty, buy_cost, sell_price,"
             " exp_profit, cons_profit, days_to_sell, sku_id, buy_house, sell_house, recipe_id,"
-            " user_id, active FROM opportunity WHERE opp_id = ANY(%s)",
+            " details, user_id, active FROM opportunity WHERE opp_id = ANY(%s)",
             (list(opp_ids),),
         ).fetchall()
     out: dict[int, dict[str, Any]] = {}
     offered = set()  # items of the plans that are not over yet
     for stored in rows:
         owner, active = stored.pop("user_id"), stored.pop("active")
+        stored["units"] = _units(stored, stored.pop("details"))
         # Craft rows belong to one user (0: the shared run); another user's is not advice
         # this user saw (P13 security review).
         if owner in (None, 0, uid):
@@ -259,8 +267,14 @@ def advice_for(
         sized = ("qty", "buy_cost", "sell_price", "exp_profit", "cons_profit", "days_to_sell")
         for r in user_advice(conn, uid, skus=offered).rows:
             if r["opp_id"] in out:
-                out[r["opp_id"]] |= {k: r[k] for k in sized}
+                out[r["opp_id"]] |= {k: r[k] for k in sized} | {"units": _units(r, r["details"])}
     return out
+
+
+def _units(row: Mapping[str, Any], details: Mapping[str, Any] | None) -> int:
+    """The units of a plan: a craft's `qty` counts crafts."""
+    made = (details or {}).get("units") if row["strategy"] == "craft" else None
+    return int(made or row["qty"])
 
 
 # -- trades ------------------------------------------------------------------------------
@@ -382,7 +396,8 @@ def update_trade(request: Request, raw: RawBody, conn: Conn, trade_id: int) -> R
         batch=old.batch,
         source=_own(old),
     )
-    t = replace(t, opp_id=old.opp_id, ts=old.ts if body.get("ts") in (None, "") else t.ts)
+    ts = old.ts if body.get("ts") in (None, "") else t.ts
+    t = replace(t, opp_id=old.opp_id, made_for=old.made_for, ts=ts)
     if old.batch is not None and t.side != old.side:
         raise ApiError(400, "a craft row keeps its side; delete the craft instead")
     update, delete = {trade_id: t}, set()
@@ -432,19 +447,28 @@ def _merchant_sale(conn: psycopg.Connection, trade_id: int) -> set[int]:
 
 @private.delete("/trades/{trade_id:int}")
 def delete_trade(request: Request, conn: Conn, trade_id: int) -> Response:
-    """Delete a trade; a craft row deletes its whole craft (the `batch`), a purchase the move
-    that was logged with it, a sale to a merchant what the import wrote for it on the other
-    house."""
+    """Delete a trade; a craft row deletes its whole craft (the `batch`) and the crafts of its
+    reagents that were logged with it (`made_for`), a purchase the move that was logged with it,
+    a sale to a merchant what the import wrote for it on the other house. Those crafts of the
+    reagents stay when something else has used what they made meanwhile."""
     uid = _uid(request)
     trades = store.load_trades(conn, uid)
     old = next((t for t in trades if t.trade_id == trade_id), None)
     if old is None:
         raise ApiError(404, "no such trade")
     ids = {trade_id} | _merchant_sale(conn, trade_id)
+    parts: set[int] = set()
     if old.batch is not None:
         ids |= {t.trade_id for t in trades if t.batch == old.batch}
+        parts = {t.trade_id for t in trades if t.made_for == old.batch}
     if move := _move_of(old, trades):
         ids.add(move.trade_id)
+    if parts:
+        try:
+            core.validate(t for t in trades if t.trade_id not in ids | parts)
+            ids |= parts
+        except core.LedgerError:
+            pass
     try:
         store.change(conn, uid, delete=ids)
     except core.LedgerError as exc:
@@ -457,12 +481,13 @@ def delete_trade(request: Request, conn: Conn, trade_id: int) -> Response:
 @private.post("/trades/craft")
 def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
     """ "Crafted k": one `craft_in` row per reagent and one `craft_out` row, tied by a
-    batch. A vendor-sold reagent not held is bought at its vendor price first (a `buy`
-    row); a missing auction reagent is a 400 (log its purchase first). "Held" is the
-    stock at the craft's time or the stock now, whichever is smaller. With `opp_id` (the
-    craft plan the user followed) the prediction is kept on the product row for advice
-    scoring, as "I bought this" keeps it on a buy; an id that is not a craft plan of
-    this recipe is a 400."""
+    batch. "Held" is the stock at the craft's time or the stock now, whichever is smaller. Of a
+    reagent that is not held, one that vendors sell is bought at their price first (a `buy`
+    row), and one that the user's professions make of goods they hold gets its craft logged
+    first, with a batch of its own (`made` in the answer; `made_for` ties it to this craft).
+    Any other is a 400 that says what to do. With `opp_id` (the craft plan the user followed)
+    the prediction is kept on the product row for advice scoring, as "I bought this" keeps it
+    on a buy; an id that is not a craft plan of this recipe is a 400."""
     body = _body(raw)
     uid = _uid(request)
     houses = _st(request).settings.houses
@@ -480,82 +505,160 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
                 400,
                 f"opportunity {opp_id} is no craft plan of this recipe; log the craft without it",
             )
-    from fah.strategy.generate import load_settings
-
-    house = _int(body, "house_id", hi=10**5) or load_settings(conn, uid).home_house
+    house = _int(body, "house_id", hi=10**5) or generate.load_settings(conn, uid).home_house
     if house not in houses:
         raise ApiError(400, f"house_id must be one of: {', '.join(map(str, houses))}")
     ts = _ts(body.get("ts"))
-    row = conn.execute(
-        "SELECT crafted_item_id, yield_min FROM recipe WHERE recipe_id = %s", (recipe,)
-    ).fetchone()
-    if row is None or row[0] is None:
+    r = _recipe(conn, recipe)
+    if r is None:
         raise ApiError(400, "unknown recipe or a recipe without a product")
-    product = _base_sku(conn, int(row[0]))
-    if product is None:
+    if _base_sku(conn, r.product) is None:
         raise ApiError(400, "the product has never been listed (no sku)")
-    out_qty = _int(body, "product_qty", lo=1, hi=MAX_QTY) or k * max(1, int(row[1] or 1))
-    reagents = conn.execute(
-        "SELECT r.item_id, r.qty, v.price, i.name FROM recipe_reagent r"
-        " LEFT JOIN vendor_item v ON v.item_id = r.item_id"
-        " LEFT JOIN item i ON i.item_id = r.item_id"
-        " WHERE r.recipe_id = %s AND r.qty > 0 ORDER BY r.item_id",
-        (recipe,),
-    ).fetchall()
+    out_qty = _int(body, "product_qty", lo=1, hi=MAX_QTY)
     trades = store.load_trades(conn, uid)
-    held = core.replay(trades).positions
     # A back-dated craft: a reagent bought after the craft's time cannot have gone into
     # it, and one sold since is gone. The smaller of the two stocks counts as held.
-    then = core.replay(t for t in trades if t.ts <= ts).positions
+    now = stock_of(conn, core.replay(trades), house)
+    then = stock_of(conn, core.replay(t for t in trades if t.ts <= ts), house)
+    held = {item: min(n, then.get(item, 0)) for item, n in now.items()}
+    vendor = {int(i): int(p) for i, p in conn.execute("SELECT item_id, price FROM vendor_item")}
+    makers: reagents.Makers = {}
+    got = reagents.supply(r, k, held, vendor, makers, {})
+    if got.short:
+        cs = craft_job.load_craft_settings(conn, uid, house)
+        horizon = generate.load_settings(conn, uid).horizon_days
+        makers, limits = craft_job.sub_crafts(craft_job.load_recipes(conn), cs, horizon)
+        got = reagents.supply(r, k, held, vendor, makers, limits)
+    if got.short:
+        raise ApiError(400, _short(conn, r, k, got.short, now, ts))
 
-    def stock(key: tuple[int, int]) -> int:
-        now, at = held.get(key), then.get(key)
-        return min(now.qty if now else 0, at.qty if at else 0)
-
-    batch = store.next_batch(conn)
+    items = {i for s in got.steps for i in (*s.used, s.recipe.product)}
+    skus = base_skus(conn, items)
+    if unlisted := items - skus.keys():
+        names = ", ".join(sorted(_item_names(conn, unlisted).values()))
+        raise ApiError(400, f"never listed so far (no sku): {names}")
+    batches = [store.next_batch(conn) for _ in got.steps]
     adds: list[store.NewTrade] = []
-    short: list[str] = []
-    base = core.Trade(
-        0, ts, house, product, "craft_in", 1, 0, 0, strategy="craft", batch=batch, source="craft"
-    )
-    for item_id, per, vendor_price, name in reagents:
-        sku = _base_sku(conn, int(item_id))
-        need = int(per) * k
-        have = 0 if sku is None else stock((house, sku))
-        if have < need:
-            if vendor_price is None or sku is None:
-                short.append(f"{name or item_id}: need {need}, hold {have}")
-                continue
-            adds.append(
-                store.NewTrade(
-                    replace(
-                        base,
-                        side="buy",
-                        sku_id=sku,
-                        qty=need - have,
-                        unit_price=int(vendor_price),
-                        total=int(vendor_price) * (need - have),
-                        batch=None,
-                        note="vendor reagent",
-                    )
-                )
-            )
-        assert sku is not None
-        adds.append(store.NewTrade(replace(base, sku_id=sku, qty=need)))
-    if short:
-        raise ApiError(
-            400, "not enough reagents held (log their purchase first): " + "; ".join(short)
+    for step, batch in zip(got.steps, batches, strict=True):
+        main = batch == batches[-1]
+        base = core.Trade(
+            trade_id=0,
+            ts=ts,
+            house_id=house,
+            sku_id=skus[step.recipe.product],
+            side="craft_in",
+            qty=1,
+            unit_price=0,
+            total=0,
+            strategy="craft",
+            batch=batch,
+            source="craft",
+            made_for=None if main else batches[-1],
         )
-    adds.append(
-        store.NewTrade(
-            replace(base, side="craft_out", sku_id=product, qty=out_qty, opp_id=opp_id), advice
-        )
-    )
+        for item, n in step.used.items():
+            row = replace(base, sku_id=skus[item], qty=n)
+            if missing := step.bought.get(item):
+                bought = replace(row, side="buy", qty=missing, batch=None, made_for=None)
+                price = vendor[item]
+                bought = replace(bought, unit_price=price, total=price * missing)
+                adds.append(store.NewTrade(replace(bought, note="vendor reagent")))
+            adds.append(store.NewTrade(row))
+        out = replace(base, side="craft_out", qty=step.made)
+        if main:
+            out = replace(out, qty=out_qty or step.made, opp_id=opp_id)
+        adds.append(store.NewTrade(out, advice if main else None))
     try:
         ids = store.change(conn, uid, add=adds)
     except core.LedgerError as exc:
         raise _ledger_error(exc) from exc
-    return JSON({"trade_ids": ids, "batch": batch}, status_code=201)
+    names_of = _item_names(conn, items)
+    made = [
+        {
+            "recipe_id": s.recipe.recipe_id,
+            "recipe": s.recipe.name,
+            "crafts": s.crafts,
+            "batch": batch,
+            "item_id": s.recipe.product,
+            "name": names_of[s.recipe.product],
+            "qty": s.made,
+            "used": [{"item_id": i, "name": names_of[i], "qty": n} for i, n in s.used.items()],
+        }
+        for s, batch in zip(got.steps[:-1], batches, strict=False)
+    ]
+    return JSON({"trade_ids": ids, "batch": batches[-1], "made": made}, status_code=201)
+
+
+def _recipe(conn: psycopg.Connection, recipe_id: int) -> cr.RecipeDef | None:
+    """The recipe to log, whatever its status, as long as it has a product."""
+    row = conn.execute(
+        "SELECT profession_id, name, crafted_item_id, yield_min, yield_max FROM recipe"
+        " WHERE recipe_id = %s AND crafted_item_id IS NOT NULL",
+        (recipe_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    parts = conn.execute(
+        "SELECT item_id, qty FROM recipe_reagent WHERE recipe_id = %s AND qty > 0 ORDER BY item_id",
+        (recipe_id,),
+    ).fetchall()
+    profession, name, product, low, high = row
+    reagents = tuple((int(i), int(n)) for i, n in parts)
+    return cr.RecipeDef(recipe_id, profession, name, product, low, high, reagents)
+
+
+def stock_of(conn: psycopg.Connection, led: core.Ledger, house: int) -> dict[int, int]:
+    """The units held on one house by item id: of an item with variants the base one, which is
+    what a craft uses and makes."""
+    held = {p.sku_id: p.qty for p in led.open_positions() if p.house_id == house}
+    rows = conn.execute("SELECT item_id FROM sku WHERE sku_id = ANY(%s)", (sorted(held),))
+    base = base_skus(conn, {int(i) for (i,) in rows})
+    return {item: held[sku] for item, sku in base.items() if sku in held}
+
+
+@store.one_at_a_time
+def stocks(
+    conn: psycopg.Connection, uid: int, houses: Collection[int]
+) -> dict[int, dict[int, int]]:
+    """`stock_of` for each of the houses."""
+    led = core.replay(store.load_trades(conn, uid))
+    return {h: stock_of(conn, led, h) for h in houses}
+
+
+def _item_names(conn: psycopg.Connection, items: Collection[int]) -> dict[int, str]:
+    rows = conn.execute("SELECT item_id, name FROM item WHERE item_id = ANY(%s)", (sorted(items),))
+    names = {int(i): str(n) for i, n in rows if n}
+    return {i: names.get(i, f"item {i}") for i in items}
+
+
+def _short(
+    conn: psycopg.Connection,
+    r: cr.RecipeDef,
+    crafts: int,
+    short: Mapping[int, int],
+    now: Mapping[int, int],
+    ts: datetime,
+) -> str:
+    """Why the craft cannot be logged, and what to do. A reagent may be held in full today and
+    not at the craft's time, because its purchase was logged with a later one."""
+    names = _item_names(conn, short)
+    need = {item: per * crafts for item, per in r.reagents}
+    late = [i for i in short if now.get(i, 0) >= need[i]]
+    out = []
+    if missing := [i for i in short if i not in late]:
+        what = "; ".join(f"{names[i]}: need {need[i]}, hold {short[i]}" for i in missing)
+        out.append(
+            f"not enough reagents held: {what}. Log their purchase first. If you made them"
+            " yourself, log that craft first, on the page of its recipe."
+        )
+    if late:
+        what = "; ".join(
+            f"{names[i]}: need {need[i]}, held {short[i]} then, {now[i]} now" for i in late
+        )
+        out.append(
+            f"not held yet at the time of the craft: {what}. Give their purchase an earlier"
+            " time (edit the trade on Inventory), or the craft a later one."
+        )
+    return " ".join(out)
 
 
 # -- CSV ---------------------------------------------------------------------------------
@@ -818,9 +921,16 @@ def advise_positions(
 
 
 @store.one_at_a_time
-def positions_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
+def positions_body(
+    conn: psycopg.Connection, uid: int, kept: Mapping[tuple[int, int], int] | None = None
+) -> dict[str, Any]:
+    """What `/api/positions` answers. `kept`: units per (house, sku) to leave out, those that the
+    crafts of the plan need; of such a position the units that leave first are shown."""
     led = core.replay(store.load_trades(conn, uid))
     opens = led.open_positions()
+    if kept:
+        less = ((p, p.qty - kept.get((p.house_id, p.sku_id), 0)) for p in opens)
+        opens = [core.first_units(p, n) for p, n in less if n > 0]
     cuts = store.cut_map(conn)
     keys = [(p.house_id, p.sku_id) for p in opens]
     prices = store.latest_prices(conn, keys)
@@ -964,8 +1074,8 @@ def advice_scores_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
     led = core.replay(trades)
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
-            "SELECT DISTINCT ON (opp_id) opp_id, strategy, qty, exp_profit, cons_profit,"
-            " days_to_sell, created_at FROM trade_advice WHERE user_id = %s"
+            "SELECT DISTINCT ON (opp_id) opp_id, strategy, coalesce(units, qty) AS units,"
+            " exp_profit, cons_profit, days_to_sell FROM trade_advice WHERE user_id = %s"
             " ORDER BY opp_id, trade_id",
             (uid,),
         ).fetchall()
@@ -973,7 +1083,7 @@ def advice_scores_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
         core.Prediction(
             int(r["opp_id"]),
             r["strategy"],
-            int(r["qty"]),
+            int(r["units"]),
             int(r["exp_profit"]),
             int(r["cons_profit"]),
             None if r["days_to_sell"] is None else float(r["days_to_sell"]),

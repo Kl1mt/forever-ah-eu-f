@@ -4,8 +4,9 @@
 // card lists with the price on screen, the filters open in a sheet, and the sort is a
 // select. Then the daily plan in windows of a computer from 375 to 1860 px, with a scroll bar
 // and with letters of 12 to 24 px: each row says all that it has room for, nothing covers
-// anything else, and what a narrow row leaves out is in the opened one. Last, a window that is
-// made narrower while a page is open.
+// anything else, and what a narrow row leaves out is in the opened one. The figures at its top and
+// the head of a recipe's page have room, too. Last, a window that is made narrower while a page is
+// open.
 //
 //   node frontend/e2e/phone.cjs        # exits 1 on a failed check or a console error
 //
@@ -145,6 +146,7 @@ const recipe = process.env.RECIPE ?? '990001'
       const p = await (await r.fetch()).json()
       for (const o of [...p.buys, ...p.crafts]) Object.assign(o, { buy_cost: 12_345_678, exp_profit: 12_345_678, cons_profit: 12_345_678 })
       for (const o of p.sells) Object.assign(o, { avg_cost: 12_345_678, advice: { ...o.advice, profit: -12_345_678 } })
+      Object.assign(p.totals, { budget: 200_000_000, held: 130_000_000, used: 187_654_321, exp_profit: 43_214_321, cons_profit: 123_456_789 })
       await r.fulfill({ json: p })
     })
     return win
@@ -248,6 +250,57 @@ const recipe = process.env.RECIPE ?? '990001'
       await check(`daily plan, window of ${width} px, letters of ${letters} px: every name and every figure can be read`, async () => {
         await win.setViewportSize({ width, height: 900 })
         assert.deepEqual(await settled(win, () => wrongRows(win, width >= 58.75 * rem, width >= 77.5 * rem)), [])
+      })
+    }
+    await win.context().browser().close()
+  }
+
+  // The capital used, the conservative profit and "To do": none runs into the next one or past the
+  // plan. From 761 to 824 px they did, with larger letters in much wider windows.
+  const wrongFigures = (win) =>
+    win.evaluate(() => {
+      const text = (el) => el.innerText.replace(/\s+/g, ' ').trim()
+      const grid = document.querySelector('[data-testid="plan-figures"]')
+      const right = grid.getBoundingClientRect().right
+      const cells = [...grid.children].map((el) => {
+        const inside = document.createRange()
+        inside.selectNodeContents(el)
+        return [text(el), inside.getBoundingClientRect()]
+      })
+      const wrong = cells.length === 3 ? [] : [`there are ${cells.length} figures`]
+      for (const [i, [what, a]] of cells.entries()) {
+        if (a.right > right + 1) wrong.push(`"${what}" ends ${Math.round(a.right - right)} px beside the plan`)
+        for (const [other, b] of cells.slice(i + 1)) {
+          const x = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+          if (x > -8 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) wrong.push(`"${what}" has ${Math.round(-x)} px to "${other}"`)
+        }
+      }
+      return wrong
+    })
+  for (const [letters, widths] of [
+    [16, [375, 575, 576, 761, 764, 796, 852, 856, 1180, 1212, 1240, 1440]],
+    [12, [375, 480, 568, 761, 1240]],
+    [20, [375, 720, 761, 772, 1008, 1012, 1184, 1380, 1550]],
+    [24, [375, 761, 876, 880, 1164, 1168, 1620, 1860]],
+  ]) {
+    const win = await openWindow(letters)
+    await openPlan(win)
+    await check(`daily plan, letters of ${letters} px: the figures at the top have room in windows of ${widths[0]} to ${widths.at(-1)} px`, async () => {
+      for (const width of widths) {
+        await win.setViewportSize({ width, height: 900 })
+        assert.deepEqual(await wrongFigures(win), [], `window of ${width} px`)
+      }
+    })
+    if (letters > 12) {
+      await check(`a recipe's page, letters of ${letters} px: "I crafted this" is inside a phone's window`, async () => {
+        await win.goto(`${base}/crafting/${recipe}`)
+        const button = win.getByRole('button', { name: 'I crafted this' })
+        await button.waitFor()
+        for (const width of [360, 375, 390]) {
+          await win.setViewportSize({ width, height: 900 })
+          const beyond = await button.evaluate((el) => el.getBoundingClientRect().right - document.documentElement.clientWidth)
+          assert.ok(beyond <= 0, `window of ${width} px: ${Math.round(beyond)} px outside`)
+        }
       })
     }
     await win.context().browser().close()

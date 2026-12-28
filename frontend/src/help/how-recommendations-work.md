@@ -46,7 +46,9 @@ price, and fewer units if fewer are there.
   get only the dearest {{stale_fill}}) and you sell at the low end of the usual range. A
   plan is shown only if this stays above zero, the expected profit is at least
   {{min_profit}} ({{vendor_min_profit}} for vendor flips) and the return meets the
-  minimum.
+  minimum. One exception: for a craft with a cooldown the minimum profit counts what your
+  characters can make in {{horizon_days}} days. The plan names what they can make now, so its
+  profit can be lower.
 - **Strategies.** A *dip buy* buys below fair value on your house. A *cross-house* trade
   buys on one house and sells on another (only if you [trade on
   Blackwater](/help/flips#blackwater); you need a character on both sides). A *vendor

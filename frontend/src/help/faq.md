@@ -12,7 +12,11 @@ Common surprises, and why they happen.
   {{roi_conservative}} return; few items pass on a quiet day. Balanced and aggressive
   show more, at more risk.
 - **Filters.** Flips and Crafting keep their filters in the address; reset them.
-- **Crafting**: "I can craft" needs your characters and professions in Settings.
+- **Cooldowns.** A craft whose [cooldown is running](/help/crafting#cooldowns), or of which the
+  market takes no more for now, leaves the plan and Flips until it can be made again. The page
+  says which one and until when.
+- **Crafting**: "I can craft" needs your characters and professions in Settings, on the auction
+  house you look at or on Blackwater.
 
 ## Why does the game show another price? {#other-price}
 

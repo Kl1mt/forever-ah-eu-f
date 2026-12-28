@@ -1,11 +1,13 @@
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { ItemLink } from '@/components/ItemLink'
 import { ItemSearch } from '@/components/ItemSearch'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Checkbox, Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
-import { api, FORM_SIDES, HOUSE_NAMES, SIDE_LABEL, type Strategy, type TradeSide } from '@/lib/api'
+import { api, type CraftLogged, FORM_SIDES, HOUSE_NAMES, SIDE_LABEL, type Strategy, type TradeSide } from '@/lib/api'
+import { madeText } from '@/lib/crafting'
 import { formatGold } from '@/lib/format'
 import { needsMoney, tradeBody, type TradeFormState } from '@/lib/ledger'
 import { STRATEGY_LABEL, STRATEGY_TABS } from '@/lib/opportunities'
@@ -257,6 +259,7 @@ export function CraftDialog({
   recipe,
   house,
   yieldMin,
+  crafts: advised,
   oppId,
   onClose,
   onSaved,
@@ -265,15 +268,17 @@ export function CraftDialog({
   recipe: string
   house: number
   yieldMin?: number
+  /** The number the plan advises; 1 without one. */
+  crafts?: number | null
   oppId?: number | null
   onClose: () => void
   onSaved?: () => void
 }) {
-  const [crafts, setCrafts] = useState('1')
+  const [crafts, setCrafts] = useState(String(advised ?? 1))
   const [product, setProduct] = useState('')
   const [when, setWhen] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const save = useLedgerWrite((body: Record<string, unknown>) => api('/trades/craft', { method: 'POST', json: body }))
+  const save = useLedgerWrite((body: Record<string, unknown>) => api<CraftLogged>('/trades/craft', { method: 'POST', json: body }))
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     const k = Number(crafts)
@@ -287,13 +292,22 @@ export function CraftDialog({
     if (when) body.ts = new Date(when).toISOString()
     if (oppId != null) body.opp_id = oppId
     setError(null)
-    save.mutate(body, { onSuccess: () => { onSaved?.(); onClose() }, onError: (err) => setError(err.message) })
+    save.mutate(body, {
+      onSuccess: ({ made }) => {
+        const more = madeText(made ?? [])
+        if (more) toast.success(more, { duration: 15_000 })
+        onSaved?.()
+        onClose()
+      },
+      onError: (err) => setError(err.message),
+    })
   }
   return (
     <Modal title={`Crafted: ${recipe}`} onClose={onClose}>
       <p className="mb-3 text-sm text-muted">
         Uses the reagents you hold on {HOUSE_NAMES[house] ?? house} (first in, first out) and books the product at their cost. Log the
-        reagents you bought first; vendor reagents you do not hold are bought at the vendor price.
+        reagents you bought first. What one of your professions makes of goods you hold, such as bars of ore, is logged along with it; vendor
+        reagents you do not hold are bought at the vendor price.
       </p>
       <form className="grid grid-cols-2 gap-3" onSubmit={submit} data-testid="craft-form">
         <div className={field}>

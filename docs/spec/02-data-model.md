@@ -51,7 +51,9 @@ profession and skill a recipe item needs (Blizzard's `preview_item.requirements.
 NULL for every other item; partial index `item_recipe_skill` on `skill_profession_id`),
 and the view `recipe_skill(recipe_id, required_skill)`: per recipe the lowest
 `skill_level` of the class-9 items named `<prefix>: <recipe name>` that need the recipe's
-profession (spec 08 section 2b). A recipe taught only by a trainer has no row.
+profession (spec 08 section 2b). Migration 0024 adds the SQL functions `plain_name(text)` and
+`taught_name(text)`, with which the view compares names whatever their punctuation and case. A
+recipe taught only by a trainer has no row.
 
 A **sku** is the unit of trade: an item id plus its bonus key (spec 03). Every fact table
 is keyed by `sku_id`.
@@ -296,6 +298,8 @@ trade(trade_id BIGSERIAL PK, user_id INT FK app_user ON DELETE CASCADE, ts times
       qty INT CHECK (<> 0; < 0 only for adjust), unit_price BIGINT, total BIGINT,
       cut BIGINT, strategy TEXT, opp_id BIGINT,
       batch BIGINT,          -- P10: ties a craft's craft_in rows to its craft_out
+      made_for BIGINT,       -- 0025: on a craft logged along with another that needed its
+                             -- product: the batch of that other craft (spec 09 section 3)
       to_house SMALLINT,     -- P10: destination of a move (set exactly for moves)
       note TEXT,
       source TEXT,           -- where the row comes from, see below
@@ -306,7 +310,9 @@ trade_advice(trade_id BIGINT PK FK trade ON DELETE CASCADE,
              user_id INT FK app_user ON DELETE CASCADE, opp_id BIGINT,
              strategy TEXT, profile TEXT, snapshot_ts timestamptz, qty INT,
              buy_cost BIGINT, sell_price BIGINT, exp_profit BIGINT, cons_profit BIGINT,
-             days_to_sell REAL, created_at timestamptz)
+             days_to_sell REAL, created_at timestamptz,
+             units INT)   -- 0026: what `qty` makes in units (a craft's `qty` counts crafts);
+                          -- NULL: a craft stored before whose opportunity did not say
              -- P10: the opportunity as the user saw it when logging "I bought this";
              -- the realized side comes from the ledger (advice scoring, P16)
 addon_character(guid TEXT PK, user_id INT FK app_user ON DELETE CASCADE, name TEXT,

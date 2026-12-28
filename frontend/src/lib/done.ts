@@ -28,11 +28,21 @@ export function buyKey(o: { buy_house: number; sku_id: number; snapshot_ts: stri
 /**
  * The tick key of a craft row. One without a cooldown keeps its key for the realm day. With a
  * cooldown the tick belongs to the offer, as a buy's does: the API leaves out what was logged, so
- * a row that is still there, or there again, is a cast that is still to do.
+ * a row that is still there, or there again, is a cast that is still to do (`validTicks`).
  */
 export function craftKey(o: Pick<Opportunity, 'buy_house' | 'recipe_id' | 'sku_id' | 'cooldown'>): string {
   const key = `craft:${o.buy_house}:${o.recipe_id ?? o.sku_id}`
   return o.cooldown ? `${key}@${o.cooldown.cast_at ?? ''}:${o.cooldown.waiting}` : key
+}
+
+/**
+ * The ticks that count. A craft with a cooldown that is in the plan is always still to do, so a
+ * stored tick for its row is of a craft that was deleted since: logged by mistake, and the plan
+ * offers it again under the same key.
+ */
+export function validTicks(keys: readonly string[], crafts: readonly Parameters<typeof craftKey>[0][]): string[] {
+  const open = new Set(crafts.filter((o) => o.cooldown).map(craftKey))
+  return keys.filter((k) => !open.has(k))
 }
 
 interface Stored {
@@ -89,5 +99,5 @@ export function useDone(user: number | undefined) {
     },
     [user, day],
   )
-  return { keys, has: (key: string) => keys.includes(key), set }
+  return { keys, set }
 }

@@ -43,8 +43,9 @@ change every value later in [Settings](/settings).
 
    Start with conservative and small amounts: the advice has not yet been tested on past
    prices. The [tier](/help/glossary#tier) says how often an item sells.
-3. **Characters and professions.** Each character with its house and professions. The
-   Crafting page and the daily plan use the best skill you have in each profession, and
+3. **Characters and professions.** Each character with its house, professions and skill. The
+   Crafting page and the daily plan use the best skill in each profession among your characters
+   on your home house and on Blackwater (goods of the other faction do not get there), and
    trades on [Blackwater](/help/flips#blackwater), which are off at first, need a character on
    both houses.
 4. **Gold and messages** (optional). The gold you have now, the time the daily plan

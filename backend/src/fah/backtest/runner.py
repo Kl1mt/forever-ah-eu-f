@@ -128,8 +128,9 @@ def archive_window(data_dir: Path, home: int) -> tuple[datetime, datetime]:
     return snaps[0].ts, snaps[-1].ts
 
 
-def user_crafting(conn: psycopg.Connection, username: str | None) -> CraftSettings:
-    """The professions of a user's characters; no name: of the only user who entered any.
+def user_crafting(conn: psycopg.Connection, username: str | None, home: int) -> CraftSettings:
+    """The professions of a user's characters who craft for the house `home`; no name: of the
+    only user who entered any.
     Sub-crafts through cooldown recipes stay off: their cooldowns are not simulated."""
     rows = conn.execute(
         "SELECT DISTINCT u.user_id FROM app_user u JOIN character c USING (user_id)"
@@ -143,7 +144,7 @@ def user_crafting(conn: psycopg.Connection, username: str | None) -> CraftSettin
             if rows
             else "no such user with professions entered"
         )
-    return replace(load_craft_settings(conn, int(rows[0][0])), cooldowns_ready=False)
+    return replace(load_craft_settings(conn, int(rows[0][0]), home), cooldowns_ready=False)
 
 
 def run_settings(

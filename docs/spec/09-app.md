@@ -203,18 +203,18 @@ Endpoints (each phase adds its own; names are fixed here):
 | P07 | `GET /api/sku/{id}/seasonality?house=` | 168 effects, windows, kind, consistency |
 | P07 | `GET /api/sku/{id}/forecast?house=` | quantiles per horizon, skill flags |
 | P08 | `GET /api/opportunities?strategy=&house=&min_conf=&sku=` | active opportunities by score with item fields (`house` matches buy or sell house; `sku` for the Item page), counts per strategy, the strategy settings in effect, the houses the user trades on (`houses`), and per house (`snapshots`) the snapshot time its data is complete to (the older of its two streams' newest processed snapshots, spec 07 section 7) with age and `stale` (75 minutes or more). P09B: the session user's rows, selected and sized as in spec 07 section 6b (`sized` true on a row re-planned to the position cap), each with `others` (the counter of other plans). P15: selection and sizing run on all the user's stored rows, and so does the plan; `counts` are of all the user's rows, whatever the filters; `rows` holds the 1,000 best scores at most and `truncated` is true when more matched (before, the stored rows were cut to 1,000 ahead of the per-user selection) |
-| P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag; P09B: the user's sized rows, each with `others`), `crafts` (P09: craft opportunities share the budget with the buys; one with a cooldown carries `cooldown`: `characters`, `waiting`, `ready_at`, `cast_at`, `recipe`, `shared`, spec 08 section 4), `cooldowns` (those with somebody waiting, also of crafts that are left out for it) and `sells` (P10: the open positions with their sell advice, best expected profit first), `totals` (budget; `held`, the cost of the stock held; `used`, `held` plus what the rows take from the budget, P15; `capital`, the cost of the rows; expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0. P18: `addon_ts`, the time of the newest record of the user's addon, booked or not (spec 13 section 6); null without one, and in the `plan` of `GET /api/admin/users/{id}` |
+| P08 | `GET /api/plan` | the daily plan (spec 07 section 6): `buys` (opportunity rows, re-planned to fit, `replanned` flag; P09B: the user's sized rows, each with `others`), `crafts` (P09: craft opportunities share the budget with the buys; one with a cooldown carries `cooldown`: `characters`, `waiting`, `ready_at`, `cast_at`, `recipe`, `shared`, since 28 December 2026 `by`, `made` and `full_until`, spec 08 section 4), `cooldowns` (those with somebody waiting, also of crafts that are left out for it), `full` (crafts of which the market takes no more for now: `recipe_id`, `recipe`, `made`, `until`) and `sells` (P10: the open positions with their sell advice, best expected profit first; since 28 December 2026 without the units `kept` for a craft: item fields, `house_id`, `qty`, `held`, `crafts` with `recipe_id`, `recipe`, `crafts`, `qty`, `ready_at`, spec 07 section 6), `totals` (budget; `held`, the cost of the stock held; `used`, `held` plus what the rows take from the budget, P15; `capital`, the cost of the rows; expected and conservative profit), `skipped` counts; `needs_budget` true and no buys while the budget is 0. P18: `addon_ts`, the time of the newest record of the user's addon, booked or not (spec 13 section 6); null without one, and in the `plan` of `GET /api/admin/users/{id}` |
 | P09 | `GET /api/crafting?house=&profession=&mine=&profitable=&min_sold=&q=&basis=` | recipe table (`craft_calc` rows with recipe, profession and product, and `today_price`, `today_revenue`, `today_profit` from spec 08 section 3a, `required_skill` and `able` from spec 08 section 2b; `mine=true` keeps rows with `able`), professions with recipe counts, the user's professions; `basis=today` makes `profitable` mean a positive today profit and sorts by it (default `fair`) |
-| P09 | `GET /api/recipes/{id}?house=` | recipe detail: `cooldown` as on a craft row of the plan (null without one, or when the craft misses a rule of the profile), recipe, reagents with item, lowest price, vendor price and the recipes that make them, product, `craft_calc` row, active craft opportunity, recipe-item payback, `recipe.required_skill` and `able` (spec 08 section 2b) |
+| P09 | `GET /api/recipes/{id}?house=` | recipe detail: `cooldown` as on a craft row of the plan (null without one, or when the craft misses a rule of the profile), recipe, reagents with item, lowest price, vendor price and the recipes that make them, product, `craft_calc` row, active craft opportunity (since 28 December 2026 with the `shopping` list of its quantity), recipe-item payback, `recipe.required_skill` and `able` (spec 08 section 2b) |
 | P09 | `GET /api/items/{id}/recipes?house=` | Item page (`id` from 1 to 2,147,483,647, else 422; an unknown item answers empty lists): `made_by` and `used_in` recipes with their numbers on the house; `teaches` for a recipe item (`<Prefix>: <recipe name>`, class Recipe): the recipes it teaches, its lowest price on the house and the crafts to pay it back |
 | P10 | `GET /api/trades?sku=&house=&side=&strategy=&from=&to=` (paged, newest first) | the ledger with item fields; per trade `realized` (profit booked by a sale), `craft_cost` (a crafted product's cost) and `cut_computed` (true when the stored cut is the one the API computes from the total and the house, false when the user typed another) |
-| P10 | `POST /api/trades`, `PUT /api/trades/{id}`, `DELETE /api/trades/{id}` | log, edit, delete a trade (an `{id}` that is not a number is a 404); every write replays the whole ledger first and a change that breaks it (selling more than held) is a 400 naming the trade. POST: `opp_id` keeps the prediction (`trade_advice`) and fills `strategy`; for a flip the trade must be of the opportunity's sku, and a buy on its buy house, else 400 (the link feeds advice scoring and the units other users no longer see, spec 07 section 6b); `move_to` follows a buy with a move (a route); a `move` is at cost and needs no `unit_price` or `total` (the form shows no price for it). Limits, for the form and the CSV import alike: `qty` up to 10^7, `unit_price`, `total` and `cut` up to 10^15 copper (a computed total included); a `unit_price` and a `total` given together must agree (the total is `unit_price * qty`, or the unit price is the total per unit rounded half up), else 400. PUT: an edit keeps the trade's `opp_id`; the body's is ignored. A PUT without `ts` keeps the trade's time (POST without `ts`: now). POST and PUT: a sale without `cut` gets `cut(total)` of its house (spec 05 section 1), so a PUT without `cut` computes the cut again from the new total and house; a `cut` in the body is stored as typed. P18: a PUT of a trade that the import wrote (`source` `addon` or `addon-fill`) makes it `form`, the user's own statement, which no booking makes again (spec 13 section 3.8), and the move that was logged with a purchase (`move_to`, or a plan that the import linked: same second, item, house and units) follows an edit of the purchase. DELETE of a craft row deletes the whole craft (`batch`), P18: of a purchase also the move that was logged with it, of a sale to a merchant also the row that the import wrote for it on the other house (`vendor_sell`, `source` `addon`; spec 13 section 3.7); `deleted` lists every id |
-| P10 | `POST /api/trades/craft` | "crafted k of recipe": `craft_in` per reagent, one `craft_out` (body `recipe_id`, `crafts`, optional `product_qty`, `house_id`, `ts`, `opp_id`); a vendor-sold reagent not held is bought first at its vendor price, a missing auction reagent is a 400. "Held" is the stock at the craft's time or the stock now, whichever is smaller (a reagent bought after a back-dated craft did not go into it). `opp_id` is the craft plan the user followed: it must be a craft opportunity of this recipe that the user can see (else 400), and its prediction is kept on the product row (`trade_advice`), as POST `/api/trades` keeps it on a buy |
+| P10 | `POST /api/trades`, `PUT /api/trades/{id}`, `DELETE /api/trades/{id}` | log, edit, delete a trade (an `{id}` that is not a number is a 404); every write replays the whole ledger first and a change that breaks it (selling more than held) is a 400 naming the trade. POST: `opp_id` keeps the prediction (`trade_advice`) and fills `strategy`; for a flip the trade must be of the opportunity's sku, and a buy on its buy house, else 400 (the link feeds advice scoring and the units other users no longer see, spec 07 section 6b); `move_to` follows a buy with a move (a route); a `move` is at cost and needs no `unit_price` or `total` (the form shows no price for it). Limits, for the form and the CSV import alike: `qty` up to 10^7, `unit_price`, `total` and `cut` up to 10^15 copper (a computed total included); a `unit_price` and a `total` given together must agree (the total is `unit_price * qty`, or the unit price is the total per unit rounded half up), else 400. PUT: an edit keeps the trade's `opp_id`; the body's is ignored. A PUT without `ts` keeps the trade's time (POST without `ts`: now). POST and PUT: a sale without `cut` gets `cut(total)` of its house (spec 05 section 1), so a PUT without `cut` computes the cut again from the new total and house; a `cut` in the body is stored as typed. P18: a PUT of a trade that the import wrote (`source` `addon` or `addon-fill`) makes it `form`, the user's own statement, which no booking makes again (spec 13 section 3.8), and the move that was logged with a purchase (`move_to`, or a plan that the import linked: same second, item, house and units) follows an edit of the purchase. DELETE of a craft row deletes the whole craft (`batch`) and the crafts that were logged with it (`made_for`, section 3 "Crafting"), P18: of a purchase also the move that was logged with it, of a sale to a merchant also the row that the import wrote for it on the other house (`vendor_sell`, `source` `addon`; spec 13 section 3.7); `deleted` lists every id |
+| P10 | `POST /api/trades/craft` | "crafted k of recipe": `craft_in` per reagent, one `craft_out` (body `recipe_id`, `crafts`, optional `product_qty`, `house_id`, `ts`, `opp_id`); a vendor-sold reagent not held is bought first at its vendor price; one that the user's professions make of goods held gets its craft logged first (28 December 2026, section 3 "Crafting"); any other missing reagent is a 400 that names what is needed, what is held and the way out. The answer: `trade_ids`, `batch`, and `made`, the crafts logged in addition (`recipe_id`, `recipe`, `crafts`, `batch`, `item_id`, `name`, `qty`, `used`: `item_id`, `name`, `qty`). "Held" is the stock at the craft's time or the stock now, whichever is smaller (a reagent bought after a back-dated craft did not go into it). `opp_id` is the craft plan the user followed: it must be a craft opportunity of this recipe that the user can see (else 400), and its prediction is kept on the product row (`trade_advice`), as POST `/api/trades` keeps it on a buy |
 | P10 | `GET /api/trades/export`, `POST /api/trades/import?dry_run=` | CSV (columns in `fah.ledger.csvio`); import appends, all rows or none, errors per line, with the limits and checks of the form (quantity, money, a unit price and a total that agree, no time in the future); `dry_run` writes nothing. The file has at most 5,000,000 bytes (413 `CSV larger than 5 MB`; `request body too large` above 6,000,000). A second import of the same user waits until the first is done; after 25 seconds, or when a third one comes, it gets the 503 of `POST /api/addon/upload`. The answer's `duplicates` counts the rows of the file that the ledger already holds (same time, house, sku, side, quantity and total; a row counts once per matching ledger row); they are appended all the same, and the page shows the count after "Check". Export writes an apostrophe before a text cell (`item_name`, `note`, `source`) that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so that a spreadsheet does not run it as a formula; import takes it off again |
 | P10 | `GET /api/positions` | open positions with value (liquidation, fair), sell advice (spec 07 section 5), totals, wallet and net worth; `snapshots` as in `/api/opportunities`, for the houses that hold a position (the prices, values and advice are built on that book). P18: `addon_ts` as in `/api/plan`, null when `?user=` names another user |
 | P10 | `GET /api/pnl?from=&to=&group=day\|item\|strategy\|house` | realized profit rows and `total` (realm days; default the last 30). A row has `qty`, `proceeds`, `cost` (of the units sold, and the lost deposits), `deposits_lost` (the part of `cost` that is lost deposits), `profit` (`proceeds - cost`) and `trades` |
 | P10 | `GET /api/networth?from=&to=`, `GET/PUT /api/wallet` | net worth per realm day; the wallet gold entered (`{"copper"}`) and its estimate now |
-| P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this" and "I crafted this" from a plan, `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / qty`, rounded half up), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P16 reads the same pairs) |
+| P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this" and "I crafted this" from a plan, `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / units`, rounded half up; `units` = what the plan advised in units, for a craft what its crafts make, section 3 "Advice scores"), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P16 reads the same pairs) |
 | P10 | `?user=` on the GET endpoints above | admins only: another user's ledger, read-only (P09B decision 2) |
 | P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
 | P12 | `GET /api/onboarding` | the user's `onboarding` setting as `state`, `steps` (`id`, `kind` setup or action, `done` computed from the data: see section 2), `open`, `show_wizard`, `show_card` |
@@ -278,7 +278,8 @@ booleans, a list of the steps the user ticked by hand (only `house`, `risk_profi
 "what's new" entry opened, or null; default all false, empty and null. Saving `characters`, `allow_subcraft` or `cooldowns_ready` recalculates the
 home house's recipes at once (`recalculated` in the response); otherwise the job waits for
 the next snapshot. The user's professions are the union over the
-characters, the highest skill each (a skill beats none); `GET /api/settings` returns them
+characters who craft for the home house (entered for it or for Blackwater, spec 08 section 2;
+until 28 December 2026 over all), the highest skill each (a skill beats none); `GET /api/settings` returns them
 as `professions` (read-only) and the profession list as `options.professions`; `PUT` returns
 `settings` and `professions`.
 
@@ -370,7 +371,14 @@ profit figures with the stop reason in words, the active craft opportunity or wh
 none, the recipe-item payback, the reagent table (per craft, needed, source, unit cost,
 total, limit, make or buy with every source's cost, sub-crafts indented under their
 reagent, "made by" links), the cost curve (cost, revenue, profit in gold against crafts,
-best quantity marked) and the shopping list with a copy button. A cooldown shows as a
+best quantity marked) and the shopping list with a copy button, headed "Shopping list for N
+crafts" (28 December 2026: those of the active opportunity, else the best quantity). Crafts that
+pass the rules and have to wait (`waitTexts` in `lib/crafting.ts`) are named with the reason: on the
+recipe's page, below the plan's crafts and, when nothing else is listed, below the Flips table.
+The cooldown says until when and its source ("Read from the logged crafts.", "Read from the casts
+the addon recorded.", or both); a full market says how many were made in two days and when the
+next one fits. An empty craft list then says "Nothing to craft right now: a craft that passes the
+rules has to wait, ..." and not that no craft passes them. A cooldown shows as a
 badge on the table and the recipe page. Flips has the Crafting tab; a craft row expands to
 "Buy the reagents below ..., craft k x recipe, then list u at s each for D" with the
 shopping list table and an "Open recipe" link. "Copy shopping list" expands a craft row
@@ -431,7 +439,8 @@ each (not the plan's cost as a total: a user who bought fewer units changes only
 quantity; the line under the title names the plan's cost) and the buy house, keeps
 `opp_id` and, for a route, moves the units to the sell house; a craft row and the recipe
 page have "I crafted this" (`POST /api/trades/craft`, the missing reagent named in the
-form). The Item page has "My position" (positions, trades, Log trade) and the average cost
+form; since 28 December 2026 it opens with the number of crafts that is advised, 1 where nothing
+is, and a message names the crafts that were logged along with it, section 3). The Item page has "My position" (positions, trades, Log trade) and the average cost
 of the units held on the house as a dashed line on the price chart. The dashboard has
 "Profit and net worth" (realized today, 7 and 30 realm days, net worth) and the plan's
 Sell list with "Sold". Admins open a user's inventory read-only at
@@ -513,7 +522,9 @@ takes the 401 path. A mutation whose page words its own error carries `meta: OWN
 and gets no global error toast (login, logout). A ledger write (trade, craft, wallet,
 delete) and an alert rule write also mark `GET /api/onboarding` as out of date, so the
 "getting started" card ticks "Log your first trade", "Enter the gold you have" and "Set
-your first alert" at once. The Dashboard's ticks (the user's answer Q12): the tick of a
+your first alert" at once. It marks every answer that rests on the ledger: positions, profit
+and scores (`ledger`), the plan, the opportunities, the crafting table, since 28 December 2026
+also the recipe's page (its recommendation and cooldown) and the admin's view of a plan. The Dashboard's ticks (the user's answer Q12): the tick of a
 buy row is stored under house, sku and the row's `snapshot_ts`, the three the API matches
 a logged purchase to its row by (spec 07 section 6), so it stays on the row the user
 bought from until the next snapshot, and a row the plan offers for the same item from a
@@ -522,7 +533,9 @@ the plan always did). Example: a buy ticked on the row of 05:02; the plan of 06:
 the item again: that row is open and "1 of 1 done" becomes "1 of 2 done". A craft
 with a cooldown (2026-12-26) has the tick of its offer, too: house, recipe, the newest craft that
 started the cooldown and how many wait (`craftKey`). The API leaves out what was logged, so
-after one of two casts the row says "Craft 1", is open, and "To do" says "1 of 2 done". Other
+after one of two casts the row says "Craft 1", is open, and "To do" says "1 of 2 done". Such a row
+is always still to do (28 December 2026): a stored tick for it is of a craft that was deleted
+since, and the count, the box and the click pass it over (`validTicks`). Other
 crafts and sales keep one tick per house and recipe or item for the realm day, as before (a
 tick stored before this change, without a snapshot, counts as done and is on no row).
 Flips: when `GET /api/opportunities` answers `truncated`, the eyebrow adds "The best N
@@ -777,7 +790,14 @@ its value changes), `useFlash` (the class that flashes a row once), `Rise` and t
 layout's keyed page container (blocks rise on a page change), `withViewTransition`. A
 first value after loading does not tick or flash; skeletons do not pulse (nothing loops).
 
-**Breakpoints** (Tailwind `md:` is 761 px and up, `xl:` 1181 px and up). 1180 px: hero figures and the Item facts wrap.
+**Breakpoints** (Tailwind `md:` is 761 px and up, `xl:` 1181 px and up). 1180 px: the Item facts wrap.
+The capital used, the conservative profit and "To do" stand beside the expected profit from
+1240 px on (`plan-oneline`, like a row of the plan) and below it in a narrower window. They share a
+line where 12,345g 67s 89c has room in each (`hero-three`: 34rem and 544 px are left for them),
+otherwise the capital has a line of its own; with large letters beside the side navigation each
+has one (`hero-one`, under 22rem). They ask for the width that is left, not for the window's
+(28 December 2026: from 761 to 824 px, and with large letters in much wider windows, they ran into
+each other).
 A row of the daily plan is one line from 1240 px on. In a narrower window a name has no room
 beside the figures: from 940 px the 7-day line, the cost, the profit and the confidence are a
 second line under the name and the sentence; below that, as on a phone, the second line is the
@@ -860,6 +880,33 @@ and `vendor_sell` in, the rest none.
   scored against what happened); CSV import and export with a documented column layout.
 - Crafting: one action "crafted k of recipe" writes the `craft_in` rows for the reagents
   and one `craft_out` row.
+  - **Reagents the user made** (28 December 2026). The plan sends the user for ore where
+    smelting is cheaper than the bar (spec 08 section 2), so a reagent that is missing may have
+    been made on the way. When a vendor does not sell it and the user's professions make it of
+    goods that are held, the same action logs that craft first: for the missing units, rounded up
+    to whole crafts at the recipe's smallest yield, with a batch of its own. The recipes are those
+    the calculation may use (`allow_subcraft`, `cooldowns_ready`, spec 08 section 2), over as many
+    steps as it goes deep. Of several recipes the one is taken that needs the fewest units from a
+    vendor. The page says what was logged in addition. Example: 5 Thorium Ore bought at 3,000
+    each and 2 Arcane Crystals at 142,000, nobody holds a bar. "2 x Transmute: Arcanite" logs
+    2 x Smelt Thorium (2 ore, 2 bars at 3,000) and then the transmute: 2 Arcanite Bars at
+    **145,000** each, 3 ore left. With one ore less than the bars need, nothing is logged.
+  - **When it is refused**, the message names each reagent with the units needed and held and
+    says to log the purchase or the craft that made it. A reagent that is held in full today and
+    was not at the time of the craft is named apart: its purchase needs an earlier time.
+  - **Deleting** the craft deletes what was logged with it as well (`trade.made_for` holds the
+    batch of the craft it was made for): the entry is one action, and one click takes it back.
+    When the goods made on the way were used elsewhere since (one ore gives two bars, and the
+    second was sold), the ledger would not hold without them, and they stay. What was bought from
+    a vendor stays, as before. An exported file does not carry the tie: after an import each
+    craft stands alone.
+
+- **Advice scores.** The prediction kept with a trade (`trade_advice`) is scaled to the units
+  sold: `pred_profit = exp_profit * sold / units`, rounded half up. `units` is the quantity of
+  a flip and, of a craft, the units its crafts make (`details.units`, cut to the cooldown as the
+  plan is). Until 28 December 2026 a craft was divided by its number of crafts. Example: a plan
+  of 5 crafts of 5 units each with 12,267 expected; after 10 units sold the prediction is
+  **4,907**, after all 25 **12,267** (before: 61,335).
 
 Test: buy 10 at 100, buy 10 at 120, then sell 15 in one sale at 150 each on a faction
 house. Sale total 2,250, cut 112, proceeds 2,138. First in, first out cost of the 15 units

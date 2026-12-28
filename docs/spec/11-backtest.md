@@ -86,7 +86,7 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` 
 - A vendor flip is sold at the snapshot it was bought. A craft without all reagents is
   held at cost until the end (`unmade`). Crafts are planned with every recipe, as for a
   user without professions, on the home house; with `--user` only those the user's
-  characters have the profession and skill for. The tool does not know which recipes a
+  characters on that house have the profession and skill for (spec 08 section 2). The tool does not know which recipes a
   character has learned, so all of those count as known.
 - **Cooldowns.** The craft plan counts the crafts that fit the horizon with the cooldown
   ready now (spec 08 section 2). The advice is cut to one craft per able character, less those
@@ -98,6 +98,11 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` 
   The transmutes of one group share a cooldown (spec 08 section 2): each made holds one
   character for all of them, for its own length. A cooldown reagent is never made as a
   sub-craft (`cooldowns_ready` is off).
+  One difference from the advice since 28 December 2026: the plan also takes the crafts of the
+  last two days off the quantity the market takes (spec 08 section 4, `castable(..., made)`).
+  The simulation calls the same function without them, so its runs stay comparable
+  (`SIM_VERSION` 4). It can make a craft more often than the plan would advise where the market
+  takes fewer than the user's characters can make.
 - The streams of one hour are seconds apart; a step holds every snapshot up to 10 minutes
   after the clock, as the live jobs do.
 - **Statistics:** fair value, volatility, trend, tier, sales rate and cycles once per realm

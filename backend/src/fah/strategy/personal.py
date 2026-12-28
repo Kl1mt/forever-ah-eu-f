@@ -84,14 +84,15 @@ def characters(o: Opportunity) -> int:
     return max(1, o.details.get("characters") or 0)
 
 
-def castable(o: Opportunity, waiting: int = 0) -> Opportunity | None:
+def castable(o: Opportunity, waiting: int = 0, made: int = 0) -> Opportunity | None:
     """A craft cut to the cooldowns that are up: one per character able to make it, less
     those still `waiting`; None when none is left. The stored quantity counts what fits in
-    the horizon (spec 08 section 2), which nobody can make at once. Without a cooldown as
-    it is."""
+    the horizon (spec 08 section 2), which nobody can make at once. The market takes no more
+    than that quantity in the horizon, so the crafts of this recipe `made` within it come off
+    (the backtest does not count them, spec 11). Without a cooldown as it is."""
     if o.strategy != "craft" or not o.details.get("cooldown_s"):
         return o
-    return cap_crafts(o, characters(o) - waiting)
+    return cap_crafts(o, min(characters(o) - waiting, o.qty - made))
 
 
 def size(

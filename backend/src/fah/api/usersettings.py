@@ -21,7 +21,8 @@ DEFAULTS: dict[str, Any] = {
     "trade_blackwater": False,  # plans that buy or sell on Blackwater (spec 07 section 4)
     "time_zone": "Europe/Berlin",
     # [{"name", "house_id", "professions": [{"id": profession_id, "skill": 1..300 or null}]}]
-    # (P09); the crafting job uses the union of their professions (`professions_of`)
+    # (P09); crafting on a house uses the union of the professions (`professions_of`) of those
+    # who can trade there (`crafters`)
     "characters": [],
     "allow_subcraft": True,  # make reagents from sub-recipes when cheaper (spec 08)
     "cooldowns_ready": False,  # also sub-craft through cooldown recipes, up to their cap
@@ -234,6 +235,16 @@ def _onboarding(value: Any) -> dict[str, Any]:
         "confirmed": [c for c in CONFIRMABLE_STEPS if c in confirmed],
         "seen_news": seen,
     }
+
+
+def crafters(characters: Any, house: int, neutral: int | None) -> list[dict[str, Any]]:
+    """The characters whose goods reach the auction house `house` (spec 08 section 2): those
+    entered for it or for the `neutral` one, where both factions trade; on that one all."""
+    return [
+        c
+        for c in (characters if isinstance(characters, list) else [])
+        if isinstance(c, dict) and (house == neutral or c.get("house_id") in (house, neutral))
+    ]
 
 
 def professions_of(characters: Any) -> list[dict[str, Any]]:

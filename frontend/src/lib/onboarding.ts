@@ -62,7 +62,7 @@ export function positionCap(budget: number, share: number): number {
 export function profileSummary(p: ProfileParams, budget: number): string {
   const tiers = p.tiers.length === 1 ? `tier ${p.tiers[0]} only` : `tiers ${p.tiers.join(', ')}`
   const cap = budget > 0 ? ` (${formatGold(positionCap(budget, p.max_position_pct))} of your budget)` : ''
-  return `Items with ${tiers}; at least ${formatPct(p.min_roi, 0)} return on the gold spent and ${formatGold(p.min_profit)} profit per deal; at most ${formatPct(p.max_position_pct, 0)} of the budget in one item${cap}.`
+  return `Items with ${tiers}; at least ${formatPct(p.min_roi, 0)} return on the gold spent and ${formatGold(p.min_profit)} profit per deal (a craft with a cooldown can earn less: the minimum counts what you can make in two days); at most ${formatPct(p.max_position_pct, 0)} of the budget in one item${cap}.`
 }
 
 export const PROFILE_WORDS: Record<RiskProfile, string> = {

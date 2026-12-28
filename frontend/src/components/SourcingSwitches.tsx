@@ -32,7 +32,7 @@ export function SourcingSwitches() {
         <span>
           Craft reagents myself when that is cheaper
           <span className="block text-xs text-muted">
-            {noProfs ? 'No professions set: add your characters in Settings.' : 'With recipes of your professions, up to three levels deep.'}
+            {noProfs ? 'No character with a profession on your home house: add yours in Settings.' : 'With recipes of your professions, up to three levels deep.'}
           </span>
         </span>
       </label>

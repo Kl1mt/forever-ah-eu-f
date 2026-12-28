@@ -49,6 +49,7 @@ class Trade:
     to_house: int | None = None
     note: str = ""
     source: str = "form"
+    made_for: int | None = None  # the batch of the craft that a sub-craft was logged with
 
 
 @dataclass(slots=True)
@@ -106,6 +107,18 @@ class Position:
     @property
     def first_ts(self) -> datetime | None:
         return self.lots[0].ts if self.lots else None
+
+
+def first_units(p: Position, n: int) -> Position:
+    """The `n` units of a position that leave first when some are sold, with their cost."""
+    lots: list[Lot] = []
+    for lot in p.lots:
+        if n <= 0:
+            break
+        take = min(n, lot.qty)
+        lots.append(replace(lot, qty=take, cost=share(lot.cost, take, lot.qty)))
+        n -= take
+    return Position(p.house_id, p.sku_id, lots)
 
 
 @dataclass(slots=True)
@@ -568,8 +581,8 @@ class Prediction:
 
     opp_id: int
     strategy: str
-    qty: int  # units the plan recommended
-    exp_profit: int  # for all `qty` units
+    units: int  # what the plan recommended, of a craft the units it makes
+    exp_profit: int  # for all of them
     cons_profit: int
     days_to_sell: float | None
 
@@ -596,7 +609,7 @@ class AdviceScore:
 def score_advice(
     predictions: Iterable[Prediction], trades: Iterable[Trade], realized: Iterable[Realization]
 ) -> list[AdviceScore]:
-    """One score per prediction: the prediction per unit (`exp_profit / qty`) times the
+    """One score per prediction: the prediction per unit (`exp_profit / units`) times the
     units sold, rounded half up, against the profit the ledger realized on those units."""
     bought: dict[int, int] = {}
     for t in trades:
@@ -614,7 +627,7 @@ def score_advice(
                 strategy=p.strategy,
                 bought=n,
                 sold=sold,
-                pred_profit=share(p.exp_profit, sold, p.qty) if p.qty > 0 else 0,
+                pred_profit=share(p.exp_profit, sold, p.units) if p.units > 0 else 0,
                 realized=o.profit if o else 0,
                 pred_days=p.days_to_sell,
                 days=o.days if o and sold else None,

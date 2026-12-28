@@ -69,9 +69,18 @@ on equal cost vendor before auction house before craft. None available: the reci
 Depth: the reagents of the recipe being evaluated are at depth 1; the reagents of a
 sub-craft at depth `d` are at depth `d + 1`. An item at depth 4 cannot be crafted. The
 recipe's own product counts as being resolved (a reagent is never made from the product).
-"The user has the profession" means the profession is one of the user's professions: the
-union of the professions of the characters in the setting `characters` (spec 09), the
-highest skill each; with none set, no sub-crafts. Each `acquire` walks its book from the cheapest unit, so a reagent
+"The user has the profession" means the profession is one of the user's professions **on the
+house of the calculation**: the union of the professions of the characters in the setting
+`characters` (spec 09) that are entered for this house or for Blackwater, the highest skill
+each; with none there, no sub-crafts. Goods do not cross the factions by mail, so what an
+alchemist on the Horde makes does not reach the Alliance's house; Blackwater takes both, so a
+character entered for it counts everywhere, and with Blackwater as the home house all count
+(28 December 2026; until then every character counted on every house). Two alchemists, 111 and
+114: `able` is 1 on 111, 1 on 114 and 2 on Blackwater. The same characters count everywhere a
+craft asks who can make it: `c` in `cooldown_cap` below, section 2b, section 4 with "who is
+waiting" (an Arcanite made on 114 holds nobody on 111), "I crafted this" (the house of the
+craft) and `fah backtest --user` (its home house). A user whose characters are all on the
+other faction counts as one without professions. Each `acquire` walks its book from the cheapest unit, so a reagent
 needed both directly and inside a sub-craft is costed twice from the bottom of the book
 (slightly optimistic; version 1). A sub-craft also needs a character able to craft it
 (section 2b).
@@ -123,7 +132,28 @@ results in one page (`resultCountCapped`) and omits `preview_item`, so it is pag
 `<Prefix>: <recipe name>` are queued for the metadata job. View `recipe_skill`: a recipe's
 `required_skill` is the lowest `skill_level` of the class-9 items whose name after the
 first `": "` is the recipe's name and whose `skill_profession_id` is the recipe's
-profession. Recipes taught by a trainer, and recipe items only Wowhead knows, have no
+profession.
+
+**Names are compared by their letters and digits**, not by punctuation or case (28 December
+2026): Blizzard writes "Transmute: Arcanite" (recipe 9840) and "Recipe: Transmute Arcanite"
+(item 12958, Alchemy 275). SQL `plain_name` and `taught_name` (migration 0024), the same rule in
+Python (`fah.metadata.recipes`), used wherever a recipe item meets its recipe: the search above,
+`recipe_skill`, the payback and `teaches` (section 5). Checked with all names on that day: 1,773
+of the 1,972 items match exactly and 1,791 by this rule. The 18 more are the 13 transmutes,
+Mildly-Irradiated Rejuvenation Potion, Dimensional Transporter: Mt. Hyjal and three Enchant Off
+Hand formulas, each with its own recipe; no two recipes share such a name.
+
+| Item | Recipe | same |
+|---|---|---|
+| Recipe: Transmute Arcanite | Transmute: Arcanite | yes |
+| Schematic: Dimensional Transporter: Mt. Hyjal | Dimensional Transporter - Mt. Hyjal | yes |
+| Recipe: Arcanite | Transmute: Arcanite | no |
+
+Only `fah recipes load` looks for these items; the weekly refresh of the worker loads the
+recipes alone. A rule that finds more items needs that command once, and the metadata job then
+fetches them within its next runs.
+
+Recipes taught by a trainer, and recipe items only Wowhead knows, have no
 required skill (unknown).
 
 A character is **able** to craft a recipe when it has the recipe's profession and its
@@ -314,8 +344,12 @@ Iron to Gold. The number of crafts is the units of the reagent that says most, o
 one craft, rounded up (the import takes off what came back).
 
 A craft holds its cooldown (the group, or the recipe alone) for its own length: Earth to Water
-blocks Arcanite for 23 hours. A booked cast is in both sources, so the source with more
-characters waiting counts, not the sum. Two alchemists, Arcanite at 0 h, Earth to Water at 10 h:
+blocks Arcanite for 23 hours. A booked cast is in both sources, so neither the sum counts nor
+(28 December 2026) the source with more characters waiting, but the recorded casts plus the
+logged crafts that no recorded cast explains. One cast explains one logged craft of the same
+recipe, the nearest in time first, if its time is at most an hour before the cast (a time is
+typed) and less than one cooldown after it (written down later). Two alchemists, Arcanite at 0 h,
+Earth to Water at 10 h:
 
 | Logged | seen by the addon | at | wait until | "Craft n ×" |
 |---|---|---|---|---|
@@ -326,13 +360,38 @@ characters waiting counts, not the sum. Two alchemists, Arcanite at 0 h, Earth t
 | Arcanite, Water | - | 47 h | - | 2 |
 | Arcanite | Arcanite by A | 1 h | 47 h | 1 |
 | Arcanite | Arcanite by A, Water by B | 11 h | 33 h, 47 h | none |
+| Water | Arcanite by A | 11 h | 33 h, 47 h | none |
+
+The last row is why: the addon records only one of the two, and the other's craft was written
+down by hand. The larger source has one waiting, and the plan said that one could craft.
 
 `ready_at` is when one more character can craft: the first end when somebody is free already, and
 with more crafts logged than characters (one alchemist writes down five evenings at once) the
 surplus ends first. With the two crafts above at 11 h: 33 h for two alchemists, 47 h for one.
 
+**What the market takes (28 December 2026).** The stored `qty` is also what sells within the
+horizon, whoever makes it. The cut took a logged craft off the characters only, so with three
+alchemists and a market for one craft in two days the plan said "Craft 1" to each of them in
+turn. The crafts of the same recipe made within the last `HORIZON_DAYS` (both sources, each craft
+once) now come off the stored quantity:
+
+`advised = min(max(1, c) - waiting, qty - made)`, none when it is not above 0.
+
+| stored `qty` | c | waiting | made in two days | advised |
+|---|---|---|---|---|
+| 1 | 3 | 0 | 0 | 1 |
+| 1 | 3 | 1 | 1 | none |
+| 1 | 3 | 1 | 0 (another transmute) | 1 |
+| 4 | 2 | 0 | 2 (47 hours ago) | 2 |
+| 5 | 3 | 0 | 3 | 2 |
+
+One more follows when enough of them are older than the horizon: with `qty` 1 and one craft made
+at 0 h, at 48 h. The plan (`full`) and the recipe's page (`cooldown.full_until`) say so. Recipes
+without a cooldown are not cut, and the backtest does not count this (spec 11 section 2).
+
 A craft for which nobody is ready leaves the plan, Flips, alerts and the recommendation of the
-recipe's page; the plan and that page say until when. The Crafting page still calculates with the
+recipe's page; the plan and that page say until when and who knows it (`by`: `ledger`, `addon`,
+`both`). The Crafting page still calculates with the
 cooldown ready. Known limits: a cast that is neither logged nor recorded is not known; a craft
 written down late counts from the time in the log; sub-crafts through cooldown recipes (section
 2, `cooldowns_ready`) follow the user's switch only.
@@ -351,10 +410,12 @@ recipe table but writes no opportunity; the return of 893 / 1,950 = 0.458 would 
 - **Recipe detail**: reagent table (source, unit cost, quantity, total; the make-or-buy
   comparison for craftable reagents), product chart link, the cost curve for 1 to
   `best_qty` crafts, and a shopping list (reagent, quantity, limit price = the highest
-  book price used).
+  book price used). Since 28 December 2026 the list is for the crafts the page recommends (the
+  opportunity's own, cut to the cooldown as in the plan), else for `best_qty`, and its heading
+  names the number.
 - **Used in**: on an item page, the recipes that consume the item and those that make it.
-- **Recipe item payback**: when an item of class Recipe named `<Prefix>: <recipe name>` is
-  listed, show its lowest price and `price / profit_one` crafts to pay it back (rounded
+- **Recipe item payback**: when an item of class Recipe named `<Prefix>: <recipe name>`
+  (compared as in section 2b) is listed, show its lowest price and `price / profit_one` crafts to pay it back (rounded
   up; prefixes Recipe, Plans, Pattern, Schematic, Formula, Manual).
 
 `craft_calc.details` (what the UI reads): `product` (item, sku, price `s`, `fv`, tier,

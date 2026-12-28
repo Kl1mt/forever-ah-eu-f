@@ -8,9 +8,10 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 from fah.db import migrate as migrate_module
-from fah.db.migrate import MigrationError, discover, migrate
+from fah.db.migrate import MIGRATIONS_DIR, MigrationError, discover, migrate
 
 
 def test_discover_bundled_migrations() -> None:
@@ -210,3 +211,49 @@ def test_the_deploy_guide_takes_the_migration_of_the_addon_back(
     assert _schema(db) == before
     assert migrate(db, older) == []
     assert migrate(db, newer) == [23]
+
+
+@pytest.mark.db
+def test_the_units_of_stored_predictions_are_filled_in(
+    db: psycopg.Connection, tmp_path: Path
+) -> None:
+    """Migration 0026: from the opportunity, which is kept for 90 days."""
+    for f in MIGRATIONS_DIR.glob("*.sql"):
+        if int(f.name[:4]) <= 25:
+            shutil.copy(f, tmp_path / f.name)
+    migrate(db, tmp_path)
+    db.execute("INSERT INTO item (item_id, name, status) VALUES (1, 'A', 'ok')")
+    db.execute("INSERT INTO sku (item_id, bonus_key) VALUES (1, '')")
+    for opp, strategy, qty, details in (
+        (1, "craft", 5, {"units": 26}),
+        (2, "dip", 40, {}),
+        (3, "craft", 4, {}),
+    ):
+        db.execute(
+            "INSERT INTO opportunity (opp_id, generated_at, snapshot_ts, strategy, buy_house,"
+            " sell_house, sku_id, qty, max_buy_price, buy_cost, sell_price, exp_profit,"
+            " cons_profit, roi, days_to_sell, confidence, score, details)"
+            " VALUES (%s, now(), now(), %s, 111, 111, 1, %s, 1, 1, 1, 1, 1, 1, 1, 1, 1, %s)",
+            (opp, strategy, qty, Jsonb(details)),
+        )
+    for trade, opp, strategy, qty in (
+        (1, 1, "craft", 5),
+        (2, 1, "craft", 2),  # cut to the cooldown: 26 * 2 / 5 = 10.4
+        (3, 2, "dip", 30),
+        (4, 3, "craft", 4),  # a row without units
+        (5, 9, "craft", 3),  # its opportunity is gone
+    ):
+        db.execute(
+            "INSERT INTO trade (trade_id, user_id, ts, house_id, sku_id, side, qty, unit_price,"
+            " total, cut, note, source) VALUES (%s, 1, now(), 111, 1, 'buy', 1, 1, 1, 0, '', '')",
+            (trade,),
+        )
+        db.execute(
+            "INSERT INTO trade_advice (trade_id, user_id, opp_id, strategy, snapshot_ts, qty,"
+            " buy_cost, sell_price, exp_profit, cons_profit)"
+            " VALUES (%s, 1, %s, %s, now(), %s, 1, 1, 1, 1)",
+            (trade, opp, strategy, qty),
+        )
+    migrate(db)
+    got = db.execute("SELECT units FROM trade_advice ORDER BY trade_id").fetchall()
+    assert [u for (u,) in got] == [26, 10, 30, None, None]
