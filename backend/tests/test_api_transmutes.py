@@ -458,6 +458,26 @@ def test_a_craft_of_goods_that_are_held_needs_no_budget(tight: Trader) -> None:
     assert planned(t) == {} and offered(t) == {WATER: 4, ARCANITE_BAR: 2}
 
 
+def test_a_craft_that_is_cut_to_the_goods_keeps_the_others_too(two_alchemists: Trader) -> None:
+    """Arcanite as if it had no cooldown. The budget has no room for all the crafts that pay: two
+    are made of the bars, and the crystals that wait for more bars are not sold."""
+    t = two_alchemists
+    t.db.execute("UPDATE recipe SET cooldown_s = NULL")
+    t.set()
+    whole = planned(t)[ARCANITE]
+    assert whole > 5
+    t.buy(BAR, 2, 9_400)
+    t.buy(CRYSTAL, 5, 142_000)
+    t.set(budget=800_000)
+    plan = t.get("/api/plan")
+    [row] = [r for r in plan["crafts"] if r["recipe_id"] == ARCANITE]
+    assert (row["qty"], row["replanned"], row["buy_cost"]) == (2, True, 290_000)
+    assert budget_of(t) == (728_800, 728_800)
+    assert offered(t) == {}
+    assert kept(t) == {BAR: (2, 2, [(T_ARCANITE, 2)]), CRYSTAL: (5, 5, [(T_ARCANITE, 5)])}
+    assert {c["crafts"] for r in plan["kept"] for c in r["crafts"]} == {whole}
+
+
 # -- who waits, and what the market takes -----------------------------------------------
 
 

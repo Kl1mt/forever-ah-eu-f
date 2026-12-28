@@ -206,7 +206,6 @@ class Goods:
     """The goods that a user holds, as the crafts of the daily plan use them up."""
 
     held: Mapping[int, Mapping[int, int]]  # house -> item id -> units
-    paid: Mapping[int, Mapping[int, int]]  # house -> item id -> what these units cost
     recipes: Mapping[int, RecipeDef]
     makers: Makers
     limits: Limits
@@ -233,39 +232,44 @@ class Goods:
             cost[item] = cost.get(item, 0) + line["cost"]
         return {**self.vendor, **{i: cost[i] / n for i, n in units.items() if n > 0}}
 
-    def ties_up(self, o: Opportunity) -> tuple[int, int]:
-        """The gold that the goods for the craft `o` tie up, and the part of it that is paid:
-        those that are held at what they cost, the others at the prices of the plan."""
+    def to_buy(self, o: Opportunity) -> int:
+        """What is still to be paid for the craft `o`: at the prices of the plan the goods that
+        are not left here."""
         if (found := self._craft(o)) is None:
-            return o.buy_cost, 0
+            return o.buy_cost
         r, left = found
         price = self._price(o)
-        ours = reserve(r, o.qty, dict(left), self.makers, self.limits, price)
-        rest = to_buy(r, o.qty, left, self.makers, self.limits, price)
-        if not ours or rest >= o.buy_cost:
-            return o.buy_cost, 0
-        held, cost = self.held[o.buy_house], self.paid[o.buy_house]
-        paid = round_half_up(sum(n * cost[item] / held[item] for item, n in ours.items()))
-        return paid + round_half_up(rest), paid
+        if not reserve(r, o.qty, dict(left), self.makers, self.limits, price):
+            return o.buy_cost
+        cost = to_buy(r, o.qty, left, self.makers, self.limits, price)
+        return round_half_up(min(cost, o.buy_cost))
 
-    def cut(self, o: Opportunity) -> Opportunity | None:
-        """The craft `o` as often as what is left makes it, with the goods that vendors sell
-        bought. None when that is never, or earns less than `min_profit`; a craft with a
-        cooldown is worth a single cast, as in `personal.castable`."""
+    def cut(self, o: Opportunity, room: int) -> Opportunity | None:
+        """The craft `o` as often as what is left makes it; what only a vendor gives is bought,
+        for `room` at most. None when that is never, or earns less than `min_profit`; a craft
+        with a cooldown is worth a single cast, as in `personal.castable`."""
         if (found := self._craft(o)) is None:
             return None
         r, left = found
+
+        def possible(crafts: int) -> bool:
+            got = supply(r, crafts, left, self.vendor, self.makers, self.limits)
+            bill = sum(n * self.vendor[item] for s in got.steps for item, n in s.bought.items())
+            return not got.short and bill <= max(0, room)
+
         low, high = 0, o.qty
         while low < high:
-            k = (low + high + 1) // 2
-            if supply(r, k, left, self.vendor, self.makers, self.limits).short:
-                high = k - 1
+            crafts = (low + high + 1) // 2
+            if possible(crafts):
+                low = crafts
             else:
-                low = k
+                high = crafts - 1
         made = cap_crafts(o, low)
         if made is None or (made.exp_profit < self.min_profit and not o.details.get("cooldown_s")):
             return None
-        return made
+        # goods that every vendor sells are no reason to make it
+        ours = reserve(r, low, dict(left), self.makers, self.limits)
+        return made if ours.keys() - self.vendor.keys() else None
 
     def take(self, o: Opportunity, crafts: int) -> dict[int, int]:
         """What `crafts` of the recipe of `o` need of what is left (`reserve`). It is theirs

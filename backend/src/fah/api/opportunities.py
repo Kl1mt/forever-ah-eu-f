@@ -349,16 +349,15 @@ def goods_held(conn: psycopg.Connection, uid: int, adv: Advice) -> reagents.Good
 
     crafts = [o for o in adv.opps if o.strategy == "craft"] + [o for _, o in adv.held_back]
     houses = sorted({o.buy_house for o in crafts})
-    stock = {h: ledger.stock_of(conn, adv.positions, h) for h in houses}
-    if not any(stock.values()):
+    held = {h: ledger.stock_of(conn, adv.positions, h) for h in houses}
+    if not any(held.values()):
         return None
     recipes = craft_job.load_recipes(conn)
     makers, limits = craft_job.sub_crafts(
         recipes, craft_job.load_craft_settings(conn, uid), adv.settings.horizon_days
     )
     return reagents.Goods(
-        held={h: {i: p.qty for i, p in ps.items()} for h, ps in stock.items()},
-        paid={h: {i: p.cost_basis for i, p in ps.items()} for h, ps in stock.items()},
+        held=held,
         recipes={r.recipe_id: r for r in recipes},
         makers=makers,
         limits=limits,
@@ -380,16 +379,17 @@ class Claim:
 
 
 def claims(adv: Advice, crafts: list[Pick]) -> list[Claim]:
-    """The crafts of the plan first, in its order, each with a cooldown for one cast of every
-    character who can make it, the ones who wait included; then those that wait, of each
-    cooldown the craft that the plan would take (spec 07 section 6)."""
+    """The crafts of the plan first, in its order: as many as the market takes, also when the
+    budget allows fewer, and with a cooldown one cast of every character who can make it, the
+    ones who wait included; then those that wait, of each cooldown the craft that the plan would
+    take (spec 07 section 6)."""
     row_of = {id(o): r for o, r in zip(adv.opps, adv.rows, strict=True)}
     out, seen = [], set()
     for p in crafts:
-        n = p.opp.qty
-        casts = adv.casts.get(row_of[id(p.source)]["opp_id"], n)
-        out.append(Claim(p.source, casts, planned=n, goods=p.goods))
-        seen.add(cooldown_key(p.source))
+        o = p.source
+        casts = adv.casts.get(row_of[id(o)]["opp_id"], o.qty)
+        out.append(Claim(o, casts, planned=p.opp.qty, goods=p.goods))
+        seen.add(cooldown_key(o))
     for r, o in sorted(adv.held_back, key=lambda p: -cooldown_rate(p[1])):
         if (key := cooldown_key(o)) not in seen:
             seen.add(key)
