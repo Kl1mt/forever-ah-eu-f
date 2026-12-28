@@ -651,6 +651,32 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-28, outside the phases: The statistics in parts, checked again and a little faster.**
+  Branch `claude/inspiring-fermi-hqmr7z`. The task of the note below was started a second time after
+  PR 76 had been merged, so this session measured the merged code and changed one function. No
+  migration, no replay, nothing in `.env`. **Not urgent**: it can go with any later deploy. The change
+  that has to be live before Monday 2027-01-04, 05:00 Paris, is PR 76.
+  - *The pooled quantiles split each part by group once.* `forecast.pooled_quantiles` filtered every
+    part once per group (tier and item class), so with 40 groups the hourly run had become slower than
+    before PR 76. Hourly run with 28 days of history on 2 cores, prices that move, same values:
+
+    | | before PR 76 | PR 76 | now |
+    |---|---|---|---|
+    | 32,000 items | 41 s, 4,497 MiB | 46 s, 451 MiB | 39 s, 430 MiB |
+    | 5,000 items | 6.5 s | 11 to 13 s | 8 s |
+
+  - *The Monday run as the worker does it.* The seasonal run and the recompute of every item happen in
+    one call; the table below has them apart. With the old file to take over and 28 days: at most
+    641 MiB in a process of its own, so about 910 in the worker, and 200 after it. Before PR 76 it
+    took 4,450. Ten hourly runs in one process: the same peak from the second on, nothing builds up.
+  - *The results*, code before PR 76 against now, on 5,000 items with moving prices, all four tiers,
+    gaps and items that have left: five hours one by one, among them the daily A/B recompute and
+    Monday's, and two quality runs. Identical, except for the rounding of two losses named below.
+  - *A trap in the measuring script* of that task (it is not in the repository): its `random()` runs
+    once per item, so an item has one price for all hours, and after a recompute every residual is 0.
+    Good enough for memory, but it proves nothing about results. The note below names that house
+    for the recompute too; what counts there is the dev dataset, and here the check above.
+
 - **2026-12-27, outside the phases: The statistics job works in parts.** Branch
   `claude/stats-memory-parts`. No migration, no replay, nothing in `.env`. **It must be deployed
   before Monday 2027-01-04, 05:00 Paris**: that recompute needs about 4,130 MiB with the code
@@ -767,7 +793,7 @@ what the next session must know, open problems.
     last read on 2026-12-17 (1,016 MB), before its first weekly recompute. **Read again on
     2026-12-27: it did not fit any more** (the worker alone at the limit, 428 MB in swap). See
     "The statistics job works in parts" at the top: with that change deployed the worker should
-    need about 880 at most, and the export fits beside it. P16 exports between 2027-01-05 and
+    need about 910 at most, and the export fits beside it. P16 exports between 2027-01-05 and
     2027-01-13: first look at the query in `docs/operations.md` ("The worker's memory by day").
   - What moves the peak: twice as many pairs in the ranking add 40 MB. The number of order books
     (240 tried) and the size of a part (2,000 to 20,000 rows) do not matter.

@@ -276,19 +276,20 @@ def pooled_quantiles(
 ) -> pl.DataFrame:
     """`grp, h, n_pool, q10..q90` of the residuals `col`, per group and horizon. The
     percentiles need every residual of a group at once, so this holds one horizon at a
-    time, only the group and the residual of each row, and works group by group
-    (`group_by` would need three times the memory)."""
+    time, only the residuals, and works group by group (`group_by` would need three times
+    the memory). Each frame of `rows` is split by group once: a filter per frame and group
+    took half of a small house's hourly run."""
     groups = groups.with_columns(pl.col("sku_id").cast(pl.Int32))
     out = []
     for h in horizons:
-        parts = [
-            f.filter(pl.col(col).is_not_null()).join(groups, on="sku_id").select("grp", col)
-            for f in rows(h, ("sku_id", col))
-        ]
-        for g in sorted({g for p in parts for g in p["grp"].unique()}):
-            r = pl.concat([p.filter(pl.col("grp") == g).select(col) for p in parts])
+        by_group: dict[int, list[pl.DataFrame]] = {}
+        for f in rows(h, ("sku_id", col)):
+            part = f.filter(pl.col(col).is_not_null()).join(groups, on="sku_id").select("grp", col)
+            for (g,), r in part.partition_by("grp", as_dict=True, include_key=False).items():
+                by_group.setdefault(g, []).append(r)
+        for g in sorted(by_group):
             out.append(
-                r.select(
+                pl.concat(by_group.pop(g)).select(
                     pl.lit(g, groups.schema["grp"]).alias("grp"),
                     pl.lit(h, pl.Int16).alias("h"),
                     pl.len().alias("n_pool"),

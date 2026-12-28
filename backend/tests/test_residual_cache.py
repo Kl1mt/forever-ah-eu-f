@@ -121,6 +121,28 @@ def test_quality_and_quantiles_from_the_parts_are_those_of_the_whole_table(tmp_p
             assert split["tiers"][tier][h] == pytest.approx(e, rel=1e-9)
 
 
+def test_pooled_quantiles_when_a_frame_lacks_groups_or_residuals() -> None:
+    def part(sku: int, r: list[float | None]) -> pl.DataFrame:
+        cols = {"sku_id": sku, "h": 6, "u": range(len(r)), "yhat": 1.0, "ynaive": 1.0}
+        return pl.DataFrame({**cols, "r": r, "rn": r}).cast(pl.Schema(fc.RESIDUAL_SCHEMA))
+
+    # sku 2 has only pending rows, sku 9 is in no group, group 1 is in one frame only
+    frames = [
+        part(1, [0.1, None, 0.3]),
+        part(2, [None, None]),
+        part(3, [0.5]),
+        part(4, [0.7, 0.9]),
+        part(9, [5.0]),
+    ]
+    groups = pl.DataFrame({"sku_id": [1, 2, 3, 4], "grp": [7, 7, 7, 1]})
+    got = fc.pooled_quantiles(
+        lambda h, cols: [f.filter(pl.col("h") == h).select(cols) for f in frames], groups
+    )
+    assert got.select("grp", "h", "n_pool").rows() == [(1, 6, 2), (7, 6, 3)]
+    assert got["q10"].to_list() == pytest.approx([0.72, 0.14])
+    assert got["q50"].to_list() == pytest.approx([0.8, 0.3])
+
+
 def _stats(db: psycopg.Connection) -> list[Any]:
     return db.execute(
         "SELECT sku_id, as_of, fv, vol, slope_7d, tier, forecast, flags FROM sku_stats"
