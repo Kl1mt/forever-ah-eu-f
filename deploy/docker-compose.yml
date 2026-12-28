@@ -132,7 +132,8 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-    mem_limit: 100m
+    # Beside the limits in the Caddyfile and in deploy/caddy-limits (spec 10 section 8).
+    mem_limit: 256m
     logging: *logging
 
 volumes:

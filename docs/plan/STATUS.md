@@ -684,6 +684,26 @@ what the next session must know, open problems.
     reagents makes the craft too dear for the plan (they count as stock and again as cost), so it
     takes a cheaper transmute and offers the reagents for sale; (2) with letters of 24 px the search
     box in the top bar wraps in windows under about 880 px.
+
+- **2026-12-28, outside the phases: Caddy limits connections and running requests.** Branch
+  `claude/caddy-memory-limits`. Asked for by the user: what the note "a whole request body may take
+  5 minutes" had left open. No migration, no replay, nothing in `.env`; the usual update brings it.
+  **To be deployed soon after the merge.**
+  - *What* (the numbers and their reasons are in spec 10 section 8): 64 connections and 100 running
+    requests for an address, 400 and 250 in all; 7 minutes for an answer; the frontend's files
+    compressed when the image is built, the api's answers with gzip only; no HTTP/3; 256 MB for
+    Caddy instead of 100. The user chose this on 2026-12-28 over a firewall rule.
+  - *`deploy/caddy-limits`* is Go code of our own, about 200 lines: a listener wrapper
+    (`conn_limit`) and a handler (`active_limit`). Its tests run in the build of the image, so a
+    failing one stops the deploy before anything is replaced. After an update of Caddy change the
+    version in `Dockerfile.caddy` and in its `go.mod` (then `go mod tidy`).
+  - A new static file type that should be compressed goes into the list in `deploy/precompress.mjs`.
+  - Browsers that used HTTP/3 before remember it for a while and fall back to HTTP/2 by themselves.
+  - If somebody ever sees a 429 in ordinary use, many people share one address: raise `per_address`
+    of `active_limit`, not the sums, which are what bounds the memory.
+  - The repository is public, so by the user's decision the measurements of attacks are not
+    written down here.
+
 - **2026-12-28, outside the phases: The statistics in parts, checked again and a little faster.**
   Branch `claude/inspiring-fermi-hqmr7z`. The task of the note below was started a second time after
   PR 76 had been merged, so this session measured the merged code and changed one function. No
@@ -773,8 +793,8 @@ what the next session must know, open problems.
     then; 60 if the client keeps it alive). When one request is ended, others on the same HTTP/2 or
     HTTP/3 connection go on. A download that takes longer is not cut (tried with a limit of 20
     seconds).
-  - Still open (spec 10 section 8): the 360 are for each user, and nothing limits what Caddy holds
-    in all. About 600 unfinished bodies over HTTP/1.1 fill its 100 MB, and Docker starts it again.
+  - Left open here: the 360 are for each user, and nothing limited what Caddy holds in all. Closed on
+    2026-12-28, see the entry "Caddy limits connections and running requests".
   - If it is ever too strict for slow lines, or 360 are too many: `read_body_idle 1m 20000` gives a
     body a minute, and for what has come so far the time that it takes at 20 kB a second. With it a
     byte now and then was ended after 73 seconds, over all three protocols. Tried only, not built.

@@ -16,4 +16,3 @@ services:
       # Published on all addresses on purpose; Docker bypasses ufw for these.
       - "80:80"
       - "443:443"
-      - "443:443/udp"   # HTTP/3
