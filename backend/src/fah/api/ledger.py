@@ -126,7 +126,7 @@ def _money(
     return unit, total, cut
 
 
-def _base_skus(conn: psycopg.Connection, items: Collection[int]) -> dict[int, int]:
+def base_skus(conn: psycopg.Connection, items: Collection[int]) -> dict[int, int]:
     """The sku without variant of each item, or its first one; none for an item never listed."""
     rows = conn.execute(
         "SELECT DISTINCT ON (item_id) item_id, sku_id FROM sku WHERE item_id = ANY(%s)"
@@ -137,7 +137,7 @@ def _base_skus(conn: psycopg.Connection, items: Collection[int]) -> dict[int, in
 
 
 def _base_sku(conn: psycopg.Connection, item_id: int) -> int | None:
-    return _base_skus(conn, [item_id]).get(item_id)
+    return base_skus(conn, [item_id]).get(item_id)
 
 
 def _sku_exists(conn: psycopg.Connection, sku: int) -> bool:
@@ -526,7 +526,7 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
         raise ApiError(400, _short(conn, r, k, got.short, now, ts))
 
     items = {i for s in got.steps for i in (*s.used, s.recipe.product)}
-    skus = _base_skus(conn, items)
+    skus = base_skus(conn, items)
     if unlisted := items - skus.keys():
         names = ", ".join(sorted(_item_names(conn, unlisted).values()))
         raise ApiError(400, f"never listed so far (no sku): {names}")
@@ -604,8 +604,17 @@ def stock_of(conn: psycopg.Connection, led: core.Ledger, house: int) -> dict[int
     what a craft uses and makes."""
     held = {p.sku_id: p.qty for p in led.open_positions() if p.house_id == house}
     rows = conn.execute("SELECT item_id FROM sku WHERE sku_id = ANY(%s)", (sorted(held),))
-    base = _base_skus(conn, {int(i) for (i,) in rows})
+    base = base_skus(conn, {int(i) for (i,) in rows})
     return {item: held[sku] for item, sku in base.items() if sku in held}
+
+
+@store.one_at_a_time
+def stocks(
+    conn: psycopg.Connection, uid: int, houses: Collection[int]
+) -> dict[int, dict[int, int]]:
+    """`stock_of` for each of the houses."""
+    led = core.replay(store.load_trades(conn, uid))
+    return {h: stock_of(conn, led, h) for h in houses}
 
 
 def _item_names(conn: psycopg.Connection, items: Collection[int]) -> dict[int, str]:
@@ -905,9 +914,16 @@ def advise_positions(
 
 
 @store.one_at_a_time
-def positions_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
+def positions_body(
+    conn: psycopg.Connection, uid: int, kept: Mapping[tuple[int, int], int] | None = None
+) -> dict[str, Any]:
+    """What `/api/positions` answers. `kept`: units per (house, sku) to leave out, those that the
+    crafts of the plan need; of such a position the units that leave first are shown."""
     led = core.replay(store.load_trades(conn, uid))
     opens = led.open_positions()
+    if kept:
+        less = ((p, p.qty - kept.get((p.house_id, p.sku_id), 0)) for p in opens)
+        opens = [core.first_units(p, n) for p, n in less if n > 0]
     cuts = store.cut_map(conn)
     keys = [(p.house_id, p.sku_id) for p in opens]
     prices = store.latest_prices(conn, keys)

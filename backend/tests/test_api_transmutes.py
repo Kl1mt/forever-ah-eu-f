@@ -4,6 +4,7 @@ spec 09 section 3)."""
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -30,6 +31,7 @@ from tests.transmute_seed import (
     ORE,
     RECIPE_ITEM,
     SMELT,
+    UNDEATH,
     alchemist,
     seed_transmutes,
     teach_arcanite,
@@ -239,3 +241,148 @@ def test_a_transmute_knows_the_skill_it_needs(me: Trader) -> None:
     me.set(characters=[alchemist("Young", 150), alchemist("Aldra")])
     assert planned(me) == {ARCANITE: 1}  # one of the two
     assert me.get(f"/api/recipes/{ARCANITE}")["cooldown"]["characters"] == 1
+
+
+# -- what the plan keeps of the stock ---------------------------------------------------
+
+
+def offered(t: Trader) -> dict[int, int]:
+    """Item id -> units under "Sell", on all houses."""
+    out: Counter[int] = Counter()
+    for r in t.get("/api/plan")["sells"]:
+        out[r["item_id"]] += r["qty"]
+    return dict(out)
+
+
+def kept(t: Trader) -> dict[int, tuple[int, int, list[tuple[str, int]]]]:
+    """Item id -> units kept, units held and for which crafts."""
+    return {
+        r["item_id"]: (r["qty"], r["held"], [(c["recipe"], c["qty"]) for c in r["crafts"]])
+        for r in t.get("/api/plan")["kept"]
+    }
+
+
+T_ARCANITE, T_WATER = "Transmute: Arcanite", "Transmute: Undeath to Water"
+
+
+def bars(t: Trader, tier: str) -> None:
+    t.db.execute("UPDATE sku_stats SET tier = %s WHERE sku_id = %s", (tier, t.skus[BAR]))
+
+
+@pytest.fixture
+def two_alchemists(me: Trader) -> Trader:
+    """One of them can smelt. Bars sell too rarely to smelt them for sale."""
+    bars(me, "D")
+    me.set(
+        characters=[alchemist("Aldra", 300, MINING), alchemist("Brim")],
+        budget=10_000_000,
+        min_profit=1,
+    )
+    return me
+
+
+def test_the_plan_does_not_sell_what_its_craft_needs(two_alchemists: Trader) -> None:
+    """Spec 07 section 6: the user bought what the plan said, and the plan offered it for sale
+    below its cost while it still said "Craft 2"."""
+    t = two_alchemists
+    assert planned(t) == {ARCANITE: 2} and kept(t) == {}
+    t.buy(BAR, 2, 9_400)
+    t.buy(CRYSTAL, 2, 142_000)
+    assert planned(t) == {ARCANITE: 2}
+    assert offered(t) == {}
+    assert kept(t) == {
+        BAR: (2, 2, [(T_ARCANITE, 2)]),
+        CRYSTAL: (2, 2, [(T_ARCANITE, 2)]),
+    }
+    [bar, crystal] = t.get("/api/plan")["kept"]
+    assert bar["name"] == "Thorium Bar" and bar["house_id"] == 111
+    assert bar["crafts"][0] | {"qty": 0} == {
+        "recipe_id": ARCANITE,
+        "recipe": T_ARCANITE,
+        "qty": 0,
+        "crafts": 2,
+        "ready_at": None,
+    }
+    assert crystal["sku_id"] == t.skus[CRYSTAL]
+    # the page of all that is held advises on everything, as before
+    assert {p["item_id"]: p["qty"] for p in t.get("/api/positions")["items"]} == {
+        BAR: 2,
+        CRYSTAL: 2,
+    }
+
+
+def test_what_is_held_beyond_the_craft_is_for_sale(two_alchemists: Trader) -> None:
+    """The smaller quantity at the cost of the units that leave first."""
+    t = two_alchemists
+    t.buy(BAR, 5, 9_000, ago=3)
+    t.buy(BAR, 2, 9_400, ago=2)
+    t.buy(CRYSTAL, 1, 142_000)
+    t.buy(UNDEATH, 4, 19_000)  # the other transmute of the group is not in the plan
+    assert offered(t) == {BAR: 5, UNDEATH: 4}
+    assert kept(t) == {BAR: (2, 7, [(T_ARCANITE, 2)]), CRYSTAL: (1, 1, [(T_ARCANITE, 1)])}
+    [bar] = [r for r in t.get("/api/plan")["sells"] if r["item_id"] == BAR]
+    assert (bar["cost_basis"], bar["avg_cost"]) == (45_000, 9_000)
+
+
+def test_reagents_wait_for_the_cooldown(two_alchemists: Trader) -> None:
+    """The craft is out of the plan while its cooldown runs, and its reagents are kept for one
+    cast of each alchemist."""
+    t = two_alchemists
+    t.buy(BAR, 5, 9_400, ago=5)
+    t.buy(CRYSTAL, 7, 142_000, ago=5)
+    t.craft(ARCANITE, ts=iso(4))
+    assert planned(t) == {ARCANITE: 1}  # the other alchemist
+    assert (offered(t), kept(t)[CRYSTAL][:2]) == ({ARCANITE_BAR: 1, BAR: 2, CRYSTAL: 4}, (2, 6))
+    t.craft(ARCANITE, ts=iso(3))
+    assert planned(t) == {}
+    assert offered(t) == {ARCANITE_BAR: 2, BAR: 1, CRYSTAL: 3}
+    assert kept(t) == {BAR: (2, 3, [(T_ARCANITE, 2)]), CRYSTAL: (2, 5, [(T_ARCANITE, 2)])}
+    ready = {c["ready_at"] for r in t.get("/api/plan")["kept"] for c in r["crafts"]}
+    assert [datetime.fromisoformat(s) for s in ready] == [NOW + timedelta(hours=43)]
+
+
+def test_the_ore_is_kept_for_the_bars_that_are_missing(two_alchemists: Trader) -> None:
+    """The shopping list names ore, the recipe bars: what is held decides."""
+    t = two_alchemists
+    t.buy(ORE, 6, 3_000)
+    assert offered(t) == {ORE: 4} and kept(t) == {ORE: (2, 6, [(T_ARCANITE, 2)])}
+    t.buy(BAR, 1, 9_400)
+    assert offered(t) == {ORE: 5}
+    t.buy(BAR, 1, 9_400)
+    assert offered(t) == {ORE: 6} and set(kept(t)) == {BAR}
+    # nobody can smelt: the ore is no reagent
+    t.set(characters=[alchemist("Aldra"), alchemist("Brim")])
+    assert offered(t) == {ORE: 6}
+
+
+def test_two_crafts_do_not_keep_the_same_units(two_alchemists: Trader) -> None:
+    """Ore for the bars of the transmute and ore for bars to sell: a unit is kept once."""
+    t = two_alchemists
+    bars(t, "A")
+    t.set()
+    crafts = planned(t)
+    assert crafts[ARCANITE] == 2 and crafts[SMELT] == 80
+    t.buy(ORE, 81, 3_000)
+    assert offered(t) == {}
+    assert kept(t) == {ORE: (81, 81, [("Smelt Thorium", 80), (T_ARCANITE, 1)])}
+    t.buy(ORE, 9, 3_000)
+    assert offered(t) == {ORE: 8}
+    assert kept(t) == {ORE: (82, 90, [("Smelt Thorium", 80), (T_ARCANITE, 2)])}
+
+
+def test_nothing_is_kept_without_a_reason(pair: tuple[Trader, Trader]) -> None:
+    me, other = pair
+    me.set(characters=[alchemist("Aldra")], budget=10_000_000, min_profit=1)
+    # the other one is no alchemist: no craft, so all of it is for sale
+    tailor = {"name": "Cobb", "house_id": 111, "professions": [{"id": 197, "skill": 300}]}
+    other.set(characters=[tailor], budget=10_000_000)
+    for t in pair:
+        t.buy(BAR, 1, 9_400)
+        t.buy(CRYSTAL, 1, 142_000)
+    assert offered(me) == {} and planned(other) == {}
+    assert offered(other) == {BAR: 1, CRYSTAL: 1} and kept(other) == {}
+    # another house, or no budget and so no plan
+    me.buy(CRYSTAL, 2, 142_000, house=114)
+    assert offered(me) == {CRYSTAL: 2}
+    me.set(budget=0)
+    assert offered(me) == {BAR: 1, CRYSTAL: 3} and kept(me) == {}

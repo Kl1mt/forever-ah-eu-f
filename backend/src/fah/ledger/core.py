@@ -109,6 +109,18 @@ class Position:
         return self.lots[0].ts if self.lots else None
 
 
+def first_units(p: Position, n: int) -> Position:
+    """The `n` units of a position that leave first when some are sold, with their cost."""
+    lots: list[Lot] = []
+    for lot in p.lots:
+        if n <= 0:
+            break
+        take = min(n, lot.qty)
+        lots.append(replace(lot, qty=take, cost=share(lot.cost, take, lot.qty)))
+        n -= take
+    return Position(p.house_id, p.sku_id, lots)
+
+
 @dataclass(slots=True)
 class Ledger:
     positions: dict[tuple[int, int], Position] = field(default_factory=dict)
