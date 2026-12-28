@@ -11,7 +11,7 @@ import threading
 import time
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -146,22 +146,37 @@ class Advice:
     held: dict[int, int]  # cost basis of open positions per sku (P10)
     houses: tuple[int, ...]  # where this user trades
     cooldowns: list[dict[str, Any]]  # those that hold a craft back (`cooldown_view`)
+    full: list[dict[str, Any]]  # crafts of which the market takes no more for now
     casts: dict[int, int]  # opp_id of a craft with a cooldown -> one per able character
-    held_back: list[tuple[dict[str, Any], Opportunity]]  # crafts out for their cooldown alone
+    held_back: list[tuple[dict[str, Any], Opportunity]]  # crafts out for their cooldown or `full`
 
 
-def cooldown_view(o: Opportunity, w: cooldowns.Waiting | None) -> dict[str, Any]:
-    """Who waits for the cooldown of the craft `o`: how many of the characters who can make it,
-    when the next of them is free again, and the user's newest craft that started it."""
+def cooldown_view(
+    o: Opportunity, done: cooldowns.Crafted, horizon_days: float
+) -> tuple[dict[str, Any], Opportunity | None]:
+    """The craft `o` as it is advised now (`personal.castable`), and what cut it. Who waits for
+    its cooldown: how many of the characters who can make it, when the next of them is free
+    again, the user's newest craft that started it, and who says so (`by`: the ledger, the
+    addon or both). What the market takes in the horizon: how many crafts of the recipe were
+    `made` in it, and when one more can follow if they are all it takes (`full_until`)."""
     n = personal.characters(o)
-    return {
+    key = cooldown_key(o)
+    w = done.waits.get(key) if key else None
+    made = done.made.get(int(o.details.get("recipe_id") or 0), ())
+    waiting = min(n, len(w.ends)) if w else 0
+    surplus = len(made) - o.qty
+    view = {
         "characters": n,
-        "waiting": min(n, len(w.ends)) if w else 0,
+        "waiting": waiting,
         "ready_at": w.ready_at(n) if w else None,
         "cast_at": w.last.ts if w else None,
         "recipe": w.last.recipe.name if w else None,
         "shared": bool(o.details.get("cooldown_group")),
+        "by": w.by if w else None,
+        "made": len(made),
+        "full_until": made[surplus] + timedelta(days=horizon_days) if surplus >= 0 else None,
     }
+    return view, personal.castable(o, waiting, len(made))
 
 
 def user_settings(conn: psycopg.Connection, uid: int) -> tuple[StrategySettings, int]:
@@ -188,7 +203,7 @@ def user_advice(
     rp = generate.Replanner(conn)
     picked: list[tuple[dict[str, Any], Opportunity]] = []
     cands: list[tuple[dict[str, Any], Opportunity]] = []
-    waits: dict[str, cooldowns.Waiting] | None = None  # read when the first craft needs it
+    done: cooldowns.Crafted | None = None  # read when the first craft needs it
     waiting_for: dict[str, dict[str, Any]] = {}
     casts: dict[int, int] = {}
     held_back: list[tuple[dict[str, Any], Opportunity]] = []
@@ -199,16 +214,16 @@ def user_advice(
             if mine is None:
                 continue
             if (key := cooldown_key(mine)) is not None:
-                if waits is None:
-                    waits = cooldowns.load(conn, uid, datetime.now(UTC))
-                seen = cooldown_view(mine, waits.get(key))
+                if done is None:
+                    done = cooldowns.load(conn, uid, datetime.now(UTC), settings.horizon_days)
+                whole = mine
+                seen, mine = cooldown_view(whole, done, settings.horizon_days)
                 r = {**r, "cooldown": seen}
                 # of a group the recipe that most characters can make speaks for all
                 old = waiting_for.get(key)
                 if seen["waiting"] and (not old or seen["characters"] > old["characters"]):
                     waiting_for[key] = seen
-                casts[r["opp_id"]] = min(mine.qty, seen["characters"])
-                whole, mine = mine, personal.castable(mine, seen["waiting"])
+                casts[r["opp_id"]] = min(whole.qty, seen["characters"])
                 if mine is None:
                     held_back.append((r, whole))
                     continue
@@ -258,6 +273,16 @@ def user_advice(
         held=held,
         houses=reach,
         cooldowns=sorted(waiting_for.values(), key=lambda c: (c["ready_at"], c["recipe"])),
+        full=[
+            {
+                "recipe_id": r["recipe_id"],
+                "recipe": o.details.get("recipe"),
+                "made": r["cooldown"]["made"],
+                "until": r["cooldown"]["full_until"],
+            }
+            for r, o in held_back
+            if r["cooldown"]["full_until"]
+        ],
         casts=casts,
         held_back=held_back,
     )
@@ -314,7 +339,7 @@ def own_buys(
 @dataclass(frozen=True)
 class Claim:
     """A craft whose reagents are not for sale: one of the plan, or one that is left out only
-    while its cooldown runs (`ready_at`: when the first one can be made)."""
+    until `ready_at`, when its cooldown is up and the market takes one more."""
 
     recipe_id: int
     house: int
@@ -335,8 +360,10 @@ def claims(adv: Advice, crafts: list[Opportunity]) -> list[Claim]:
     for r, o in sorted(adv.held_back, key=lambda p: -cooldown_rate(p[1])):
         if (key := cooldown_key(o)) not in seen:
             seen.add(key)
-            n, ready_at = adv.casts[r["opp_id"]], r["cooldown"]["ready_at"]
-            out.append(Claim(r["recipe_id"], o.buy_house, n, ready_at))
+            c = r["cooldown"]
+            cast = c["ready_at"] if c["waiting"] == c["characters"] else None
+            ready_at = max(filter(None, (cast, c["full_until"])))
+            out.append(Claim(r["recipe_id"], o.buy_house, adv.casts[r["opp_id"]], ready_at))
     return out
 
 
@@ -549,6 +576,7 @@ def build_plan(
         "snapshots": snapshots(conn, houses),
         "crafts": [],
         "cooldowns": [],
+        "full": [],
         "kept": [],
         "sells": [],
     }
@@ -596,6 +624,7 @@ def build_plan(
         "buys": buys,
         "crafts": crafts,
         "cooldowns": adv.cooldowns,
+        "full": adv.full,
         "totals": {
             "budget": settings.budget,
             "held": held,

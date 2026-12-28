@@ -9,7 +9,7 @@ product and its reagents. Smelting a Gold Bar is no Transmute: Iron to Gold.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -18,7 +18,8 @@ import psycopg
 from fah.metadata.recipes import cooldown_groups
 
 DAY = 86_400
-MOST = 100  # crafts counted of one line of the ledger: more than anybody has characters
+MOST = 1_000  # crafts counted of one line of the ledger: more is never advised (spec 08 section 3)
+EARLY = timedelta(hours=1)  # a craft written down by hand has a rough time
 
 
 def key_of(recipe_id: Any, group: Any) -> str:
@@ -58,10 +59,12 @@ class Made:
 @dataclass(frozen=True, slots=True)
 class Waiting:
     """One cooldown of a user. `ends`: when each character that waits is free again, the first
-    one first; empty when nobody waits. `last`: the newest craft, also one that is over."""
+    one first; empty when nobody waits. `last`: the newest craft, also one that is over. `by`:
+    who says that they wait, `ledger`, `addon` or `both`; None when nobody waits."""
 
     ends: tuple[datetime, ...]
     last: Made
+    by: str | None = None
 
     def ready_at(self, characters: int) -> datetime | None:
         """When one more of `characters` can craft again. A log can hold more crafts than they
@@ -85,28 +88,71 @@ def crafts_of(r: Recipe, used: Mapping[int, int]) -> int:
     return max(-(-units // r.reagents[item]) for item, units in used.items())
 
 
+@dataclass(frozen=True, slots=True)
+class Crafted:
+    """What a user made of the recipes with a cooldown."""
+
+    waits: Mapping[str, Waiting]  # by cooldown (`key_of`)
+    made: Mapping[int, Sequence[datetime]]  # recipe id -> its crafts of the horizon, oldest first
+
+
+def unexplained(ledger: Iterable[Made], casts: Iterable[Made]) -> list[Made]:
+    """The logged crafts that the addon did not see. A cast that was booked, or written down by
+    hand, is in both sources: one cast explains one logged craft of its recipe, the nearest in
+    time first, with a time from an hour before the cast (it is typed) to one cooldown after it
+    (written down later, with the time of that)."""
+    lines, seen = list(ledger), list(casts)
+    left = [m.crafts for m in lines]
+    pairs = sorted(
+        (abs(m.ts - c.ts), n, k)
+        for n, m in enumerate(lines)
+        for k, c in enumerate(seen)
+        if m.recipe.recipe_id == c.recipe.recipe_id and c.ts - EARLY <= m.ts < c.until
+    )
+    used: set[int] = set()
+    for _, n, k in pairs:
+        if left[n] and k not in used:
+            left[n] -= 1
+            used.add(k)
+    return [replace(m, crafts=n) for m, n in zip(lines, left, strict=True) if n]
+
+
 def waiting(ledger: Iterable[Made], casts: Iterable[Made], now: datetime) -> dict[str, Waiting]:
-    """Per cooldown who waits at `now`. The ledger does not say who crafted, so each craft
-    holds one character; of the addon's casts each character's last end counts. A cast that was
-    booked is in both, so the source with more characters waiting counts, not the sum; the
-    addon's when they are equal, since it knows the second."""
+    """Per cooldown who waits at `now`: of the addon's casts each character's last end counts,
+    and each logged craft that no cast explains holds one more character, since the ledger does
+    not say whose it is."""
+    ledger, casts = list(ledger), list(casts)
     by_hand: dict[str, list[datetime]] = {}
     by_guid: dict[str, dict[str, datetime]] = {}
     last: dict[str, Made] = {}
     for m in ledger:
-        by_hand.setdefault(m.recipe.key, []).extend([m.until] * min(m.crafts, MOST))
         _newest(last, m)
+    for m in unexplained(ledger, casts):
+        by_hand.setdefault(m.recipe.key, []).extend([m.until] * min(m.crafts, MOST))
     for m in casts:
         ends = by_guid.setdefault(m.recipe.key, {})
         assert m.guid is not None
         ends[m.guid] = max(m.until, ends.get(m.guid, m.until))
         _newest(last, m)
     out: dict[str, Waiting] = {}
-    for key, made in last.items():
-        seen = sorted(t for t in by_guid.get(key, {}).values() if t > now)
-        told = sorted(t for t in by_hand.get(key, []) if t > now)
-        out[key] = Waiting(tuple(seen if len(seen) >= len(told) else told), made)
+    for key, newest in last.items():
+        seen = [t for t in by_guid.get(key, {}).values() if t > now]
+        told = [t for t in by_hand.get(key, []) if t > now]
+        by = "both" if seen and told else "addon" if seen else "ledger" if told else None
+        out[key] = Waiting(tuple(sorted(seen + told)), newest, by)
     return out
+
+
+def made(
+    ledger: Iterable[Made], casts: Iterable[Made], since: datetime
+) -> dict[int, list[datetime]]:
+    """Per recipe the times of the crafts after `since`, oldest first, each craft once."""
+    casts = list(casts)
+    out: dict[int, list[datetime]] = {}
+    for m in (*casts, *unexplained(ledger, casts)):
+        if m.ts > since:
+            out.setdefault(m.recipe.recipe_id, []).extend([m.ts] * min(m.crafts, MOST))
+    return {recipe: sorted(times) for recipe, times in out.items()}
 
 
 def _newest(last: dict[str, Made], m: Made) -> None:
@@ -117,14 +163,17 @@ def _newest(last: dict[str, Made], m: Made) -> None:
 # -- the database ------------------------------------------------------------------------
 
 
-def load(conn: psycopg.Connection, uid: int, now: datetime) -> dict[str, Waiting]:
+def load(conn: psycopg.Connection, uid: int, now: datetime, horizon_days: float) -> Crafted:
     """The cooldowns of a user's crafts; also those that ended within the last day at least,
-    which tell the page that a ticked row is a new offer (spec 09 section 2a)."""
+    which tell the page that a ticked row is a new offer (spec 09 section 2a). And the crafts of
+    the last `horizon_days`, which count against what the market takes."""
     recipes = _recipes(conn)
     if not recipes:
-        return {}
-    since = now - timedelta(seconds=max(DAY, *(r.cooldown_s for r in recipes)))
-    return waiting(_ledger(conn, uid, recipes, since, now), _casts(conn, uid, recipes, since), now)
+        return Crafted({}, {})
+    horizon = now - timedelta(days=horizon_days)
+    since = min(horizon, now - timedelta(seconds=max(DAY, *(r.cooldown_s for r in recipes))))
+    ledger, casts = _ledger(conn, uid, recipes, since, now), _casts(conn, uid, recipes, since)
+    return Crafted(waiting(ledger, casts, now), made(ledger, casts, horizon))
 
 
 def _recipes(conn: psycopg.Connection) -> list[Recipe]:

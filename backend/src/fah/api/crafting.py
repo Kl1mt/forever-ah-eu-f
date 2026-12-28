@@ -24,7 +24,7 @@ from fah.strategy.allocator import cooldown_key
 
 RECIPE_CLASS = 9  # item class "Recipe"
 PAYBACK_PREFIXES = ("Recipe", "Plans", "Pattern", "Schematic", "Formula", "Manual")
-# what the recipe page shows of the recipe's opportunity
+# what the recipe page shows of the recipe's opportunity, beside its shopping list
 _OPP_KEYS = ("opp_id", "qty", "buy_cost", "sell_price", "exp_profit", "cons_profit", "roi",
              "days_to_sell", "confidence", "score")  # fmt: skip
 
@@ -227,15 +227,12 @@ def recipe_detail(
     # the rule of the feed and the plan (spec 08 section 4).
     cooldown = None
     if opp is not None:
-        fits = personal.craft_for(
-            _to_opp(opp),
-            (opp["details"] or {}).get("tier"),
-            generate.load_settings(conn, _uid(request)),
-        )
-        if fits and (key := cooldown_key(fits)) is not None:
-            waits = cooldowns.load(conn, _uid(request), datetime.now(UTC))
-            cooldown = cooldown_view(fits, waits.get(key))
-            fits = personal.castable(fits, cooldown["waiting"])
+        settings = generate.load_settings(conn, _uid(request))
+        fits = personal.craft_for(_to_opp(opp), (opp["details"] or {}).get("tier"), settings)
+        if fits and cooldown_key(fits) is not None:
+            days = settings.horizon_days
+            done = cooldowns.load(conn, _uid(request), datetime.now(UTC), days)
+            cooldown, fits = cooldown_view(fits, done, days)
         opp = fits and {**opp, **_numbers(fits)}
     ids = {int(g["item_id"]) for g in reagents}
     if r["crafted_item_id"] is not None:
@@ -261,7 +258,8 @@ def recipe_detail(
             "product": items.get(int(r["crafted_item_id"])) if r["crafted_item_id"] else None,
             "items": {str(k): v for k, v in items.items()},
             "calc": calc,
-            "opportunity": opp and {k: opp[k] for k in _OPP_KEYS},
+            "opportunity": opp
+            and {**{k: opp[k] for k in _OPP_KEYS}, "shopping": opp["details"]["shopping"]},
             "cooldown": cooldown,
             "payback": payback(conn, r["name"], h, calc["profit_one"] if calc else None),
             "mine": r["profession_id"] in cs.professions,

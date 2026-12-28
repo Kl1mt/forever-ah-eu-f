@@ -204,3 +204,29 @@ def test_a_cut_craft_keeps_its_proportions() -> None:
     assert (r.roi, r.score, r.sell_price) == (o.roi, o.score, o.sell_price)
     assert o.details["shopping"][0]["qty"] == 8  # the stored row is not touched
     assert personal.castable(o, waiting=2) is None
+
+
+@pytest.mark.parametrize(
+    ("stored", "characters", "waiting", "made", "advised"),
+    [
+        (1, 3, 0, 0, 1),  # the market takes one in two days: one of three alchemists
+        (1, 3, 1, 1, 0),  # it was made: none, though two could
+        (1, 3, 1, 0, 1),  # what the other made was another transmute
+        (4, 2, 0, 2, 2),  # Arcanite, made by both 47 hours ago: two again
+        (3, 1, 0, 2, 1),  # an essence, the third within 48 hours
+        (3, 1, 0, 3, 0),
+        (5, 3, 0, 3, 2),  # the market takes five, three are made
+        (2, 1, 0, 9, 0),  # more was made than advised
+    ],
+)
+def test_no_more_crafts_than_the_market_takes(
+    stored: int, characters: int, waiting: int, made: int, advised: int
+) -> None:
+    """Spec 08 section 4: the stored quantity is what sells in two days, whoever makes it."""
+    r = personal.castable(_craft(stored, 169_200, characters), waiting, made)
+    assert (r.qty if r else 0) == advised
+
+
+def test_without_a_cooldown_the_crafts_made_do_not_count() -> None:
+    o = _craft(5, None, 3)
+    assert personal.castable(o, made=4) is o

@@ -13,6 +13,7 @@ from typing import Any
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 
 from fah.api import auth
 from fah.api.app import create_app, make_pool
@@ -31,6 +32,7 @@ from tests.transmute_seed import (
     ORE,
     RECIPE_ITEM,
     SMELT,
+    TO_WATER,
     UNDEATH,
     alchemist,
     seed_transmutes,
@@ -386,3 +388,93 @@ def test_nothing_is_kept_without_a_reason(pair: tuple[Trader, Trader]) -> None:
     assert offered(me) == {CRYSTAL: 2}
     me.set(budget=0)
     assert offered(me) == {BAR: 1, CRYSTAL: 3} and kept(me) == {}
+
+
+# -- who waits, and what the market takes -----------------------------------------------
+
+
+def addon_cast(t: Trader, who: str, ago: float) -> None:
+    """The addon of `who` saw a Transmute: Arcanite that nobody has booked."""
+    t.db.execute(
+        "INSERT INTO addon_character (guid, user_id, name, faction, house_id, include)"
+        " VALUES (%s, %s, %s, 'Alliance', 111, true) ON CONFLICT DO NOTHING",
+        (f"P-{who}", t.uid, who),
+    )
+    need = [[BAR, 1], [CRYSTAL, 1]]
+    recipe = {"spell": 17187, "ability": 1, "item": ARCANITE_BAR, "makes": 1, "need": need}
+    for n, (kind, data) in enumerate({"recipe": recipe, "cast": {"spell": 17187}}.items()):
+        t.db.execute(
+            "INSERT INTO addon_record (user_id, record_id, guid, ts, kind, payload)"
+            " VALUES (%s, %s, %s, %s, %s, %s)",
+            (
+                t.uid,
+                f"{who}-{ago}-{n}",
+                f"P-{who}",
+                NOW - timedelta(hours=ago),
+                kind,
+                Jsonb(data),
+            ),
+        )
+
+
+def test_a_cast_the_addon_saw_and_one_logged_by_hand(two_alchemists: Trader) -> None:
+    """Spec 08 section 4: Aldra's Arcanite is known from the addon and not booked, Brim's water
+    was written down. Both wait; the plan said that one could craft."""
+    t = two_alchemists
+    addon_cast(t, "Aldra", 11)
+    [one] = t.get("/api/plan")["cooldowns"]
+    assert (planned(t), one["waiting"], one["by"]) == ({ARCANITE: 1}, 1, "addon")
+    t.buy(UNDEATH, 1, 20_000, ago=2)
+    t.craft(TO_WATER, ts=iso(1))
+    [both] = t.get("/api/plan")["cooldowns"]
+    assert (planned(t), both["waiting"], both["by"]) == ({}, 2, "both")
+    assert datetime.fromisoformat(both["ready_at"]) == NOW + timedelta(hours=22)
+
+
+def test_no_more_than_the_market_takes_in_two_days(me: Trader) -> None:
+    """Three alchemists and a market for one bar in two days: the plan said "Craft 1" to each
+    of them in turn."""
+    t = me
+    bars(t, "D")
+    t.db.execute(  # 20% of two days of sales is one bar; no other transmute pays
+        "UPDATE sku_stats SET sold_per_day = 2.6 WHERE sku_id = %s", (t.skus[ARCANITE_BAR],)
+    )
+    t.db.execute("DELETE FROM recipe WHERE recipe_id = %s", (TO_WATER,))
+    t.set(
+        characters=[alchemist(n) for n in ("Aldra", "Brim", "Cade")],
+        budget=10_000_000,
+        min_profit=1,
+    )
+    assert planned(t) == {ARCANITE: 1} and t.get("/api/plan")["full"] == []
+    t.buy(BAR, 3, 9_400, ago=50)
+    t.buy(CRYSTAL, 3, 142_000, ago=50)
+    t.craft(ARCANITE, ts=iso(3))
+    p = t.get("/api/plan")
+    assert planned(t) == {} and p["cooldowns"][0]["waiting"] == 1
+    [full] = p["full"]
+    assert (full["recipe"], full["made"]) == (T_ARCANITE, 1)
+    until = NOW + timedelta(hours=45)  # the craft of 3 hours ago is two days old then
+    assert datetime.fromisoformat(full["until"]) == until
+    page = t.get(f"/api/recipes/{ARCANITE}")
+    assert page["opportunity"] is None
+    assert datetime.fromisoformat(page["cooldown"]["full_until"]) == until
+    assert page["cooldown"]["made"] == 1
+    # the next one's reagents are kept until then, those of a third are for sale
+    assert offered(t) == {ARCANITE_BAR: 1, BAR: 1, CRYSTAL: 1}
+    assert {c["ready_at"] for r in p["kept"] for c in r["crafts"]} == {full["until"]}
+    t.db.execute("UPDATE trade SET ts = ts - interval '45 hours' WHERE batch IS NOT NULL")
+    assert planned(t) == {ARCANITE: 1} and t.get("/api/plan")["full"] == []
+
+
+def test_the_recipe_page_lists_the_reagents_of_what_it_recommends(two_alchemists: Trader) -> None:
+    """The list of the calculation is for the four crafts of two days."""
+    t = two_alchemists
+    page = t.get(f"/api/recipes/{ARCANITE}")
+    calculated = {s["item_id"]: s["qty"] for s in page["calc"]["details"]["shopping"]}
+    advised = {s["item_id"]: s["qty"] for s in page["opportunity"]["shopping"]}
+    assert (page["calc"]["best_qty"], calculated) == (4, {ORE: 4, CRYSTAL: 4})
+    assert (page["opportunity"]["qty"], advised) == (2, {ORE: 2, CRYSTAL: 2})
+    [row] = t.get("/api/plan")["crafts"]
+    assert {s["item_id"]: s["cost"] for s in row["details"]["shopping"]} == {
+        s["item_id"]: s["cost"] for s in page["opportunity"]["shopping"]
+    }

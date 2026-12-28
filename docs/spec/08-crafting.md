@@ -335,8 +335,12 @@ Iron to Gold. The number of crafts is the units of the reagent that says most, o
 one craft, rounded up (the import takes off what came back).
 
 A craft holds its cooldown (the group, or the recipe alone) for its own length: Earth to Water
-blocks Arcanite for 23 hours. A booked cast is in both sources, so the source with more
-characters waiting counts, not the sum. Two alchemists, Arcanite at 0 h, Earth to Water at 10 h:
+blocks Arcanite for 23 hours. A booked cast is in both sources, so neither the sum counts nor
+(28 December 2026) the source with more characters waiting, but the recorded casts plus the
+logged crafts that no recorded cast explains. One cast explains one logged craft of the same
+recipe, the nearest in time first, if its time is at most an hour before the cast (a time is
+typed) and less than one cooldown after it (written down later). Two alchemists, Arcanite at 0 h,
+Earth to Water at 10 h:
 
 | Logged | seen by the addon | at | wait until | "Craft n ×" |
 |---|---|---|---|---|
@@ -347,13 +351,38 @@ characters waiting counts, not the sum. Two alchemists, Arcanite at 0 h, Earth t
 | Arcanite, Water | - | 47 h | - | 2 |
 | Arcanite | Arcanite by A | 1 h | 47 h | 1 |
 | Arcanite | Arcanite by A, Water by B | 11 h | 33 h, 47 h | none |
+| Water | Arcanite by A | 11 h | 33 h, 47 h | none |
+
+The last row is why: the addon records only one of the two, and the other's craft was written
+down by hand. The larger source has one waiting, and the plan said that one could craft.
 
 `ready_at` is when one more character can craft: the first end when somebody is free already, and
 with more crafts logged than characters (one alchemist writes down five evenings at once) the
 surplus ends first. With the two crafts above at 11 h: 33 h for two alchemists, 47 h for one.
 
+**What the market takes (28 December 2026).** The stored `qty` is also what sells within the
+horizon, whoever makes it. The cut took a logged craft off the characters only, so with three
+alchemists and a market for one craft in two days the plan said "Craft 1" to each of them in
+turn. The crafts of the same recipe made within the last `HORIZON_DAYS` (both sources, each craft
+once) now come off the stored quantity:
+
+`advised = min(max(1, c) - waiting, qty - made)`, none when it is not above 0.
+
+| stored `qty` | c | waiting | made in two days | advised |
+|---|---|---|---|---|
+| 1 | 3 | 0 | 0 | 1 |
+| 1 | 3 | 1 | 1 | none |
+| 1 | 3 | 1 | 0 (another transmute) | 1 |
+| 4 | 2 | 0 | 2 (47 hours ago) | 2 |
+| 5 | 3 | 0 | 3 | 2 |
+
+One more follows when enough of them are older than the horizon: with `qty` 1 and one craft made
+at 0 h, at 48 h. The plan (`full`) and the recipe's page (`cooldown.full_until`) say so. Recipes
+without a cooldown are not cut, and the backtest does not count this (spec 11 section 2).
+
 A craft for which nobody is ready leaves the plan, Flips, alerts and the recommendation of the
-recipe's page; the plan and that page say until when. The Crafting page still calculates with the
+recipe's page; the plan and that page say until when and who knows it (`by`: `ledger`, `addon`,
+`both`). The Crafting page still calculates with the
 cooldown ready. Known limits: a cast that is neither logged nor recorded is not known; a craft
 written down late counts from the time in the log; sub-crafts through cooldown recipes (section
 2, `cooldowns_ready`) follow the user's switch only.
@@ -372,7 +401,9 @@ recipe table but writes no opportunity; the return of 893 / 1,950 = 0.458 would 
 - **Recipe detail**: reagent table (source, unit cost, quantity, total; the make-or-buy
   comparison for craftable reagents), product chart link, the cost curve for 1 to
   `best_qty` crafts, and a shopping list (reagent, quantity, limit price = the highest
-  book price used).
+  book price used). Since 28 December 2026 the list is for the crafts the page recommends (the
+  opportunity's own, cut to the cooldown as in the plan), else for `best_qty`, and its heading
+  names the number.
 - **Used in**: on an item page, the recipes that consume the item and those that make it.
 - **Recipe item payback**: when an item of class Recipe named `<Prefix>: <recipe name>`
   (compared as in section 2b) is listed, show its lowest price and `price / profit_one` crafts to pay it back (rounded

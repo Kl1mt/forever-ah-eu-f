@@ -98,6 +98,11 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` 
   The transmutes of one group share a cooldown (spec 08 section 2): each made holds one
   character for all of them, for its own length. A cooldown reagent is never made as a
   sub-craft (`cooldowns_ready` is off).
+  One difference from the advice since 28 December 2026: the plan also takes the crafts of the
+  last two days off the quantity the market takes (spec 08 section 4, `castable(..., made)`).
+  The simulation calls the same function without them, so its runs stay comparable
+  (`SIM_VERSION` 4). It can make a craft more often than the plan would advise where the market
+  takes fewer than the user's characters can make.
 - The streams of one hour are seconds apart; a step holds every snapshot up to 10 minutes
   after the clock, as the live jobs do.
 - **Statistics:** fair value, volatility, trend, tier, sales rate and cycles once per realm
