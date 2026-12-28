@@ -518,8 +518,10 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
     trades = store.load_trades(conn, uid)
     # A back-dated craft: a reagent bought after the craft's time cannot have gone into
     # it, and one sold since is gone. The smaller of the two stocks counts as held.
-    now = stock_of(conn, core.replay(trades), house)
-    then = stock_of(conn, core.replay(t for t in trades if t.ts <= ts), house)
+    then_open = core.replay(t for t in trades if t.ts <= ts).open_positions()
+    then = {item: p.qty for item, p in stock_of(conn, then_open, house).items()}
+    now_open = core.replay(trades).open_positions()
+    now = {item: p.qty for item, p in stock_of(conn, now_open, house).items()}
     held = {item: min(n, then.get(item, 0)) for item, n in now.items()}
     vendor = {int(i): int(p) for i, p in conn.execute("SELECT item_id, price FROM vendor_item")}
     makers: reagents.Makers = {}
@@ -606,22 +608,15 @@ def _recipe(conn: psycopg.Connection, recipe_id: int) -> cr.RecipeDef | None:
     return cr.RecipeDef(recipe_id, profession, name, product, low, high, reagents)
 
 
-def stock_of(conn: psycopg.Connection, led: core.Ledger, house: int) -> dict[int, int]:
-    """The units held on one house by item id: of an item with variants the base one, which is
-    what a craft uses and makes."""
-    held = {p.sku_id: p.qty for p in led.open_positions() if p.house_id == house}
+def stock_of(
+    conn: psycopg.Connection, positions: Collection[core.Position], house: int
+) -> dict[int, core.Position]:
+    """The open positions on one house by item id: of an item with variants the base one, which
+    is what a craft uses and makes."""
+    held = {p.sku_id: p for p in positions if p.house_id == house}
     rows = conn.execute("SELECT item_id FROM sku WHERE sku_id = ANY(%s)", (sorted(held),))
     base = base_skus(conn, {int(i) for (i,) in rows})
     return {item: held[sku] for item, sku in base.items() if sku in held}
-
-
-@store.one_at_a_time
-def stocks(
-    conn: psycopg.Connection, uid: int, houses: Collection[int]
-) -> dict[int, dict[int, int]]:
-    """`stock_of` for each of the houses."""
-    led = core.replay(store.load_trades(conn, uid))
-    return {h: stock_of(conn, led, h) for h in houses}
 
 
 def _item_names(conn: psycopg.Connection, items: Collection[int]) -> dict[int, str]:

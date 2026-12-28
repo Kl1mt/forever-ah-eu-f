@@ -1,20 +1,25 @@
-"""What the goods held do for a craft. Pure: item ids and units, no prices.
+"""What the goods held do for a craft. Pure: item ids, units and the prices that are given.
 
 `supply`: "I crafted this" lacks a reagent that the user's professions make of goods they hold
 (Thorium Bar of Thorium Ore): the crafts to log, each with what it used (spec 09 section 3).
 `reserve`: the units of the stock that a craft of the plan needs, so that the plan does not
-offer them for sale (spec 07 section 6).
+offer them for sale, and `to_buy`: what the rest of its goods costs (spec 07 section 6).
+`Goods`: the stock while the plan is made, a unit being there for one craft only.
 
-Both take the sub-crafts that the calculation takes (`crafting.acquire`): the recipes of the
+All take the sub-crafts that the calculation takes (`crafting.acquire`): the recipes of the
 user's professions (`craft_job.sub_crafts`), at most `MAX_DEPTH` deep, never in a circle.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from fah.strategy.crafting import MAX_DEPTH, RecipeDef
+from fah.strategy.fees import round_half_up
+from fah.strategy.personal import cap_crafts
+from fah.strategy.strategies import Opportunity
 
 Makers = Mapping[int, Sequence[RecipeDef]]  # item id -> the user's recipes that make it
 Limits = Mapping[int, int]  # recipe id -> crafts allowed, for recipes with a cooldown
@@ -51,6 +56,7 @@ class _Means:
     makers: Makers
     limits: Limits
     vendor: Collection[int] = ()
+    price: Mapping[int, float] = field(default_factory=dict)  # of a unit that is not held
 
     def of(self, item: int, units: int, depth: int, stack: frozenset[int]) -> list[Sub]:
         """The sub-crafts that give `units` of `item`, a reagent `depth` deep."""
@@ -120,14 +126,36 @@ def _craft(
 
 
 def reserve(
-    r: RecipeDef, crafts: int, left: dict[int, int], makers: Makers, limits: Limits
+    r: RecipeDef,
+    crafts: int,
+    left: dict[int, int],
+    makers: Makers,
+    limits: Limits,
+    price: Mapping[int, float] | None = None,
 ) -> dict[int, int]:
     """The units that `crafts` of `r` need of what is held, taken off `left`: its reagents and,
     for those that are missing, what the user's professions make them of. A part of a reagent
-    counts too: the ore is bought and the crystals are not yet."""
+    counts too: the ore is bought and the crystals are not yet. `price` decides between two
+    recipes for one reagent of which the same share is held."""
     kept: dict[int, int] = {}
-    _reserve(r, crafts, left, _Means(makers, limits), 1, frozenset({r.product}), kept)
+    means = _Means(makers, limits, price=price or {})
+    _reserve(r, crafts, left, means, 1, frozenset({r.product}), kept)
     return kept
+
+
+def to_buy(
+    r: RecipeDef,
+    crafts: int,
+    held: Mapping[int, int],
+    makers: Makers,
+    limits: Limits,
+    price: Mapping[int, float],
+) -> float:
+    """What the goods for `crafts` of `r` cost that `reserve` does not find in `held`. A unit
+    costs its `price`; a reagent without one costs what the user's professions make it of.
+    Infinite when neither is known."""
+    means = _Means(makers, limits, price=price)
+    return _reserve(r, crafts, dict(held), means, 1, frozenset({r.product}), {})[1]
 
 
 def _reserve(
@@ -138,9 +166,10 @@ def _reserve(
     depth: int,
     stack: frozenset[int],
     kept: dict[int, int],
-) -> float:
-    """Adds to `kept` and answers which share of the units that `crafts` of `r` take is there."""
-    needed = there = 0.0
+) -> tuple[float, float]:
+    """Adds to `kept` and answers which share of the units that `crafts` of `r` take is there,
+    and what the others cost."""
+    needed = there = cost = 0.0
     for item, per in r.reagents:
         need = per * crafts
         if need <= 0:
@@ -153,14 +182,95 @@ def _reserve(
             kept[item] = kept.get(item, 0) + units
         if units == need:
             continue
-        found: list[tuple[float, dict[int, int], dict[int, int]]] = []
+        buy = (need - units) * means.price.get(item, math.inf)
+        found: list[tuple[float, float, dict[int, int], dict[int, int]]] = []
         for sub, n in means.of(item, need - units, depth, stack):
             rest, more = dict(left), dict(kept)
-            share = _reserve(sub, n, rest, means, depth + 1, stack | {item}, more)
-            found.append((share, rest, more))
+            share, make = _reserve(sub, n, rest, means, depth + 1, stack | {item}, more)
+            # goods for a part of the units: they are made of them, and the others are bought
+            missing = min(make, buy * (1 - share)) if share < 1 else 0.0
+            found.append((share, missing, rest, more))
         if found:
-            share, rest, more = max(found, key=lambda f: f[0])
+            share, missing, rest, more = max(found, key=lambda f: (f[0], -f[1]))
             there += (need - units) * share
+            cost += missing
             left.update(rest)
             kept.update(more)
-    return there / needed if needed else 0.0
+        else:
+            cost += buy
+    return (there / needed if needed else 0.0), cost
+
+
+@dataclass
+class Goods:
+    """The goods that a user holds, as the crafts of the daily plan use them up."""
+
+    held: Mapping[int, Mapping[int, int]]  # house -> item id -> units
+    paid: Mapping[int, Mapping[int, int]]  # house -> item id -> what these units cost
+    recipes: Mapping[int, RecipeDef]
+    makers: Makers
+    limits: Limits
+    vendor: Mapping[int, int]  # item id -> what vendors ask
+    min_profit: int = 0  # of a craft that is cut to the goods
+    left: dict[int, dict[int, int]] = field(init=False)  # what no craft has taken yet
+
+    def __post_init__(self) -> None:
+        self.left = {house: dict(units) for house, units in self.held.items()}
+
+    def _craft(self, o: Opportunity) -> tuple[RecipeDef, dict[int, int]] | None:
+        """The recipe of `o` and what is left on its house; None when that is nothing."""
+        r = self.recipes.get(int(o.details.get("recipe_id") or 0))
+        left = self.left.get(o.buy_house)
+        return (r, left) if r is not None and left else None
+
+    def _price(self, o: Opportunity) -> dict[int, float]:
+        """What a unit costs that is still to be bought: the average of its shopping list."""
+        units: dict[int, int] = {}
+        cost: dict[int, int] = {}
+        for line in o.details.get("shopping") or ():
+            item = int(line["item_id"])
+            units[item] = units.get(item, 0) + line["qty"]
+            cost[item] = cost.get(item, 0) + line["cost"]
+        return {**self.vendor, **{i: cost[i] / n for i, n in units.items() if n > 0}}
+
+    def ties_up(self, o: Opportunity) -> tuple[int, int]:
+        """The gold that the goods for the craft `o` tie up, and the part of it that is paid:
+        those that are held at what they cost, the others at the prices of the plan."""
+        if (found := self._craft(o)) is None:
+            return o.buy_cost, 0
+        r, left = found
+        price = self._price(o)
+        ours = reserve(r, o.qty, dict(left), self.makers, self.limits, price)
+        rest = to_buy(r, o.qty, left, self.makers, self.limits, price)
+        if not ours or rest >= o.buy_cost:
+            return o.buy_cost, 0
+        held, cost = self.held[o.buy_house], self.paid[o.buy_house]
+        paid = round_half_up(sum(n * cost[item] / held[item] for item, n in ours.items()))
+        return paid + round_half_up(rest), paid
+
+    def cut(self, o: Opportunity) -> Opportunity | None:
+        """The craft `o` as often as what is left makes it, with the goods that vendors sell
+        bought. None when that is never, or earns less than `min_profit`; a craft with a
+        cooldown is worth a single cast, as in `personal.castable`."""
+        if (found := self._craft(o)) is None:
+            return None
+        r, left = found
+        low, high = 0, o.qty
+        while low < high:
+            k = (low + high + 1) // 2
+            if supply(r, k, left, self.vendor, self.makers, self.limits).short:
+                high = k - 1
+            else:
+                low = k
+        made = cap_crafts(o, low)
+        if made is None or (made.exp_profit < self.min_profit and not o.details.get("cooldown_s")):
+            return None
+        return made
+
+    def take(self, o: Opportunity, crafts: int) -> dict[int, int]:
+        """What `crafts` of the recipe of `o` need of what is left (`reserve`). It is theirs
+        from now on."""
+        if (found := self._craft(o)) is None:
+            return {}
+        r, left = found
+        return reserve(r, crafts, left, self.makers, self.limits, self._price(o))

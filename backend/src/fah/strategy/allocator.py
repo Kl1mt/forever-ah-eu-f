@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from fah.strategy.cooldowns import key_of
+from fah.strategy.reagents import Goods
 from fah.strategy.strategies import Opportunity
 
 CLASS_SHARE = 0.5
@@ -22,6 +23,7 @@ class Pick:
     opp: Opportunity  # what to buy (the re-planned opportunity when `replanned`)
     source: Opportunity  # the opportunity as generated
     replanned: bool = False
+    goods: dict[int, int] = field(default_factory=dict)  # of the stock, for a craft: by item id
 
 
 @dataclass(slots=True)
@@ -107,14 +109,17 @@ def allocate(
     replan: Replan | None = None,
     spent: int = 0,
     paid: Callable[[Opportunity], int] | None = None,
+    goods: Goods | None = None,
 ) -> Plan:
     """Walk the opportunities by score; take each that fits the remaining budget with its
     item class at no more than half the budget; re-plan one that does not fit with the
     quantity that fits. A sku is bought once. `spent`: capital already committed (the
     cost of the stock held). `paid`: the part of `spent` that bought from an
     opportunity's own book; the row takes only the rest of its cost from the budget, so
-    a purchase just logged from a row is not counted in the stock and in the row. Of the
-    crafts that share a cooldown one is taken."""
+    a purchase just logged from a row is not counted in the stock and in the row. `goods`:
+    the stock itself, of which the crafts are made: what is held for one is in `spent` as
+    well, and when the rest does not fit it is made as often as the goods left over allow.
+    Of the crafts that share a cooldown one is taken."""
     plan = Plan(budget=budget, spent=spent)
     cands = by_score(best_per_sku_house(opps))
     remaining = budget - spent
@@ -122,37 +127,61 @@ def allocate(
     by_class: dict[int | None, int] = {}
     taken: set[int] = set()
     cooldowns: set[str] = set()
+    unfit: list[Opportunity] = []  # crafts that do not fit
 
     def skip(reason: str) -> None:
         plan.skipped[reason] = plan.skipped.get(reason, 0) + 1
+
+    def ties_up(o: Opportunity) -> tuple[int, int]:
+        """The gold that `o` ties up, and the part of it that is in `spent`."""
+        if goods is not None and o.strategy == "craft":
+            return goods.ties_up(o)
+        return o.buy_cost, max(0, paid(o)) if paid is not None else 0
+
+    def take(pick: Pick, cost: int, credit: int) -> None:
+        nonlocal remaining
+        o = pick.source
+        plan.buys.append(pick)
+        taken.add(o.sku_id)
+        if (cooldown := cooldown_key(o)) is not None:
+            cooldowns.add(cooldown)
+        charge = max(0, cost - credit)
+        remaining -= charge
+        plan.charged += charge
+        cls = class_of(o.sku_id)
+        by_class[cls] = by_class.get(cls, 0) + cost
+        if goods is not None and o.strategy == "craft":
+            pick.goods = goods.take(o, pick.opp.qty)
 
     for o in cands:
         if o.sku_id in taken:
             skip("sku already in the plan")
             continue
-        cooldown = cooldown_key(o)
-        if cooldown in cooldowns:
+        if cooldown_key(o) in cooldowns:
             skip("share a cooldown with a craft in the plan")
             continue
-        cls = class_of(o.sku_id)
-        credit = max(0, paid(o)) if paid is not None else 0
-        room = min(remaining + credit, class_cap - by_class.get(cls, 0))
-        pick: Pick | None = None
-        if o.buy_cost <= room:
-            pick = Pick(o, o)
-        elif room > 0 and replan is not None:
+        cost, credit = ties_up(o)
+        room = min(remaining + credit, class_cap - by_class.get(class_of(o.sku_id), 0))
+        if cost <= room:
+            take(Pick(o, o), cost, credit)
+            continue
+        if room > 0 and replan is not None:
             r = replan(o, room)
             if r is not None and r.buy_cost <= room:
-                pick = Pick(r, o, replanned=True)
-        if pick is None:
+                take(Pick(r, o, replanned=True), r.buy_cost, credit)
+                continue
+        if goods is not None and o.strategy == "craft":
+            unfit.append(o)
+        else:
             skip("does not fit")
-            continue
-        plan.buys.append(pick)
-        taken.add(o.sku_id)
-        if cooldown is not None:
-            cooldowns.add(cooldown)
-        charge = max(0, pick.opp.buy_cost - credit)
-        remaining -= charge
-        plan.charged += charge
-        by_class[cls] = by_class.get(cls, 0) + pick.opp.buy_cost
+    # What is held for a craft is not sold because the rest of it does not fit any more. This
+    # comes last, so that no craft takes goods that one of the rows above was planned with.
+    for o in unfit:
+        made = None
+        if goods is not None and o.sku_id not in taken and cooldown_key(o) not in cooldowns:
+            made = goods.cut(o)
+        if made is None:
+            skip("does not fit")
+        else:
+            take(Pick(made, o, replanned=made is not o), *ties_up(made))
     return plan

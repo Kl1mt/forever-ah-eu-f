@@ -36,6 +36,7 @@ from tests.transmute_seed import (
     SMELT,
     TO_WATER,
     UNDEATH,
+    WATER,
     alchemist,
     seed_transmutes,
     teach_arcanite,
@@ -390,6 +391,71 @@ def test_nothing_is_kept_without_a_reason(pair: tuple[Trader, Trader]) -> None:
     assert offered(me) == {CRYSTAL: 2}
     me.set(budget=0)
     assert offered(me) == {BAR: 1, CRYSTAL: 3} and kept(me) == {}
+
+
+# -- the goods of a craft count once for the budget -------------------------------------
+
+
+def budget_of(t: Trader) -> tuple[int, int]:
+    """What the stock cost, and the budget in use with the rows of the plan."""
+    totals = t.get("/api/plan")["totals"]
+    return totals["held"], totals["used"]
+
+
+@pytest.fixture
+def tight(two_alchemists: Trader) -> Trader:
+    """60 g of budget, 10 g of them in four Essences of Water that nobody needs here. Two
+    Arcanite cost 29 g: 2 ore at 30 s and 2 crystals at 14 g 20 s."""
+    t = two_alchemists
+    t.set(budget=600_000)
+    t.buy(WATER, 4, 25_000, ago=3)
+    return t
+
+
+def test_a_craft_stays_in_the_plan_when_its_reagents_are_bought(tight: Trader) -> None:
+    """Spec 07 section 6: the reagents were in the stock and in the cost of the craft, 29 g
+    twice. The plan had no room for Arcanite any more, took the other transmute and offered the
+    crystals for sale below their cost."""
+    t = tight
+    assert planned(t) == {ARCANITE: 2} and budget_of(t) == (100_000, 390_000)
+    t.buy(CRYSTAL, 2, 142_000)
+    assert planned(t) == {ARCANITE: 2} and budget_of(t) == (384_000, 390_000)  # the ore is missing
+    t.buy(ORE, 2, 3_000)
+    assert planned(t) == {ARCANITE: 2} and budget_of(t) == (390_000, 390_000)
+    assert offered(t) == {WATER: 4} and set(kept(t)) == {ORE, CRYSTAL}
+    # what they are worth now does not matter: nothing is left to buy
+    t.db.execute("UPDATE book_level SET unit_price = 150000 WHERE sku_id = %s", (t.skus[CRYSTAL],))
+    t.set()
+    assert t.get("/api/plan")["crafts"][0]["buy_cost"] == 306_000
+    assert planned(t) == {ARCANITE: 2} and budget_of(t) == (390_000, 390_000)
+    # bars instead of the ore on the list
+    t.buy(BAR, 2, 9_400)
+    assert planned(t) == {ARCANITE: 2} and budget_of(t) == (408_800, 408_800)
+    assert offered(t) == {WATER: 4, ORE: 2}
+
+
+def test_a_craft_of_goods_that_are_held_needs_no_budget(tight: Trader) -> None:
+    """The stock ties up more than the budget. The plan buys nothing, and it makes what it can of
+    the goods instead of selling them below their cost."""
+    t = tight
+    t.buy(CRYSTAL, 2, 142_000)
+    t.buy(BAR, 1, 9_400)
+    t.set(budget=300_000)
+    plan = t.get("/api/plan")
+    assert [(r["recipe_id"], r["qty"], r["replanned"]) for r in plan["crafts"]] == [
+        (ARCANITE, 1, True)
+    ]
+    assert plan["crafts"][0]["buy_cost"] == 145_000 and plan["buys"] == []
+    assert budget_of(t) == (393_400, 393_400)
+    assert plan["skipped"] == {"does not fit": 1}  # the other transmute, not Arcanite
+    assert offered(t) == {WATER: 4}
+    assert kept(t) == {BAR: (1, 1, [(T_ARCANITE, 1)]), CRYSTAL: (2, 2, [(T_ARCANITE, 2)])}
+    t.buy(BAR, 1, 9_400)
+    plan = t.get("/api/plan")
+    assert [(r["qty"], r["replanned"]) for r in plan["crafts"]] == [(2, False)]
+    # nothing to make it of: the other transmute costs 4 g, and there is no budget for it
+    t.craft(ARCANITE, 2)
+    assert planned(t) == {} and offered(t) == {WATER: 4, ARCANITE_BAR: 2}
 
 
 # -- who waits, and what the market takes -----------------------------------------------
