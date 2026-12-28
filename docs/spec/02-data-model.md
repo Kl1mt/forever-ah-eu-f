@@ -296,6 +296,8 @@ trade(trade_id BIGSERIAL PK, user_id INT FK app_user ON DELETE CASCADE, ts times
       qty INT CHECK (<> 0; < 0 only for adjust), unit_price BIGINT, total BIGINT,
       cut BIGINT, strategy TEXT, opp_id BIGINT,
       batch BIGINT,          -- P10: ties a craft's craft_in rows to its craft_out
+      made_for BIGINT,       -- 0025: on a craft logged along with another that needed its
+                             -- product: the batch of that other craft (spec 09 section 3)
       to_house SMALLINT,     -- P10: destination of a move (set exactly for moves)
       note TEXT,
       source TEXT,           -- where the row comes from, see below

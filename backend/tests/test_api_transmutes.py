@@ -1,0 +1,209 @@
+"""The transmutes from the plan to the ledger and back: what "I crafted this" logs, what the
+plan keeps of the stock and who waits for the cooldown (spec 07 section 6, spec 08 section 4,
+spec 09 section 3)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from fah.api import auth
+from fah.api.app import create_app, make_pool
+from fah.db import users
+from fah.db.migrate import migrate
+from fah.strategy import craft_job
+from tests import conftest
+from tests.test_api import BASE, CSRF, PASSWORD, _settings
+from tests.test_craft_job import setting
+from tests.transmute_seed import (
+    ARCANITE,
+    ARCANITE_BAR,
+    BAR,
+    CRYSTAL,
+    MINING,
+    ORE,
+    SMELT,
+    alchemist,
+    seed_transmutes,
+)
+
+pytestmark = pytest.mark.db
+NOW = datetime.now(UTC).replace(microsecond=0)
+OTHER_PW = "the other one's password"
+
+
+class Trader:
+    """One signed-in user of the seeded house."""
+
+    def __init__(self, client: TestClient, db: psycopg.Connection, uid: int, skus: dict[int, int]):
+        self.http, self.db, self.uid, self.skus = client, db, uid, skus
+
+    def set(self, **values: Any) -> None:
+        for key, value in values.items():
+            setting(self.db, key, value, self.uid)
+        craft_job.run_house(self.db, 111, NOW)
+
+    def get(self, url: str, status: int = 200) -> Any:
+        r = self.http.get(url)
+        assert r.status_code == status, (url, r.text)
+        return r.json()
+
+    def buy(self, item: int, qty: int, price: int, ago: float = 1, house: int = 111) -> int:
+        body = {"house_id": house, "sku_id": self.skus[item], "side": "buy", "qty": qty}
+        r = self.http.post("/api/trades", json={**body, "unit_price": price, "ts": iso(ago)})
+        assert r.status_code == 201, r.text
+        return int(r.json()["trade_ids"][0])
+
+    def craft(self, recipe: int, crafts: int = 1, status: int = 201, **more: Any) -> Any:
+        body = {"recipe_id": recipe, "crafts": crafts, "house_id": 111, **more}
+        r = self.http.post("/api/trades/craft", json=body)
+        assert r.status_code == status, r.text
+        return r.json()
+
+    def held(self) -> dict[int, tuple[int, int]]:
+        """Item id -> units and what one cost, on every house."""
+        return {
+            p["item_id"]: (p["qty"], p["avg_cost"]) for p in self.get("/api/positions")["items"]
+        }
+
+    def trades(self) -> list[dict[str, Any]]:
+        return list(self.get("/api/trades?limit=200")["items"])
+
+
+def iso(ago: float) -> str:
+    return (NOW - timedelta(hours=ago)).isoformat()
+
+
+@pytest.fixture
+def pair(tmp_path: Path) -> Iterator[tuple[Trader, Trader]]:
+    db_url = conftest.require_db_url()
+    with psycopg.connect(db_url, autocommit=True) as db:
+        db.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+        migrate(db)
+        skus = seed_transmutes(db, NOW)
+        other = users.create_user(db, "bob", auth.hash_password(OTHER_PW))
+        settings = _settings(tmp_path, db_url)
+        pool = make_pool(settings, open_now=True)
+        try:
+            app = create_app(settings, pool=pool)
+            with (
+                TestClient(app, base_url=BASE, headers=CSRF) as a,
+                TestClient(app, base_url=BASE, headers=CSRF) as b,
+            ):
+                for c, name, pw in ((a, "admin", PASSWORD), (b, "bob", OTHER_PW)):
+                    r = c.post("/api/login", json={"username": name, "password": pw})
+                    assert r.status_code == 200, r.text
+                yield Trader(a, db, 1, skus), Trader(b, db, other.user_id, skus)
+        finally:
+            pool.close()
+
+
+@pytest.fixture
+def me(pair: tuple[Trader, Trader]) -> Trader:
+    return pair[0]
+
+
+# -- "I crafted this" -------------------------------------------------------------------
+
+
+def test_the_smelting_is_logged_with_the_transmute(me: Trader) -> None:
+    """The plan sends the user for ore, so the bars were smelted, not bought (spec 09
+    section 3)."""
+    me.set(characters=[alchemist("Aldra", 300, MINING), alchemist("Brim")])
+    me.buy(ORE, 5, 3_000)
+    me.buy(CRYSTAL, 2, 142_000)
+    got = me.craft(ARCANITE, 2)
+    assert got["made"] == [
+        {
+            "recipe_id": SMELT,
+            "recipe": "Smelt Thorium",
+            "crafts": 2,
+            "batch": got["batch"] - 1,
+            "item_id": BAR,
+            "name": "Thorium Bar",
+            "qty": 2,
+            "used": [{"item_id": ORE, "name": "Thorium Ore", "qty": 2}],
+        }
+    ]
+    # the bars cost what the ore did, and the transmute what bars and crystals did
+    assert me.held() == {ORE: (3, 3_000), ARCANITE_BAR: (2, 145_000)}
+    rows = [(t["side"], t["item_id"], t["qty"], t["batch"]) for t in reversed(me.trades())][2:]
+    smelt, main = got["batch"] - 1, got["batch"]
+    assert rows == [
+        ("craft_in", ORE, 2, smelt),
+        ("craft_out", BAR, 2, smelt),
+        ("craft_in", BAR, 2, main),
+        ("craft_in", CRYSTAL, 2, main),
+        ("craft_out", ARCANITE_BAR, 2, main),
+    ]
+    # the cooldown is known by the craft's own reagents
+    assert me.get(f"/api/recipes/{ARCANITE}")["cooldown"]["waiting"] == 2
+
+
+def test_bars_that_are_held_are_not_smelted_again(me: Trader) -> None:
+    me.set(characters=[alchemist("Aldra", 300, MINING), alchemist("Brim")])
+    me.buy(ORE, 5, 3_000)
+    me.buy(BAR, 1, 9_400)
+    me.buy(CRYSTAL, 3, 142_000)
+    [smelt] = me.craft(ARCANITE, 2)["made"]
+    assert (smelt["crafts"], smelt["used"][0]["qty"]) == (1, 1)
+    assert me.held()[ORE] == (4, 3_000) and BAR not in me.held()
+    me.buy(BAR, 1, 9_400)
+    assert me.craft(ARCANITE)["made"] == []
+
+
+def test_the_transmute_takes_its_smelting_along_when_it_is_deleted(me: Trader) -> None:
+    """A craft logged by mistake never happened, nor did what was logged for it alone (spec 09
+    section 3)."""
+    me.set(characters=[alchemist("Aldra", 300, MINING)])
+    ore, crystal = me.buy(ORE, 5, 3_000), me.buy(CRYSTAL, 2, 142_000)
+    before = me.held()
+    first = me.craft(ARCANITE)
+    out = first["trade_ids"][-1]
+    assert me.http.delete(f"/api/trades/{out}").json()["deleted"] == sorted(first["trade_ids"])
+    assert me.held() == before
+    assert [t["trade_id"] for t in me.trades()] == [crystal, ore]
+
+    # the smelting alone cannot go: its bar is in the transmute
+    second = me.craft(ARCANITE)
+    r = me.http.delete(f"/api/trades/{second['trade_ids'][0]}")
+    assert r.status_code == 400
+
+    # and it stays when its goods went elsewhere: two bars of one ore, the second was sold
+    assert me.http.delete(f"/api/trades/{second['trade_ids'][-1]}").status_code == 200
+    me.db.execute("UPDATE recipe SET yield_min = 2, yield_max = 2 WHERE recipe_id = %s", (SMELT,))
+    third = me.craft(ARCANITE, ts=iso(0.5))
+    assert me.held()[BAR] == (1, 1_500)
+    sale = {"house_id": 111, "sku_id": me.skus[BAR], "side": "sell", "qty": 1}
+    sold = me.http.post("/api/trades", json={**sale, "unit_price": 9_400})
+    assert sold.status_code == 201, sold.text
+    assert me.http.delete(f"/api/trades/{third['trade_ids'][-1]}").status_code == 200
+    assert me.held() == {ORE: (4, 3_000), BAR: (1, 1_500), CRYSTAL: (2, 142_000)}
+
+
+def test_what_cannot_be_made_is_refused_with_the_way_out(me: Trader) -> None:
+    me.set(characters=[alchemist("Aldra")])
+    me.buy(ORE, 1, 3_000)
+    me.buy(CRYSTAL, 2, 142_000)
+    said = me.craft(ARCANITE, status=400)["error"]  # nobody here can smelt
+    assert "Thorium Bar: need 1, hold 0" in said and "Log their purchase first" in said
+    assert "log that craft first" in said
+    assert len(me.trades()) == 2
+
+    me.set(characters=[alchemist("Aldra", 300, MINING)])
+    said = me.craft(ARCANITE, 2, status=400)["error"]  # one ore makes one of two bars
+    assert "Thorium Bar: need 2, hold 0" in said and "Arcane" not in said
+    assert len(me.trades()) == 2  # nothing of it was logged
+
+    # logged later than the craft: it is there today, and was not then
+    said = me.craft(ARCANITE, ts=iso(5), status=400)["error"]
+    assert "Arcane Crystal: need 1, held 0 then, 2 now" in said
+    assert "not held yet at the time of the craft" in said and "earlier time" in said
+    assert "Log their purchase first" in said  # the bar, which is not there today either
+    me.craft(ARCANITE, ts=iso(0.5))

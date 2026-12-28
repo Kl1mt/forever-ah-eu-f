@@ -250,25 +250,29 @@ def calc_details(calc: cr.CraftCalc, r: cr.RecipeDef, inp: HouseInputs) -> dict[
     }
 
 
+def sub_crafts(
+    recipes: list[cr.RecipeDef], cs: CraftSettings, horizon_days: float
+) -> tuple[dict[int, list[cr.RecipeDef]], dict[int, int]]:
+    """The recipes a sub-craft may use (spec 08 section 2), by product, and the crafts allowed of
+    those with a cooldown: none unless the user says that the cooldowns are up."""
+    makers: dict[int, list[cr.RecipeDef]] = {}
+    limits: dict[int, int] = {}
+    if not cs.allow_subcraft:
+        return makers, limits
+    for r in recipes:
+        if r.profession_id in cs.professions and (able := cs.able(r)) > 0:
+            makers.setdefault(r.product, []).append(r)
+            cap = cr.cooldown_cap(r.cooldown_s, able, horizon_days)
+            if cap is not None and cs.cooldowns_ready:
+                limits[r.recipe_id] = cap
+    return makers, limits
+
+
 def calculate(
     recipes: list[cr.RecipeDef], inp: HouseInputs, cs: CraftSettings, settings: Any
 ) -> Result:
     """Pure: every recipe on one house."""
-    makers: dict[int, list[cr.RecipeDef]] = {}
-    for r in recipes:
-        if r.profession_id in cs.professions and cs.able(r) > 0:
-            makers.setdefault(r.product, []).append(r)
-
-    def cap(r: cr.RecipeDef) -> int | None:
-        return cr.cooldown_cap(r.cooldown_s, cs.able(r), settings.horizon_days)
-
-    limits: dict[int, int] = {}
-    if cs.cooldowns_ready:
-        for rs in makers.values():
-            for r in rs:
-                c = cap(r)
-                if c is not None:
-                    limits[r.recipe_id] = c
+    makers, limits = sub_crafts(recipes, cs, settings.horizon_days)
     market = cr.Market(
         books=inp.books,
         vendor=inp.vendor,
@@ -291,7 +295,7 @@ def calculate(
             stats=stats,
             vendor_sell=vs,
             settings=settings,
-            max_crafts=cap(r),
+            max_crafts=cr.cooldown_cap(r.cooldown_s, cs.able(r), settings.horizon_days),
         )
         details = calc_details(calc, r, inp)
         details["today"] = cr.today_estimate(

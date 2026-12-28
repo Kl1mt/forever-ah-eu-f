@@ -25,7 +25,7 @@ PROVISIONAL = 2**62  # ids of trades not yet inserted sort after every stored on
 
 TRADE_COLS = (
     "trade_id, ts, house_id, sku_id, side, qty, unit_price, total, cut, strategy, opp_id,"
-    " batch, to_house, note, source"
+    " batch, to_house, note, source, made_for"
 )
 ADVICE_COLS = (
     "opp_id, strategy, profile, snapshot_ts, qty, buy_cost, sell_price, exp_profit,"
@@ -60,6 +60,7 @@ def to_trade(r: dict[str, Any] | tuple[Any, ...]) -> core.Trade:
         to_house=None if r[12] is None else int(r[12]),
         note=r[13] or "",
         source=sys.intern(r[14] or ""),
+        made_for=None if r[15] is None else int(r[15]),
     )
 
 
@@ -128,7 +129,7 @@ def change(
             conn.execute(
                 "UPDATE trade SET ts = %s, house_id = %s, sku_id = %s, side = %s, qty = %s,"
                 " unit_price = %s, total = %s, cut = %s, strategy = %s, opp_id = %s,"
-                " batch = %s, to_house = %s, note = %s, source = %s"
+                " batch = %s, to_house = %s, note = %s, source = %s, made_for = %s"
                 " WHERE user_id = %s AND trade_id = %s",
                 (*_values(t), uid, tid),
             )
@@ -136,8 +137,8 @@ def change(
         for n in add:
             row = conn.execute(
                 "INSERT INTO trade (ts, house_id, sku_id, side, qty, unit_price, total, cut,"
-                " strategy, opp_id, batch, to_house, note, source, user_id)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " strategy, opp_id, batch, to_house, note, source, made_for, user_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 " RETURNING trade_id",
                 (*_values(n.trade), uid),
             ).fetchone()
@@ -173,6 +174,7 @@ def _values(t: core.Trade) -> tuple[Any, ...]:
         t.to_house,
         t.note,
         t.source,
+        t.made_for,
     )
 
 

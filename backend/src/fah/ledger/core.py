@@ -49,6 +49,7 @@ class Trade:
     to_house: int | None = None
     note: str = ""
     source: str = "form"
+    made_for: int | None = None  # the batch of the craft that a sub-craft was logged with
 
 
 @dataclass(slots=True)
