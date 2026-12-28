@@ -278,7 +278,8 @@ booleans, a list of the steps the user ticked by hand (only `house`, `risk_profi
 "what's new" entry opened, or null; default all false, empty and null. Saving `characters`, `allow_subcraft` or `cooldowns_ready` recalculates the
 home house's recipes at once (`recalculated` in the response); otherwise the job waits for
 the next snapshot. The user's professions are the union over the
-characters, the highest skill each (a skill beats none); `GET /api/settings` returns them
+characters who craft for the home house (entered for it or for Blackwater, spec 08 section 2;
+until 28 December 2026 over all), the highest skill each (a skill beats none); `GET /api/settings` returns them
 as `professions` (read-only) and the profession list as `options.professions`; `PUT` returns
 `settings` and `professions`.
 

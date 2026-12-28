@@ -685,7 +685,7 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
     with connect(settings) as conn:
         try:
             if args.user is not None:
-                req = replace(req, crafting=runner.user_crafting(conn, args.user or None))
+                req = replace(req, crafting=runner.user_crafting(conn, args.user or None, req.home))
             ids = runner.run(
                 conn, settings.data_dir, req, fresh=args.fresh, say=lambda m: print(m, flush=True)
             )

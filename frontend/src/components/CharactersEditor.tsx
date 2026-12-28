@@ -27,16 +27,18 @@ export function characterErrors(chars: Character[]): string[] {
   return out
 }
 
-/** Characters with their professions (P09). The crafting job uses the union of their
- * professions; the house is stored for later phases (cross-house crafting, P09B). */
+/** Characters with their professions (P09). Crafting on a house uses the union of the professions
+ * of those entered for it or for Blackwater (spec 08 section 2), so a new one starts at home. */
 export function CharactersEditor({
   value,
   onChange,
+  home,
   houses,
   professions,
 }: {
   value: Character[]
   onChange: (v: Character[]) => void
+  home: number
   houses: number[]
   professions: { id: number; name: string }[]
 }) {
@@ -125,7 +127,7 @@ export function CharactersEditor({
         </fieldset>
       ))}
       <div>
-        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...value, { name: '', house_id: houses[0] ?? 111, professions: [] }])}>
+        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...value, { name: '', house_id: home, professions: [] }])}>
           <Plus /> Character
         </Button>
       </div>

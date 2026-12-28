@@ -16,6 +16,7 @@ from typing import Any
 import psycopg
 
 from fah.metadata.recipes import cooldown_groups
+from fah.strategy.generate import blackwater, load_houses
 
 DAY = 86_400
 MOST = 1_000  # crafts counted of one line of the ledger: more is never advised (spec 08 section 3)
@@ -163,16 +164,22 @@ def _newest(last: dict[str, Made], m: Made) -> None:
 # -- the database ------------------------------------------------------------------------
 
 
-def load(conn: psycopg.Connection, uid: int, now: datetime, horizon_days: float) -> Crafted:
+def load(
+    conn: psycopg.Connection, uid: int, house: int, now: datetime, horizon_days: float
+) -> Crafted:
     """The cooldowns of a user's crafts; also those that ended within the last day at least,
     which tell the page that a ticked row is a new offer (spec 09 section 2a). And the crafts of
-    the last `horizon_days`, which count against what the market takes."""
+    the last `horizon_days`, which count against what the market takes. Only of the characters
+    who craft for `house`: one of the other faction waits for nothing here."""
     recipes = _recipes(conn)
     if not recipes:
         return Crafted({}, {})
     horizon = now - timedelta(days=horizon_days)
     since = min(horizon, now - timedelta(seconds=max(DAY, *(r.cooldown_s for r in recipes))))
-    ledger, casts = _ledger(conn, uid, recipes, since, now), _casts(conn, uid, recipes, since)
+    neutral = blackwater(load_houses(conn))
+    houses = None if house == neutral else [h for h in (house, neutral) if h is not None]
+    ledger = _ledger(conn, uid, houses, recipes, since, now)
+    casts = _casts(conn, uid, houses, recipes, since)
     return Crafted(waiting(ledger, casts, now), made(ledger, casts, horizon))
 
 
@@ -191,14 +198,21 @@ def _recipes(conn: psycopg.Connection) -> list[Recipe]:
 
 
 def _ledger(
-    conn: psycopg.Connection, uid: int, recipes: Sequence[Recipe], since: datetime, now: datetime
+    conn: psycopg.Connection,
+    uid: int,
+    houses: list[int] | None,
+    recipes: Sequence[Recipe],
+    since: datetime,
+    now: datetime,
 ) -> list[Made]:
+    """The logged crafts on `houses` (None: on every house)."""
     batches: dict[int, tuple[datetime, dict[str, dict[int, int]]]] = {}
     for batch, ts, side, item, qty in conn.execute(
         "SELECT t.batch, t.ts, t.side, s.item_id, t.qty FROM trade t JOIN sku s USING (sku_id)"
         " WHERE t.user_id = %s AND t.ts > %s AND t.ts <= %s AND t.batch IS NOT NULL"
-        " AND t.side IN ('craft_in', 'craft_out')",
-        (uid, since, now),
+        " AND t.side IN ('craft_in', 'craft_out')"
+        " AND (%s::int[] IS NULL OR t.house_id = ANY(%s))",
+        (uid, since, now, houses, houses),
     ).fetchall():
         _, rows = batches.setdefault(batch, (ts, {"craft_in": {}, "craft_out": {}}))
         rows[side][item] = rows[side].get(item, 0) + int(qty)
@@ -212,16 +226,22 @@ def _ledger(
 
 
 def _casts(
-    conn: psycopg.Connection, uid: int, recipes: Sequence[Recipe], since: datetime
+    conn: psycopg.Connection,
+    uid: int,
+    houses: list[int] | None,
+    recipes: Sequence[Recipe],
+    since: datetime,
 ) -> list[Made]:
-    """The casts the addon saw, booked or not, of the characters the user takes in. The record
+    """The casts the addon saw, booked or not, of the characters the user takes in. A character
+    belongs to the house of its faction (`houses` as for the ledger). The record
     of the recipe is older than its cast, so it is looked for a day further back."""
     rows = conn.execute(
         "SELECT r.guid, r.ts, r.kind, r.payload FROM addon_record r"
         " JOIN addon_character c USING (user_id, guid)"
         " WHERE r.user_id = %s AND r.ts > %s AND r.kind IN ('recipe', 'cast')"
-        " AND r.payload IS NOT NULL AND c.include",
-        (uid, since - timedelta(days=1)),
+        " AND r.payload IS NOT NULL AND c.include"
+        " AND (%s::int[] IS NULL OR c.house_id = ANY(%s))",
+        (uid, since - timedelta(days=1), houses, houses),
     ).fetchall()
     known: dict[int, Recipe] = {}
     for _, _, kind, data in rows:

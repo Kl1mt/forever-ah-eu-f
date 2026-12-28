@@ -91,8 +91,10 @@ def test_upgrade_from_p09_keeps_everything(db: psycopg.Connection, tmp_path: Pat
         114,
         500,
     )
+    # crafting on a house takes the characters entered for it (spec 08 section 2)
     cs = craft_job.load_craft_settings(db, 1)
-    assert cs.professions == {165: 250, 197: None, 393: 300}
+    assert cs.professions == {197: None}
+    assert craft_job.load_craft_settings(db, 1, 111).professions == {165: 250, 393: 300}
     assert (cs.allow_subcraft, cs.cooldowns_ready) == (False, True)
 
     # The admin exists; the API start (or `fah migrate`) gives it its name and password.
@@ -176,7 +178,7 @@ def test_user_data_is_private(two: tuple[TestClient, TestClient, psycopg.Connect
     sa, sb = _get(a, "/api/settings"), _get(b, "/api/settings")
     assert sa["settings"] == usersettings.DEFAULTS
     assert sb["settings"]["budget"] == 100_000 and sb["settings"]["characters"] == CHARS
-    assert sa["professions"] == [] and len(sb["professions"]) == 3
+    assert sa["professions"] == [] and sb["professions"] == [{"id": 197, "skill": None}]
     # the home house is each user's default house
     assert _get(a, "/api/market/classes")["house_id"] == 111
     assert _get(b, "/api/market/classes")["house_id"] == 114
@@ -196,9 +198,10 @@ def test_user_data_is_private(two: tuple[TestClient, TestClient, psycopg.Connect
     assert _get(a, "/api/plan")["needs_budget"] is True
     pb = _get(b, "/api/plan")
     assert pb["needs_budget"] is False and pb["totals"]["budget"] == 100_000
-    # crafting: "mine" is the user's union of professions
+    # crafting: "mine" is the union of professions of the user's characters on the house
     assert _get(a, "/api/crafting?house=111")["mine"] == []
-    assert {p["id"] for p in _get(b, "/api/crafting?house=111")["mine"]} == {165, 197, 393}
+    assert {p["id"] for p in _get(b, "/api/crafting?house=111")["mine"]} == {165, 393}
+    assert {p["id"] for p in _get(b, "/api/crafting")["mine"]} == {197}
 
 
 ADMIN_ONLY = [

@@ -86,7 +86,7 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` 
 - A vendor flip is sold at the snapshot it was bought. A craft without all reagents is
   held at cost until the end (`unmade`). Crafts are planned with every recipe, as for a
   user without professions, on the home house; with `--user` only those the user's
-  characters have the profession and skill for. The tool does not know which recipes a
+  characters on that house have the profession and skill for (spec 08 section 2). The tool does not know which recipes a
   character has learned, so all of those count as known.
 - **Cooldowns.** The craft plan counts the crafts that fit the horizon with the cooldown
   ready now (spec 08 section 2). The advice is cut to one craft per able character, less those

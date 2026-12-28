@@ -11,8 +11,9 @@ On a phone the table is a list of cards, one per row. "Filters" opens the filter
 Each recipe with its profession, the cost of one craft, what the product sells for, the
 profit per craft, the number of crafts worth making, the total profit and the product's
 estimated sales per day. Filter by profession, sales per day and name; "I can craft" keeps
-the recipes your characters know (from [Settings](/settings)), and "Profitable only" hides
-the rest.
+the recipes your characters have the profession and skill for (from [Settings](/settings)), and
+"Profitable only" hides the rest. Only characters on this auction house or on Blackwater count:
+goods of the other faction do not get there.
 
 **Prices from**: *fair value* prices the product at its [fair value](/help/glossary#fair-value)
 (needs {{fv_min_days}} days of history); *today's lowest* prices it just under today's

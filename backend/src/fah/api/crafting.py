@@ -67,7 +67,7 @@ def crafting(
     `profitable` and sorts by the estimate at today's lowest listing (spec 08 section 3a)
     instead of the history-based figures."""
     h = _house(request, conn, house)
-    cs = craft_job.load_craft_settings(conn, _uid(request))
+    cs = craft_job.load_craft_settings(conn, _uid(request), h)
     owner = craft_job.craft_owner(cs, _uid(request))
     where = ["c.house_id = %s", "c.user_id = %s"]
     args: list[Any] = [h, owner]
@@ -188,7 +188,7 @@ def recipe_detail(
     """One recipe on one house: product, reagents with sources and the make-or-buy
     comparison, cost curve, shopping list, recipe-item payback."""
     h = _house(request, conn, house)
-    cs = craft_job.load_craft_settings(conn, _uid(request))
+    cs = craft_job.load_craft_settings(conn, _uid(request), h)
     owner = craft_job.craft_owner(cs, _uid(request))
     with conn.cursor(row_factory=dict_row) as cur:
         r = cur.execute(
@@ -231,7 +231,7 @@ def recipe_detail(
         fits = personal.craft_for(_to_opp(opp), (opp["details"] or {}).get("tier"), settings)
         if fits and cooldown_key(fits) is not None:
             days = settings.horizon_days
-            done = cooldowns.load(conn, _uid(request), datetime.now(UTC), days)
+            done = cooldowns.load(conn, _uid(request), h, datetime.now(UTC), days)
             cooldown, fits = cooldown_view(fits, done, days)
         opp = fits and {**opp, **_numbers(fits)}
     ids = {int(g["item_id"]) for g in reagents}
@@ -279,7 +279,9 @@ def item_recipes(
     house (Item page, spec 08 section 5). The id is echoed without a lookup, so it is
     bounded here: an id over 64 bits could not be written as JSON (P15, h2-5)."""
     h = _house(request, conn, house)
-    owner = craft_job.craft_owner(craft_job.load_craft_settings(conn, _uid(request)), _uid(request))
+    owner = craft_job.craft_owner(
+        craft_job.load_craft_settings(conn, _uid(request), h), _uid(request)
+    )
     sql = (
         "SELECT r.recipe_id, r.name, p.name AS profession, r.profession_id,"  # noqa: S608
         " r.crafted_item_id, {qty}, c.cost_one, c.profit_one, c.best_qty, c.profit_total,"

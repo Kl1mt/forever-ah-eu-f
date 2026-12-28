@@ -20,11 +20,12 @@ from fah.api.app import create_app, make_pool
 from fah.db import users
 from fah.db.migrate import migrate
 from fah.ledger import core
-from fah.strategy import craft_job
+from fah.strategy import cooldowns, craft_job
 from tests import conftest
 from tests.test_api import BASE, CSRF, PASSWORD, _settings
 from tests.test_craft_job import setting
 from tests.transmute_seed import (
+    ALCHEMY,
     ARCANITE,
     ARCANITE_BAR,
     BAR,
@@ -394,12 +395,12 @@ def test_nothing_is_kept_without_a_reason(pair: tuple[Trader, Trader]) -> None:
 # -- who waits, and what the market takes -----------------------------------------------
 
 
-def addon_cast(t: Trader, who: str, ago: float) -> None:
+def addon_cast(t: Trader, who: str, ago: float, house: int = 111) -> None:
     """The addon of `who` saw a Transmute: Arcanite that nobody has booked."""
     t.db.execute(
         "INSERT INTO addon_character (guid, user_id, name, faction, house_id, include)"
-        " VALUES (%s, %s, %s, 'Alliance', 111, true) ON CONFLICT DO NOTHING",
-        (f"P-{who}", t.uid, who),
+        " VALUES (%s, %s, %s, %s, %s, true) ON CONFLICT DO NOTHING",
+        (f"P-{who}", t.uid, who, "Alliance" if house == 111 else "Horde", house),
     )
     need = [[BAR, 1], [CRYSTAL, 1]]
     recipe = {"spell": 17187, "ability": 1, "item": ARCANITE_BAR, "makes": 1, "need": need}
@@ -500,3 +501,56 @@ def test_the_prediction_of_a_craft_counts_its_units(me: Trader) -> None:
         [score] = t.get("/api/advice-scores")["items"]
         assert score["pred_profit"] == predicted
     assert score["done"] is True
+
+
+# -- characters of both factions ---------------------------------------------------------
+
+
+def test_an_alchemist_of_the_other_faction_makes_nothing_here(me: Trader) -> None:
+    """Spec 08 section 2: one alchemist on the Alliance's house, one on the Horde's."""
+    t = me
+    both = [alchemist("Aldra"), alchemist("Horim", house=114)]
+    t.set(characters=both, budget=10_000_000, min_profit=1)
+    [row] = [r for r in t.get("/api/plan")["crafts"] if r["recipe_id"] == ARCANITE]
+    assert (row["qty"], row["cooldown"]["characters"]) == (1, 1)
+    # the Horde's transmute holds nobody here, however it is known; one on Blackwater does
+    addon_cast(t, "Horim", 5, house=114)
+    t.buy(UNDEATH, 1, 20_000, ago=4, house=114)
+    t.craft(TO_WATER, house_id=114, ts=iso(3))
+    assert planned(t) == {ARCANITE: 1}
+    assert t.get(f"/api/recipes/{ARCANITE}")["cooldown"]["waiting"] == 0
+    t.buy(UNDEATH, 1, 20_000, ago=4, house=117)
+    t.craft(TO_WATER, house_id=117, ts=iso(2))
+    assert planned(t) == {}
+    # at home on Blackwater, where both factions trade, all count
+    t.db.execute("UPDATE user_setting SET value = '117' WHERE key = 'home_house'")
+    done = cooldowns.load(t.db, t.uid, 117, NOW, 2)
+    assert len(done.waits["transmute"].ends) == 3
+
+
+def test_settings_name_the_professions_of_the_home_house(me: Trader) -> None:
+    t = me
+    chars = [alchemist("Aldra", 200), alchemist("Horim", 300, MINING, house=114)]
+
+    def used(**values: Any) -> dict[int, int]:
+        body = t.http.put("/api/settings", json=values).json()
+        assert t.get("/api/settings")["professions"] == body["professions"]
+        return {p["id"]: p["skill"] for p in body["professions"]}
+
+    assert used(characters=chars, home_house=111) == {ALCHEMY: 200}
+    assert used(home_house=114) == {ALCHEMY: 300, MINING: 300}
+    assert used(characters=[{**chars[0], "house_id": 117}, chars[1]]) == {
+        ALCHEMY: 300,
+        MINING: 300,
+    }
+    assert used(home_house=111) == {ALCHEMY: 200}
+    assert used(characters=[chars[1]]) == {}
+
+
+def test_the_smelting_of_the_other_faction_is_not_logged_here(me: Trader) -> None:
+    t = me
+    t.set(characters=[alchemist("Aldra"), alchemist("Horim", 300, MINING, house=114)])
+    t.buy(ORE, 1, 3_000)
+    t.buy(CRYSTAL, 1, 142_000)
+    refused = t.craft(ARCANITE, status=400)
+    assert "Thorium Bar" in refused["error"]

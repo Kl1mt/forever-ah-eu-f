@@ -305,3 +305,37 @@ def test_crafting_per_user(db: psycopg.Connection) -> None:
     assert (source(0), source(1), source(2)) == ("ah", "craft", None)
     assert craft_job.craft_owner(craft_job.load_craft_settings(db, 2), 2) == 0
     assert craft_job.craft_owner(craft_job.load_craft_settings(db, 1), 1) == 1
+
+
+@pytest.mark.db
+def test_a_character_crafts_on_its_own_house(db: psycopg.Connection) -> None:
+    """Spec 08 section 2: goods do not cross the factions by mail, so a smith on the Horde makes
+    nothing for the Alliance. Characters entered for Blackwater can trade on every house."""
+    migrate(db)
+    seed_example(db, NOW)
+    recipe_item(db, 990101, "Plans: Synthetic Blade", 280)
+
+    def smith(name: str, house: int, skill: int = 300) -> dict[str, object]:
+        return {"name": name, "house_id": house, "professions": [{"id": 164, "skill": skill}]}
+
+    def able(*chars: dict[str, object], home: int = 111) -> tuple[list[int | None], int | None]:
+        setting(db, "characters", list(chars))
+        setting(db, "home_house", home)
+        cs = craft_job.load_craft_settings(db, 1)
+        craft_job.run_house(db, 111, NOW)
+        row = db.execute(
+            "SELECT (details->>'characters')::int FROM opportunity"
+            " WHERE active AND strategy = 'craft' AND user_id = 1"
+        ).fetchone()
+        return cs.skills.get(164, []), None if row is None else row[0]
+
+    setting(db, "min_profit", 1)
+    here, there, neutral = smith("A", 111), smith("H", 114, 290), smith("N", 117, 285)
+    assert able(here, there) == ([300], 1)
+    assert able(here, there, neutral) == ([300, 285], 2)
+    assert able(smith("A", 111, 200), there) == ([200], None)  # the able one is elsewhere
+    assert able(here, there, neutral, home=117) == ([300, 290, 285], None)  # 117 is not run here
+    assert able(here, there, home=114) == ([290], None)
+    # nobody on this house: as with no character entered, the shared run
+    assert able(there) == ([], None)
+    assert craft_job.craft_owner(craft_job.load_craft_settings(db, 1), 1) == 0

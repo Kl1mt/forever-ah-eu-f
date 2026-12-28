@@ -69,9 +69,18 @@ on equal cost vendor before auction house before craft. None available: the reci
 Depth: the reagents of the recipe being evaluated are at depth 1; the reagents of a
 sub-craft at depth `d` are at depth `d + 1`. An item at depth 4 cannot be crafted. The
 recipe's own product counts as being resolved (a reagent is never made from the product).
-"The user has the profession" means the profession is one of the user's professions: the
-union of the professions of the characters in the setting `characters` (spec 09), the
-highest skill each; with none set, no sub-crafts. Each `acquire` walks its book from the cheapest unit, so a reagent
+"The user has the profession" means the profession is one of the user's professions **on the
+house of the calculation**: the union of the professions of the characters in the setting
+`characters` (spec 09) that are entered for this house or for Blackwater, the highest skill
+each; with none there, no sub-crafts. Goods do not cross the factions by mail, so what an
+alchemist on the Horde makes does not reach the Alliance's house; Blackwater takes both, so a
+character entered for it counts everywhere, and with Blackwater as the home house all count
+(28 December 2026; until then every character counted on every house). Two alchemists, 111 and
+114: `able` is 1 on 111, 1 on 114 and 2 on Blackwater. The same characters count everywhere a
+craft asks who can make it: `c` in `cooldown_cap` below, section 2b, section 4 with "who is
+waiting" (an Arcanite made on 114 holds nobody on 111), "I crafted this" (the house of the
+craft) and `fah backtest --user` (its home house). A user whose characters are all on the
+other faction counts as one without professions. Each `acquire` walks its book from the cheapest unit, so a reagent
 needed both directly and inside a sub-craft is costed twice from the bottom of the book
 (slightly optimistic; version 1). A sub-craft also needs a character able to craft it
 (section 2b).

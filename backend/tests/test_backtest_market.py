@@ -331,7 +331,7 @@ def test_a_cooldown_recipe_is_made_once_per_cooldown_by_ones_own_characters(
         " VALUES (4, 'Pattern: Cloth', false, 'ok', 9, 2, 197, 250)"
     )
     with pytest.raises(ValueError, match="no such user"):
-        runner.user_crafting(conn, None)
+        runner.user_crafting(conn, None, 111)
 
     def made(crafting: CraftSettings | None) -> list[datetime]:
         req = runner.Request(
@@ -357,8 +357,8 @@ def test_a_cooldown_recipe_is_made_once_per_cooldown_by_ones_own_characters(
     assert user is not None
     chars = [{"name": "T", "house_id": 111, "professions": [{"id": 197, "skill": 300}]}]
     write_characters(conn, user[0], chars)
-    mine = runner.user_crafting(conn, None)
-    assert mine == runner.user_crafting(conn, "TESS") and mine.skills == {197: [300]}
+    mine = runner.user_crafting(conn, None, 111)
+    assert mine == runner.user_crafting(conn, "TESS", 111) and mine.skills == {197: [300]}
     assert made(mine) == times
 
     # a second way to the same cloth: with a cooldown of its own it is made in between,

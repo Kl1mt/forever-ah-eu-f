@@ -194,9 +194,16 @@ function CharactersStep({ settings, next }: StepProps) {
       }}
     >
       <p className="text-sm text-muted">
-        Crafting suggestions use the professions of all your characters. Add each character that has a profession; the skill is optional.
+        Crafting suggestions use the professions of your characters on your home auction house and on Blackwater: goods of the other faction do
+        not get there. Add each character that has a profession, with its skill: without one the character counts as able to make everything.
       </p>
-      <CharactersEditor value={chars} onChange={setChars} houses={settings.options.home_house} professions={settings.options.professions} />
+      <CharactersEditor
+        value={chars}
+        onChange={setChars}
+        home={settings.settings.home_house}
+        houses={settings.options.home_house}
+        professions={settings.options.professions}
+      />
       {errors.length > 0 && (
         <ul className="text-xs text-neg">
           {errors.map((e) => (

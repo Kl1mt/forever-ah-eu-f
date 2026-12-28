@@ -318,8 +318,12 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
             info={
               <>
                 <p>
-                  Crafting recommendations use every profession your characters have (the highest skill when two share one). Skill is optional and
-                  not used yet: Blizzard’s recipe data does not say which skill a recipe needs.
+                  Crafting recommendations use the professions of your characters on your home auction house and on Blackwater (the highest skill
+                  when two share one): goods of the other faction do not get there.
+                </p>
+                <p>
+                  Enter the skill, too: a recipe is recommended only when one of them has the skill it needs. Without a skill, a character counts as
+                  able to make everything.
                 </p>
                 <p>
                   Whether reagents are crafted rather than bought, and whether your cooldowns are up, is set on the{' '}
@@ -338,6 +342,7 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
           <CharactersEditor
             value={form.characters}
             onChange={(characters) => setForm({ ...form, characters })}
+            home={form.home_house}
             houses={data.options.home_house}
             professions={data.options.professions}
           />
@@ -352,10 +357,10 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
             </ul>
           )}
           <p className="text-xs text-muted" data-testid="professions-union">
-            Used for crafting:{' '}
+            Used for crafting on {HOUSE_NAMES[data.settings.home_house] ?? data.settings.home_house}:{' '}
             {data.professions.length
               ? data.professions.map((p) => `${profName.get(p.id) ?? p.id}${p.skill != null ? ` ${p.skill}` : ''}`).join(', ')
-              : 'none (every profession counts until you add one)'}
+              : 'none (every profession counts until you add one there)'}
             {dirty ? ' (before your unsaved changes)' : ''}
           </p>
         </CardContent>

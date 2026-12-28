@@ -292,7 +292,7 @@ export function CraftingPage() {
         </div>
         <label className="flex h-9 items-center gap-2 text-sm">
           <Checkbox checked={mine} onChange={(e) => update({ mine: e.target.checked ? 'true' : '' })} />
-          <span title="Recipes of your characters' professions that one of them has the skill for (when the recipe item names a skill)">I can craft</span>
+          <span title="Recipes of the professions of your characters on this auction house (or Blackwater) that one of them has the skill for (when the recipe item names a skill)">I can craft</span>
         </label>
         <label className="flex h-9 items-center gap-2 text-sm">
           <Checkbox checked={profitable} onChange={(e) => update({ profitable: e.target.checked ? 'true' : '' })} />
@@ -301,7 +301,7 @@ export function CraftingPage() {
       </FilterSheet>
       {mine && noMine && (
         <p className="mb-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
-          No professions set yet: add your characters and their professions in{' '}
+          No character with a profession on {d ? houseName(d.house) : 'your home house'} yet: add your characters and their professions in{' '}
           <Link to="/settings" className="underline">
             Settings
           </Link>

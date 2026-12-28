@@ -525,7 +525,7 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
     makers: reagents.Makers = {}
     got = reagents.supply(r, k, held, vendor, makers, {})
     if got.short:
-        cs = craft_job.load_craft_settings(conn, uid)
+        cs = craft_job.load_craft_settings(conn, uid, house)
         horizon = generate.load_settings(conn, uid).horizon_days
         makers, limits = craft_job.sub_crafts(craft_job.load_recipes(conn), cs, horizon)
         got = reagents.supply(r, k, held, vendor, makers, limits)

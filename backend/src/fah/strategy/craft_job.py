@@ -20,12 +20,13 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from fah.api.usersettings import professions_of
+from fah.api.usersettings import crafters, professions_of
 from fah.db import users
 from fah.db.jobs import job
 from fah.metadata.recipes import cooldown_groups
 from fah.strategy import crafting as cr
 from fah.strategy.generate import (
+    blackwater,
     carry_first_seen,
     home_houses,
     load_houses,
@@ -82,13 +83,18 @@ def _skill_key(s: int | None) -> int:
     return -1 if s is None else s
 
 
-def load_craft_settings(conn: psycopg.Connection, user_id: int) -> CraftSettings:
-    """The user's characters and sourcing switches (P09B: per user)."""
+def load_craft_settings(
+    conn: psycopg.Connection, user_id: int, house: int | None = None
+) -> CraftSettings:
+    """The user's sourcing switches and the characters who craft for `house` (default the
+    home house; P09B: per user)."""
     rows: dict[str, Any] = users.stored_settings(conn, user_id)
-    chars = rows.get("characters")
+    if house is None:
+        house = load_settings(conn, user_id).home_house
+    chars = crafters(rows.get("characters"), house, blackwater(load_houses(conn)))
     profs = {p["id"]: p["skill"] for p in professions_of(chars)}
     skills: dict[int, list[int | None]] = {}
-    for c in chars if isinstance(chars, list) else []:
+    for c in chars:
         best: dict[int, int | None] = {}
         for p in c.get("professions") or []:
             if not isinstance(p, dict) or not isinstance(p.get("id"), int):
@@ -107,13 +113,13 @@ def load_craft_settings(conn: psycopg.Connection, user_id: int) -> CraftSettings
 
 
 def craft_owner(cs: CraftSettings, user_id: int) -> int:
-    """Whose `craft_calc` rows a user reads: their own with professions, else the shared
-    run's."""
+    """Whose `craft_calc` rows a user reads: their own with professions on the house, else
+    the shared run's."""
     return user_id if cs.professions else SHARED
 
 
 def owners_of_house(conn: psycopg.Connection, house_id: int) -> dict[int, CraftSettings]:
-    """The crafting owners whose home house is `house_id`, with their settings. The shared
+    """The crafting owners whose home house is `house_id`, with their settings there. The shared
     run is always included, so every house calculated has rows for users without
     professions."""
     default = load_settings(conn).home_house
@@ -125,7 +131,7 @@ def owners_of_house(conn: psycopg.Connection, house_id: int) -> dict[int, CraftS
         " ORDER BY u.user_id",
         (default, house_id),
     ).fetchall():
-        cs = load_craft_settings(conn, int(uid))
+        cs = load_craft_settings(conn, int(uid), house_id)
         if cs.professions:
             out[int(uid)] = cs
     return out

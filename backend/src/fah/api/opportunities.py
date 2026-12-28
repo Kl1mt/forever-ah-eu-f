@@ -215,7 +215,9 @@ def user_advice(
                 continue
             if (key := cooldown_key(mine)) is not None:
                 if done is None:
-                    done = cooldowns.load(conn, uid, datetime.now(UTC), settings.horizon_days)
+                    done = cooldowns.load(
+                        conn, uid, settings.home_house, datetime.now(UTC), settings.horizon_days
+                    )
                 whole = mine
                 seen, mine = cooldown_view(whole, done, settings.horizon_days)
                 r = {**r, "cooldown": seen}
