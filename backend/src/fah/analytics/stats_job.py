@@ -1,6 +1,7 @@
 """The statistics job (spec 06 section 6): loads a house's frames once, calls the pure
-functions of `stats`, `seasonality` and `forecast` on all its skus at once and writes
-`sku_stats`, `seasonal_profile`, `seasonal_summary` and the residual cache.
+functions of `stats`, `seasonality` and `forecast` on one part of its skus after the
+other (`part_of`) and writes `sku_stats`, `seasonal_profile`, `seasonal_summary` and the
+residual cache.
 
 `as_of` is the newest processed snapshot of the house; nothing after it is read.
 
@@ -14,17 +15,18 @@ Loads, to keep the hourly run small:
 - for the daily seasonality run and the full residual recompute, 68 days of `sku_hour`
   in chunks of skus.
 
-Residual cache: one Parquet file per house, `<data>/state/forecast/<house>.parquet`
-(schema `forecast.RESIDUAL_SCHEMA`), rewritten atomically by each run.
+Residual cache: `PARTS` Parquet files per house, `<data>/state/forecast/<house>/<part>.parquet`
+(schema `forecast.RESIDUAL_SCHEMA`), each rewritten atomically by each run. Memory: a large
+house's table has up to 67 million rows, more than the worker's container holds. Only one
+part of it is loaded at a time, and for the pooled quantiles one column of one horizon.
 """
 
 from __future__ import annotations
 
-import io
 import logging
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timedelta
 from datetime import time as clock_time
 from pathlib import Path
@@ -51,6 +53,11 @@ from fah.db.jobs import job
 
 log = logging.getLogger(__name__)
 
+# Parts of a house's skus. A changed value needs the files of the residual cache dealt out
+# anew: `part_of` says which file holds a sku.
+PARTS = 32
+PART_BLOCK = 100  # neighbouring ids share a part: their rows lie together in `sku_hour`
+COPY_PIECE = 8 * 1024 * 1024  # bytes of COPY text parsed at a time
 CHUNK = 100  # skus per chunk in the daily runs (memory: about 100 x 720 x 168 floats)
 HOURLY_DAYS = 8
 DAY_ROWS = 38
@@ -65,7 +72,7 @@ CANDIDATE_PAST_DAYS = 1  # 2 until P15 (finding E-8): `vol` of yesterday and tod
 # -inf residuals and a NaN quantile that failed the house's whole run.
 _PRICE = "CASE WHEN {0} > 0 THEN {0} END"
 
-HOURS_SCHEMA = {"sku_id": pl.Int64, "us": pl.Int64, "mkt_price": pl.Int64, "qty": pl.Int64}
+HOURS_SCHEMA = {"sku_id": pl.Int32, "us": pl.Int64, "mkt_price": pl.Int64}
 DAYS_SCHEMA = {"sku_id": pl.Int64, "day": pl.Date, "median_mkt": pl.Int64, "n_snapshots": pl.Int64}
 
 STAT_COLUMNS = (
@@ -93,15 +100,26 @@ STAT_COLUMNS = (
 def read_frame(
     conn: psycopg.Connection, sql: str, params: tuple[Any, ...], schema: dict[str, Any]
 ) -> pl.DataFrame:
-    """Run `sql` through COPY (much faster than fetching tuples) into a frame."""
-    buf = io.BytesIO()
+    """Run `sql` through COPY (much faster than fetching tuples) into a frame. The text is
+    parsed in pieces, because it is larger than the frame. A text column must not hold a
+    line break."""
+    pl_schema = pl.Schema(schema)
+    frames = []
+
+    def parse(text: bytes | bytearray) -> None:
+        frames.append(pl.read_csv(bytes(text), has_header=False, schema=pl_schema))
+
+    buf = bytearray()
     with conn.cursor() as cur, cur.copy(f"COPY ({sql}) TO STDOUT (FORMAT csv)", params) as cp:
         for block in cp:
-            buf.write(block)
-    if buf.tell() == 0:
-        return pl.DataFrame(schema=schema)
-    buf.seek(0)
-    return pl.read_csv(buf, has_header=False, schema=pl.Schema(schema))
+            buf += block
+            if len(buf) >= COPY_PIECE:
+                end = buf.rfind(b"\n") + 1
+                parse(buf[:end])
+                del buf[:end]
+    if buf:
+        parse(buf)
+    return pl.concat(frames) if frames else pl.DataFrame(schema=schema)
 
 
 def load_hours(
@@ -110,14 +128,12 @@ def load_hours(
     df = read_frame(
         conn,
         f"SELECT sku_id, (extract(epoch FROM ts) * 1000000)::bigint,"  # noqa: S608
-        f" {_PRICE.format('mkt_price')}, qty"
+        f" {_PRICE.format('mkt_price')}"
         " FROM sku_hour WHERE house_id = %s AND ts > %s AND ts <= %s AND sku_id = ANY(%s)",
         (house_id, lo, hi, skus),
         HOURS_SCHEMA,
     )
-    return df.select(
-        "sku_id", pl.col("us").cast(pl.Datetime("us", "UTC")).alias("ts"), "mkt_price", "qty"
-    )
+    return df.select("sku_id", pl.col("us").cast(pl.Datetime("us", "UTC")).alias("ts"), "mkt_price")
 
 
 def load_days(
@@ -267,23 +283,65 @@ def run_seasonality(
 # ---------------------------------------------------------------- residual cache
 
 
-def cache_path(state_dir: Path, house_id: int) -> Path:
-    return state_dir / "forecast" / f"{house_id}.parquet"
+def part_of(sku: Any) -> Any:
+    """The part of a sku id, an array of them or a polars expression."""
+    return sku // PART_BLOCK % PARTS
 
 
-def load_cache(state_dir: Path, house_id: int) -> pl.DataFrame:
-    p = cache_path(state_dir, house_id)
+def part_path(state_dir: Path, house_id: int, part: int) -> Path:
+    return state_dir / "forecast" / str(house_id) / f"{part:02d}.parquet"
+
+
+def load_part(state_dir: Path, house_id: int, part: int) -> pl.DataFrame:
+    p = part_path(state_dir, house_id, part)
     if not p.exists():
         return pl.DataFrame(schema=fc.RESIDUAL_SCHEMA)
     return pl.read_parquet(p).cast(pl.Schema(fc.RESIDUAL_SCHEMA))
 
 
-def save_cache(state_dir: Path, house_id: int, cache: pl.DataFrame) -> None:
-    p = cache_path(state_dir, house_id)
+def save_part(state_dir: Path, house_id: int, part: int, rows: pl.DataFrame) -> None:
+    p = part_path(state_dir, house_id, part)
+    if not rows.height and not p.exists():
+        return
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    cache.write_parquet(tmp, compression="zstd")
+    # horizon by horizon, so that `cache_rows` can skip the row groups of the others
+    pl.concat([rows.filter(pl.col("h") == h) for h in fc.HORIZONS]).write_parquet(
+        tmp, compression="zstd"
+    )
     tmp.replace(p)
+
+
+def load_cache(state_dir: Path, house_id: int) -> pl.DataFrame:
+    """The whole table in one frame. For small houses and tests: the runs never do this."""
+    take_over_cache(state_dir, house_id)
+    return pl.concat([load_part(state_dir, house_id, k) for k in range(PARTS)])
+
+
+def cache_rows(state_dir: Path, house_id: int) -> fc.Rows:
+    """The residual cache as `forecast.Rows`: one part after the other, read when it is due."""
+
+    def rows(h: int, cols: Sequence[str]) -> Iterator[pl.DataFrame]:
+        for k in range(PARTS):
+            p = part_path(state_dir, house_id, k)
+            if p.exists():
+                yield pl.scan_parquet(p).filter(pl.col("h") == h).select(cols).collect()
+
+    return rows
+
+
+def take_over_cache(state_dir: Path, house_id: int) -> None:
+    """Deal the single file `<house>.parquet` (until 2026-12-27) out to the parts. It is
+    removed when every part is written; a run killed before that starts over from it."""
+    old = state_dir / "forecast" / f"{house_id}.parquet"
+    old.with_suffix(".tmp").unlink(missing_ok=True)  # left by a run killed while it wrote
+    if not old.exists():
+        return
+    for k in range(PARTS):
+        rows = pl.scan_parquet(old).filter(part_of(pl.col("sku_id")) == k).collect()
+        save_part(state_dir, house_id, k, rows.cast(pl.Schema(fc.RESIDUAL_SCHEMA)))
+    old.unlink()
+    log.info("house %s: residual cache dealt out to %s files", house_id, PARTS)
 
 
 def full_residuals(
@@ -422,8 +480,9 @@ def run_quality(conn: psycopg.Connection, house_id: int, state_dir: Path) -> dic
     assert row is not None
     ids = st["sku_id"].to_numpy()
     groups = pool_groups(conn, ids, st["tier"].to_numpy())
+    take_over_cache(state_dir, house_id)
     result = quality.evaluate(
-        load_cache(state_dir, house_id), groups, st.select("sku_id", "tier"), slot_of(row[0])
+        cache_rows(state_dir, house_id), groups, st.select("sku_id", "tier"), slot_of(row[0])
     )
     record_diagnostic(
         conn, "forecast_quality", result, house_id=house_id, ok=quality.acceptable(result)
@@ -460,7 +519,7 @@ def run_house(
 
     def lap(name: str, since: list[float] = [t0]) -> None:  # noqa: B006
         now = time.monotonic()
-        timing[name] = round(now - since[0], 2)
+        timing[name] = round(timing.get(name, 0.0) + now - since[0], 2)
         since[0] = now
 
     row = conn.execute("SELECT cut_bps FROM house WHERE house_id = %s", (house_id,)).fetchone()
@@ -530,11 +589,6 @@ def run_house(
     liq = stats.liquidity(rates, latest.select("sku_id", "qty"), thresholds)
     lap("rates")
 
-    daily = stats.daily_medians(hours, days, as_of)
-    fv = stats.fair_value(hours, daily, as_of)
-    tr = stats.trend(daily, as_of)
-    lap("fair_value")
-
     detail: dict[str, Any] = {"as_of": as_of.isoformat(), "skus": len(ids)}
     if seasonal is None:
         seasonal = daily_due(conn, house_id, as_of, "seasonal")
@@ -556,45 +610,85 @@ def run_house(
             "seas_consistency": pl.Float64,
         },
     )
-    profile = read_frame(
-        conn,
-        "SELECT sku_id, how, effect FROM seasonal_profile WHERE house_id = %s AND sku_id = ANY(%s)",
-        (house_id, ids.tolist()),
-        {"sku_id": pl.Int64, "how": pl.Int64, "effect": pl.Float64},
-    )
-
-    # forecast
-    grid: HourGrid = build_grid(hours, ids, as_of, HOURLY_DAYS * 24)
-    effect = profile_matrix(profile, ids)
-    b = fc.damped_b(_arr(tr, "slope_14d", ids), _arr(tr, "slope_7d", ids))
-    yhat = fc.point_forecast(grid, effect, b)
-    level = fc.current_level(grid, effect)
-    cache = fc.resolve(load_cache(state_dir, house_id), grid)
     tiers = liq.join(pl.DataFrame({"sku_id": ids}), on="sku_id", how="right")["tier"]
     tiers_np = tiers.fill_null("D").to_numpy()
     scheduled = "all" if realm_day(as_of).weekday() == FULL_ALL_WEEKDAY else "ab"
     if full is None:
         full = scheduled if daily_due(conn, house_id, as_of, "full") else "none"
+    take_over_cache(state_dir, house_id)
+    lap("load")
+
+    # everything that needs only the sku's own history, one part of the skus at a time
+    fvs, trends = [], []
+    own: dict[str, list[pl.DataFrame]] = {"r": [], "rn": []}
+    yhat = np.full((len(ids), len(fc.HORIZONS)), np.nan)
+    y_now, level = np.full(len(ids), np.nan), np.full(len(ids), np.nan)
+    recomputed = {"skus": 0, "rows": 0}
+    n_rows = 0
+    for part in range(PARTS):
+        at = np.nonzero(part_of(ids) == part)[0]
+        p_ids = ids[at]
+        p_hours = hours.filter(part_of(pl.col("sku_id")) == part)
+        daily = stats.daily_medians(p_hours, days.filter(part_of(pl.col("sku_id")) == part), as_of)
+        fvs.append(stats.fair_value(p_hours, daily, as_of))
+        tr = stats.trend(daily, as_of)
+        trends.append(tr)
+        lap("fair_value")
+
+        profile = read_frame(
+            conn,
+            "SELECT sku_id, how, effect FROM seasonal_profile"
+            " WHERE house_id = %s AND sku_id = ANY(%s)",
+            (house_id, p_ids.tolist()),
+            {"sku_id": pl.Int64, "how": pl.Int64, "effect": pl.Float64},
+        )
+        grid: HourGrid = build_grid(p_hours, p_ids, as_of, HOURLY_DAYS * 24)
+        effect = profile_matrix(profile, p_ids)
+        b = fc.damped_b(_arr(tr, "slope_14d", p_ids), _arr(tr, "slope_7d", p_ids))
+        yhat[at] = fc.point_forecast(grid, effect, b)
+        level[at] = fc.current_level(grid, effect)
+        y_now[at] = grid.y[:, -1]
+        cache = fc.resolve(load_part(state_dir, house_id, part), grid)
+        lap("forecast")
+        if full != "none":
+            sel = p_ids if full == "all" else p_ids[np.isin(tiers_np[at], ["A", "B"])]
+            fresh = full_residuals(conn, house_id, sel, as_of, cut, beat)
+            cache = pl.concat([cache.filter(~pl.col("sku_id").is_in(sel.tolist())), fresh])
+            recomputed["skus"] += len(sel)
+            recomputed["rows"] += fresh.height
+            del fresh
+            lap("full_residuals")
+        # the forecasts issued now replace any issued at this slot by the recompute
+        cache = pl.concat(
+            [cache.filter(pl.col("u") != grid.last_slot), fc.pending_rows(grid, yhat[at])]
+        )
+        save_part(state_dir, house_id, part, cache)
+        n_rows += cache.height
+        for col, frames in own.items():
+            frames.append(fc.own_quantiles(cache, col))
+        del cache
+        lap("forecast")
+    del hours, days
     if full != "none":
-        sel = ids if full == "all" else ids[np.isin(tiers_np, ["A", "B"])]
-        fresh = full_residuals(conn, house_id, sel, as_of, cut, beat)
-        cache = pl.concat([cache.filter(~pl.col("sku_id").is_in(sel.tolist())), fresh])
-        detail["full_residuals"] = {"skus": len(sel), "rows": fresh.height}
-        lap("full_residuals")
-    # the forecasts issued now replace any issued at this slot by the recompute
-    cache = pl.concat([cache.filter(pl.col("u") != grid.last_slot), fc.pending_rows(grid, yhat)])
-    save_cache(state_dir, house_id, cache)
+        detail["full_residuals"] = recomputed
     if full in ("all", scheduled):  # the day's recompute is done once its rows are saved
         _mark(conn, house_id, full=as_of.isoformat())
+    fv, tr = pl.concat(fvs), pl.concat(trends)
+
+    # the pooled quantiles need the residuals of all parts
     groups = pool_groups(conn, ids, tiers_np)
-    q_model = fc.residual_quantiles(cache, groups, "r")
-    q_naive = fc.residual_quantiles(cache, groups, "rn")
-    quality = _quality(conn, house_id)
-    fcast, skill = _forecast_json(
-        yhat, grid.y[:, -1], ids, tiers_np, q_model, q_naive, quality, level
+    q_model, q_naive = (
+        fc.choose_quantiles(
+            pl.concat(own[col]),
+            fc.pooled_quantiles(cache_rows(state_dir, house_id), groups, col),
+            groups,
+        )
+        for col in ("r", "rn")
     )
+    quality = _quality(conn, house_id)
+    fcast, skill = _forecast_json(yhat, y_now, ids, tiers_np, q_model, q_naive, quality, level)
     detail["forecasts"] = sum(1 for f in fcast if f and any(k not in ("naive", "level") for k in f))
-    detail["cache_rows"] = cache.height
+    detail["cache_rows"] = n_rows
     lap("forecast")
 
     table = (

@@ -651,6 +651,43 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-27, outside the phases: The statistics job works in parts.** Branch
+  `claude/stats-memory-parts`. No migration, no replay, nothing in `.env`. **It must be deployed
+  before Monday 2027-01-04, 05:00 Paris**: that recompute needs about 4,130 MiB with the code
+  before, and the worker's container may use 3,000 with swap. It would be killed and started
+  again in every cycle, without opportunities, crafting, alerts and the daily backup.
+  - *Why.* The residual cache grows by four rows per item and hour for 28 days: up to 67 million
+    rows for house 111, where P07 had expected 9. The worker has been at the limit of its container
+    since about 2026-12-22 (1,568 MiB on 12-27, and 428 in swap).
+  - *What.* `run_house` computes everything that needs only an item's own history for one of 32
+    parts of the house after the other; the cache has a file per part; the pooled quantiles and
+    `quality.evaluate` read one horizon at a time (spec 02 section 3, spec 06 section 7
+    "Memory"). The cache alone was not enough: with an empty one the old run took 933 MiB for the
+    hours, the grid and the joins. The stored seasonal profiles (5.4 million rows once 32,000
+    items have one) are read by part too.
+  - *Measured* with 32,000 items, 25,000 of them priced in every hour, 2 cores, in a process of
+    its own (the worker holds about 270 MiB more):
+
+    | | before, 12.5 days | now, 12.5 days | now, 28 days |
+    |---|---|---|---|
+    | hourly run | 1,945 MiB, 21 s | 443 MiB, 19 s | 456 MiB, 33 s |
+    | recompute of every item | 2,482 MiB, 222 s | 507 MiB, 244 s (one core) | 608 MiB, 330 s (one core) |
+    | quality | 2,076 MiB, 10 s | 172 MiB, 6 s | 279 MiB, 13 s |
+    | seasonal run | not measured | not measured | 475 MiB, 84 s (one core) |
+
+  - *The results are the same.* `sku_stats`, the seasonal tables and every row of the cache are
+    identical to those of the code before: on the house above (hourly and recompute), on the dev
+    dataset (three houses, 30 hours one by one, on the schedule), and on a mixed house of 260 items
+    with 41 days. In `forecast_quality` the two losses were rounded to single precision before and
+    are not now (a relative difference of 5e-8); everything else in it is identical.
+  - *The present file* `data/state/forecast/<house>.parquet` is dealt out by the first run after
+    the deploy (11 s more for 30 million rows, 33 s for 67) and removed when all parts are
+    written. Code from before this change does not find the parts: going back costs the residuals
+    of tiers C and D until the next Monday.
+  - *Not tried here:* the server itself, and its slower disk. The morning after the deploy: the
+    query "The worker's memory by day" in `docs/operations.md`, section with the alerts, and the
+    restarts of the container.
+
 - **2026-12-27, a whole request body may take 5 minutes** (asked for by the user: what the note
   below had left open). Caddy ended only a body of which nothing had come for 60 seconds. A byte
   now and then kept an unfinished one in memory for ever, and one user could leave 60 more behind
@@ -727,9 +764,11 @@ what the next session must know, open problems.
     (822,000 hourly rows, 260,000 pairs of house and sku in the ranking, order books of the
     server's size): **2,238 MB before, about 370 MB after**, with the same tables and snapshots.
   - Beside the worker that should fit into the container's 1,500 MB, but the worker's own peak was
-    last read on 2026-12-17 (1,016 MB), before its first weekly recompute. Read it again before the
-    export of January, and before a deploy, which sets it back to zero:
-    `$DC exec worker cat /sys/fs/cgroup/memory.peak` (`docs/operations.md`).
+    last read on 2026-12-17 (1,016 MB), before its first weekly recompute. **Read again on
+    2026-12-27: it did not fit any more** (the worker alone at the limit, 428 MB in swap). See
+    "The statistics job works in parts" at the top: with that change deployed the worker should
+    need about 880 at most, and the export fits beside it. P16 exports between 2027-01-05 and
+    2027-01-13: first look at the query in `docs/operations.md` ("The worker's memory by day").
   - What moves the peak: twice as many pairs in the ranking add 40 MB. The number of order books
     (240 tried) and the size of a part (2,000 to 20,000 rows) do not matter.
   - **The size limit of the export is 250 MB instead of 200 MB** (the user's decision). A day is

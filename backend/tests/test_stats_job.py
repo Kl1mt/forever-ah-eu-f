@@ -65,7 +65,7 @@ def test_job_on_synthetic_house(db: psycopg.Connection, tmp_path: Path) -> None:
     assert db.execute("SELECT count(*) FROM seasonal_profile WHERE house_id = 111").fetchone() == (
         3 * 168,
     )
-    cache = pl.read_parquet(tmp_path / "forecast" / "111.parquet")
+    cache = stats_job.load_cache(tmp_path, 111)
     assert cache.filter(pl.col("r").is_null()).height > 0  # pending forecasts
     n_resolved = cache["r"].count()
 
@@ -74,7 +74,7 @@ def test_job_on_synthetic_house(db: psycopg.Connection, tmp_path: Path) -> None:
     assert stats_job.stats_due(db, 111)
     d2 = stats_job.run_house(db, 111, tmp_path)
     assert "seasonality" not in d2 and "full_residuals" not in d2
-    cache2 = pl.read_parquet(tmp_path / "forecast" / "111.parquet")
+    cache2 = stats_job.load_cache(tmp_path, 111)
     assert cache2["r"].count() > n_resolved
     assert _stats(db)[1]["seas_kind"] == "weekly"  # carried from seasonal_summary
     assert not stats_job.stats_due(db, 111)

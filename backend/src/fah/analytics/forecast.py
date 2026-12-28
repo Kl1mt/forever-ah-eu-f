@@ -19,7 +19,7 @@ and `rn` (NULL while pending). A target slot without a price gives no residual.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -39,8 +39,9 @@ POOL_MIN = 200
 KEEP_DAYS = 28  # residuals kept per sku: issue slots of the last 28 days
 SLOPE_DAYS = 14
 
-# Compact types: the cache holds about 9 million rows for a large house (28 days x
-# 4 horizons x every forecast sku); float32 keeps log prices to about 1e-6.
+# Compact types: the cache holds up to 67 million rows for a large house (28 days x 24
+# hours x 4 horizons x 25,000 skus with a forecast); float32 keeps log prices to about
+# 1e-6. So the job never holds the whole table, only parts of it (`stats_job`).
 RESIDUAL_SCHEMA = {
     "sku_id": pl.Int32,
     "h": pl.Int16,
@@ -51,6 +52,15 @@ RESIDUAL_SCHEMA = {
     "rn": pl.Float32,
 }
 _SCHEMA = pl.Schema(RESIDUAL_SCHEMA)
+
+# The cache rows of one horizon with the columns asked for, in one frame after the other;
+# all rows of a sku are in the same frame.
+Rows = Callable[[int, Sequence[str]], Iterable[pl.DataFrame]]
+
+
+def frame_rows(cache: pl.DataFrame) -> Rows:
+    """`Rows` of a cache held in one frame."""
+    return lambda h, cols: [cache.filter(pl.col("h") == h).select(cols)]
 
 
 def trend_factor(h: int) -> float:
@@ -251,20 +261,58 @@ def _q_exprs(col: str) -> list[pl.Expr]:
     return [pl.col(col).quantile(q / 100, interpolation="linear").alias(f"q{q}") for q in QUANTILES]
 
 
-def residual_quantiles(cache: pl.DataFrame, groups: pl.DataFrame, col: str = "r") -> pl.DataFrame:
-    """Per sku and horizon: the 10th to 90th percentile of its residuals (`col`), from
-    its own sample with at least 60, else pooled over its group (`groups`: `sku_id,
-    grp`) with at least 200, else none. Returns `sku_id, h, source, n, q10..q90` for the
-    skus of `groups`."""
-    groups = groups.with_columns(pl.col("sku_id").cast(pl.Int32))
-    res = cache.select("sku_id", "h", col).filter(pl.col(col).is_not_null())
-    own = res.group_by("sku_id", "h").agg(pl.len().alias("n_own"), *_q_exprs(col))
-    pooled = (
-        res.join(groups, on="sku_id")
-        .group_by("grp", "h")
-        .agg(pl.len().alias("n_pool"), *_q_exprs(col))
+def own_quantiles(cache: pl.DataFrame, col: str = "r") -> pl.DataFrame:
+    """`sku_id, h, n_own, q10..q90` of the residuals `col`, per sku and horizon."""
+    return (
+        cache.select("sku_id", "h", col)
+        .filter(pl.col(col).is_not_null())
+        .group_by("sku_id", "h")
+        .agg(pl.len().alias("n_own"), *_q_exprs(col))
     )
-    hs = pl.DataFrame({"h": list(HORIZONS)}, schema={"h": pl.Int16})
+
+
+def pooled_quantiles(
+    rows: Rows, groups: pl.DataFrame, col: str = "r", horizons: Sequence[int] = HORIZONS
+) -> pl.DataFrame:
+    """`grp, h, n_pool, q10..q90` of the residuals `col`, per group and horizon. The
+    percentiles need every residual of a group at once, so this holds one horizon at a
+    time, only the group and the residual of each row, and works group by group
+    (`group_by` would need three times the memory)."""
+    groups = groups.with_columns(pl.col("sku_id").cast(pl.Int32))
+    out = []
+    for h in horizons:
+        parts = [
+            f.filter(pl.col(col).is_not_null()).join(groups, on="sku_id").select("grp", col)
+            for f in rows(h, ("sku_id", col))
+        ]
+        for g in sorted({g for p in parts for g in p["grp"].unique()}):
+            r = pl.concat([p.filter(pl.col("grp") == g).select(col) for p in parts])
+            out.append(
+                r.select(
+                    pl.lit(g, groups.schema["grp"]).alias("grp"),
+                    pl.lit(h, pl.Int16).alias("h"),
+                    pl.len().alias("n_pool"),
+                    *_q_exprs(col),
+                )
+            )
+    if out:
+        return pl.concat(out)
+    qs = {f"q{q}": pl.Float32 for q in QUANTILES}
+    return pl.DataFrame(
+        schema={"grp": groups.schema["grp"], "h": pl.Int16, "n_pool": pl.get_index_type(), **qs}
+    )
+
+
+def choose_quantiles(
+    own: pl.DataFrame,
+    pooled: pl.DataFrame,
+    groups: pl.DataFrame,
+    horizons: Sequence[int] = HORIZONS,
+) -> pl.DataFrame:
+    """The rule of `residual_quantiles` on the frames of `own_quantiles` and
+    `pooled_quantiles`."""
+    groups = groups.with_columns(pl.col("sku_id").cast(pl.Int32))
+    hs = pl.DataFrame({"h": list(horizons)}, schema={"h": pl.Int16})
     base = groups.join(hs, how="cross")
     qn = [f"q{q}" for q in QUANTILES]
     df = base.join(own, on=["sku_id", "h"], how="left").join(
@@ -281,6 +329,16 @@ def residual_quantiles(cache: pl.DataFrame, groups: pl.DataFrame, col: str = "r"
             pl.when(use_own).then(pl.col(q)).when(use_pool).then(pl.col(f"{q}_p")).alias(q)
             for q in qn
         ],
+    )
+
+
+def residual_quantiles(cache: pl.DataFrame, groups: pl.DataFrame, col: str = "r") -> pl.DataFrame:
+    """Per sku and horizon: the 10th to 90th percentile of its residuals (`col`), from
+    its own sample with at least 60, else pooled over its group (`groups`: `sku_id,
+    grp`) with at least 200, else none. Returns `sku_id, h, source, n, q10..q90` for the
+    skus of `groups`."""
+    return choose_quantiles(
+        own_quantiles(cache, col), pooled_quantiles(frame_rows(cache), groups, col), groups
     )
 
 
