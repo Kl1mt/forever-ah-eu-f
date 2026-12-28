@@ -330,8 +330,8 @@ def test_score_advice_scales_the_prediction_to_the_units_sold() -> None:
     ]
     led = core.replay(trades)
     preds = [
-        core.Prediction(42, "dip", qty=12, exp_profit=500, cons_profit=200, days_to_sell=1.5),
-        core.Prediction(7, "route", qty=5, exp_profit=300, cons_profit=100, days_to_sell=None),
+        core.Prediction(42, "dip", units=12, exp_profit=500, cons_profit=200, days_to_sell=1.5),
+        core.Prediction(7, "route", units=5, exp_profit=300, cons_profit=100, days_to_sell=None),
     ]
     a, b = core.score_advice(preds, trades, led.realized)
     # 4 of 10 units sold: predicted 500 * 4 / 12 = 166.67 -> 167; realized 570 - 400
@@ -340,6 +340,25 @@ def test_score_advice_scales_the_prediction_to_the_units_sold() -> None:
     # nothing sold yet: no realized side
     assert (b.bought, b.sold, b.pred_profit, b.realized) == (5, 0, 0, 0)
     assert b.days is None and not b.done
+
+
+def test_score_advice_counts_the_units_of_a_craft() -> None:
+    """Spec 09 section 3: 5 crafts of 5 units each, 12,267 expected. The plan counts crafts and
+    the sales units: all 25 sold gave a prediction of 61,335."""
+    trades = [
+        tr("buy", 5, 100, sku=2),
+        tr("craft_in", 5, 0, sku=2, batch=1, hours=1),
+        tr("craft_out", 25, 0, sku=1, batch=1, opp_id=9, strategy="craft", hours=1),
+        tr("sell", 10, 700, sku=1, hours=5),
+    ]
+    advised = core.Prediction(
+        9, "craft", units=25, exp_profit=12_267, cons_profit=1, days_to_sell=1
+    )
+    [part] = core.score_advice([advised], trades, core.replay(trades).realized)
+    assert (part.bought, part.sold, part.pred_profit) == (25, 10, 4_907)  # 4,906.8
+    trades.append(tr("sell", 15, 700, sku=1, hours=6))
+    [whole] = core.score_advice([advised], trades, core.replay(trades).realized)
+    assert (whole.sold, whole.pred_profit, whole.done) == (25, 12_267, True)
 
 
 def test_pnl_groups_reconcile_on_500_generated_trades() -> None:

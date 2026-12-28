@@ -581,8 +581,8 @@ class Prediction:
 
     opp_id: int
     strategy: str
-    qty: int  # units the plan recommended
-    exp_profit: int  # for all `qty` units
+    units: int  # what the plan recommended, of a craft the units it makes
+    exp_profit: int  # for all of them
     cons_profit: int
     days_to_sell: float | None
 
@@ -609,7 +609,7 @@ class AdviceScore:
 def score_advice(
     predictions: Iterable[Prediction], trades: Iterable[Trade], realized: Iterable[Realization]
 ) -> list[AdviceScore]:
-    """One score per prediction: the prediction per unit (`exp_profit / qty`) times the
+    """One score per prediction: the prediction per unit (`exp_profit / units`) times the
     units sold, rounded half up, against the profit the ledger realized on those units."""
     bought: dict[int, int] = {}
     for t in trades:
@@ -627,7 +627,7 @@ def score_advice(
                 strategy=p.strategy,
                 bought=n,
                 sold=sold,
-                pred_profit=share(p.exp_profit, sold, p.qty) if p.qty > 0 else 0,
+                pred_profit=share(p.exp_profit, sold, p.units) if p.units > 0 else 0,
                 realized=o.profit if o else 0,
                 pred_days=p.days_to_sell,
                 days=o.days if o and sold else None,

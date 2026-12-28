@@ -310,7 +310,9 @@ trade_advice(trade_id BIGINT PK FK trade ON DELETE CASCADE,
              user_id INT FK app_user ON DELETE CASCADE, opp_id BIGINT,
              strategy TEXT, profile TEXT, snapshot_ts timestamptz, qty INT,
              buy_cost BIGINT, sell_price BIGINT, exp_profit BIGINT, cons_profit BIGINT,
-             days_to_sell REAL, created_at timestamptz)
+             days_to_sell REAL, created_at timestamptz,
+             units INT)   -- 0026: what `qty` makes in units (a craft's `qty` counts crafts);
+                          -- NULL: a craft stored before whose opportunity did not say
              -- P10: the opportunity as the user saw it when logging "I bought this";
              -- the realized side comes from the ledger (advice scoring, P16)
 addon_character(guid TEXT PK, user_id INT FK app_user ON DELETE CASCADE, name TEXT,

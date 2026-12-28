@@ -249,13 +249,14 @@ def advice_for(
         rows = cur.execute(
             "SELECT opp_id, strategy, profile, snapshot_ts, qty, buy_cost, sell_price,"
             " exp_profit, cons_profit, days_to_sell, sku_id, buy_house, sell_house, recipe_id,"
-            " user_id, active FROM opportunity WHERE opp_id = ANY(%s)",
+            " details, user_id, active FROM opportunity WHERE opp_id = ANY(%s)",
             (list(opp_ids),),
         ).fetchall()
     out: dict[int, dict[str, Any]] = {}
     offered = set()  # items of the plans that are not over yet
     for stored in rows:
         owner, active = stored.pop("user_id"), stored.pop("active")
+        stored["units"] = _units(stored, stored.pop("details"))
         # Craft rows belong to one user (0: the shared run); another user's is not advice
         # this user saw (P13 security review).
         if owner in (None, 0, uid):
@@ -266,8 +267,14 @@ def advice_for(
         sized = ("qty", "buy_cost", "sell_price", "exp_profit", "cons_profit", "days_to_sell")
         for r in user_advice(conn, uid, skus=offered).rows:
             if r["opp_id"] in out:
-                out[r["opp_id"]] |= {k: r[k] for k in sized}
+                out[r["opp_id"]] |= {k: r[k] for k in sized} | {"units": _units(r, r["details"])}
     return out
+
+
+def _units(row: Mapping[str, Any], details: Mapping[str, Any] | None) -> int:
+    """The units of a plan: a craft's `qty` counts crafts."""
+    made = (details or {}).get("units") if row["strategy"] == "craft" else None
+    return int(made or row["qty"])
 
 
 # -- trades ------------------------------------------------------------------------------
@@ -1067,8 +1074,8 @@ def advice_scores_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
     led = core.replay(trades)
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
-            "SELECT DISTINCT ON (opp_id) opp_id, strategy, qty, exp_profit, cons_profit,"
-            " days_to_sell, created_at FROM trade_advice WHERE user_id = %s"
+            "SELECT DISTINCT ON (opp_id) opp_id, strategy, coalesce(units, qty) AS units,"
+            " exp_profit, cons_profit, days_to_sell FROM trade_advice WHERE user_id = %s"
             " ORDER BY opp_id, trade_id",
             (uid,),
         ).fetchall()
@@ -1076,7 +1083,7 @@ def advice_scores_body(conn: psycopg.Connection, uid: int) -> dict[str, Any]:
         core.Prediction(
             int(r["opp_id"]),
             r["strategy"],
-            int(r["qty"]),
+            int(r["units"]),
             int(r["exp_profit"]),
             int(r["cons_profit"]),
             None if r["days_to_sell"] is None else float(r["days_to_sell"]),

@@ -214,7 +214,7 @@ Endpoints (each phase adds its own; names are fixed here):
 | P10 | `GET /api/positions` | open positions with value (liquidation, fair), sell advice (spec 07 section 5), totals, wallet and net worth; `snapshots` as in `/api/opportunities`, for the houses that hold a position (the prices, values and advice are built on that book). P18: `addon_ts` as in `/api/plan`, null when `?user=` names another user |
 | P10 | `GET /api/pnl?from=&to=&group=day\|item\|strategy\|house` | realized profit rows and `total` (realm days; default the last 30). A row has `qty`, `proceeds`, `cost` (of the units sold, and the lost deposits), `deposits_lost` (the part of `cost` that is lost deposits), `profit` (`proceeds - cost`) and `trades` |
 | P10 | `GET /api/networth?from=&to=`, `GET/PUT /api/wallet` | net worth per realm day; the wallet gold entered (`{"copper"}`) and its estimate now |
-| P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this" and "I crafted this" from a plan, `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / qty`, rounded half up), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P16 reads the same pairs) |
+| P10 | `GET /api/advice-scores` | the opportunities the user acted on ("I bought this" and "I crafted this" from a plan, `trade_advice`, the first per `opp_id`): units bought and sold, the prediction scaled to the units sold (`exp_profit * sold / units`, rounded half up; `units` = what the plan advised in units, for a craft what its crafts make, section 3 "Advice scores"), realized profit, `error`, predicted and real days held, `done`; `totals` over rows with sales (P16 reads the same pairs) |
 | P10 | `?user=` on the GET endpoints above | admins only: another user's ledger, read-only (P09B decision 2) |
 | P11 | `GET/POST/PUT/DELETE /api/alerts`, `GET /api/alerts/events` | alert rules and history |
 | P12 | `GET /api/onboarding` | the user's `onboarding` setting as `state`, `steps` (`id`, `kind` setup or action, `done` computed from the data: see section 2), `open`, `show_wizard`, `show_card` |
@@ -883,6 +883,13 @@ and `vendor_sell` in, the rest none.
     second was sold), the ledger would not hold without them, and they stay. What was bought from
     a vendor stays, as before. An exported file does not carry the tie: after an import each
     craft stands alone.
+
+- **Advice scores.** The prediction kept with a trade (`trade_advice`) is scaled to the units
+  sold: `pred_profit = exp_profit * sold / units`, rounded half up. `units` is the quantity of
+  a flip and, of a craft, the units its crafts make (`details.units`, cut to the cooldown as the
+  plan is). Until 28 December 2026 a craft was divided by its number of crafts. Example: a plan
+  of 5 crafts of 5 units each with 12,267 expected; after 10 units sold the prediction is
+  **4,907**, after all 25 **12,267** (before: 61,335).
 
 Test: buy 10 at 100, buy 10 at 120, then sell 15 in one sale at 150 each on a faction
 house. Sale total 2,250, cut 112, proceeds 2,138. First in, first out cost of the 15 units

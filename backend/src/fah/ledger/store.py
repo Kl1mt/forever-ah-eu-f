@@ -29,7 +29,7 @@ TRADE_COLS = (
 )
 ADVICE_COLS = (
     "opp_id, strategy, profile, snapshot_ts, qty, buy_cost, sell_price, exp_profit,"
-    " cons_profit, days_to_sell"
+    " cons_profit, days_to_sell, units"
 )
 
 
@@ -148,7 +148,7 @@ def change(
                 a = n.advice
                 conn.execute(
                     f"INSERT INTO trade_advice (trade_id, user_id, {ADVICE_COLS})"  # noqa: S608
-                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         row[0],
                         uid,

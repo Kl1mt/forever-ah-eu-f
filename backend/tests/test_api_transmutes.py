@@ -19,6 +19,7 @@ from fah.api import auth
 from fah.api.app import create_app, make_pool
 from fah.db import users
 from fah.db.migrate import migrate
+from fah.ledger import core
 from fah.strategy import craft_job
 from tests import conftest
 from tests.test_api import BASE, CSRF, PASSWORD, _settings
@@ -478,3 +479,24 @@ def test_the_recipe_page_lists_the_reagents_of_what_it_recommends(two_alchemists
     assert {s["item_id"]: s["cost"] for s in row["details"]["shopping"]} == {
         s["item_id"]: s["cost"] for s in page["opportunity"]["shopping"]
     }
+
+
+# -- the advice against the outcome -----------------------------------------------------
+
+
+def test_the_prediction_of_a_craft_counts_its_units(me: Trader) -> None:
+    """Spec 09, `/api/advice-scores`: one craft of five bars, all sold."""
+    t = me
+    t.db.execute("UPDATE recipe SET yield_min = 5, yield_max = 5 WHERE recipe_id = %s", (ARCANITE,))
+    t.set(characters=[alchemist("Aldra")], budget=10_000_000, min_profit=1)
+    t.buy(BAR, 1, 9_400)
+    t.buy(CRYSTAL, 1, 142_000)
+    [row] = [r for r in t.get("/api/plan")["crafts"] if r["recipe_id"] == ARCANITE]
+    assert (row["qty"], row["details"]["units"]) == (1, 5)
+    t.craft(ARCANITE, opp_id=row["opp_id"])
+    for sold, predicted in ((2, core.share(row["exp_profit"], 2, 5)), (3, row["exp_profit"])):
+        sale = {"house_id": 111, "sku_id": t.skus[ARCANITE_BAR], "side": "sell", "qty": sold}
+        assert t.http.post("/api/trades", json={**sale, "unit_price": 300_000}).status_code == 201
+        [score] = t.get("/api/advice-scores")["items"]
+        assert score["pred_profit"] == predicted
+    assert score["done"] is True
