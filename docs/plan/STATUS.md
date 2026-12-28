@@ -149,6 +149,9 @@ Finished phases kept their numbers, P09B included.
 
 ## User answers
 
+- **The budget and the goods of a craft (2026-12-28):** goods that are held count for the budget, but
+  reagents for a craft of the plan only once (spec 07 section 6). Asked because it changes the
+  rule of P15 that the stock counts.
 - **P18 (2026-12-25):** build as much as possible now, also for the website; the user tests later.
   So sessions A2 to C were built in one go, before the first evening of play.
 - **P18 scope (2026-12-24), four answers, all as recommended** (asked in a dialog once the plan
@@ -656,6 +659,21 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-28, outside the phases: The goods of a craft count once for the budget.** The gap (1) at
+  the end of the next note; the user agreed to the rule. Branch `claude/craft-budget-gap`. No
+  migration, no replay, nothing in `.env`; the usual update brings it.
+  - *What* (spec 07 section 6, "The goods of a craft count once"): a craft takes from the budget only
+    what is still to be bought for it, and one that does not fit is made of what is held.
+    `reagents.Goods` is the stock while the plan is made, `allocate(..., goods=)` hands it out. The
+    backtest calls the walk without it, so its results and `SIM_VERSION` 4 stay.
+  - *Trial on the recorded market of 23 December* (3 crews, 3 profiles, budgets of 30 to 5,000 g; the
+    whole list bought): right after buying, 0 of 99 plans offered goods of their own crafts for sale
+    (before PR 79: 99, with PR 79: 11). An hour later, the bought units gone from the books: 5 of
+    144 plans, 29 g below cost, instead of 51 plans and 1,169 g.
+  - *What stays:* when prices move while somebody is still buying, a better craft can take the place
+    of one that is half bought (29 of 108 plans, 143 g of 13,295 g spent). Crafts that are half bought
+    first in the walk would lose 44 g instead, but those plans would earn 7% less: not built.
+
 - **2026-12-28, outside the phases: Twenty flaws of crafts with a cooldown repaired** (found on
   2026-12-26 in a check of PR 70; asked for by the user). Branch `claude/fix-crafting-plan-flaws`.
   Migrations 0024 to 0026, nothing in `.env`, no replay. **Once after the deploy: `fah recipes load`**
@@ -682,8 +700,9 @@ what the next session must know, open problems.
     shows 47 hours after an essence transmute, `Made.until` in `strategy/cooldowns.py` is the place.
   - *Found on the way, not repaired*: (1) with a budget that only just holds a craft, buying its
     reagents makes the craft too dear for the plan (they count as stock and again as cost), so it
-    takes a cheaper transmute and offers the reagents for sale; (2) with letters of 24 px the search
-    box in the top bar wraps in windows under about 880 px.
+    takes a cheaper transmute and offers the reagents for sale (repaired the same day, the note
+    above); (2) with letters of 24 px the search box in the top bar wraps in windows under about
+    880 px.
 
 - **2026-12-28, outside the phases: Caddy limits connections and running requests.** Branch
   `claude/caddy-memory-limits`. Asked for by the user: what the note "a whole request body may take

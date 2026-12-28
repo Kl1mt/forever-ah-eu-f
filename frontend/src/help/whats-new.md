@@ -2,6 +2,16 @@
 
 Changes you can see, newest first.
 
+## 2026-12-28 · Goods for a craft count once
+
+- **Buying the reagents no longer pushes a craft out of the plan.** They counted against your
+  budget twice: as stock you hold and as the cost of the craft. When a plan used most of the
+  budget, its crafts could vanish while you bought for them, and their reagents turned up under
+  "Sell", often below what you paid. Now a craft takes only what you still have to buy from the
+  budget. More under [The daily plan](/help/dashboard#plan).
+- **No room left in the budget? The plan uses up what you hold.** It makes as many of a craft as
+  you have the goods for and marks the row "resized".
+
 ## 2026-12-28 · Crafts with a cooldown, from the plan to the log
 
 - **As many crafts as your cooldowns allow now.** The daily plan, Flips and alerts said

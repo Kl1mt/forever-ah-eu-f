@@ -27,10 +27,11 @@ What the Dashboard shows, and how to read a plan.
 The plan needs a budget (in [Settings](/settings)). It takes the best plans by
 [score](/help/glossary#score) until the budget is used: each item once, no item class over
 {{class_share}} of the budget. A flip that does not fit is cut to the quantity that fits
-and marked "resized"; a craft that does not fit is left out. Of the
-[big transmutes](/help/crafting#transmutes), which share one cooldown, it takes the one
-that earns most per hour of it. A craft with a cooldown is planned once for each character
-who can make it, less those who [still wait](/help/crafting#cooldowns) after a craft.
+and marked "resized". A craft that does not fit is left out, or cut to the number you hold
+the goods for. Of the [big transmutes](/help/crafting#transmutes), which share one cooldown,
+it takes the one that earns most per hour of it. A craft with a cooldown is planned once for
+each character who can make it, less those who [still wait](/help/crafting#cooldowns) after a
+craft.
 
 The budget is the gold you are willing to have tied up at one time, so **the stock you
 hold counts**: the plan spends the budget less what your open positions in
@@ -39,6 +40,11 @@ buys for at most 500 g; when the stock alone reaches the budget, there is nothin
 buy until you sell or raise the budget. Selling frees the gold again. A row you have
 just bought and logged stays in the list until the next snapshot; it is not counted a
 second time.
+
+**Goods for a craft count once, too.** What you hold for a craft of the plan is part of your
+stock, so the craft takes only what you still have to buy from the budget. The plan stays the
+same while you work through its shopping list. When the next snapshot brings new prices, it can
+change: a craft may no longer be worth it, or a better one may take its place.
 
 Each row is one action, said as a sentence: what to buy, at or below which price, and what
 to list it at. Beside it are the item's price over the last 7 days (a red line ends lower

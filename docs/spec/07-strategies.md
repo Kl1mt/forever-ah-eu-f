@@ -287,7 +287,9 @@ Input: active opportunities, `budget`, open positions.
 2. Sort by `score` descending. Walk the list; take an opportunity when its `buy_cost` fits
    the remaining budget and its item class holds under 50% of the budget so far. When it
    does not fit, re-plan it with the quantity that fits and take it if it still meets
-   section 2 step 8.
+   section 2 step 8. A craft is not re-planned: it needs room only for what is still to be
+   bought for it, and one that does not fit is made of the goods that are held ("The goods of a
+   craft count once").
 3. Output: the buy list (item, quantity, limit price, cost), the craft list, the sell list
    from the sell advisor, totals (capital used, expected profit, conservative profit).
    As built (P10): the sell list holds every open position with advice, the best
@@ -344,18 +346,68 @@ plan's rows) and `used` (`held` plus what the rows take; never over the budget u
 taken and the third is cut to the 16,000 left. Example (`test_a_purchase_logged_from_a_
 row_is_not_counted_twice`): 127,000 in stock, the three rows use the budget to the
 copper; after the 24,000 row is bought and logged, `held` is 151,000, the other two rows
-stay whole and `used` is still 200,000. For the budget, reagents bought for a craft are
-stock like any other: `held` counts their cost, and the craft row takes its whole cost once
-more, as if it stood for a further craft. They are not for sale all the same:
+stay whole and `used` is still 200,000. For a craft the next paragraph does the same.
+
+**The goods of a craft count once (28 December 2026, decided by the user).** Reagents that were
+bought for a craft are in `held`, and until then the craft took its whole cost from the budget
+once more. A plan that used more than half of the budget lost its own crafts while the user
+bought their reagents, and then it offered these reagents for sale, below their cost. Now
+(`allocate(..., goods=)`, `strategy/reagents.py`):
+
+- A craft that is taken takes its goods off the stock on its house, in the order of the walk, so
+  a unit counts for one craft. Which units these are is the rule of "What the crafts keep" below:
+  bars that are held stand for the ore on the shopping list, and ore for bars that are missing.
+- From the budget it takes `to buy`, the cost of the goods that are not there: per unit the
+  average of the plan's shopping list, else what a vendor asks. It is the whole `buy_cost` when
+  nothing of the craft is held, and never more than that. `used` is `held` plus what is still to
+  be bought.
+- The class rule counts the whole `buy_cost` as before. A craft with a cooldown for which nothing
+  is left to buy is taken although its class is full: else the next craft of the same cooldown
+  would take it, and the goods would be for sale.
+- After the walk each craft that did not fit is made of the goods that are left over: the largest
+  number for which everything is there. What is missing and sold by a vendor is bought, as far as
+  the remaining budget goes. The row is marked `replanned` when the number is smaller. It is left
+  out below `MIN_PROFIT` (a craft with a cooldown is worth a single cast), and when the vendors'
+  goods are all that is held of it. This comes last so that it takes nothing that a craft of the
+  walk was planned with.
+
+So the plan keeps its rows and `used` while the user works through it, whatever part of the list
+is bought, as long as the prices of the plan hold (`test_following_the_plan_does_not_change_it`,
+random plans). Example (`tests/test_api_transmutes.py`): a budget of 600,000, 100,000 of it in
+four Essences of Water that no craft needs, and the plan "2 x Transmute: Arcanite" for 290,000,
+of 2 ore at 3,000 and 2 crystals at 142,000:
+
+| Bought for it | `held` | To buy | `used` | Before |
+|---|---|---|---|---|
+| nothing | 100,000 | 290,000 | 390,000 | 390,000 |
+| 2 crystals | 384,000 | 6,000 | 390,000 | 674,000: does not fit |
+| 2 crystals, 2 ore | 390,000 | 0 | 390,000 | 680,000: does not fit |
+
+Before, Undeath to Water took the cooldown in the second and third row, and the crystals were for
+sale. When the crystals rise to 150,000 after that, Arcanite costs 306,000, over the half that an
+item class may hold: it stays, nothing is left to buy. Second example: a budget of 300,000 and
+393,400 in stock (the essences, 2 crystals, 1 bar): nothing is bought, and the plan makes one
+Arcanite instead of two.
+
+A known limit: this holds for the prices of the plan. A new snapshot can move them so that a
+craft no longer pays, pays for a smaller number only or makes room for a better one, and what is
+left over is then for sale. Trial on the recorded market of 23 December, the bought units gone
+from the books an hour later. With everything bought (144 plans, 60,266 g), 51 plans offered
+goods of a craft that still paid for less than they had cost, 1,169 g less in all; now it is 5
+plans and 29 g. With half of the list bought (108 plans, 13,295 g) it was 42 plans and 273 g and
+is 29 plans and 143 g. Taking the crafts first of which half is in stock would lose 44 g there
+instead of 143 g, but these plans would earn 7% less (conservative), so it was not built.
 
 **What the crafts keep (28 December 2026).** Units that a craft needs are not on the sell
 list. Before, the plan said "Craft 2 x Transmute: Arcanite" and, once the user had bought the
 reagents and logged them, offered them for sale below their cost. The claims on the stock, in
 this order, a unit being kept once:
 
-1. each craft of the plan: its number of crafts, with a cooldown at least one for every
-   character who can make it (at most the stored quantity), those who still wait included;
-2. each craft that is left out only because its cooldown is running or the market takes no
+1. each craft of the plan: its number of crafts;
+2. each craft of the plan once more: for the crafts that the budget has no room for when the row
+   is cut to the goods that are held, and with a cooldown for one of every character who can make
+   it (at most the stored quantity), those who still wait included;
+3. each craft that is left out only because its cooldown is running or the market takes no
    more of it for now (spec 08 section 4), of
    crafts that share a cooldown the one the plan would take, and none when one of them is in
    the plan: one for every character who can make it, at most the stored quantity.
@@ -382,8 +434,6 @@ Transmute: Arcanite" (1 Thorium Bar and 1 Arcane Crystal each):
 | 6 ore, 1 bar | 5 ore | 1 bar, 1 ore |
 | 3 bars, 5 crystals, both alchemists wait | 1 bar, 3 crystals | 2 bars, 2 crystals |
 
-A known limit: a craft that no longer fits the budget once its reagents are in the stock leaves
-the plan like any row that does not fit, and then its reagents are for sale.
 
 ## 6b. Several users (P09B)
 

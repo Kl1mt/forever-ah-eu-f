@@ -306,8 +306,8 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                     info={
                       <InfoPopover label="About the capital used" to="/help/dashboard#plan" linkText="The daily plan">
                         <p>
-                          The gold tied up if you follow the plan: what your <b>stock</b> cost (the open positions in Inventory) plus the buys and crafts below. The plan
-                          keeps the sum within your budget.
+                          The gold tied up if you follow the plan: what your <b>stock</b> cost (the open positions in Inventory) plus the buys and crafts below. Goods you
+                          hold for one of these crafts count once. The plan keeps the sum within your budget.
                         </p>
                       </InfoPopover>
                     }
@@ -466,7 +466,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                               <StrategyBadge o={o} />
                             )}
                             {o.replanned && (
-                              <Chip variant="warn" title="Re-planned with a smaller quantity to fit the budget">
+                              <Chip variant="warn" title="As many as you hold the goods for: the budget has no room for more">
                                 resized
                               </Chip>
                             )}
