@@ -326,6 +326,8 @@ backups of another database"). Run `restore.sh live` as above and backups go on.
 **The worker's memory by day.** `worker_peak_mb` is the most that the worker's process has held
 since it started, so a low value after a high one is a restart. It cannot show more than the
 container's limit: a value that stays just above 1,500 means that the rest went to swap.
+Since the statistics work in parts (2026-12-28) about 910 is the most to expect, at the daily run
+after 05:00 Paris.
 `million_rows` is the largest residual cache of the day, `longest_stats_s` its longest
 statistics run.
 
