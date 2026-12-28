@@ -9,10 +9,14 @@ Changes you can see, newest first.
   budget, its crafts could vanish while you bought for them, and their reagents turned up under
   "Sell", often below what you paid. Now a craft takes only what you still have to buy from the
   budget. More under [The daily plan](/help/dashboard#plan).
+- **A craft that you have begun is finished.** Prices move while you buy. When you hold the goods
+  for half of a craft, the plan may go up to 5% beyond your budget for the rest.
 - **No room left in the budget? The plan uses up what you hold.** It makes as many of a craft as
   you have the goods for and marks the row "resized".
 - **The shopping list leaves out what you hold.** An opened craft of the plan says how many of
   each reagent you still have to buy. "Copy shopping list" and the daily message name only those.
+- **A craft that you logged comes off the plan** until the next snapshot. Before, the plan asked
+  for it, and for its reagents, once more.
 
 ## 2026-12-28 · Crafts with a cooldown, from the plan to the log
 

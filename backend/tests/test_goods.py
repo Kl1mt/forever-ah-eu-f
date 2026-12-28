@@ -206,7 +206,8 @@ def test_raw_goods_help_a_ready_made_reagent_only_when_they_are_complete() -> No
     shop = Shop({LEATHER: 1_119, CRYSTAL: 12_500, PLATE: 12_789}, [enchant])
     boots = shop.craft(1, [(PLATE, 1)], 10, 0.5)
     assert (boots.details["shopping"][0]["item_id"], boots.buy_cost) == (PLATE, 127_890)
-    assert shop.goods({LEATHER: 10}).need(boots).cost == 127_890
+    need = shop.goods({LEATHER: 10}).need(boots)
+    assert (need.cost, need.goods) == (127_890, {})  # the leather is free for others
     need = shop.goods({LEATHER: 10, CRYSTAL: 3}).need(boots)
     assert (need.missing, need.cost) == ((7,), 7 * 12_789)
     assert need.goods == {LEATHER: 3, CRYSTAL: 3}
@@ -380,6 +381,39 @@ def test_the_five_percent_are_for_all_crafts_together() -> None:
     assert rows(plan) == [(1, 20), (2, 10), (3, 5)]
 
 
+def test_a_begun_craft_keeps_its_goods_when_it_does_not_fit_at_once() -> None:
+    """Bags and bandages again: two thirds of the cloth is there. The bags leave 20,000 of the
+    budget, the rest of the cloth costs 30,600. Within the 5% the bandages are finished, and the
+    bags do not get their cloth before that."""
+    shop = Shop({CLOTH: 510, BOLT: 2_000}, [WEAVE])
+    bags = shop.craft(1, [(BOLT, 5)], 8, 0.9)
+    bandages = shop.craft(2, [(CLOTH, 2)], 90, 0.6)
+    plan = shop.plan([bags, bandages], 300_000, {CLOTH: 120}, other=138_800)
+    assert (rows(plan), plan.used) == ([(1, 8), (2, 90)], 310_600)
+
+
+def test_of_crafts_that_are_begun_the_dearest_goods_decide() -> None:
+    """The bags and the gloves use the same leather, and neither fits without the 5%. More was
+    paid for the bags, so they are finished, although less is missing for the gloves."""
+    bags = SHOP.craft(1, [(LEATHER, 160), (CRYSTAL, 1)], 1, 0.5)
+    gloves = SHOP.craft(2, [(LEATHER, 100), (CLOTH, 10)], 1, 0.9)
+    held = {LEATHER: 100, CRYSTAL: 1}
+    plan = SHOP.plan([bags, gloves], 60_000, held, other=60_000 - 6_400 - 100)
+    assert (rows(plan), plan.charged) == ([(1, 1)], 3_000)
+    # without the crystal the gloves are begun with more
+    plan = SHOP.plan([bags, gloves], 60_000, {LEATHER: 100}, other=60_000 - 5_000 - 100)
+    assert (rows(plan), plan.charged) == ([(2, 1)], 200)
+
+
+def test_goods_of_a_craft_that_leaves_the_plan_are_used_by_another() -> None:
+    """The bags are begun, but there is no gold for the crystal and no bag without it. Two pairs
+    of gloves are made of the leather."""
+    bags = SHOP.craft(1, [(LEATHER, 40), (CRYSTAL, 1)], 1, 0.9)
+    gloves = SHOP.craft(2, [(LEATHER, 20)], 5, 0.5)
+    plan = SHOP.plan([bags, gloves], 10_000, {LEATHER: 40}, other=8_000)
+    assert (rows(plan), plan.charged) == ([(2, 2)], 0)
+
+
 def test_a_begun_craft_takes_of_its_class_what_is_to_be_bought() -> None:
     """An item class may hold half of the budget of 10,000, and a flip of the same class has
     4,000 of it. The boots cost 2,000: they fit once half of their leather is there."""
@@ -424,6 +458,9 @@ def test_a_transmute_is_made_once_at_least_before_another_takes_the_cooldown() -
         got = SHOP.plan([o, essence], 2_000, {CRYSTAL: 1, BAR: 1}, other=400)
         assert (rows(got), got.used) == ([(1, 1)], 400 + 1_495)
         assert got.skipped == {"share a cooldown with a craft in the plan": 1}
+        # a single cast is worth it, whatever it earns
+        got = SHOP.plan([o, essence], 2_000, {CRYSTAL: 1, BAR: 1}, other=400, min_profit=10_000)
+        assert rows(got) == [(1, 1)]
         # the bars alone make nothing
         assert rows(SHOP.plan([o, essence], 2_000, {BAR: 2}, other=400)) == [(2, 2)]
 

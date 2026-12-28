@@ -287,9 +287,9 @@ Input: active opportunities, `budget`, open positions.
 2. Sort by `score` descending. Walk the list; take an opportunity when its `buy_cost` fits
    the remaining budget and its item class holds under 50% of the budget so far. When it
    does not fit, re-plan it with the quantity that fits and take it if it still meets
-   section 2 step 8. A craft is not re-planned: of the budget it needs only what is still to be
-   bought for it (its item class counts the whole cost), and one that does not fit is made of
-   the goods that are held ("The goods of a craft count once").
+   section 2 step 8. A craft is not re-planned: of the budget it takes only what is still to be
+   bought for it, one that is begun is finished, and one that does not fit is made of the goods
+   that are held ("The goods of a craft count once").
 3. Output: the buy list (item, quantity, limit price, cost), the craft list, the sell list
    from the sell advisor, totals (capital used, expected profit, conservative profit).
    As built (P10): the sell list holds every open position with advice, the best
@@ -340,8 +340,8 @@ smaller book. That row takes from the budget only its cost less what was paid fr
 book (`paid`, at most the cost held in that sku), so the purchase is not counted in
 both and the rows below it are not pushed out. The class rule is unchanged: it counts
 the plan's rows, not the stock. The totals carry `held`, `capital` (the cost of the
-plan's rows) and `used` (`held` plus what the rows take; never over the budget unless
-`held` alone is). Example (`test_the_stock_held_counts_against_the_budget`): budget
+plan's rows) and `used` (`held` plus what the rows take; over the budget only when `held`
+alone is, or for crafts that are begun, below). Example (`test_the_stock_held_counts_against_the_budget`): budget
 200,000, rows of 10,000, 24,000 and 39,000; with 150,000 in stock the first two are
 taken and the third is cut to the 16,000 left. Example (`test_a_purchase_logged_from_a_
 row_is_not_counted_twice`): 127,000 in stock, the three rows use the budget to the
@@ -352,30 +352,44 @@ stay whole and `used` is still 200,000. For a craft the next paragraph does the 
 bought for a craft are in `held`, and until then the craft took its whole cost from the budget
 once more. A plan that used more than half of the budget lost its own crafts while the user
 bought their reagents, and then it offered these reagents for sale, below their cost. Now
-(`allocate(..., goods=)`, `strategy/reagents.py`):
+(`allocate(..., goods=)`, `strategy/goods.py`):
 
-- A craft that is taken takes its goods off the stock on its house, in the order of the walk, so
-  a unit counts for one craft. Which units these are is the rule of "What the crafts keep" below:
-  bars that are held stand for the ore on the shopping list, and ore for bars that are missing.
-- From the budget it takes `to buy`, the cost of the goods that are not there: per unit the
-  average of the plan's shopping list, else what a vendor asks. It is the whole `buy_cost` when
-  nothing of the craft is held, and never more than that. `used` is `held` plus what is still to
-  be bought.
-- The class rule counts the whole `buy_cost` as before. A craft with a cooldown for which nothing
-  is left to buy is taken although its class is full: else the next craft of the same cooldown
-  would take it, and the goods would be for sale.
-- After the walk each craft that did not fit is made of the goods that are left over: the largest
-  number for which everything is there. What is missing and sold by a vendor is bought, as far as
-  the remaining budget goes. The row is marked `replanned` when the number is smaller. It is left
-  out below `MIN_PROFIT` (a craft with a cooldown is worth a single cast), and when the vendors'
-  goods are all that is held of it. This comes last so that it takes nothing that a craft of the
-  walk was planned with.
-- The craft's row says what is still to be bought: `to_buy`, and `missing` on each line of its
-  shopping list (of an item on two lines the cheaper one is bought first; a part of a unit is
-  bought whole). The sentence of the row, the list, both copy buttons and the daily message name
-  only that. Nothing of it held: `to_buy` is `buy_cost`, and the lines have no `missing`.
+- *A craft takes from the budget what is still to be bought for it* (`Goods.need`). That is read
+  off its own shopping list with the stock of its house. Nothing is bought that is held, or that
+  something held stands in for: with a bar in the bags the ore for it is not needed. Where the
+  list buys a reagent ready made, raw goods stand in for as many units as the stock has
+  everything for. A missing unit costs the average of its line, the sum per line rounded half up
+  (of an item on two lines the cheaper one is bought first). `used` is `held` plus all this.
+- *A unit counts for one craft.* The list is walked twice. In the first walk a craft gets only
+  units that its own list names, and those that fit claim theirs. Then the crafts that are begun
+  but did not fit claim theirs, the one for whose goods the most was paid first. The second walk
+  is the plan: at its turn a craft gets what it claimed and what nobody did. So goods stay with
+  the craft that they were bought for, and the rest helps where it can.
+- *A craft that is begun is finished.* Begun is one of whose cost at least half is there
+  (`2 * to buy <= buy_cost`). The prices of the plan are not those that the user pays, and
+  without this rule the last crafts dropped out with most of their goods bought. All such crafts
+  together may go beyond the budget by 5% of it (`FINISH_SHARE`), less what `held` alone is over
+  it: the plan never asks for goods beyond 105% of the budget. Of the half that its item class
+  may hold, a begun craft needs only what is still to be bought; for the rows after it, it counts
+  with its whole cost, as every craft does.
+- *A craft that does not fit is made of the goods that are held*, as often as they allow. What is
+  missing and sold by a vendor is bought, as far as the budget goes. A craft that is begun or has
+  a cooldown (another one would take it) gets this at its turn in the walk, the others at the
+  end, of what is left over, so that they take nothing that a row was planned with. The row is
+  marked `replanned` when the number is smaller. It is left out below `MIN_PROFIT` (a craft with
+  a cooldown is worth a single cast), and when vendors' goods are all that is held of it.
+- *Goods that are there for something else bring no craft into the plan*: units that were bought
+  from a flip, to be sold again, and the reagents of a craft that waits ("What the crafts keep").
+  A craft that fits without them uses them. Units bought from a flip of the current snapshot are
+  for sale only: its row stays and has been paid with them, so no craft counts them.
+- *What was made since the prices of the plan comes off the row* of a craft without a cooldown
+  until the next snapshot (`less_made`): what the user logged as crafted on that house, except
+  for another craft. For one with a cooldown spec 08 section 4 does it ("Who is waiting").
+- *The row says what is still to be bought*: `to_buy`, and `missing` on each line of its shopping
+  list. The sentence of the row, the list, both copy buttons and the daily message name only
+  that. With nothing of it held `to_buy` is `buy_cost`, and the lines have no `missing`.
 
-So the plan keeps its rows and `used` while the user works through it, whatever part of the list
+So the plan keeps its rows and `used` while the user works through it, whatever part of the lists
 is bought, as long as the prices of the plan hold (`test_following_the_plan_does_not_change_it`,
 random plans). Example (`tests/test_api_transmutes.py`): a budget of 600,000, 100,000 of it in
 four Essences of Water that no craft needs, and the plan "2 x Transmute: Arcanite" for 290,000,
@@ -393,34 +407,38 @@ item class may hold: it stays, nothing is left to buy. Second example: a budget 
 393,400 in stock (the essences, 2 crystals, 1 bar): nothing is bought, and the plan makes one
 Arcanite instead of two.
 
-A known limit: this holds for the prices of the plan. A new snapshot can move them so that a
-craft no longer pays, pays for a smaller number only or makes room for a better one, and what is
-left over is then for sale. Trial on the recorded market of 23 December, the bought units gone
-from the books an hour later. With everything bought (144 plans, 60,266 g), 51 plans offered
-goods of a craft that still paid for less than they had cost, 1,169 g less in all; now it is 5
-plans and 29 g. With half of the list bought (108 plans, 13,295 g) it was 42 plans and 273 g and
-is 29 plans and 143 g. Taking the crafts first of which half is in stock would lose 44 g there
-instead of 143 g, but these plans would earn 7% less (conservative), so it was not built.
+Examples (`tests/test_goods.py`) for the 5%: a budget of 20,000 and 60 boots of 2 leather at 50
+each, 6,000 in all.
+
+| Leather held | Other stock | To buy | Plan |
+|---|---|---|---|
+| 60 (3,000) | 15,000 | 3,000 | 60 boots, `used` 21,000 |
+| 60 (3,000) | 15,001 | 3,000 | 30 boots of what is held |
+| 59 (2,950) | 15,050 | 3,050 | 29 boots: less than half is there |
+| 59 (2,950) | 14,000 | 3,050 | 60 boots, they fit the budget |
+
+KNOWN_LIMITS
 
 **What the crafts keep (28 December 2026).** Units that a craft needs are not on the sell
 list. Before, the plan said "Craft 2 x Transmute: Arcanite" and, once the user had bought the
 reagents and logged them, offered them for sale below their cost. The claims on the stock, in
 this order, a unit being kept once:
 
-1. each craft of the plan: its number of crafts;
-2. each craft of the plan once more: for the crafts that the budget has no room for when the row
-   is cut to the goods that are held, and with a cooldown for one of every character who can make
-   it (at most the stored quantity), those who still wait included;
+1. each craft of the plan: the goods that it was planned with;
+2. each craft of the plan once more: raw goods for a part of what its list still lacks (an hour
+   later it may name ore instead of bars), the crafts that the budget has no room for when the
+   row is cut, and with a cooldown one for every character who can make it (at most the stored
+   quantity), those who still wait included;
 3. each craft that is left out only because its cooldown is running or the market takes no
    more of it for now (spec 08 section 4), of
    crafts that share a cooldown the one the plan would take, and none when one of them is in
    the plan: one for every character who can make it, at most the stored quantity.
 
-A claim takes the reagents of the recipe from the stock on the house of the craft (an item with
-variants: the base one). For the units of a reagent that are missing it takes what the user's
-professions make them of, by the recipes the calculation may use (spec 08 section 2), as far as
-that is held: ore while the bars are missing. The shopping list does not decide this: it can
-name ore while the bars are in the bags, and it changes from bars to ore and back with the
+The claims 2 and 3 take the reagents of the recipe from the stock on the house of the craft (an
+item with variants: the base one). For the units of a reagent that are missing they take what the
+user's professions make them of, by the recipes the calculation may use (spec 08 section 2), as
+far as that is held: ore while the bars are missing. The shopping list does not decide this: it
+can name ore while the bars are in the bags, and it changes from bars to ore and back with the
 hour's prices. What is held beyond the claims stays on the sell list with the smaller quantity
 and the cost of the units that leave first. `GET /api/plan` answers `kept`: per house and item
 the units kept (`qty`) and held, and the crafts they are for; the page names them under the
@@ -527,8 +545,8 @@ deal count beside them: 260 for a third user.
 other **active** users whose current plan (section 6, after sizing) contains the same
 deal, keyed by (strategy, buy house, sell house, sku, recipe). Active: enabled, seen in
 the last 7 days (`app_user.last_seen_at`) and a budget set. No names are shown. Plans
-of other users are cached in the API process until the active opportunities or that
-user's settings change, at most 15 minutes.
+of other users are cached in the API process until the active opportunities, that user's
+settings or one of that user's trades change, at most 15 minutes.
 
 ## 7. When opportunities are generated
 

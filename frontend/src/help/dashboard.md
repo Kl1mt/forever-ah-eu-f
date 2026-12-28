@@ -28,10 +28,10 @@ The plan needs a budget (in [Settings](/settings)). It takes the best plans by
 [score](/help/glossary#score) until the budget is used: each item once, no item class over
 {{class_share}} of the budget. A flip that does not fit is cut to the quantity that fits
 and marked "resized". A craft that does not fit is left out, or cut to the number that the
-goods you hold make. Of the [big transmutes](/help/crafting#transmutes), which share one cooldown,
-it takes the one that earns most per hour of it. A craft with a cooldown is planned once for
-each character who can make it, less those who [still wait](/help/crafting#cooldowns) after a
-craft.
+goods you hold make. Of the [big transmutes](/help/crafting#transmutes), which share one
+cooldown, it takes the one that earns most per hour of it. A craft with a cooldown is planned
+once for each character who can make it, less those who
+[still wait](/help/crafting#cooldowns) after a craft.
 
 The budget is the gold you are willing to have tied up at one time, so **the stock you
 hold counts**: the plan spends the budget less what your open positions in
@@ -43,8 +43,18 @@ second time.
 
 **Goods for a craft count once, too.** What you hold for a craft of the plan is part of your
 stock, so the craft takes only what you still have to buy from the budget, and its shopping
-list says how much that is. The plan stays the same while you work through the list. When the next snapshot brings new prices, it can
-change: a craft may no longer be worth it, or a better one may take its place.
+list says how much that is. The plan stays the same while you work through the list at its
+prices. When you pay more, or the next snapshot brings new prices, it can change:
+
+- A craft that you have begun is finished. Begun means that you hold the goods for half of its
+  cost or more. For the rest the plan may go up to {{finish_share}} beyond your budget, and only
+  the rest counts for the {{class_share}} of its item class.
+- When that is not enough, the craft is cut to the number that your goods make.
+- A craft can still leave the plan: it may no longer be worth it, or a better one may take its
+  place. Its goods are then for sale.
+
+What you bought to resell stays for sale, unless a craft that fits the budget anyway can use it.
+A craft that you made and logged comes off its row until the next snapshot.
 
 Each row is one action, said as a sentence: what to buy, at or below which price, and what
 to list it at. Beside it are the item's price over the last 7 days (a red line ends lower
