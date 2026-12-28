@@ -395,8 +395,11 @@ def test_nothing_is_kept_without_a_reason(pair: tuple[Trader, Trader]) -> None:
 # -- who waits, and what the market takes -----------------------------------------------
 
 
-def addon_cast(t: Trader, who: str, ago: float, house: int = 111) -> None:
-    """The addon of `who` saw a Transmute: Arcanite that nobody has booked."""
+def addon_cast(
+    t: Trader, who: str, ago: float, house: int = 111, learned: float | None = None
+) -> None:
+    """The addon of `who` saw a Transmute: Arcanite that nobody has booked, and wrote down what it
+    takes `learned` hours ago (else with it)."""
     t.db.execute(
         "INSERT INTO addon_character (guid, user_id, name, faction, house_id, include)"
         " VALUES (%s, %s, %s, %s, %s, true) ON CONFLICT DO NOTHING",
@@ -412,7 +415,7 @@ def addon_cast(t: Trader, who: str, ago: float, house: int = 111) -> None:
                 t.uid,
                 f"{who}-{ago}-{n}",
                 f"P-{who}",
-                NOW - timedelta(hours=ago),
+                NOW - timedelta(hours=ago if kind == "cast" or learned is None else learned),
                 kind,
                 Jsonb(data),
             ),
@@ -554,3 +557,89 @@ def test_the_smelting_of_the_other_faction_is_not_logged_here(me: Trader) -> Non
     t.buy(CRYSTAL, 1, 142_000)
     refused = t.craft(ARCANITE, status=400)
     assert "Thorium Bar" in refused["error"]
+
+
+# -- who waits ---------------------------------------------------------------------------
+
+
+def waits(t: Trader) -> tuple[int, int] | None:
+    """Of the big transmutes in the plan: who waits, of how many."""
+    found = [(c["waiting"], c["characters"]) for c in t.get("/api/plan")["cooldowns"]]
+    return found[0] if found else None
+
+
+def test_what_another_user_made_holds_nobody_here(pair: tuple[Trader, Trader]) -> None:
+    a, b = pair
+    for t in pair:
+        t.set(characters=[alchemist("Aldra")], budget=10_000_000, min_profit=1)
+        assert planned(t) == {ARCANITE: 1}
+    b.buy(BAR, 1, 9_400)
+    b.buy(CRYSTAL, 1, 142_000)
+    b.craft(ARCANITE)
+    assert (planned(a), waits(a)) == ({ARCANITE: 1}, None)
+    assert (planned(b), waits(b)) == ({}, (1, 1))
+    addon_cast(a, "Aldra", 2)
+    assert (planned(a), waits(a)) == ({}, (1, 1))
+    a.db.execute("DELETE FROM trade")
+    assert (planned(b), waits(b)) == ({ARCANITE: 1}, None)  # the addon's cast is not theirs
+
+
+def test_a_craft_of_30_hours_ago_still_holds(two_alchemists: Trader) -> None:
+    """More than a day, less than the 47 hours of Arcanite; and both of one entry."""
+    t = two_alchemists
+    t.buy(BAR, 3, 9_400, ago=60)
+    t.buy(CRYSTAL, 3, 142_000, ago=60)
+    t.craft(ARCANITE, ts=iso(30))
+    assert (planned(t), waits(t)) == ({ARCANITE: 1}, (1, 2))
+    for trade in t.trades():
+        if trade["side"] == "craft_out":
+            assert t.http.delete(f"/api/trades/{trade['trade_id']}").status_code == 200
+    assert (planned(t), waits(t)) == ({ARCANITE: 2}, None)
+    t.craft(ARCANITE, 2, ts=iso(30))
+    assert (planned(t), waits(t)) == ({}, (2, 2))
+
+
+def test_a_cast_whose_recipe_was_written_down_long_before(two_alchemists: Trader) -> None:
+    """The addon notes what a recipe takes once a session: here 60 hours ago, longer than any
+    cooldown lasts and than the two days that count for the market."""
+    addon_cast(two_alchemists, "Aldra", 40, learned=60)
+    assert (planned(two_alchemists), waits(two_alchemists)) == ({ARCANITE: 1}, (1, 2))
+
+
+def test_recipes_of_one_cooldown_that_not_everybody_can_make(me: Trader) -> None:
+    """Arcanite needs 275, the water nothing we know of: one of the two can make the first, both
+    the second. The page counts by the one that most can make."""
+    t = me
+    teach_arcanite(t.db)
+    chars = [alchemist("Aldra", 300), alchemist("Emmo", 150)]
+    t.set(characters=chars, budget=10_000_000, min_profit=1)
+    assert planned(t) == {ARCANITE: 1}
+    crafts = t.get("/api/opportunities?strategy=craft")["rows"]
+    able = {r["recipe_id"]: r["cooldown"]["characters"] for r in crafts}
+    assert able == {ARCANITE: 1, TO_WATER: 2}
+    t.buy(BAR, 1, 9_400)
+    t.buy(CRYSTAL, 1, 142_000)
+    t.craft(ARCANITE)
+    for first in (ARCANITE, TO_WATER):  # whichever has the better score and is read first
+        t.db.execute("UPDATE opportunity SET score = (recipe_id = %s)::int + 1", (first,))
+        assert (planned(t), waits(t)) == ({TO_WATER: 1}, (1, 2))
+    # the recipe's own page counts its own
+    page = t.get(f"/api/recipes/{ARCANITE}")
+    assert (page["opportunity"], page["cooldown"]["characters"]) == (None, 1)
+
+
+def test_the_recipe_page_says_who_waits(two_alchemists: Trader) -> None:
+    t = two_alchemists
+    t.buy(BAR, 2, 9_400)
+    t.buy(CRYSTAL, 2, 142_000)
+    advised = []
+    for logged in range(3):
+        page = t.get(f"/api/recipes/{ARCANITE}")
+        view = page["cooldown"]
+        advised.append(page["opportunity"] and page["opportunity"]["qty"])
+        assert (view["characters"], view["waiting"], view["made"]) == (2, logged, logged)
+        assert view["by"] == ("ledger" if logged else None)
+        assert (view["ready_at"] is None) == (logged == 0)
+        if logged < 2:
+            t.craft(ARCANITE)
+    assert advised == [2, 1, None]
