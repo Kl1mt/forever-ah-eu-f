@@ -257,8 +257,9 @@ export const useModelQuality = () => useQuery({ queryKey: ['model-quality'], que
 export const useAdviceScores = (user?: number) =>
   useQuery({ queryKey: ['ledger', 'scores', user], queryFn: () => api<AdviceScoresResponse>(`/advice-scores?${asUser(user)}`) })
 
-/** A ledger write changes positions, profit, the plan (position caps, sells) and the
- * opportunities (units others bought); refetch all of them. The "getting started" card
+/** A ledger write changes positions, profit, the plan (position caps, sells), the
+ * opportunities (units others bought) and what a recipe's page recommends (a craft starts its
+ * cooldown); refetch all of them. The "getting started" card
  * ticks "Log your first trade" and "Enter the gold you have" from the ledger and the
  * wallet, so its answer is out of date too. */
 export function useLedgerWrite<T, V>(fn: (v: V) => Promise<T>) {
@@ -268,7 +269,8 @@ export function useLedgerWrite<T, V>(fn: (v: V) => Promise<T>) {
 
 /** What a change of the ledger makes old. */
 function ledgerChanged(qc: QueryClient): void {
-  for (const key of ['ledger', 'plan', 'opportunities', 'crafting', 'onboarding']) void qc.invalidateQueries({ queryKey: [key] })
+  // `recipe`: its recommendation and cooldown. `admin-user`: an admin's view of a plan, their own too
+  for (const key of ['ledger', 'plan', 'opportunities', 'crafting', 'recipe', 'admin-user', 'onboarding']) void qc.invalidateQueries({ queryKey: [key] })
   dropAddonInbox(qc)
 }
 

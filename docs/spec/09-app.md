@@ -431,7 +431,8 @@ each (not the plan's cost as a total: a user who bought fewer units changes only
 quantity; the line under the title names the plan's cost) and the buy house, keeps
 `opp_id` and, for a route, moves the units to the sell house; a craft row and the recipe
 page have "I crafted this" (`POST /api/trades/craft`, the missing reagent named in the
-form). The Item page has "My position" (positions, trades, Log trade) and the average cost
+form; since 28 December 2026 it opens with the number of crafts that is advised, 1 where nothing
+is, and a message names the crafts that were logged along with it, section 3). The Item page has "My position" (positions, trades, Log trade) and the average cost
 of the units held on the house as a dashed line on the price chart. The dashboard has
 "Profit and net worth" (realized today, 7 and 30 realm days, net worth) and the plan's
 Sell list with "Sold". Admins open a user's inventory read-only at
@@ -513,7 +514,9 @@ takes the 401 path. A mutation whose page words its own error carries `meta: OWN
 and gets no global error toast (login, logout). A ledger write (trade, craft, wallet,
 delete) and an alert rule write also mark `GET /api/onboarding` as out of date, so the
 "getting started" card ticks "Log your first trade", "Enter the gold you have" and "Set
-your first alert" at once. The Dashboard's ticks (the user's answer Q12): the tick of a
+your first alert" at once. It marks every answer that rests on the ledger: positions, profit
+and scores (`ledger`), the plan, the opportunities, the crafting table, since 28 December 2026
+also the recipe's page (its recommendation and cooldown) and the admin's view of a plan. The Dashboard's ticks (the user's answer Q12): the tick of a
 buy row is stored under house, sku and the row's `snapshot_ts`, the three the API matches
 a logged purchase to its row by (spec 07 section 6), so it stays on the row the user
 bought from until the next snapshot, and a row the plan offers for the same item from a

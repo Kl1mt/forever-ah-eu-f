@@ -1,7 +1,7 @@
 // Pure helpers for the Crafting pages (P09, spec 08 section 5).
-import type { CraftCooldown, CraftingRow, CraftPart, CraftStop } from '@/lib/api'
+import type { CraftCooldown, CraftingRow, CraftLogged, CraftPart, CraftStop, KeptRow } from '@/lib/api'
 import { formatInt, formatTime } from '@/lib/format'
-import { flagLabel } from '@/lib/opportunities'
+import { flagLabel, houseName } from '@/lib/opportunities'
 
 export const STOP_LABEL: Record<CraftStop, string> = {
   incomplete: 'the reagents on sale run out',
@@ -77,4 +77,28 @@ export function waitingText(c: CraftCooldown): string {
 export function cooldownTitle(r: Pick<CraftingRow, 'cooldown_s' | 'flags'>): string {
   const own = `Cooldown ${formatCooldown(r.cooldown_s)}`
   return r.flags?.includes('shared_cooldown') ? `${own}. ${flagLabel('shared_cooldown')}` : own
+}
+
+/** What was logged along with a craft; null when nothing was. */
+export function madeText(made: CraftLogged['made']): string | null {
+  if (!made.length) return null
+  const one = (m: CraftLogged['made'][number]) =>
+    `${m.recipe} × ${formatInt(m.crafts)} (${m.used.map((u) => `${formatInt(u.qty)} ${u.name}`).join(' and ')} into ${formatInt(m.qty)} ${m.name})`
+  return `Logged with it: ${made.map(one).join(', ')}.`
+}
+
+/** The units the plan keeps, one sentence per craft and house. */
+export function keptTexts(kept: KeptRow[], home: number | undefined): string[] {
+  const by = new Map<string, { craft: KeptRow['crafts'][number]; house: number; units: string[] }>()
+  for (const row of kept)
+    for (const craft of row.crafts) {
+      const key = `${row.house_id}:${craft.recipe_id}`
+      const line = by.get(key) ?? { craft, house: row.house_id, units: [] }
+      by.set(key, line)
+      line.units.push(`${formatInt(craft.qty)} ${row.name ?? `item ${row.item_id}`}`)
+    }
+  return [...by.values()].map(({ craft, house, units }) => {
+    const wait = craft.ready_at ? ` (cooldown ready at ${formatTime(craft.ready_at)})` : ''
+    return `Kept for ${formatInt(craft.crafts)} × ${craft.recipe}${wait}: ${units.join(', ')}${house === home ? '' : ` on ${houseName(house)}`}.`
+  })
 }

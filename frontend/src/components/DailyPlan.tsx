@@ -18,7 +18,7 @@ import { Checkbox } from '@/components/ui/input'
 import { InfoPopover } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Opportunity, PlanResponse, PositionRow } from '@/lib/api'
-import { waitingText } from '@/lib/crafting'
+import { keptTexts, waitingText } from '@/lib/crafting'
 import { buyKey, craftKey, SALES_A_DAY, salesToDo, todoCount, useDone } from '@/lib/done'
 import { formatInt, formatPct } from '@/lib/format'
 import { adviceLabel } from '@/lib/ledger'
@@ -160,8 +160,12 @@ function ColumnHeads({ cost, profit }: { cost: string; profit: string }) {
   )
 }
 
-function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="px-3 py-2 text-table text-muted md:px-4">{children}</p>
+function Empty({ children, testid }: { children: React.ReactNode; testid?: string }) {
+  return (
+    <p data-testid={testid} className="px-3 py-2 text-table text-muted md:px-4">
+      {children}
+    </p>
+  )
 }
 
 function SellDetail({ p, onSold }: { p: PositionRow; onSold?: () => void }) {
@@ -226,6 +230,11 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
   const crafts = p?.crafts ?? []
   const cooldowns = p?.cooldowns ?? []
   const sells = p?.sells ?? []
+  const kept = p?.kept ?? []
+  const heldOf = (s: PositionRow) => {
+    const all = kept.find((k) => k.house_id === s.house_id && k.sku_id === s.sku_id)?.held
+    return <>{formatInt(s.qty)}{all != null && <> of {formatInt(all)}</>} held</>
+  }
   const sellRows = allSells ? sells : sells.slice(0, SALES_A_DAY)
   const sparks = useSparks([
     ...buys.map((o) => ({ house: o.sell_house, sku: o.sku_id })),
@@ -531,12 +540,12 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                       a?.option ? (
                         <>
                           {adviceLabel(a)} <GoldAmount copper={a.option.price} />
-                          {a.option.duration != null && <> · {durationLabel(a.option.duration)}</>} · {formatInt(s.qty)} held
+                          {a.option.duration != null && <> · {durationLabel(a.option.duration)}</>} · {heldOf(s)}
                           {elsewhere(s.house_id)}
                         </>
                       ) : (
                         <>
-                          {a?.reason ?? 'No advice yet'} · {formatInt(s.qty)} held
+                          {a?.reason ?? 'No advice yet'} · {heldOf(s)}
                           {elsewhere(s.house_id)}
                         </>
                       )
@@ -563,7 +572,14 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                 {allSells ? `Show the best ${SALES_A_DAY} only` : `Show all ${formatInt(sells.length)}`}
               </Button>
             )}
-            {sells.length === 0 && <Empty>No open positions. Log a buy, or enter what you hold on the Inventory page.</Empty>}
+            {sells.length === 0 && (
+              <Empty>{kept.length > 0 ? 'Nothing to sell: what you hold is kept for your crafts.' : 'No open positions. Log a buy, or enter what you hold on the Inventory page.'}</Empty>
+            )}
+            {keptTexts(kept, home).map((text) => (
+              <Empty key={text} testid="plan-kept">
+                {text}
+              </Empty>
+            ))}
           </div>
           {!p.needs_budget && buys.length === 0 && crafts.length === 0 && <ReadinessNote className="px-3 pt-2 md:px-4" />}
         </Card>
@@ -575,6 +591,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
           recipeId={form.o.recipe_id}
           recipe={form.o.details.recipe ?? form.o.name ?? 'recipe'}
           house={form.o.buy_house}
+          crafts={form.o.qty}
           oppId={form.o.opp_id}
           onClose={() => setForm(null)}
           onSaved={() => done.set(form.key, true)}

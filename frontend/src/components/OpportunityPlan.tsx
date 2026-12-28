@@ -256,7 +256,7 @@ export function OpportunityPlan({
       </div>
       {form === 'buy' && <TradeDialog init={boughtInit(o)} onClose={() => setForm(null)} onSaved={onLogged} />}
       {form === 'craft' && o.recipe_id != null && (
-        <CraftDialog recipeId={o.recipe_id} recipe={d.recipe ?? o.name ?? 'recipe'} house={o.buy_house} oppId={o.opp_id} onClose={() => setForm(null)} onSaved={onLogged} />
+        <CraftDialog recipeId={o.recipe_id} recipe={d.recipe ?? o.name ?? 'recipe'} house={o.buy_house} crafts={o.qty} oppId={o.opp_id} onClose={() => setForm(null)} onSaved={onLogged} />
       )}
     </div>
   )

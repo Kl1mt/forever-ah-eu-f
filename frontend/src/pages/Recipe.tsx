@@ -200,6 +200,7 @@ export function RecipePage() {
           recipe={r.name}
           house={d.house}
           yieldMin={r.yield_min}
+          crafts={d.opportunity?.qty}
           oppId={d.opportunity?.opp_id}
           onClose={() => setCrafted(false)}
         />
