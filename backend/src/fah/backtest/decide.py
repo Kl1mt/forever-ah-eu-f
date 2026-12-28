@@ -142,8 +142,9 @@ class Advisor:
             for o in self.ready(self.opportunities(view), view.ts, state)
             if (r := personal.size(o, settings, plan_again, held.get(o.sku_id, 0))) is not None
         ]
-        # as in the daily plan the stock held counts against the budget; losses do too,
-        # because the plan cannot spend gold that is gone
+        # as in the daily plan the stock held counts against the budget (there the goods of a
+        # craft count once, spec 11 section 3); losses do too, because the plan cannot spend
+        # gold that is gone
         spent = max(sum(held.values()), settings.budget - state.cash)
 
         def class_of(sku: int) -> int | None:

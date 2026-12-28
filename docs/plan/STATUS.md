@@ -1011,6 +1011,7 @@ what the next session must know, open problems.
   - Noticed, older, left as it is: spec 07 section 6 step 2 cuts a plan to the quantity that
     fits the budget. The code does that for flips only; a craft that does not fit is left out
     (`Replanner.replan`). The help now says so. For P17 to decide: build it or change the spec.
+    (Decided on 2026-12-28: such a craft is cut to the goods that are held, and the spec says so.)
   - **Decided by the user (2026-12-26): the sell advice stays as it is**, without the vendor's
     price as a limit; nothing is left to do. On Blackwater players pay more than vendors ask:
     hardly anything cheaper is listed there, and why they do not go to a vendor is not known

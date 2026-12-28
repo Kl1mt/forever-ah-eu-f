@@ -11,6 +11,8 @@ Changes you can see, newest first.
   budget. More under [The daily plan](/help/dashboard#plan).
 - **No room left in the budget? The plan uses up what you hold.** It makes as many of a craft as
   you have the goods for and marks the row "resized".
+- **The shopping list leaves out what you hold.** An opened craft of the plan says how many of
+  each reagent you still have to buy. "Copy shopping list" and the daily message name only those.
 
 ## 2026-12-28 · Crafts with a cooldown, from the plan to the log
 

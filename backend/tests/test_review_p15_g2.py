@@ -428,6 +428,15 @@ def test_the_daily_plan_leaves_out_limits_built_on_stale_data() -> None:
         "- 4 x Ore: list at 80c",
         "Realized profit yesterday: 0c",
     ]
+    # reagents that are held are not bought again (spec 07 section 6)
+    for to_buy, words in {
+        700: "reagents up to 7s",
+        30: "missing reagents up to 30c",
+        0: "you hold the reagents",
+    }.items():
+        held = {**fresh, "crafts": [{**PLAN["crafts"][0], "to_buy": to_buy}]}
+        text = engine.briefing_text("bob", held, 0, {}, NAMES_OF)
+        assert f"- 1 x Bolt: {words}, list at 9s 90c" in text.splitlines()
     # Horde is 75 minutes old: its craft, its sale and the route that sells there go
     one = _plan_at(h111=74, h114=75)
     stale = engine.stale_houses(one, NOW)

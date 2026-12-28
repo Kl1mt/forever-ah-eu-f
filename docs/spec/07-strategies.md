@@ -287,9 +287,9 @@ Input: active opportunities, `budget`, open positions.
 2. Sort by `score` descending. Walk the list; take an opportunity when its `buy_cost` fits
    the remaining budget and its item class holds under 50% of the budget so far. When it
    does not fit, re-plan it with the quantity that fits and take it if it still meets
-   section 2 step 8. A craft is not re-planned: it needs room only for what is still to be
-   bought for it, and one that does not fit is made of the goods that are held ("The goods of a
-   craft count once").
+   section 2 step 8. A craft is not re-planned: of the budget it needs only what is still to be
+   bought for it (its item class counts the whole cost), and one that does not fit is made of
+   the goods that are held ("The goods of a craft count once").
 3. Output: the buy list (item, quantity, limit price, cost), the craft list, the sell list
    from the sell advisor, totals (capital used, expected profit, conservative profit).
    As built (P10): the sell list holds every open position with advice, the best
@@ -370,6 +370,10 @@ bought their reagents, and then it offered these reagents for sale, below their 
   out below `MIN_PROFIT` (a craft with a cooldown is worth a single cast), and when the vendors'
   goods are all that is held of it. This comes last so that it takes nothing that a craft of the
   walk was planned with.
+- The craft's row says what is still to be bought: `to_buy`, and `missing` on each line of its
+  shopping list (of an item on two lines the cheaper one is bought first; a part of a unit is
+  bought whole). The sentence of the row, the list, both copy buttons and the daily message name
+  only that. Nothing of it held: `to_buy` is `buy_cost`, and the lines have no `missing`.
 
 So the plan keeps its rows and `used` while the user works through it, whatever part of the list
 is bought, as long as the prices of the plan hold (`test_following_the_plan_does_not_change_it`,

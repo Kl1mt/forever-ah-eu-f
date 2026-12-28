@@ -455,6 +455,15 @@ def _age_words(minutes: float) -> str:
     return f"{minutes / 60:.0f} h" if minutes < 2880 else f"{minutes / 1440:.0f} days"
 
 
+def _reagents(craft: Mapping[str, Any]) -> str:
+    """The reagents of a craft of the plan: what is still to be bought (spec 07 section 6)."""
+    cost = craft["buy_cost"]
+    rest = craft.get("to_buy", cost)
+    if rest == 0:
+        return "you hold the reagents"
+    return f"{'reagents' if rest == cost else 'missing reagents'} up to {ch.gold(rest)}"
+
+
 def briefing_text(
     username: str,
     plan: Mapping[str, Any],
@@ -498,10 +507,7 @@ def briefing_text(
         (
             "Craft",
             fresh(plan.get("crafts"), "buy_house", "sell_house"),
-            lambda x: (
-                f"{x['qty']} x {name(x)}: reagents up to {ch.gold(x['buy_cost'])},"
-                f" list at {ch.gold(x['sell_price'])}"
-            ),
+            lambda x: f"{x['qty']} x {name(x)}: {_reagents(x)}, list at {ch.gold(x['sell_price'])}",
         ),
         (
             "Sell",

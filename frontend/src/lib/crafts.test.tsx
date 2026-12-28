@@ -149,6 +149,47 @@ describe('a logged craft', () => {
   })
 })
 
+describe('the reagents of a craft of the plan', () => {
+  const crystals = { ...LINES[0], item_id: 12363, name: 'Arcane Crystal', sku_id: 4, limit: 142_000, cost: 284_000 }
+  /** The opened row and the two buttons that copy what is to be bought. */
+  const opened = async (to_buy: number | undefined, missing: [number, number] | null, more: object = {}) => {
+    const shopping = [LINES[0], crystals].map((line, i) => (missing ? { ...line, missing: missing[i] } : line))
+    server({ plan: plan({ crafts: [{ ...ARCANITE, to_buy, details: { ...ARCANITE.details, shopping } }], ...more }) })
+    show(<DailyPlan />)
+    fireEvent.click(within(await screen.findByTestId('action-row')).getAllByRole('button')[0])
+    const row = screen.getByTestId('opportunity-plan')
+    const lines = [...within(row).getByTestId('shopping-list').querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => c.textContent))
+    return { say: row.querySelector('p')?.textContent, lines, copy: screen.getByRole('button', { name: 'Copy shopping list' }) as HTMLButtonElement }
+  }
+
+  it('are all on the list while none is held', async () => {
+    const { say, lines, copy } = await opened(290_000, null)
+    expect(say).toMatch(/^Buy the reagents below on Alliance \(about 29g 00s 00c now\), craft 2 × Transmute: Arcanite, then list/)
+    expect(lines.map((l) => l[2])).toEqual(['Qty', '2', '2'])
+    expect(copy.disabled).toBe(false)
+  })
+
+  it('are not to be bought again when they are held', async () => {
+    const some = await opened(6_000, [2, 0])
+    expect(some.say).toMatch(/^Buy what you still need on Alliance \(about 60s 00c now\), craft 2 × Transmute: Arcanite, then list/)
+    expect(some.lines.map((l) => l.slice(2))).toEqual([['Still to buy', 'Buy at or below', 'Cost now'], ['2', '30s 00c', '60s 00c'], ['0 of 2', '–', '–']])
+    cleanup()
+    const all = await opened(0, [0, 0])
+    expect(all.say).toMatch(/^You hold all the reagents on Alliance: craft 2 × Transmute: Arcanite, then list/)
+    expect(all.copy.disabled).toBe(true)
+  })
+
+  it('are no reason to sell when they tie up the whole budget', async () => {
+    const totals = { ...plan().totals, held: 1_200_000, used: 1_200_000 }
+    const kept = [{ item_id: 12363, name: 'Arcane Crystal', quality: 2, icon: null, suffix_name: null, house_id: 111, sku_id: 4, qty: 2, held: 2, crafts: [{ recipe_id: 9840, recipe: 'Transmute: Arcanite', crafts: 2, qty: 2, ready_at: null }] }]
+    await opened(0, [0, 0], { totals, kept })
+    expect(screen.getByText(/^Nothing to buy right now/).textContent).toBe(
+      'Nothing to buy right now: your stock already ties up the whole budget, and it is kept for your crafts. Raise the budget in Settings to buy more.',
+    )
+    expect(screen.getByText(/^Nothing to sell/)).toBeTruthy()
+  })
+})
+
 describe('the units the plan keeps', () => {
   const use = { recipe_id: 9840, recipe: 'Transmute: Arcanite', crafts: 2, qty: 2, ready_at: null }
   const bar = { item_id: 12359, name: 'Thorium Bar', quality: 1, icon: null, suffix_name: null, house_id: 111, sku_id: 3, qty: 2, held: 5, crafts: [use] }

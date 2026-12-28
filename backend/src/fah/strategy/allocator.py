@@ -10,10 +10,11 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from fah.strategy.cooldowns import key_of
-from fah.strategy.reagents import Goods
+from fah.strategy.goods import Goods, Need
 from fah.strategy.strategies import Opportunity
 
 CLASS_SHARE = 0.5
+FINISH_SHARE = 0.05  # of the budget: how far beyond it crafts that are begun may go
 
 Replan = Callable[[Opportunity, int], Opportunity | None]
 
@@ -23,7 +24,8 @@ class Pick:
     opp: Opportunity  # what to buy (the re-planned opportunity when `replanned`)
     source: Opportunity  # the opportunity as generated
     replanned: bool = False
-    goods: dict[int, int] = field(default_factory=dict)  # of the stock, for a craft: by item id
+    charge: int = 0  # what the row takes from the budget
+    need: Need | None = None  # of a craft: the goods that it has, and those that are missing
 
 
 @dataclass(slots=True)
@@ -102,6 +104,46 @@ def by_score(opps: Iterable[Opportunity]) -> list[Opportunity]:
     return sorted(opps, key=place)
 
 
+class _Walk:
+    """One walk through the opportunities: the plan so far, and the room that is left."""
+
+    def __init__(self, budget: int, spent: int, class_of: Callable[[int], int | None]) -> None:
+        self.plan = Plan(budget=budget, spent=spent)
+        self.room = max(0, budget - spent)
+        # what crafts that are begun may go beyond the budget, less what the stock does already
+        self.finish = max(0, int(budget * FINISH_SHARE) - max(0, spent - budget))
+        self._class_of = class_of
+        self._class_cap = int(budget * CLASS_SHARE)
+        self._by_class: dict[int | None, int] = {}
+        self._taken: set[int] = set()
+        self._cooldowns: set[str] = set()
+
+    def blocked(self, o: Opportunity) -> str | None:
+        if o.sku_id in self._taken:
+            return "sku already in the plan"
+        if cooldown_key(o) in self._cooldowns:
+            return "share a cooldown with a craft in the plan"
+        return None
+
+    def skip(self, reason: str) -> None:
+        self.plan.skipped[reason] = self.plan.skipped.get(reason, 0) + 1
+
+    def class_room(self, o: Opportunity) -> int:
+        return self._class_cap - self._by_class.get(self._class_of(o.sku_id), 0)
+
+    def take(self, pick: Pick) -> None:
+        o = pick.source
+        self.plan.buys.append(pick)
+        self.plan.charged += pick.charge
+        self.finish -= max(0, pick.charge - self.room)
+        self.room = max(0, self.room - pick.charge)
+        cls = self._class_of(o.sku_id)
+        self._by_class[cls] = self._by_class.get(cls, 0) + pick.opp.buy_cost
+        self._taken.add(o.sku_id)
+        if (cooldown := cooldown_key(o)) is not None:
+            self._cooldowns.add(cooldown)
+
+
 def allocate(
     opps: Iterable[Opportunity],
     budget: int,
@@ -116,75 +158,88 @@ def allocate(
     quantity that fits. A sku is bought once. `spent`: capital already committed (the
     cost of the stock held). `paid`: the part of `spent` that bought from an
     opportunity's own book; the row takes only the rest of its cost from the budget, so
-    a purchase just logged from a row is not counted in the stock and in the row. `goods`:
-    the stock itself; a craft takes from the budget only what is still to be bought for it,
-    and one that does not fit is made as often as the goods that are left over allow. Of the
-    crafts that share a cooldown one is taken."""
-    plan = Plan(budget=budget, spent=spent)
+    a purchase just logged from a row is not counted in the stock and in the row. Of the
+    crafts that share a cooldown one is taken.
+
+    `goods`: the stock itself. A craft then takes from the budget only what is still to be
+    bought for it. The walk is made twice, first with the goods that each shopping list names,
+    then with all that no craft of the first walk claims: so a craft does not lose its goods to
+    another one. A craft that is begun (at least half of its cost is there) is finished: it may
+    go beyond the budget by `FINISH_SHARE` of it, and of its class it takes only what is still
+    to be bought. If that is too much, it is made as often as its goods allow; so is one with a
+    cooldown, which another craft would take. The others that do not fit are made of what is
+    left over in the end."""
     cands = by_score(best_per_sku_house(opps))
-    remaining = budget - spent
-    class_cap = int(budget * CLASS_SHARE)
-    by_class: dict[int | None, int] = {}
-    taken: set[int] = set()
-    cooldowns: set[str] = set()
-    unfit: list[Opportunity] = []  # crafts that do not fit
+    planned: dict[tuple[int, int], Opportunity | None] = {}
 
-    def skip(reason: str) -> None:
-        plan.skipped[reason] = plan.skipped.get(reason, 0) + 1
+    def resized(o: Opportunity, room: int) -> Opportunity | None:
+        if room < 1 or replan is None:
+            return None
+        if (id(o), room) not in planned:  # both walks often ask the same
+            planned[id(o), room] = replan(o, room)
+        r = planned[id(o), room]
+        return r if r is not None and r.buy_cost <= room else None
 
-    def credit_of(o: Opportunity) -> int:
-        """The part of the cost of `o` that `spent` holds already."""
-        if goods is not None and o.strategy == "craft":
-            return o.buy_cost - goods.to_buy(o)
-        return max(0, paid(o)) if paid is not None else 0
+    def craft(w: _Walk, o: Opportunity, stock: Goods, own: bool) -> bool:
+        """Takes the craft `o` whole, or as often as its goods make it when it is begun or has a
+        cooldown."""
+        need = stock.need(o, own, every=False)
+        begun = not own and 2 * need.cost <= o.buy_cost
+        room, class_cost = w.room, o.buy_cost
+        if begun:
+            room, class_cost = room + w.finish, need.cost
+        if need.cost <= room and class_cost <= max(0, w.class_room(o)):
+            need = stock.need(o, own)
+            stock.take(o, need)
+            w.take(Pick(o, o, charge=need.cost, need=need))
+            return True
+        return not own and (begun or cooldown_key(o) is not None) and cut(w, o, stock)
 
-    def take(pick: Pick, credit: int) -> None:
-        nonlocal remaining
-        o = pick.source
-        plan.buys.append(pick)
-        taken.add(o.sku_id)
-        if (cooldown := cooldown_key(o)) is not None:
-            cooldowns.add(cooldown)
-        charge = max(0, pick.opp.buy_cost - credit)
-        remaining -= charge
-        plan.charged += charge
-        cls = class_of(o.sku_id)
-        by_class[cls] = by_class.get(cls, 0) + pick.opp.buy_cost
-        if goods is not None and o.strategy == "craft":
-            pick.goods = goods.take(o, pick.opp.qty)
-
-    for o in cands:
-        if o.sku_id in taken:
-            skip("sku already in the plan")
-            continue
-        if cooldown_key(o) in cooldowns:
-            skip("share a cooldown with a craft in the plan")
-            continue
-        craft = goods is not None and o.strategy == "craft"
-        credit = credit_of(o)
-        room = min(remaining + credit, class_cap - by_class.get(class_of(o.sku_id), 0))
-        # nothing is left to buy for it: its cooldown is not left to a craft that earns less
-        ready = craft and credit >= o.buy_cost and cooldown_key(o) is not None
-        if o.buy_cost <= room or ready:
-            take(Pick(o, o), credit)
-            continue
-        if room > 0 and replan is not None:
-            r = replan(o, room)
-            if r is not None and r.buy_cost <= room:
-                take(Pick(r, o, replanned=True), credit)
-                continue
-        if craft:
-            unfit.append(o)
-        else:
-            skip("does not fit")
-    # What is held for a craft is not sold because the rest of it does not fit any more. This
-    # comes last, so that no craft takes goods that one of the rows above was planned with.
-    for o in unfit:
-        made = None
-        if goods is not None and o.sku_id not in taken and cooldown_key(o) not in cooldowns:
-            made = goods.cut(o, remaining)
+    def cut(w: _Walk, o: Opportunity, stock: Goods) -> bool:
+        made = stock.cut(o, w.room)
         if made is None:
-            skip("does not fit")
-        else:
-            take(Pick(made, o, replanned=made is not o), credit_of(made))
-    return plan
+            return False
+        some, need = made
+        stock.take(o, need)
+        w.take(Pick(some, o, some is not o, charge=need.cost, need=need))
+        return True
+
+    def walk(own: bool = False) -> tuple[_Walk, list[Opportunity]]:
+        """The walk, and the crafts that did not fit. `own`: each craft with nothing but the
+        goods that its list names."""
+        w = _Walk(budget, spent, class_of)
+        unfit = []
+        for o in cands:
+            if reason := w.blocked(o):
+                w.skip(reason)
+            elif goods is not None and o.strategy == "craft":
+                if not craft(w, o, goods, own):
+                    unfit.append(o)
+            else:
+                credit = max(0, paid(o)) if paid is not None else 0
+                room = min(w.room + credit, w.class_room(o))
+                r = o if o.buy_cost <= room else resized(o, room)
+                if r is None:
+                    w.skip("does not fit")
+                else:
+                    w.take(Pick(r, o, r is not o, charge=max(0, r.buy_cost - credit)))
+        return w, unfit
+
+    if goods is None:
+        return walk()[0].plan
+
+    def most_held(crafts: list[Opportunity]) -> list[Opportunity]:
+        """The one first for whose goods the most was paid: it is what they were bought for."""
+        return sorted(crafts, key=lambda o: goods.need(o, True, False).cost - o.buy_cost)
+
+    _, unfit = walk(own=True)
+    # a craft that is begun but did not fit any more has its goods, too
+    for o in most_held(unfit):
+        if 2 * (need := goods.need(o, True, False)).cost <= o.buy_cost:
+            goods.take(o, need)
+    w, unfit = walk()
+    goods.release([id(p.source) for p in w.plan.buys])
+    for o in most_held(unfit):
+        if w.blocked(o) or not cut(w, o, goods):
+            w.skip("does not fit")
+    return w.plan

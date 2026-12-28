@@ -27,8 +27,8 @@ What the Dashboard shows, and how to read a plan.
 The plan needs a budget (in [Settings](/settings)). It takes the best plans by
 [score](/help/glossary#score) until the budget is used: each item once, no item class over
 {{class_share}} of the budget. A flip that does not fit is cut to the quantity that fits
-and marked "resized". A craft that does not fit is left out, or cut to the number you hold
-the goods for. Of the [big transmutes](/help/crafting#transmutes), which share one cooldown,
+and marked "resized". A craft that does not fit is left out, or cut to the number that the
+goods you hold make. Of the [big transmutes](/help/crafting#transmutes), which share one cooldown,
 it takes the one that earns most per hour of it. A craft with a cooldown is planned once for
 each character who can make it, less those who [still wait](/help/crafting#cooldowns) after a
 craft.
@@ -42,8 +42,8 @@ just bought and logged stays in the list until the next snapshot; it is not coun
 second time.
 
 **Goods for a craft count once, too.** What you hold for a craft of the plan is part of your
-stock, so the craft takes only what you still have to buy from the budget. The plan stays the
-same while you work through its shopping list. When the next snapshot brings new prices, it can
+stock, so the craft takes only what you still have to buy from the budget, and its shopping
+list says how much that is. The plan stays the same while you work through the list. When the next snapshot brings new prices, it can
 change: a craft may no longer be worth it, or a better one may take its place.
 
 Each row is one action, said as a sentence: what to buy, at or below which price, and what
@@ -69,8 +69,9 @@ Ticks are kept in this browser and start again each day. A tick on a buy is for 
 one offer: when a later snapshot makes the plan offer the same item again, the new row
 is open, and the buy you ticked still counts as done. A craft with a cooldown that is in the plan
 is always still to do. "Copy shopping list" copies
-`item; quantity; max price` lines for everything to buy, and "Copy for TSM" the same as a
-search for the addon TradeSkillMaster ([in trial](/help/flips#tsm), only the admin sees it).
+`item; quantity; max price` lines for everything to buy, without the reagents you hold, and
+"Copy for TSM" the same as a search for the addon TradeSkillMaster
+([in trial](/help/flips#tsm), only the admin sees it).
 Plans are refreshed after every hourly snapshot.
 
 ## Reading a plan: an example {#reading-a-plan}

@@ -49,6 +49,19 @@ describe('shoppingList', () => {
     const rows = [opp({}), opp({ buy_house: 117, sell_house: 111, qty: 3 })]
     expect(shoppingList(rows)).toBe('# Alliance\nLinen Cloth; 25; 8s 26c\n\n# Blackwater\nLinen Cloth; 3; 8s 26c')
   })
+  it('leaves out what is held for a craft of the plan', () => {
+    const ore = { item_id: 1, source: 'ah' as const, qty: 15, cost: 1700, limit: 120, name: 'Synthetic Ore' }
+    const flux = { item_id: 2, source: 'vendor' as const, qty: 5, cost: 250, limit: null, name: 'Synthetic Flux' }
+    const craft = (ores: number, fluxes: number, house = 111) =>
+      opp({ strategy: 'craft', buy_house: house, details: { shopping: [{ ...ore, missing: ores }, { ...flux, missing: fluxes }] } })
+    expect(shoppingList([craft(4, 0)])).toBe('Synthetic Ore; 4; 1s 20c')
+    expect(shoppingList([craft(0, 2)])).toBe('# Vendor\nSynthetic Flux; 2; 50c')
+    expect(tsmLists([craft(4, 5)]).map((l) => l.text)).toEqual(['i:1/1s20c/x4'])
+    // nothing left to buy, also on one of two houses
+    expect(shoppingList([craft(0, 0)])).toBe('')
+    expect(tsmLists([craft(0, 0)])).toEqual([])
+    expect(shoppingList([craft(0, 0), craft(3, 0, 114)])).toBe('Synthetic Ore; 3; 1s 20c')
+  })
   it('expands craft rows into their reagents, merges shared ones and lists vendor goods last', () => {
     const shopping = [
       { item_id: 1, source: 'ah' as const, qty: 15, cost: 1700, limit: 120, name: 'Synthetic Ore' },

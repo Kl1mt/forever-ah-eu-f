@@ -307,7 +307,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                       <InfoPopover label="About the capital used" to="/help/dashboard#plan" linkText="The daily plan">
                         <p>
                           The gold tied up if you follow the plan: what your <b>stock</b> cost (the open positions in Inventory) plus the buys and crafts below. Goods you
-                          hold for one of these crafts count once. The plan keeps the sum within your budget.
+                          hold for one of these crafts count once. The plan adds nothing beyond your budget.
                         </p>
                       </InfoPopover>
                     }
@@ -432,9 +432,12 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                 </ul>
                 {buys.length === 0 && (
                   <Empty>
+                    Nothing to buy right now:{' '}
                     {t && t.held >= t.budget
-                      ? 'Nothing to buy right now: your stock already ties up the whole budget. Sell from the list below, or raise the budget in Settings.'
-                      : 'Nothing to buy right now: no opportunity passes the rules, or none fits the budget.'}
+                      ? sells.length > 0
+                        ? 'your stock already ties up the whole budget. Sell from the list below, or raise the budget in Settings.'
+                        : 'your stock already ties up the whole budget, and it is kept for your crafts. Raise the budget in Settings to buy more.'
+                      : 'no opportunity passes the rules, or none fits the budget.'}
                   </Empty>
                 )}
                 {skipped.length > 0 && <Empty>Left out: {skipped.map(([why, n]) => `${formatInt(n)} ${LEFT_OUT[why] ?? why}`).join(', ')}.</Empty>}
@@ -466,7 +469,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                               <StrategyBadge o={o} />
                             )}
                             {o.replanned && (
-                              <Chip variant="warn" title="As many as you hold the goods for: the budget has no room for more">
+                              <Chip variant="warn" title="Cut to the number that the goods you hold make: the rest does not fit the budget">
                                 resized
                               </Chip>
                             )}

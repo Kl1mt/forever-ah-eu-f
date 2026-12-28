@@ -3,10 +3,8 @@
 
 from __future__ import annotations
 
-import math
-
 from fah.strategy.crafting import RecipeDef
-from fah.strategy.reagents import Supply, reserve, supply, to_buy
+from fah.strategy.reagents import Supply, reserve, supply
 
 ORE, BAR, CRYSTAL, ARCANITE_BAR, COAL, BLADE, ROD = range(1, 8)
 
@@ -92,36 +90,3 @@ def test_a_craft_keeps_its_reagents_or_what_they_are_made_of() -> None:
     assert reserve(ARCANITE, 1, {ORE: 4}, MAKERS, {}) == {ORE: 1}
     assert reserve(ARCANITE, 1, {ORE: 4}, {}, {}) == {}  # nobody can smelt
     assert reserve(ARCANITE, 1, {}, MAKERS, {}) == {}
-
-
-def test_what_is_still_to_be_paid_for_a_craft() -> None:
-    price = {ORE: 30, CRYSTAL: 1_400}  # the list names ore, bars have no price
-
-    def rest(held: dict[int, int], price: dict[int, float] = price) -> float:
-        before = dict(held)
-        cost = to_buy(ARCANITE, 2, held, MAKERS, {}, price)
-        assert held == before  # nothing is taken
-        return cost
-
-    assert rest({}) == 2_860
-    assert rest({CRYSTAL: 1}) == 1_460
-    assert rest({CRYSTAL: 5, ORE: 1}) == 30
-    # bars instead of the ore on the list, and a bar and ore
-    assert rest({CRYSTAL: 2, BAR: 2}) == rest({CRYSTAL: 2, BAR: 1, ORE: 1}) == 0
-    # with bars on the list, the ore that is held is smelted and the rest is bought as bars
-    assert rest({CRYSTAL: 2, ORE: 1}, {BAR: 95, CRYSTAL: 1_400}) == 95
-    assert rest({ORE: 2}, {}) == math.inf  # no price for a crystal
-    assert to_buy(ARCANITE, 2, {CRYSTAL: 2, ORE: 2}, {}, {}, {BAR: 95}) == 190  # nobody smelts
-
-
-def test_of_two_recipes_that_are_half_there_the_one_that_costs_less() -> None:
-    """A bar of 2 ore or of 2 coal, one of each is held: the plan buys the coal and keeps it."""
-    makers = {BAR: [recipe(2, BAR, (ORE, 2)), recipe(7, BAR, (COAL, 2))]}
-    top = recipe(3, BLADE, (BAR, 1))
-    held = {ORE: 1, COAL: 1}
-    price = {ORE: 30.0, COAL: 10.0}
-    assert to_buy(top, 1, held, makers, {}, price) == 10
-    assert reserve(top, 1, dict(held), makers, {}, price) == {COAL: 1}
-    price = {ORE: 5.0, COAL: 10.0}
-    assert to_buy(top, 1, held, makers, {}, price) == 5
-    assert reserve(top, 1, dict(held), makers, {}, price) == {ORE: 1}
