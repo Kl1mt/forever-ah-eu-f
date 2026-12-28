@@ -151,6 +151,17 @@
  * 16 px: with smaller letters the names and the side navigation keep their size. */
 @custom-variant plan-figures (@media (width >= 58.75rem) and (width >= 940px));
 @custom-variant plan-oneline (@media (width >= 77.5rem) and (width >= 1240px));
+/* The figures at its top stand beside the expected profit from `plan-oneline` on. Three share a line
+ * where 12,345g 67s 89c has room in each, by the width that is left for them, and with large
+ * letters beside the side navigation each has a line of its own. */
+@custom-variant hero-three (@container (width >= 34rem) and (width >= 544px));
+@custom-variant hero-one {
+  @media (width >= 761px) {
+    @container (width < 22rem) {
+      @slot;
+    }
+  }
+}
 
 @keyframes rise {
   from {

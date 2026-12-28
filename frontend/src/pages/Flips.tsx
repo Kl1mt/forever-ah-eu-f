@@ -313,16 +313,15 @@ export function FlipsPage() {
                   <CopyForTsm rows={rows} />
                 </>
               }
-              empty={
-                data.isPending
-                  ? 'Loading…'
-                  : held
-                    ? `Nothing to do right now: a craft that passes the rules has to wait, and nothing else passes them. ${waitTexts(cooldowns, full).join(' ')}`
-                    : 'No opportunity passes the rules right now.'
-              }
+              empty={data.isPending ? 'Loading…' : held ? 'Nothing to do right now.' : 'No opportunity passes the rules right now.'}
             />
           </Card>
         </SparkContext.Provider>
+      )}
+      {held && (
+        <p className="mt-2 text-sm text-muted" data-testid="flips-waits">
+          A craft that passes the rules has to wait, and nothing else passes them. {waitTexts(cooldowns, full).join(' ')}
+        </p>
       )}
       {data.data && total === 0 && !s?.trade_blackwater && s?.home_house !== BLACKWATER && (
         <p className="mt-2 text-sm text-muted" data-testid="blackwater-off">

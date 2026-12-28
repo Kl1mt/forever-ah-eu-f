@@ -282,7 +282,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
           </p>
         ) : (
           t && (
-            <div className="grid items-end gap-6 xl:grid-cols-[auto_1fr] xl:gap-14">
+            <div className="grid items-end gap-6 plan-oneline:grid-cols-[auto_1fr] plan-oneline:gap-14">
               <HeroStat
                 label="Expected profit"
                 info={
@@ -298,52 +298,54 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                   <GoldAmount copper={t.exp_profit} signed className="text-[36px] leading-[1.05] font-semibold tracking-[-0.035em] md:text-display" />
                 </Tick>
               </HeroStat>
-              <div className="grid grid-cols-2 gap-x-6 gap-y-5 md:grid-cols-3">
-                <HeroStat
-                  label={`Capital used · ${formatPct(t.budget ? t.used / t.budget : 0, 0)} of budget`}
-                  className="max-md:col-span-2"
-                  info={
-                    <InfoPopover label="About the capital used" to="/help/dashboard#plan" linkText="The daily plan">
-                      <p>
-                        The gold tied up if you follow the plan: what your <b>stock</b> cost (the open positions in Inventory) plus the buys and crafts below. The plan
-                        keeps the sum within your budget.
-                      </p>
-                    </InfoPopover>
-                  }
-                >
-                  <span className="text-[19px] leading-tight font-semibold tracking-[-0.02em] md:text-big">
-                    <GoldAmount copper={t.used} />{' '}
-                    <span className="text-sm font-medium tracking-normal text-muted" data-testid="plan-budget">
-                      of <GoldAmount copper={t.budget} compact />
+              <div className="@container">
+                <div className="grid grid-cols-2 gap-x-6 gap-y-5 hero-one:grid-cols-1 hero-three:grid-cols-3" data-testid="plan-figures">
+                  <HeroStat
+                    label={`Capital used · ${formatPct(t.budget ? t.used / t.budget : 0, 0)} of budget`}
+                    className="col-span-2 hero-one:col-span-1 hero-three:col-span-1"
+                    info={
+                      <InfoPopover label="About the capital used" to="/help/dashboard#plan" linkText="The daily plan">
+                        <p>
+                          The gold tied up if you follow the plan: what your <b>stock</b> cost (the open positions in Inventory) plus the buys and crafts below. The plan
+                          keeps the sum within your budget.
+                        </p>
+                      </InfoPopover>
+                    }
+                  >
+                    <span className="text-[19px] leading-tight font-semibold tracking-[-0.02em] md:text-big">
+                      <GoldAmount copper={t.used} />{' '}
+                      <span className="text-sm font-medium tracking-normal text-muted" data-testid="plan-budget">
+                        of <GoldAmount copper={t.budget} compact />
+                      </span>
                     </span>
-                  </span>
-                  <span className="mt-1 flex h-1 max-w-64 overflow-hidden rounded-full bg-surface-3" role="presentation">
-                    <span className="block h-full bg-accent opacity-45" style={{ width: `${usedPct(t.held, t.budget)}%` }} />
-                    <span className="block h-full bg-accent" style={{ width: `${usedPct(Math.min(t.used, t.budget) - Math.min(t.held, t.budget), t.budget)}%` }} />
-                  </span>
-                  {t.held > 0 && (
-                    <span className="mt-1 block text-xs text-muted" data-testid="plan-held">
-                      <GoldAmount copper={t.held} compact /> of it is stock you hold
+                    <span className="mt-1 flex h-1 max-w-64 overflow-hidden rounded-full bg-surface-3" role="presentation">
+                      <span className="block h-full bg-accent opacity-45" style={{ width: `${usedPct(t.held, t.budget)}%` }} />
+                      <span className="block h-full bg-accent" style={{ width: `${usedPct(Math.min(t.used, t.budget) - Math.min(t.held, t.budget), t.budget)}%` }} />
                     </span>
-                  )}
-                </HeroStat>
-                <HeroStat
-                  label="Conservative"
-                  info={
-                    <InfoPopover label="About the conservative profit" to="/help/how-recommendations-work">
-                      <p>The same plan if the cheapest units are gone when you get there and the price stays low.</p>
-                    </InfoPopover>
-                  }
-                >
-                  <GoldAmount copper={t.cons_profit} signed className="text-[19px] leading-tight font-semibold tracking-[-0.02em] md:text-big" />
-                </HeroStat>
-                {!readOnly && (
-                  <HeroStat label="To do">
-                    <span className="text-[19px] leading-tight font-semibold tracking-[-0.02em] md:text-big" data-testid="plan-todo">
-                      {todo.done} <span className="font-medium text-muted">of {todo.total} done</span>
-                    </span>
+                    {t.held > 0 && (
+                      <span className="mt-1 block text-xs text-muted" data-testid="plan-held">
+                        <GoldAmount copper={t.held} compact /> of it is stock you hold
+                      </span>
+                    )}
                   </HeroStat>
-                )}
+                  <HeroStat
+                    label="Conservative"
+                    info={
+                      <InfoPopover label="About the conservative profit" to="/help/how-recommendations-work">
+                        <p>The same plan if the cheapest units are gone when you get there and the price stays low.</p>
+                      </InfoPopover>
+                    }
+                  >
+                    <GoldAmount copper={t.cons_profit} signed className="text-[19px] leading-tight font-semibold tracking-[-0.02em] md:text-big" />
+                  </HeroStat>
+                  {!readOnly && (
+                    <HeroStat label="To do">
+                      <span className="text-[19px] leading-tight font-semibold tracking-[-0.02em] md:text-big" data-testid="plan-todo">
+                        {todo.done} <span className="font-medium text-muted">of {todo.total} done</span>
+                      </span>
+                    </HeroStat>
+                  )}
+                </div>
               </div>
             </div>
           )

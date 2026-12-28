@@ -221,7 +221,7 @@ describe('a craft that has to wait', () => {
       houses: [111], snapshots: [], counts: {}, rows: [], truncated: false, cooldowns: [], full: [], ...more,
     })
     for (const [more, text] of [
-      [{ cooldowns: [WAITS] }, `Nothing to do right now: a craft that passes the rules has to wait, and nothing else passes them. ${onCooldown} Read from the logged crafts.`],
+      [{ cooldowns: [WAITS] }, `A craft that passes the rules has to wait, and nothing else passes them. ${onCooldown} Read from the logged crafts.`],
       [{}, 'No opportunity passes the rules right now.'],
     ] as const) {
       server({ flips: flips(more) })

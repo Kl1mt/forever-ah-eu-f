@@ -188,7 +188,7 @@ export function RecipePage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={r.name}>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <SnapshotAge ts={c?.computed_at} label={`${houseName(d.house)} calculated`} />
           {r.crafted_item_id != null && (
             <Button size="sm" variant="outline" onClick={() => setCrafted(true)}>
