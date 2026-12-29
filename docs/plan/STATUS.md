@@ -673,8 +673,8 @@ what the next session must know, open problems.
     `allocate` without `paid`, so its results stay.
 
 - **2026-12-29, outside the phases: The goods of a craft count once for the budget.** The gap (1) at
-  the end of the next note; the user agreed to the rule. Branch `claude/craft-budget-gap`. No
-  migration, no replay, nothing in `.env`; the usual update brings it.
+  the end of the next note; the user agreed to the rule. Branch `claude/craft-budget-gap`, PR 80. No
+  migration, no replay, nothing in `.env`. **Deployed by the user 2026-12-29.**
   - *What* (spec 07 section 6, "The goods of a craft count once"): a craft takes from the budget only
     what is still to be bought for it. `strategy/goods.py` is the stock while the plan is made,
     `allocate(..., goods=)` hands it out. The backtest calls the walk without it, so its results and
@@ -711,7 +711,7 @@ what the next session must know, open problems.
 - **2026-12-28, outside the phases: Twenty flaws of crafts with a cooldown repaired** (found on
   2026-12-26 in a check of PR 70; asked for by the user). Branch `claude/fix-crafting-plan-flaws`.
   Migrations 0024 to 0026, nothing in `.env`, no replay. **Once after the deploy: `fah recipes load`**
-  (about 4 minutes). Only this command looks for the items that teach recipes; the worker's weekly
+  (about 4 minutes; done by the user 2026-12-29). Only this command looks for the items that teach recipes; the worker's weekly
   refresh does not. The metadata job then fetches them in its next runs, and from then on the tool
   knows the skill that 13 transmutes need.
   - *What the crafts keep* (spec 07 section 6, `strategy/reagents.py`): the plan's sell list leaves out
@@ -729,9 +729,9 @@ what the next session must know, open problems.
     faction is treated as if none were entered. A new character starts on the home house.
   - *Advice scores* (spec 09): `trade_advice.units` (migration 0026), filled in from the
     opportunities, which are kept for 90 days, longer than there are such rows.
-  - *Assumed, not measured* (FACTS.md, check C14 for the user): a transmute blocks its group for its
-    own length, and every character has cooldowns of their own. The code counts so. If the game
-    shows 47 hours after an essence transmute, `Made.until` in `strategy/cooldowns.py` is the place.
+  - *Assumed then, confirmed by the user on 2026-12-29* (FACTS.md, check C14): a transmute blocks its
+    group for its own length, Arcanite too for only 23 hours after an essence transmute, and every
+    character has cooldowns of their own. The code counts so.
   - *Found on the way, not repaired*: (1) with a budget that only just holds a craft, buying its
     reagents makes the craft too dear for the plan (they count as stock and again as cost), so it
     takes a cheaper transmute and offers the reagents for sale (repaired since, the note above);
