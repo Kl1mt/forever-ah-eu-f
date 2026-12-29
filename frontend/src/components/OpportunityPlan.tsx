@@ -140,8 +140,8 @@ export function OpportunityPlan({
   o: Opportunity
   showItemLink?: boolean
   readOnly?: boolean
-  /** After "I bought this" or "I crafted this" was saved. */
-  onLogged?: () => void
+  /** After "I bought this" or "I crafted this" was saved, with the number of crafts. */
+  onLogged?: (crafts?: number) => void
   /** The Item page's plan card: the sentence in the plan-sentence size. */
   hero?: boolean
 }) {

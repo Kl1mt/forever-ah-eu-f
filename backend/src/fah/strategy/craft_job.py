@@ -267,10 +267,12 @@ def sub_crafts(
         return makers, limits
     for r in recipes:
         if r.profession_id in cs.professions and (able := cs.able(r)) > 0:
-            makers.setdefault(r.product, []).append(r)
             cap = cr.cooldown_cap(r.cooldown_s, able, horizon_days)
-            if cap is not None and cs.cooldowns_ready:
+            if cap is not None:
+                if not cs.cooldowns_ready:
+                    continue
                 limits[r.recipe_id] = cap
+            makers.setdefault(r.product, []).append(r)
     return makers, limits
 
 

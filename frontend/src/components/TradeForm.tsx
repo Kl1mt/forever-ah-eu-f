@@ -272,7 +272,8 @@ export function CraftDialog({
   crafts?: number | null
   oppId?: number | null
   onClose: () => void
-  onSaved?: () => void
+  /** Gets the number that was logged. */
+  onSaved?: (crafts: number) => void
 }) {
   const [crafts, setCrafts] = useState(String(advised ?? 1))
   const [product, setProduct] = useState('')
@@ -296,7 +297,7 @@ export function CraftDialog({
       onSuccess: ({ made }) => {
         const more = madeText(made ?? [])
         if (more) toast.success(more, { duration: 15_000 })
-        onSaved?.()
+        onSaved?.(k)
         onClose()
       },
       onError: (err) => setError(err.message),

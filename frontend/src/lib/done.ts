@@ -26,9 +26,10 @@ export function buyKey(o: { buy_house: number; sku_id: number; snapshot_ts: stri
 }
 
 /**
- * The tick key of a craft row. One without a cooldown keeps its key for the realm day. With a
- * cooldown the tick belongs to the offer, as a buy's does: the API leaves out what was logged, so
- * a row that is still there, or there again, is a cast that is still to do (`validTicks`).
+ * The tick key of a craft row. One without a cooldown keeps its key for the realm day, and has its
+ * tick when all of the row was logged. With a cooldown the tick belongs to the offer, as a buy's
+ * does: the API leaves out what was logged, so a row that is still there, or there again, is a cast
+ * that is still to do (`validTicks`).
  */
 export function craftKey(o: Pick<Opportunity, 'buy_house' | 'recipe_id' | 'sku_id' | 'cooldown'>): string {
   const key = `craft:${o.buy_house}:${o.recipe_id ?? o.sku_id}`

@@ -23,6 +23,7 @@ from fah.strategy import fees
 REALM_TZ = ZoneInfo("Europe/Paris")
 SIDES = ("buy", "sell", "vendor_sell", "craft_in", "craft_out", "deposit_lost", "adjust", "move")
 UNDERCUT = 1  # spec 07 section 1
+VENDOR_NOTE = "vendor reagent"  # of a purchase that was logged together with its craft
 
 
 class LedgerError(ValueError):
@@ -360,6 +361,42 @@ def apply(led: Ledger, t: Trade, batches: dict[int, int], batch_out: set[int]) -
         dest = led.positions.setdefault((t.to_house, t.sku_id), Position(t.to_house, t.sku_id))
         for piece in pieces:  # the oldest first, as all lots of a position
             insort(dest.lots, piece, key=lambda lot: (lot.ts, lot.trade_id))
+
+
+ByUse = dict[tuple[int, int], list[int]]  # per house and sku the units of each use
+
+
+def stock_by_use(
+    trades: Iterable[Trade],
+    use: Callable[[Trade], int],
+    uses: int,
+    since: Mapping[int, datetime],
+) -> tuple[ByUse, ByUse]:
+    """The units held, by what they are there for: `use` says it of a trade that brings some, 0 for
+    the crafts and more the sooner they are to be sold. A craft takes the units of the lowest use
+    first, everything else those of the highest. (In `replay` the oldest ones leave first, for
+    their cost.) And the units that crafts took after `since`, per house."""
+    stock: defaultdict[tuple[int, int], list[int]] = defaultdict(lambda: [0] * uses)
+    crafted: defaultdict[tuple[int, int], list[int]] = defaultdict(lambda: [0] * uses)
+    for t in order(trades):
+        here = stock[t.house_id, t.sku_id]
+        if t.side in ("buy", "craft_out") or (t.side == "adjust" and t.qty > 0):
+            here[use(t)] += t.qty
+        elif t.side != "deposit_lost":
+            there, ways = [0] * uses, range(uses)
+            if t.side != "craft_in":
+                ways = ways[::-1]
+                if t.to_house is not None:
+                    there = stock[t.to_house, t.sku_id]
+            elif t.house_id in since and t.ts > since[t.house_id]:
+                there = crafted[t.house_id, t.sku_id]
+            left = abs(t.qty)
+            for k in ways:
+                n = min(left, here[k])
+                here[k] -= n
+                there[k] += n
+                left -= n
+    return stock, crafted
 
 
 def validate(trades: Iterable[Trade]) -> Ledger:

@@ -10,8 +10,8 @@ from __future__ import annotations
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -27,8 +27,9 @@ from fah.api.routes import Conn, private
 from fah.backtest import track
 from fah.ledger import core, store
 from fah.strategy import cooldowns, craft_job, generate, personal
-from fah.strategy.allocator import Pick, allocate, cooldown_key, cooldown_rate
-from fah.strategy.goods import Goods
+from fah.strategy.allocator import Pick, Plan, allocate, cooldown_key, cooldown_rate
+from fah.strategy.crafting import RecipeDef
+from fah.strategy.goods import Crafted, Done, Goods
 from fah.strategy.settings import StrategySettings, track_key
 from fah.strategy.strategies import Opportunity
 
@@ -155,6 +156,7 @@ class Advice:
     full: list[dict[str, Any]]  # crafts of which the market takes no more for now
     casts: dict[int, int]  # opp_id of a craft with a cooldown -> one per able character
     held_back: list[Row]  # crafts out for their cooldown or `full`, for as many `casts`
+    done: dict[int, int]  # opp_id of such a craft -> how many fewer it is since its prices
 
 
 def cooldown_view(
@@ -192,10 +194,16 @@ def user_settings(conn: psycopg.Connection, uid: int) -> tuple[StrategySettings,
 
 
 def user_advice(
-    conn: psycopg.Connection, uid: int, *, min_conf: float | None = None, **filters: Any
+    conn: psycopg.Connection,
+    uid: int,
+    *,
+    min_conf: float | None = None,
+    as_priced: bool = False,
+    **filters: Any,
 ) -> Advice:
     """`min_conf` is compared with the user's own confidence (a craft's track record
-    depends on the profile), so it is not part of the query."""
+    depends on the profile), so it is not part of the query. `as_priced`: the crafts with a
+    cooldown as if nothing had been made since their prices; what was is in `done`."""
     settings, owner = user_settings(conn, uid)
     reach = generate.trade_houses(settings, generate.load_houses(conn))
     rows = _rows(
@@ -209,7 +217,16 @@ def user_advice(
     rp = generate.Replanner(conn)
     picked: list[Row] = []
     cands: list[Row] = []
-    done: cooldowns.Crafted | None = None  # read when the first craft needs it
+    crafted: dict[datetime | None, cooldowns.Crafted] = {}  # read when the first craft needs it
+    done: dict[int, int] = {}
+
+    def view(o: Opportunity, until: datetime | None) -> tuple[dict[str, Any], Opportunity | None]:
+        if until not in crafted:
+            crafted[until] = cooldowns.load(
+                conn, uid, settings.home_house, datetime.now(UTC), settings.horizon_days, until
+            )
+        return cooldown_view(o, crafted[until], settings.horizon_days)
+
     waiting_for: dict[str, dict[str, Any]] = {}
     casts: dict[int, int] = {}
     held_back: list[Row] = []
@@ -220,12 +237,8 @@ def user_advice(
             if mine is None:
                 continue
             if (key := cooldown_key(mine)) is not None:
-                if done is None:
-                    done = cooldowns.load(
-                        conn, uid, settings.home_house, datetime.now(UTC), settings.horizon_days
-                    )
                 whole = mine
-                seen, mine = cooldown_view(whole, done, settings.horizon_days)
+                seen, mine = view(whole, None)
                 r = {**r, "cooldown": seen}
                 # of a group the recipe that most characters can make speaks for all
                 old = waiting_for.get(key)
@@ -234,6 +247,12 @@ def user_advice(
                 casts[r["opp_id"]] = n = min(whole.qty, seen["characters"])
                 if mine is None:
                     held_back.append((r, personal.cap_crafts(whole, n) or whole))
+                if as_priced:
+                    _, before = view(whole, r["snapshot_ts"])
+                    if before is not None and before is not mine:
+                        done[r["opp_id"]] = before.qty - (mine.qty if mine else 0)
+                    mine = before
+                if mine is None:
                     continue
             r, o = {**r, **_numbers(mine)}, mine
         cands.append((r, o))
@@ -297,6 +316,7 @@ def user_advice(
         ],
         casts=casts,
         held_back=held_back,
+        done=done,
     )
 
 
@@ -349,71 +369,131 @@ def own_buys(
     return {(int(h), int(s), ts): (int(paid), frozenset(ids)) for h, s, ts, paid, ids in rows}
 
 
-def less_made(conn: psycopg.Connection, uid: int, adv: Advice) -> Advice:
-    """The advice less what the user logged as crafted since the prices of a row: that part of it
-    is done, and the next snapshot shows whether more of it pays. A craft with a cooldown is cut
-    before (`cooldown_view`). What was made for another craft is no craft of the plan."""
-    rows = [
-        r
-        for r, o in zip(adv.rows, adv.opps, strict=True)
-        if o.strategy == "craft" and cooldown_key(o) is None
-    ]
-    if not rows:
-        return adv
-    made = conn.execute(
-        "SELECT house_id, sku_id, ts, qty FROM trade WHERE user_id = %s AND ts > %s"
-        " AND side = 'craft_out' AND made_for IS NULL",
-        (uid, min(r["snapshot_ts"] for r in rows)),
-    ).fetchall()
-    open_rows = {id(r) for r in rows}
-    out = []
-    for r, o in zip(adv.rows, adv.opps, strict=True):
-        if id(r) in open_rows:
-            place, since = (o.buy_house, o.sku_id), r["snapshot_ts"]
-            units = sum(qty for house, sku, ts, qty in made if (house, sku) == place and ts > since)
-            crafts = -(-units * o.qty // o.details["units"])  # a part of one counts as one
-            some = personal.cap_crafts(o, o.qty - crafts)
-            if some is None:
-                continue
-            if some is not o:
-                r, o = {**r, **_numbers(some)}, some
-        out.append((r, o))
-    return replace(adv, rows=[r for r, _ in out], opps=[o for _, o in out])
+# What a unit of the stock is there for (`store.stock_by_use`: a craft takes those of the first use
+# first, a sale those of the last): for the crafts, or for sale, because it was crafted since the
+# prices, or bought from an earlier flip or from one that is on offer now
+FOR_CRAFTS, MADE, TO_SELL, FRESH = range(4)
 
 
 def goods_held(
     conn: psycopg.Connection, uid: int, adv: Advice, fresh: Collection[int]
 ) -> Goods | None:
-    """The stock on the houses where the user crafts; None when there is none. `fresh`: the
-    flips of the current snapshots from which the user bought."""
+    """The stock on the houses where the user crafts, and what they crafted since the prices; None
+    when there is neither. `fresh`: the flips of the current snapshots from which they bought."""
     from fah.api import ledger  # late: the ledger API imports this module
 
-    crafts = [o for o in adv.opps if o.strategy == "craft"] + [o for _, o in adv.held_back]
-    houses = sorted({o.buy_house for o in crafts})
+    rows = [(r, o) for r, o in zip(adv.rows, adv.opps, strict=True) if o.strategy == "craft"]
+    since = {o.buy_house: r["snapshot_ts"] for r, o in (*rows, *adv.held_back)}
+    crafts, bought = crafts_since(conn, uid, since)
 
-    def units(of: Callable[[core.Lot], bool]) -> dict[int, dict[int, int]]:
-        lots = [replace(p, lots=[lot for lot in p.lots if of(lot)]) for p in adv.positions]
-        return {h: ledger.stock_of(conn, [p for p in lots if p.lots], h) for h in houses}
+    def use(t: core.Trade) -> int:
+        if t.side == "craft_out" and t.house_id in since and t.ts > since[t.house_id]:
+            return MADE
+        if t.strategy not in (None, "craft"):
+            return FRESH if t.opp_id in fresh else TO_SELL
+        return FOR_CRAFTS
 
-    held = units(lambda lot: True)
-    if not any(held.values()):
+    skus = {p.sku_id for p in adv.positions if p.house_id in since}
+    skus |= {t["sku_id"] for craft in crafts for t in craft}
+    items = ledger.base_items(conn, skus)
+    held, used = store.stock_by_use(conn, uid, items.keys(), use, 4, since)
+
+    def units(stock: core.ByUse, *uses: int) -> dict[int, Counter[int]]:
+        out = {house: Counter[int]() for house in since}
+        for (house, sku), n in stock.items():
+            if house in since:
+                out[house][items[sku]] = sum(n[k] for k in uses)
+        return out
+
+    now = units(held, FOR_CRAFTS, MADE, TO_SELL, FRESH)
+    if not crafts and not any(n.total() for n in now.values()):
         return None
-    recipes = craft_job.load_recipes(conn)
+    recipes = {r.recipe_id: r for r in craft_job.load_recipes(conn)}
     makers, limits = craft_job.sub_crafts(
-        recipes, craft_job.load_craft_settings(conn, uid), adv.settings.horizon_days
+        list(recipes.values()), craft_job.load_craft_settings(conn, uid), adv.settings.horizon_days
     )
+    went_in, made, used_up = units(used, FOR_CRAFTS, TO_SELL), units(held, MADE), units(used, MADE)
+    for t in bought:
+        went_in[t["house_id"]] -= Counter({t["item_id"]: t["qty"]})
     return Goods(
-        held=held,
-        recipes={r.recipe_id: r for r in recipes},
+        held=now,
+        recipes=recipes,
         makers=makers,
         limits=limits,
         vendor={int(i): int(p) for i, p in conn.execute("SELECT item_id, price FROM vendor_item")},
         min_profit=adv.settings.min_profit,
-        fresh=units(lambda lot: lot.opp_id in fresh),
-        # what was bought to be sold again
-        aside=units(lambda lot: lot.strategy not in (None, "craft") and lot.opp_id not in fresh),
+        fresh=units(held, FRESH),
+        aside=units(held, TO_SELL),
         cut_bps={h: house.cut_bps for h, (house, _) in adv.replanner.houses.items()},
+        crafted=Crafted(went_in, made, units(used, TO_SELL), sum(t["total"] for t in bought))
+        if crafts
+        else None,
+        done=crafts_done(rows, crafts, recipes, {h: made[h] + used_up[h] for h in since}),
+        casts={id(o): n for r, o in rows if (n := adv.done.get(r["opp_id"]))},
     )
+
+
+Log = list[dict[str, Any]]  # trades
+
+
+def crafts_since(
+    conn: psycopg.Connection, uid: int, since: Mapping[int, datetime]
+) -> tuple[list[Log], Log]:
+    """The crafts that the user logged on each house `since` a time, and what was bought from
+    vendors with them. A reagent that was made on the way is a craft of its own."""
+    crafts: dict[int, Log] = {}
+    bought: Log = []
+    if since:
+        with conn.cursor(row_factory=dict_row) as cur:
+            for t in cur.execute(
+                "SELECT t.house_id, t.sku_id, s.item_id, t.ts, t.side, t.qty, t.total,"
+                " coalesce(t.batch, -t.trade_id) AS craft"
+                " FROM trade t JOIN sku s USING (sku_id)"
+                " WHERE t.user_id = %s AND t.ts > %s"
+                " AND (t.side IN ('craft_in', 'craft_out') OR t.side = 'buy' AND t.note = %s)",
+                (uid, min(since.values()), core.VENDOR_NOTE),
+            ):
+                if t["house_id"] in since and t["ts"] > since[t["house_id"]]:
+                    if t["side"] == "buy":
+                        bought.append(t)
+                    else:
+                        crafts.setdefault(t["craft"], []).append(t)
+    return list(crafts.values()), bought
+
+
+def crafts_done(
+    rows: list[Row],
+    crafted: list[Log],
+    recipes: Mapping[int, RecipeDef],
+    kept: Mapping[int, Mapping[int, int]],
+) -> dict[int, Done]:
+    """Per craft of the advice (by `id`) what was made of its product since its prices: the next
+    snapshot shows whether more of it pays. `kept`: per house and item the units of it that are
+    still there or went into another craft."""
+    out = {}
+    for r, o in rows:
+        crafts = units = 0
+        for craft in crafted:
+            made = next((t for t in craft if t["side"] == "craft_out"), None)
+            if made and (made["house_id"], made["sku_id"]) == (o.buy_house, o.sku_id):
+                units += made["qty"]
+                crafts += _crafts_of(recipes.get(r["recipe_id"]), craft) or (
+                    -(-made["qty"] * o.qty // o.details["units"])  # another recipe made it
+                )
+        if units:
+            sold = max(0, units - kept[o.buy_house].get(r["item_id"], 0))
+            # more than the row counts on is there for other crafts
+            counted = max(1, crafts * o.details["units"] // o.qty)
+            out[id(o)] = Done(crafts, min(units, counted), sold)
+    return out
+
+
+def _crafts_of(r: RecipeDef | None, log: Log) -> int:
+    """How many crafts of `r` a log was. Its reagents say it, since the units can vary; 0 when it
+    was another recipe."""
+    need = dict(r.reagents) if r else {}
+    used = {t["item_id"]: t["qty"] for t in log if t["side"] == "craft_in"}
+    return cooldowns.crafts_of(need, used) if used and used.keys() <= need.keys() else 0
 
 
 @dataclass(frozen=True)
@@ -436,13 +516,14 @@ def claims(adv: Advice, stock: Goods, crafts: list[Pick], waits: list[Row]) -> l
     out, seen = [], set()
     for p in crafts:
         o = p.source
-        casts = adv.casts.get(row_of[id(o)]["opp_id"], o.qty)
+        casts = adv.casts.get(row_of[id(o)]["opp_id"], o.qty - p.done)
         assert p.need is not None  # there is a stock
         units, lacks = Counter(p.need.goods), Counter[int]()
         for line, n in zip(p.opp.details["shopping"], p.need.missing, strict=True):
             lacks[line["item_id"]] += n
-        units.update(stock.keep(o, casts - p.opp.qty, lacks))
-        out.append(Claim(o, casts, units))
+        more = stock.keep(o, casts - p.opp.qty, lacks)
+        units.update(more)
+        out.append(Claim(o, casts if more else p.opp.qty, units))
         seen.add(cooldown_key(o))
     for r, o in waits:
         if cooldown_key(o) not in seen:
@@ -457,7 +538,7 @@ def waiting(adv: Advice, stock: Goods) -> list[Row]:
     """The crafts that wait, of each cooldown the one that the plan would take."""
 
     def rate(p: Row) -> float:
-        return cooldown_rate(p[1], stock.saved(p[1], stock.need(p[1], every=False).cost))
+        return cooldown_rate(p[1], stock.saved(p[1], stock.need(p[1]).cost))
 
     best: dict[str | None, Row] = {}
     for r, o in sorted(adv.held_back, key=rate, reverse=True):
@@ -646,6 +727,67 @@ def plan_with_others(conn: psycopg.Connection, houses: tuple[int, ...], uid: int
     return body
 
 
+@dataclass
+class Made:
+    """The plan of one user, and what it was made of."""
+
+    plan: Plan
+    adv: Advice
+    goods: Goods | None  # the stock, with what the plan left of it
+    waits: list[Row]  # the crafts whose goods are kept until later
+
+
+def make_plan(conn: psycopg.Connection, uid: int, budget: int) -> Made:
+    """The opportunities of a user that fit the `budget` (spec 07 section 6)."""
+    adv = user_advice(conn, uid, as_priced=True)
+    settings = adv.settings
+    row_of = {id(o): r for o, r in zip(adv.opps, adv.rows, strict=True)}
+    classes = {r["sku_id"]: r["class_id"] for r in adv.rows}
+    cap = personal.position_cap(settings)
+
+    def replan(o: Opportunity, room: int) -> Opportunity | None:
+        if cap is not None and o.strategy in personal.SIZED:
+            room = min(room, cap - adv.held.get(o.sku_id, 0))
+            if room < 1:
+                return None
+        return adv.replanner.replan(o, room, settings)
+
+    # the budget is the gold tied up in trades: the stock held counts (P15). A purchase
+    # logged from a row of the current book is in the stock and in the row until the
+    # next snapshot shows the smaller book; the row is charged for the rest only. So is a
+    # craft whose goods are held.
+    held = sum(adv.held.values())
+    own = own_buys(conn, uid, {r["snapshot_ts"] for r in adv.rows})
+
+    def paid(o: Opportunity) -> int:
+        cost, _ = own.get((o.buy_house, o.sku_id, row_of[id(o)]["snapshot_ts"]), (0, ()))
+        return min(cost, adv.held.get(o.sku_id, 0))
+
+    fresh = {opp_id for _, ids in own.values() for opp_id in ids}
+    goods = goods_held(conn, uid, adv, fresh)
+    waits: list[Row] = []
+    if goods is not None:
+        waits = waiting(adv, goods)
+        # those that waited already at the time of the prices
+        goods.waits = [o for r, o in waits if r["opp_id"] not in adv.done]
+    plan = allocate(adv.opps, budget, classes.get, replan, spent=held, paid=paid, goods=goods)
+    return Made(plan, adv, goods, waits)
+
+
+def goods_of_craft(
+    conn: psycopg.Connection, uid: int, house: int, recipe: int, crafts: int
+) -> Mapping[int, int]:
+    """The units of the stock, by item, that the plan has put into its row of a recipe: "I crafted
+    this" takes the same ones. Nothing when it has no such row, or one of fewer `crafts`."""
+    settings, _ = user_settings(conn, uid)
+    if settings.budget:
+        for p in make_plan(conn, uid, settings.budget).plan.buys:
+            o = p.opp
+            if p.need and (o.buy_house, o.details["recipe_id"]) == (house, recipe):
+                return p.need.goods if crafts <= o.qty else {}
+    return {}
+
+
 def build_plan(
     conn: psycopg.Connection, houses: tuple[int, ...], user_id: int, *, with_sells: bool = True
 ) -> dict[str, Any]:
@@ -665,39 +807,9 @@ def build_plan(
     if not settings.budget:
         base["sells"] = sell_list(conn, user_id, []) if with_sells else []
         return {**base, "needs_budget": True, "buys": [], "totals": None, "skipped": {}}
-    adv = less_made(conn, user_id, user_advice(conn, user_id))
+    made = make_plan(conn, user_id, settings.budget)
+    result, adv = made.plan, made.adv
     row_of = {id(o): r for o, r in zip(adv.opps, adv.rows, strict=True)}
-    classes = {r["sku_id"]: r["class_id"] for r in adv.rows}
-
-    cap = personal.position_cap(settings)
-
-    def replan(o: Opportunity, room: int) -> Opportunity | None:
-        if cap is not None and o.strategy in personal.SIZED:
-            room = min(room, cap - adv.held.get(o.sku_id, 0))
-            if room < 1:
-                return None
-        return adv.replanner.replan(o, room, settings)
-
-    # the budget is the gold tied up in trades: the stock held counts (P15). A purchase
-    # logged from a row of the current book is in the stock and in the row until the
-    # next snapshot shows the smaller book; the row is charged for the rest only. So is a
-    # craft whose goods are held.
-    held = sum(adv.held.values())
-    own = own_buys(conn, user_id, {r["snapshot_ts"] for r in adv.rows})
-
-    def paid(o: Opportunity) -> int:
-        cost, _ = own.get((o.buy_house, o.sku_id, row_of[id(o)]["snapshot_ts"]), (0, ()))
-        return min(cost, adv.held.get(o.sku_id, 0))
-
-    goods = goods_held(conn, user_id, adv, {opp_id for _, ids in own.values() for opp_id in ids})
-    waits: list[Row] = []
-    if goods is not None:
-        waits = waiting(adv, goods)
-        for _, o in waits:
-            goods.put_aside(o)
-    result = allocate(
-        adv.opps, settings.budget, classes.get, replan, spent=held, paid=paid, goods=goods
-    )
     buys: list[dict[str, Any]] = []
     crafts: list[dict[str, Any]] = []
     for pick in result.buys:
@@ -713,9 +825,10 @@ def build_plan(
             row["details"] = {**o.details, "shopping": shopping}
         crafts.append(row)
     if with_sells:
-        if goods is not None:
+        if made.goods is not None:
             picks = [p for p in result.buys if p.opp.strategy == "craft"]
-            base["kept"] = kept_rows(conn, goods, claims(adv, goods, picks, waits))
+            wanted = claims(adv, made.goods, picks, made.waits)
+            base["kept"] = kept_rows(conn, made.goods, wanted)
         base["sells"] = sell_list(conn, user_id, base["kept"])
     return {
         **base,
@@ -725,8 +838,8 @@ def build_plan(
         "cooldowns": adv.cooldowns,
         "full": adv.full,
         "totals": {
-            "budget": settings.budget,
-            "held": held,
+            "budget": result.budget,
+            "held": result.spent,
             "used": result.used,
             "capital": result.capital,
             "exp_profit": result.exp_profit,

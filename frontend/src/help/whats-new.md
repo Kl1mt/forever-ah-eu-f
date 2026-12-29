@@ -17,8 +17,11 @@ Changes you can see, newest first.
   you have the goods for and marks the row "resized".
 - **The shopping list leaves out what you hold.** An opened craft of the plan says how many of
   each reagent you still have to buy. "Copy shopping list" and the daily message name only those.
-- **A craft that you logged comes off the plan** until the next snapshot. Before, the plan asked
-  for it, and for its reagents, once more.
+- **A craft that you logged comes off the plan** until the next snapshot, and nothing else in it
+  changes. Before, the plan asked for it, and for its reagents, once more, and other crafts shrank
+  or dropped out.
+- **What you bought to resell stays for sale.** A craft uses such goods only when it is in the plan
+  anyway and would have to buy the same ones.
 
 ## 2026-12-28 · Crafts with a cooldown, from the plan to the log
 

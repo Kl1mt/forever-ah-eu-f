@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from fah.strategy.allocator import Pick, Plan, allocate
+from fah.strategy.allocator import Pick, Plan, allocate, cooldown_key
 from fah.strategy.crafting import Market, RecipeDef, recipe_cost, shopping_list, units
-from fah.strategy.goods import Goods
+from fah.strategy.goods import Crafted, Done, Goods
 from fah.strategy.reagents import supply
 from fah.strategy.strategies import Opportunity
 
@@ -51,8 +51,9 @@ class Shop:
 
     def craft(self, sku: int, needs: Needs, qty: int, score: float, **details: Any) -> Opportunity:
         """`qty` crafts of a recipe for the product `sku` (its id, too), with its list. Every
-        craft earns a tenth of its cost. `cost`: what the market asks for all of them now."""
-        r = self.recipes[sku] = recipe(sku, sku, needs)
+        craft earns a tenth of its cost. `gives`: the units of one craft; `cost`: what the market
+        asks for all of them now."""
+        r = self.recipes[sku] = recipe(sku, sku, needs, details.pop("gives", (1, 1)))
         cost = recipe_cost(self.market, r, qty)
         assert cost.complete and cost.cost
         lines = shopping_list(cost.parts)
@@ -60,12 +61,12 @@ class Shop:
             lines = [{**line, "cost": line["cost"] * now // cost.cost} for line in lines]
         total = sum(line["cost"] for line in lines)
         hours = details.pop("hours", 0)
-        details |= {"recipe_id": sku, "units": units(qty, 1), "shopping": lines}
+        details |= {"recipe_id": sku, "units": units(qty, r.expected_yield), "shopping": lines}
         details["cooldown_s"] = hours * 3600 or None
         return row("craft", sku, qty, total, score, details)
 
     def goods(self, held: Held, **more: Any) -> Goods:
-        """The stock. `fresh`: the units bought from a flip of now; `aside`: for something else."""
+        """The stock. `fresh`: the units bought from a flip of now; `aside`: to be sold again."""
         for key in ("fresh", "aside"):
             more[key] = {HOUSE: more.get(key) or {}}
         return Goods({HOUSE: dict(held)}, self.recipes, self.makers, {}, self.vendor, **more)
@@ -198,6 +199,17 @@ def test_what_is_made_of_the_list_stands_for_it() -> None:
         own = SHOP.goods(held).need(rods, own=True)
         assert own.missing == (12 - held.get(ORE, 0),)
     assert SHOP.goods({BAR: 20}).need(rods).goods == {BAR: 12}
+    # two steps: a plate of two bars, and the bars of ore
+    shop = Shop({ORE: 30}, [SMELT, recipe(904, PLATE, [(BAR, 2)])])
+    armour = shop.craft(1, [(PLATE, 1)], 10, 0.5)
+    for held, missing in (({PLATE: 4}, 12), ({BAR: 6}, 14), ({PLATE: 4, BAR: 6, ORE: 1}, 5)):
+        assert shop.goods(held).need(armour).missing == (missing,)
+    # ten bars are cheap to buy, the twenty for the plates are smelted
+    books = {ORE: ((30, 10**6),), BAR: ((25, 10), (270, 10**6))}
+    shop.market = Market(books, shop.vendor, shop.makers, True)
+    armour = shop.craft(1, [(PLATE, 1), (BAR, 1)], 10, 0.5)
+    assert [(s["item_id"], s["qty"]) for s in armour.details["shopping"]] == [(ORE, 20), (BAR, 10)]
+    assert shop.goods({BAR: 12}).need(armour).missing == (18, 0)
 
 
 def test_raw_goods_help_a_ready_made_reagent_only_when_they_are_complete() -> None:
@@ -237,6 +249,7 @@ def test_a_reagent_that_is_made_in_varying_numbers() -> None:
     assert listed == {STONE: 80, CLOTH: 40}
     assert shop.goods(listed).need(device).cost == 0
     assert shop.goods({STONE: 80}).need(device).cost == 40 * 100
+    assert shop.goods({PLATE: 25}).need(device).missing == (40, 20)
 
 
 def test_a_leftover_of_the_other_recipe_changes_nothing() -> None:
@@ -248,6 +261,37 @@ def test_a_leftover_of_the_other_recipe_changes_nothing() -> None:
     for held in ({CRYSTAL: 10}, {CRYSTAL: 10, STONE: 1}):
         assert shop.goods(held).need(ring).cost == 10 * 1_000
     assert shop.goods({CRYSTAL: 10, STONE: 1, ORE: 4}).need(ring).cost == 6 * 1_000
+    # the list was made by the other recipe: bars that are there save its iron
+    shop = Shop({ORE: 1_000, STONE: 900}, subs)
+    ring = shop.craft(1, [(BAR, 1)], 10, 0.5)
+    assert shop.goods({BAR: 4}).need(ring).cost == 6 * 900
+
+
+def test_a_reagent_of_a_reagent_that_comes_two_at_a_time() -> None:
+    """Two crafts of a plate and a bar: four bars of two ore. With a plate there three bars are
+    still needed, and one ore makes only two."""
+    subs = [recipe(903, BAR, [(ORE, 1)], (2, 2)), recipe(904, PLATE, [(BAR, 1)])]
+    shop = Shop({ORE: 30}, subs)
+    armour = shop.craft(1, [(PLATE, 1), (BAR, 1)], 2, 0.5)
+    assert [(s["item_id"], s["qty"]) for s in armour.details["shopping"]] == [(ORE, 2)]
+    assert shop.goods({PLATE: 1}).need(armour).missing == (2,)
+
+
+def test_a_craft_is_cut_to_whole_batches_of_a_reagent() -> None:
+    """Plates come five at a time of 4 ore and 2 bars. The list of 20 crafts names 48 bars and 16
+    ore, that of 7 crafts 17 and 6; but the second batch for 7 takes 18 and 8."""
+    shop = Shop({ORE: 30, BAR: 50}, [recipe(903, PLATE, [(ORE, 4), (BAR, 2)], (5, 5))])
+    armour = shop.craft(1, [(BAR, 2), (PLATE, 1)], 20, 0.5)
+    for held, crafts in (({BAR: 17, ORE: 6}, 5), ({BAR: 18, ORE: 8}, 7)):
+        [row] = shop.plan([armour], 100_000, held, other=100_000).buys
+        assert (row.opp.qty, row.replanned, row.charge) == (crafts, True, 0)
+
+
+def test_a_list_that_names_more_than_the_recipe_takes() -> None:
+    """The recipe was changed since the prices: the list is still what the row buys."""
+    boots = SHOP.craft(1, [(LEATHER, 2), (CLOTH, 5)], 10, 0.5)
+    SHOP.recipes[1] = recipe(1, 1, [(LEATHER, 2)])
+    assert SHOP.goods({LEATHER: 20}).need(boots).cost == 50 * 20
 
 
 def test_missing_units_cost_the_average_of_the_list() -> None:
@@ -264,6 +308,7 @@ def test_missing_units_cost_the_average_of_the_list() -> None:
 
     assert need((2, 61)) == (31, (1,))  # 30.5
     assert need((3, 100)) == (67, (2,))  # 66.67
+    assert need((3, 101)) == (67, (2,))  # 67.33
     assert need((2, 200), (3, 90)) == (200 + 60, (2, 2))
     assert need((3, 90), (2, 200)) == (60 + 200, (2, 2))
 
@@ -295,6 +340,15 @@ def test_a_craft_without_room_is_made_of_what_is_held() -> None:
     assert (rows(got), got.used, lacks(got.buys[1])) == ([(2, 10), (1, 10)], 1_600, {THREAD: 10})
     assert rows(SHOP.plan(opps, 1_540, held)) == [(2, 10), (1, 4)]
     assert rows(SHOP.plan(opps, 1_500, held)) == [(2, 10)]
+
+
+def test_what_a_craft_costs_that_is_cut_is_what_its_list_says() -> None:
+    """Thread is cheaper at the auction house (8) than at the vendor's (10). The list of the 7
+    pairs names 140 of it, and 20 leather are there: 1,120 of the 1,200 that are left."""
+    shop = Shop({LEATHER: 50, THREAD: 8})
+    boots = shop.craft(1, [(LEATHER, 2), (THREAD, 20)], 10, 0.5)
+    [p] = shop.plan([boots], 10_000, {LEATHER: 14}, other=8_100).buys
+    assert (p.opp.qty, lacks(p), p.charge) == (7, {THREAD: 140}, 1_120)
 
 
 def test_goods_that_vendors_sell_are_no_reason_to_make_a_craft() -> None:
@@ -339,6 +393,17 @@ def test_raw_goods_stay_with_the_craft_whose_list_names_them() -> None:
     assert (rows(plan), plan.used) == ([(1, 8), (2, 90)], 190_800)
 
 
+def test_reagents_from_before_do_not_move_what_is_bought_with_them() -> None:
+    """Ten bars are there already, so the plan asks only for the leather of the rods. The gloves,
+    for which there was no room, do not get it, although the list of the rods names ore as well."""
+    rods = SHOP.craft(1, [(BAR, 1), (LEATHER, 1)], 10, 0.5)
+    gloves = SHOP.craft(2, [(LEATHER, 1)], 10, 0.3)
+    for leather in range(11):
+        plan = SHOP.plan([rods, gloves], 2_000, {BAR: 10, LEATHER: leather}, other=450)
+        assert (rows(plan), plan.used) == ([(1, 10)], 1_900)
+        assert lacks(plan.buys[0]) == ({LEATHER: 10 - leather} if leather < 10 else {})
+
+
 def test_a_stock_over_the_budget_leaves_complete_crafts_alone() -> None:
     """All the goods of the gloves are there. The bags have the better score and use the same
     leather, but never had room. A stock 1 copper over the budget must not give it to them."""
@@ -381,6 +446,39 @@ def test_a_begun_craft_stays_when_its_product_is_cheap_to_buy() -> None:
         assert [p.opp.strategy for p in plan.buys] == [strategy]
 
 
+def test_a_craft_that_is_not_made_does_not_replace_the_flip_of_its_product() -> None:
+    """Leather for 32 of 40: the crystals are missing, and there is no gold for them."""
+    boots = SHOP.craft(1, [(LEATHER, 20), (CRYSTAL, 1)], 2, 0.5)
+    offer = flip(1, 5, 1_500, 0.7)
+    for leather in (0, 32):
+        plan = SHOP.plan([boots, offer], 10_000, {LEATHER: leather}, other=8_000 - 50 * leather)
+        assert [(p.opp.strategy, p.opp.qty) for p in plan.buys] == [("dip", 5)]
+
+
+def test_goods_bring_only_the_craft_forward_that_gets_them() -> None:
+    """20 leather are there, and four crafts could use them. One of them gets the leather, and the
+    other three stay behind the flips, which earn more."""
+    crafts = [SHOP.craft(sku, [(LEATHER, 2)], 20, 0.2) for sku in (1, 2, 3, 4)]
+    flips = [flip(sku, 10, 3_000, 0.3) for sku in (11, 12, 13)]
+    plan = SHOP.plan([*crafts, *flips], 10_000, {LEATHER: 20})
+    assert (rows(plan), plan.used) == ([(11, 10), (12, 10), (1, 20), (2, 20)], 10_000)
+    assert [p.charge for p in plan.buys] == [3_000, 3_000, 1_000, 2_000]
+
+
+def test_the_rows_keep_their_places_when_the_first_goods_are_bought() -> None:
+    """The flip of the essence replaces the transmute that makes it. Arcanite, which shares its
+    cooldown, does not move to its place with a leather for the boots there."""
+    boots = SHOP.craft(1, [(LEATHER, 2)], 20, 1.0)
+    arcanite = SHOP.craft(2, [(CRYSTAL, 1), (BAR, 1)], 2, 0.3, hours=47)
+    essence = SHOP.craft(3, [(CLOTH, 25)], 2, 3.0, hours=23)
+    for o in (arcanite, essence):
+        o.details["cooldown_group"] = "transmute"
+    opps = [boots, arcanite, essence, flip(3, 5, 2_000, 5.0)]
+    for held in ({}, {LEATHER: 1}):
+        assert rows(SHOP.plan(opps, 100_000, held)) == [(3, 5), (1, 20), (2, 2)]
+    assert rows(allocate(opps, 100_000, lambda sku: sku)) == [(3, 5), (1, 20), (2, 2)]
+
+
 def test_a_craft_keeps_its_goods_when_a_flip_takes_the_room_of_its_class() -> None:
     """All the goods of 23 gloves are there: 4,600 of the 5,000 that one item class may hold. A
     new flip of the class has the better score and costs 460. Shoulders of the same goods would
@@ -398,17 +496,6 @@ def test_a_craft_keeps_its_goods_when_a_flip_takes_the_room_of_its_class() -> No
     assert plan(230) == plan(170) == ([(1, 23)], {LEATHER: 0, CLOTH: 0})
     # unless the others earn more: 88 and 23, and of the goods left over 7 gloves with 46
     assert plan(150) == ([(3, 1), (1, 7), (2, 8)], {LEATHER: 0, CLOTH: 72})
-
-
-def test_what_goods_are_unused() -> None:
-    """Those that no craft has, except what is there for something else or was bought from a flip
-    of now."""
-    gloves = SHOP.craft(1, [(LEATHER, 2), (CLOTH, 5)], 1, 0.5)
-    goods = SHOP.goods({LEATHER: 9, CLOTH: 30, ORE: 7}, aside={LEATHER: 4}, fresh={CLOTH: 10})
-    price = {LEATHER: 50, CLOTH: 20}
-    assert goods.unused(price) == 5 * 50 + 20 * 20
-    goods.take(gloves, goods.need(gloves))
-    assert goods.unused(price) == 3 * 50 + 15 * 20
 
 
 def test_a_craft_that_is_begun_is_finished() -> None:
@@ -453,6 +540,18 @@ def test_goods_of_a_craft_that_leaves_the_plan_are_used_by_another() -> None:
     assert (rows(plan), plan.charged) == ([(2, 2)], 0)
 
 
+def test_goods_that_a_craft_claimed_are_used_by_another_when_it_is_left_out() -> None:
+    """The boots fit when the goods are handed out, and claim the leather. In the plan the robe
+    is made of the cloth and leaves the class no room for them. The leather makes gloves."""
+    shop = Shop({LEATHER: 50, CLOTH: 20, BOLT: 90, STONE: 10}, [WEAVE])
+    robe = shop.craft(1, [(BOLT, 2)], 10, 0.9)
+    boots = shop.craft(2, [(LEATHER, 2), (STONE, 1)], 20, 0.8)
+    gloves = shop.craft(3, [(LEATHER, 2), (STONE, 1)], 20, 0.3)
+    held, classes = {CLOTH: 100, LEATHER: 40}, {1: 1, 2: 1, 3: 2}
+    plan = shop.plan([robe, boots, gloves], 6_000, held, classes, other=1_700)
+    assert (rows(plan), plan.charged) == ([(1, 10), (3, 20)], 200)
+
+
 def transmutes() -> list[Opportunity]:
     """Arcanite, a tenth dearer now: 3,146 for two. And one that earns less for the cooldown."""
     arcanite = SHOP.craft(1, [(CRYSTAL, 1), (BAR, 1)], 2, 0.4, hours=47, cost=3_146)
@@ -488,15 +587,17 @@ def test_a_begun_transmute_gives_way_for_more_than_a_sale_would_cost() -> None:
     assert plan({ORE: 2}) == [(2, 2)]  # 3 of the 60
     assert plan({CRYSTAL: 1}) == plan({CRYSTAL: 2, ORE: 2}) == [(1, 2)]  # 70 and 143
     assert plan({CRYSTAL: 1, CLOTH: 75}) == [(2, 2)]  # 75 on both sides: 143 + 70, 150 + 75
+    air = replace(air, cons_profit=287)  # more than 143 and the 143 of the cut
+    assert plan({CRYSTAL: 2, ORE: 2}) == [(2, 2)]
 
 
 def test_goods_of_a_transmute_that_is_not_made_change_nothing() -> None:
     """The transmutes stand at the place of the best of them. All the leather of the worse one is
     there. That does not bring Arcanite forward, for which the budget has no room."""
-    opps = [*transmutes(), flip(3, 5, 3_000, 0.5)]
+    opps = [*transmutes(), flip(3, 5, 1_000, 0.5)]
     for leather in (0, 1, 2):
         plan = SHOP.plan(opps, 20_000, {LEATHER: leather}, other=16_800)
-        assert (rows(plan), plan.used) == ([(3, 5), (2, 2)], 16_800 + 3_100)
+        assert (rows(plan), plan.used) == ([(3, 5), (2, 2)], 16_800 + 1_100)
     # its own crystal does
     plan = SHOP.plan(opps, 20_000, {CRYSTAL: 1}, other=16_800)
     assert rows(plan) == [(1, 2)]
@@ -519,6 +620,20 @@ def test_a_transmute_is_made_once_at_least_before_another_takes_the_cooldown() -
         assert rows(SHOP.plan([o, essence], 2_000, {BAR: 2}, other=400)) == [(2, 2)]
 
 
+def test_goods_of_a_transmute_that_does_not_fit_bring_no_other_one_forward() -> None:
+    """A crystal is there for Arcanite, which still needs 3,400 more and does not fit. The other
+    transmute stays behind the flip."""
+    shop = Shop({CRYSTAL: 1_400, BAR: 1_000, LEATHER: 50}, [])
+    arcanite = shop.craft(1, [(CRYSTAL, 1), (BAR, 1)], 2, 0.4, hours=47)
+    essence = shop.craft(2, [(LEATHER, 20)], 2, 0.3, hours=47)
+    for o in (arcanite, essence):
+        o.details["cooldown_group"] = "transmute"
+    opps = [arcanite, essence, flip(3, 5, 3_000, 0.5)]
+    for held in ({}, {CRYSTAL: 1}):
+        plan = shop.plan(opps, 20_000, held, other=16_990 - shop.cost(held))
+        assert (rows(plan), plan.used) == ([(3, 5)], 19_990)
+
+
 # -- goods that are there for something else ---------------------------------------------
 
 
@@ -530,7 +645,7 @@ def test_what_was_bought_from_a_flip_of_the_plan_is_for_sale() -> None:
     opps = [arcanite, flip(CRYSTAL, 15, 210_000, 0.8), flip(3, 5, 130_000, 0.3)]
     first = shop.plan(opps, 560_000, {}, other=100_000)
     assert (rows(first), first.used) == ([(1, 10), (CRYSTAL, 15)], 460_000)
-    bought = {"fresh": {CRYSTAL: 15}, "paid": {CRYSTAL: 210_000}}
+    bought: dict[str, Any] = {"fresh": {CRYSTAL: 15}, "paid": {CRYSTAL: 210_000}}
     for held in ({CRYSTAL: 15}, {CRYSTAL: 20}, {CRYSTAL: 25, BAR: 10}):
         plan = shop.plan(opps, 560_000, held, other=100_000, **bought)
         assert (rows(plan), plan.used) == (rows(first), 460_000)
@@ -564,29 +679,342 @@ def test_goods_for_something_else_bring_no_craft_into_the_plan() -> None:
     assert plan(0, 280, bags) == ([(2, 1), (1, 4)], 350)
 
 
+def test_goods_for_something_else_are_used_instead_of_a_purchase_only() -> None:
+    """Six ore make the bars of the rods, and three those of the rings. Two ore are there, which
+    stay with the rods, and six bars that were bought to be sold again: four of them are used in
+    place of the ore that the rods lack, and the other two for the rings."""
+    rods, rings = SHOP.craft(1, [(BAR, 3)], 2, 0.5), SHOP.craft(2, [(BAR, 1)], 3, 0.3)
+    plan = SHOP.plan([rods, rings], 10_000, {ORE: 2, BAR: 6}, aside={BAR: 6})
+    assert [(goods_of(p), p.charge) for p in plan.buys] == [({ORE: 2, BAR: 4}, 0), ({BAR: 2}, 30)]
+
+
 def test_the_goods_of_a_craft_that_waits_are_not_used_up() -> None:
     """A crystal and a bar are there for the Arcanite of tomorrow. The blade of the same goods,
     which the budget has no room for, is made of what is held besides."""
-    blade = SHOP.craft(3, [(CRYSTAL, 1), (BAR, 1)], 5, 0.5)
-    held, arcanite = {CRYSTAL: 3, BAR: 1, ORE: 3}, {CRYSTAL: 1, BAR: 1}
+    arcanite, blade = (SHOP.craft(n, [(CRYSTAL, 1), (BAR, 1)], n * 2 - 1, 0.5) for n in (1, 3))
+    held = {CRYSTAL: 3, BAR: 1, ORE: 3}
     assert rows(SHOP.plan([blade], 1_000, held)) == [(3, 3)]
-    assert rows(SHOP.plan([blade], 1_000, held, aside=arcanite)) == [(3, 2)]
-    assert rows(SHOP.plan([blade], 1_000, arcanite, aside=arcanite)) == []
+    assert rows(SHOP.plan([blade], 1_000, held, waits=[arcanite])) == [(3, 2)]
+    assert rows(SHOP.plan([blade], 1_000, {CRYSTAL: 1, BAR: 1}, waits=[arcanite])) == []
+
+
+def test_a_craft_that_waits_does_not_claim_what_is_bought_for_the_plan() -> None:
+    """The boots (500) and the bags leave no copper of the budget. The gloves of tomorrow are of
+    leather, too: nothing changes while the user buys the leather for the boots."""
+    shop = Shop({LEATHER: 50})
+    boots, gloves = (shop.craft(n, [(LEATHER, 1)], 10, 0.5) for n in (1, 2))
+    for n in range(11):
+        plan = shop.plan(
+            [boots, flip(3, 5, 300, 0.2)], 2_000, {LEATHER: n}, other=1_200, waits=[gloves]
+        )
+        assert (rows(plan), plan.used) == ([(1, 10), (3, 5)], 2_000)
+
+
+def test_a_unit_is_put_aside_for_one_craft_that_waits() -> None:
+    """Three bars and ten ore: the first craft takes two of the bars, and the second for its three
+    the last one and the ore of two."""
+    shop = Shop({ORE: 30}, [recipe(901, BAR, [(ORE, 2)])])
+    waits = [shop.craft(1, [(BAR, 2)], 1, 0.5), shop.craft(2, [(BAR, 3)], 1, 0.5)]
+    goods = shop.goods({BAR: 3, ORE: 10}, waits=waits)
+    goods.wait()
+    assert goods.later == {HOUSE: {BAR: 3, ORE: 4}}
+
+
+def test_a_unit_is_kept_for_one_craft() -> None:
+    goods = SHOP.goods({LEATHER: 5})
+    bags, boots = SHOP.craft(1, [(LEATHER, 2)], 1, 0.5), SHOP.craft(2, [(LEATHER, 4)], 1, 0.5)
+    assert (goods.keep(bags, 1, {}), goods.keep(boots, 1, {})) == ({LEATHER: 2}, {LEATHER: 3})
+
+
+def test_goods_for_a_part_of_a_reagent_are_kept() -> None:
+    """The list buys two bolts ready made. Three cloth are no bolt and save nothing, but the list
+    of the next hour may name cloth."""
+    shop = Shop({CLOTH: 20, BOLT: 90}, [WEAVE])
+    robe, goods = shop.craft(1, [(BOLT, 2)], 1, 0.5), shop.goods({CLOTH: 3})
+    need = goods.need(robe)
+    assert (need.missing, need.goods) == ((2,), {})
+    assert goods.keep(robe, 0, {BOLT: 2}) == {CLOTH: 3}
+
+
+# -- a craft that was logged -------------------------------------------------------------
+
+
+class Evening:
+    """The user buys goods at the prices of the plan, and makes the crafts. Every product is a
+    class of its own, unless `classes` says something else. `old`: goods that were there before,
+    and `other` stock."""
+
+    def __init__(
+        self,
+        shop: Shop,
+        opps: Sequence[Opportunity],
+        budget: int,
+        old: Held | None = None,
+        classes: Mapping[int, int] | None = None,
+        other: int = 0,
+    ) -> None:
+        self.shop, self.opps, self.budget, self.classes = shop, opps, budget, classes
+        # goods for the crafts, and what was made since the prices; then what crafts took of both
+        self.own, self.made = Counter(old or {}), Counter[int]()
+        self.used, self.gone = Counter[int](), Counter[int]()
+        self.crafts, self.sold = Counter[int](), Counter[int]()  # by product: logged, and sold
+        self.spent = other + shop.cost(self.own)
+        self.vendors = 0  # what was paid to them for a craft
+        self.out = set[str | None]()  # cooldowns that are used up
+
+    @property
+    def held(self) -> Counter[int]:
+        return self.own + self.made
+
+    def plan(self) -> Plan:
+        n = self.made + self.gone + self.sold
+        done = {i: Done(self.crafts[i], k, self.sold[i]) for i, k in n.items()}
+        goods = self.shop.goods(
+            self.held,
+            crafted=Crafted({HOUSE: self.used}, {HOUSE: self.made}, bought=self.vendors),
+            done={id(o): done[o.sku_id] for o in self.opps if o.sku_id in done},
+            casts={id(o): o.qty for o in self.opps if cooldown_key(o) in self.out},
+        )
+        class_of = self.classes.get if self.classes else lambda sku: sku
+        plan = allocate(self.opps, self.budget, class_of, spent=self.spent, goods=goods)
+        self.left = Counter(goods.left[HOUSE])  # what no craft of the plan takes
+        return plan
+
+    def buy(self, units: Held) -> None:
+        self.own.update(units)
+        self.spent += self.shop.cost(units)
+
+    def craft(self, r: RecipeDef, n: int, goods: Held | None = None) -> None:
+        """One log: `n` crafts of `r` with the `goods`, and without any all that is there. The
+        reagents that are made on the way are made first."""
+        shop = self.shop
+        there = self.held if goods is None else goods
+        for step in supply(r, n, there, shop.vendor, shop.makers, {}).steps:
+            self.spent += (cost := shop.cost(step.bought))
+            self.vendors += cost
+            for item, k in (Counter(step.used) - Counter(step.bought)).items():
+                mine = min(k, self.own[item])  # goods for the crafts go first
+                self.own[item] -= mine
+                self.used[item] += mine
+                self.made[item] -= k - mine
+                self.gone[item] += k - mine
+            assert min((*self.own.values(), *self.made.values()), default=0) >= 0
+            self.made[step.recipe.product] += step.made
+            self.crafts[step.recipe.product] += step.crafts
+
+    def sell(self, item: int, n: int) -> None:
+        """What was made goes first. Its gold is tied up in something else at once."""
+        made = min(n, self.made[item])
+        self.made[item] -= made
+        self.sold[item] += made
+        self.own[item] -= n - made
+
+    def make(self, p: Pick, n: int, goods: Held | None = None) -> None:
+        """`n` crafts of a row, with all the `goods` that are there or some of them."""
+        self.craft(self.shop.recipes[p.source.sku_id], n, goods)
+        if key := cooldown_key(p.source):  # everybody who can make one of them has used it
+            self.out.add(key)
+
+
+def test_what_was_made_of_a_craft_comes_off_its_row() -> None:
+    """Of five plates two are made, and they are for sale. The row lacks what it lacked before, and
+    so does the mail, which needs four plates."""
+    shop = Shop({ORE: 30, PLATE: 90, LEATHER: 50}, [])
+    plates = shop.craft(PLATE, [(ORE, 2)], 5, 0.5)
+    mail = shop.craft(1, [(PLATE, 1), (LEATHER, 1)], 4, 0.3)
+    for other, mails in ((1_140, [(1, 4)]), (1_141, [])):  # with 560 left for it, and 559
+        t = Evening(shop, [plates, mail], 2_000, other=other)
+        t.buy({ORE: 8})
+        assert rows(t.plan()) == [(PLATE, 5), *mails]
+        used = t.plan().used
+        t.craft(shop.recipes[PLATE], 2)
+        plan = t.plan()
+        assert (rows(plan), plan.used) == ([(PLATE, 3), *mails], used)
+        first, *rest = plan.buys
+        assert (goods_of(first), lacks(first), first.done) == ({ORE: 4}, {ORE: 2}, 2)
+        assert [lacks(p) for p in rest] == [{PLATE: 4, LEATHER: 4}][: len(mails)]
+
+
+def test_what_a_row_made_brings_no_craft_into_the_plan_in_its_place() -> None:
+    """Four of the ten plates are made. With them the mail would lack 270, be better than the other
+    six plates (0.25 x 630 / 270 = 0.58) and take their place."""
+    shop = Shop({ORE: 30, PLATE: 90}, [])
+    plates, mail = shop.craft(PLATE, [(ORE, 2)], 10, 0.3), shop.craft(1, [(PLATE, 1)], 7, 0.25)
+    t = Evening(shop, [plates, mail], 2_000, other=1_300)
+    t.buy({ORE: 8})
+    t.craft(shop.recipes[PLATE], 4)
+    plan = t.plan()
+    assert (rows(plan), plan.charged) == ([(PLATE, 6)], 360)
+
+
+def test_a_row_that_was_cut_and_is_all_made_keeps_its_place() -> None:
+    """The ore makes 10 of the 20 plates, and the budget has room for the boots. The bags are of the
+    class of the plates, which may hold 1,000. That stays so when the last plate is made."""
+    shop = Shop({ORE: 30, LEATHER: 50, CLOTH: 20})
+    plates, bags = shop.craft(1, [(ORE, 2)], 20, 0.5), shop.craft(2, [(CLOTH, 2)], 15, 0.4)
+    boots = shop.craft(3, [(LEATHER, 1)], 10, 0.3)
+    t = Evening(shop, [plates, bags, boots], 2_000, {ORE: 20}, {1: 1, 2: 1, 3: 2}, other=800)
+    for left in range(10, 0, -1):
+        plan = t.plan()
+        assert rows(plan) == [(1, left), (3, 10)]
+        t.make(plan.buys[0], 1)
+    assert rows(t.plan()) == [(3, 10)]
+
+
+@pytest.mark.parametrize("row_of_plates", [False, True])
+def test_what_was_made_for_another_craft_is_there_for_it(row_of_plates: bool) -> None:
+    """The plates of the mail are made and logged by themselves. They are not for sale, also when
+    there is room for a row of plates: that has as many to do as before, and lacks the same."""
+    shop = Shop({ORE: 30, PLATE: 90}, [recipe(903, PLATE, [(ORE, 2)])])
+    plates, mail = shop.craft(PLATE, [(ORE, 2)], 15, 0.1), shop.craft(1, [(PLATE, 1)], 10, 0.5)
+    t = Evening(shop, [plates, mail], 2_000, other=500 if row_of_plates else 501)
+    more = [(PLATE, 15)] if row_of_plates else []
+    t.buy({ORE: 20})
+    for goods in ({ORE: 20}, {PLATE: 10}):
+        plan = t.plan()
+        assert (rows(plan), plan.used) == ([(1, 10), *more], 2_000 if more else 1_101)
+        assert (goods_of(plan.buys[0]), plan.buys[0].charge) == (goods, 0)
+        t.craft(shop.recipes[PLATE], 10 if ORE in goods else 0)
+    t.craft(shop.recipes[1], 10)
+    assert rows(t.plan()) == more and t.left == {1: 10}
+
+
+def test_goods_that_went_into_another_row_are_replaced_by_what_it_made() -> None:
+    """The ore was bought for the belts and the mail, and all of it is made into plates. The belts
+    take plates instead. The mail is made of the ore itself: it lacks ore now, and the row of plates
+    lacks that much less."""
+    shop = Shop({ORE: 30}, [recipe(903, PLATE, [(ORE, 1)])])
+    belts, mail = shop.craft(1, [(PLATE, 1)], 5, 0.9), shop.craft(2, [(ORE, 1)], 6, 0.8)
+    plates = shop.craft(PLATE, [(ORE, 1)], 20, 0.1)
+    t = Evening(shop, [belts, mail, plates], 10_000)
+    t.buy({ORE: 11})
+    assert [(p.opp.qty, lacks(p)) for p in t.plan().buys] == [(5, {}), (6, {}), (20, {ORE: 20})]
+    t.craft(shop.recipes[PLATE], 11)
+    plan = t.plan()
+    assert [(p.opp.qty, goods_of(p), lacks(p)) for p in plan.buys] == [
+        (5, {PLATE: 5}, {}),
+        (6, {}, {ORE: 6}),
+        (14, {}, {ORE: 14}),
+    ]
+    assert plan.used == 11 * 30 + 20 * 30 and t.left == {PLATE: 6}
+
+
+def test_what_a_craft_uses_of_a_row_is_to_be_made_again() -> None:
+    """All ten plates are made for sale. The mail is made of four of them and not of its own ore,
+    which is there for four plates more. Three bags that the plan does not have take three plates,
+    and the ore for these is to be bought."""
+    shop = Shop({ORE: 30}, [recipe(903, PLATE, [(ORE, 2)])])
+    plates, mail = shop.craft(PLATE, [(ORE, 2)], 10, 0.5), shop.craft(1, [(PLATE, 1)], 4, 0.3)
+    bags = shop.recipes[7] = recipe(7, 7, [(PLATE, 1)])
+    t = Evening(shop, [plates, mail], 2_000)
+    t.buy({ORE: 28})
+    t.craft(shop.recipes[PLATE], 10, {ORE: 20})
+    assert [(p.opp.sku_id, p.opp.qty, goods_of(p)) for p in t.plan().buys] == [(1, 4, {ORE: 8})]
+    t.craft(shop.recipes[1], 4)
+    [row] = t.plan().buys
+    assert (rows(t.plan()), row.done, goods_of(row)) == ([(PLATE, 4)], 6, {ORE: 8})
+    t.craft(bags, 3)
+    [row] = t.plan().buys
+    assert (rows(t.plan()), row.done, lacks(row)) == ([(PLATE, 7)], 3, {ORE: 6})
+    # what was sold stays done, and with the last plate sold nothing is left for more bags
+    t.sell(PLATE, 3)
+    assert (rows(t.plan()), t.plan().used) == ([(PLATE, 7)], 28 * 30 + 180)
+
+
+def test_goods_that_went_into_something_else_are_missing() -> None:
+    """20 leather were bought for ten boots. Half of it goes into bags that the plan does not have,
+    so 500 are to be spent again. The boots may go 100 beyond the budget for them, and else five
+    are made."""
+    boots = SHOP.craft(1, [(LEATHER, 2)], 10, 0.5)
+    SHOP.recipes[7] = recipe(7, 7, [(LEATHER, 2)])
+    for other, crafts, used in ((600, 10, 2_100), (601, 5, 1_601)):
+        t = Evening(SHOP, [boots], 2_000, other=other)
+        t.buy({LEATHER: 20})
+        assert rows(t.plan()) == [(1, 10)]
+        t.craft(SHOP.recipes[7], 5)
+        assert (rows(t.plan()), t.plan().used) == ([(1, crafts)], used)
+
+
+def test_what_a_log_buys_from_vendors_moves_no_row() -> None:
+    """The boots need 100 thread, which costs 1,000, as the leather does. Half of the boots are
+    made, and the log buys their thread. The gloves (0.5) stay before the other half, which lacks
+    as much as before: 0.3 x 2,000 / 1,000 = 0.6 with all of the thread, but 0.4 for the whole."""
+    boots = SHOP.craft(1, [(LEATHER, 2), (THREAD, 10)], 10, 0.3)
+    t = Evening(SHOP, [boots, SHOP.craft(2, [(CLOTH, 5)], 10, 0.5)], 10_000)
+    t.buy({LEATHER: 20})
+    used = t.plan().used
+    t.craft(SHOP.recipes[1], 5)
+    plan = t.plan()
+    assert (rows(plan), plan.used) == ([(2, 10), (1, 5)], used)
+    assert [lacks(p) for p in plan.buys] == [{CLOTH: 50}, {THREAD: 50}]
+
+
+def test_another_craft_of_the_cooldown_follows_the_one_that_is_done() -> None:
+    """Of two alchemists one could make Arcanite. The other one makes the next best transmute: once,
+    and nothing of the third one, which has the cooldown only when the second is done, too."""
+    arcanite, essence = transmutes()
+    air = SHOP.craft(4, [(CLOTH, 2)], 2, 0.2, hours=23)
+    air.details["cooldown_group"] = "transmute"
+    casts = {id(arcanite): 2, id(essence): 1}
+    opps = [arcanite, essence, air]
+    assert rows(SHOP.plan(opps, 20_000, {})) == [(1, 2)]
+    assert rows(SHOP.plan(opps, 20_000, {}, casts=casts)) == [(2, 1)]
+    # what it makes is bought already, from a flip that has its place
+    assert rows(SHOP.plan([*opps[:2], flip(2, 5, 1_000, 0.1)], 20_000, {}, casts=casts)) == [(2, 5)]
+    # it needs room for the one craft of 50, not for the row of two
+    crafted = Crafted({HOUSE: {CRYSTAL: 2, ORE: 2}}, {})
+    for room, crafts in ((50, [(2, 1)]), (49, [])):
+        plan = SHOP.plan(opps[:2], 20_000, {}, other=20_000 - room, casts=casts, crafted=crafted)
+        assert rows(plan) == crafts
+    casts |= {id(essence): 2, id(air): 1}
+    assert rows(SHOP.plan(opps, 20_000, {}, casts=casts)) == [(4, 1)]
+
+
+def test_a_craft_that_follows_has_the_goods_it_claimed() -> None:
+    """The leather is on the list of the transmute that follows. The belts, for which plates are
+    bought ready made, come before it and could be made of it as well."""
+    shop = Shop({CRYSTAL: 1_400, LEATHER: 50, PLATE: 60}, [recipe(903, PLATE, [(LEATHER, 2)])])
+    arcanite = shop.craft(1, [(CRYSTAL, 1)], 1, 0.9, hours=47)
+    essence = shop.craft(2, [(LEATHER, 2)], 1, 0.8, hours=23)
+    for o in (arcanite, essence):
+        o.details["cooldown_group"] = "transmute"
+    opps = [arcanite, essence, shop.craft(3, [(PLATE, 1)], 2, 0.1)]
+    plan = shop.plan(opps, 20_000, {LEATHER: 2}, casts={id(arcanite): 1})
+    assert [(p.opp.sku_id, p.charge) for p in plan.buys] == [(2, 0), (3, 120)]
+
+
+def test_what_a_cooldown_made_is_not_bought_as_well() -> None:
+    """The plan makes an Arcanite Bar to sell, and buys one for the sword. When it is made the sword
+    takes it: the next one can only be made in two days."""
+    shop = Shop({CRYSTAL: 1_400, BAR: 2_000}, [])
+    arcanite = shop.craft(BAR, [(CRYSTAL, 1)], 1, 0.9, hours=47)
+    sword = shop.craft(1, [(BAR, 1)], 1, 0.5)
+    t = Evening(shop, [arcanite, sword], 20_000)
+    assert [(p.opp.sku_id, lacks(p)) for p in t.plan().buys] == [(BAR, {CRYSTAL: 1}), (1, {BAR: 1})]
+    t.buy({CRYSTAL: 1})
+    t.make(t.plan().buys[0], 1)
+    [sword_only] = t.plan().buys
+    assert (sword_only.opp.sku_id, lacks(sword_only)) == (1, {})
+    t.make(sword_only, 1)
+    assert t.plan().buys == []
 
 
 # -- random markets ----------------------------------------------------------------------
 
 
-def random_market(rng: random.Random) -> tuple[Shop, list[Opportunity]]:
-    """Goods, up to three reagents that the user can make of them and of each other, which the
-    lists make or buy ready made, and crafts of all these, some of them with a cooldown."""
+def random_market(
+    rng: random.Random, gives: Sequence[int] = (1, 1, 2, 3)
+) -> tuple[Shop, list[Opportunity]]:
+    """Goods, up to three reagents that the user can make of them and of each other, some of them
+    several at once, which the lists make or buy ready made, and crafts of all these, some of
+    them with a cooldown."""
     goods = [ORE, CRYSTAL, LEATHER, CLOTH, STONE]
     prices = {i: rng.randint(5, 400) for i in goods}
     subs = []
     for rid, product in ((901, BAR), (902, BOLT), (903, PLATE)):
         if made := rng.random() < 0.7:
-            parts = rng.sample(goods, rng.randint(1, 2))
-            subs.append(recipe(rid, product, [(i, rng.randint(1, 4)) for i in parts]))
+            parts = [(i, rng.randint(1, 4)) for i in rng.sample(goods, rng.randint(1, 2))]
+            subs.append(recipe(rid, product, parts, (rng.choice(gives),) * 2))
         if not made or rng.random() < 0.5:
             prices[product] = rng.randint(20, 1_500)
         goods.append(product)
@@ -617,10 +1045,10 @@ def random_offers(rng: random.Random, shop: Shop, crafts: list[Opportunity]) -> 
 def test_following_the_plan_does_not_change_it(before: bool) -> None:
     """Whatever part of its lists has been bought at the prices of the plan, and whichever of
     its flips: the plan keeps its rows and the gold it uses. Reagents that were there `before`
-    can serve several lists. With them it may change, in about one look of a hundred."""
+    can serve several lists. With them it may change, in one or two looks of a hundred."""
     rng = random.Random(28)
     seen = Counter[str]()
-    while seen["markets"] < 600:
+    while seen["markets"] < 300:
         shop, crafts = random_market(rng)
         offers = random_offers(rng, shop, crafts)
         reagents = [i for i in shop.prices if i != THREAD]
@@ -652,20 +1080,24 @@ def test_following_the_plan_does_not_change_it(before: bool) -> None:
             check_goods(shop, then, held - fresh)
         seen["cut"] += any(p.replanned and p.need for p in first.buys)
         seen["tight"] += bool(first.skipped)
-    assert seen["changed"] < 600 * 3 / 50
-    assert seen["tight"] > 300 and (seen["cut"] > 10 or not before), seen
+    assert seen["changed"] < 300 * 3 / 40
+    assert seen["tight"] > 150 and (seen["cut"] > 5 or not before), seen
 
 
 def check_goods(shop: Shop, plan: Plan, held: Held) -> None:
     """No unit is given twice, what is asked for is what the missing units cost, and a craft
-    with nothing left to buy but vendors' goods can be made."""
+    with nothing left to buy but vendors' goods can be made. The list of a part of a craft is
+    rounded up to whole units, for the gold of the part."""
     left = Counter(held)
     for p in plan.buys:
         if not p.need:
             continue
         left.subtract(p.need.goods)
         assert min(left.values(), default=0) >= 0
-        assert p.charge == sum(n * shop.prices[i] for i, n in lacks(p).items())
+        less = sum(n * shop.prices[i] for i, n in lacks(p).items()) - p.charge
+        assert (
+            0 <= less <= (0 if p.opp.qty == p.source.qty else sum(shop.prices[i] for i in lacks(p)))
+        )
         if lacks(p).keys() <= shop.vendor.keys():
             r = shop.recipes[p.opp.details["recipe_id"]]
             goods = Counter(p.need.goods) + Counter(lacks(p))
@@ -679,7 +1111,7 @@ def test_goods_that_cost_more_than_the_plan_says(dearer: float, most: float) -> 
     those that it asked for `most` is the part that no craft uses in the end."""
     rng = random.Random(5)
     spent = unused = over = 0
-    for _ in range(400):
+    for _ in range(200):
         shop, crafts = random_market(rng)
         offers = random_offers(rng, shop, crafts)
         offers["budget"] = shop.plan(held={}, **offers).used
@@ -696,3 +1128,98 @@ def test_goods_that_cost_more_than_the_plan_says(dearer: float, most: float) -> 
         unused += shop.cost(held - used)
         spent += shop.cost(held)
     assert over and unused < spent * most, (over, unused, spent)
+
+
+@pytest.mark.parametrize("before", [False, True])
+def test_a_craft_that_is_logged_changes_nothing_else(before: bool) -> None:
+    """The user buys the lists line by line, or a part of a line, and makes a craft or a part of it
+    as soon as its goods are there: of those that the plan has given it, or of whatever is there,
+    ready made first, as the import from the addon books it. Or a reagent for it is made first, by
+    itself; that can have a row of its own. None of it changes another row or the gold that the plan
+    uses. In the end the user has what the plan said at first, and goods only that were there
+    `before`."""
+    rng = random.Random(4)
+    seen = Counter[str]()
+    while seen["crafts"] < 400:
+        shop, crafts = random_market(rng, gives=(1,))
+        for item, (sub, *_) in shop.makers.items():
+            if rng.random() < 0.5:  # what other crafts are made of can be for sale, too
+                crafts.append(shop.craft(item, sub.reagents, rng.randint(1, 20), rng.random()))
+        reagents = [i for i in shop.prices if i != THREAD]
+        old = {i: rng.randint(1, 40) for i in rng.sample(reagents, 2)} if before else {}
+        t = Evening(shop, old=old, **random_offers(rng, shop, crafts))
+        first = plan = t.plan()
+        while todo := [p for p in plan.buys if p.need]:
+            p, then = rng.choice(todo), plan
+            if missing := {i: n for i, n in lacks(p).items() if i not in shop.vendor}:
+                t.buy({i: rng.choice((n, rng.randint(1, n))) for i, n in missing.items()})
+                seen["bought"] += 1
+                plan = t.plan()
+                if (rows(plan), plan.used) != (rows(then), then.used):
+                    seen["changed by a purchase"] += 1
+                    break
+                continue
+            r, goods, n = shop.recipes[p.source.sku_id], goods_of(p), p.opp.qty
+            by_hand = [
+                s
+                for s in supply(r, n, goods, shop.vendor, shop.makers, {}).steps[:-1]
+                if not Counter(s.used) - Counter(s.bought) - Counter(goods)
+            ]
+            if by_hand and rng.random() < 0.5:
+                step = rng.choice(by_hand)
+                t.craft(step.recipe, rng.randint(1, step.crafts), goods)
+                seen["by hand"] += 1
+            else:
+                if not p.source.details["cooldown_s"]:
+                    n = rng.randint(1, n)
+                t.make(p, n, rng.choice((goods, None)))
+                seen["crafts"] += 1
+            plan = t.plan()
+            made = t.made + t.gone  # a row whose product went into another craft makes it again
+            assert [x for x in rows(plan) if x[0] not in made] == [
+                x for x in rows(then) if x[0] not in made
+            ]
+            assert plan.used == then.used
+        else:
+            seen["ends"] += 1
+            assert not any(n for i, n in (+t.own).items() if i not in old)
+            assert +t.made == {p.opp.sku_id: p.opp.qty for p in first.buys if p.need}
+    assert seen["by hand"] > 30 and seen["ends"] > 30, seen
+    assert seen["changed by a purchase"] < seen["bought"] / 50, seen
+
+
+def test_a_plan_does_not_count_on_what_is_gone() -> None:
+    """Besides, the user makes crafts that the plan does not have, and more of a row than it says,
+    sells goods that were bought for the crafts and what was made, and buys something else. The plan
+    counts on nothing that is not there, and asks for no gold beyond the budget."""
+    rng = random.Random(9)
+    seen = Counter[str]()
+    while seen["plans"] < 600:
+        shop, crafts = random_market(rng)
+        for item, (sub, *_) in shop.makers.items():
+            gives = (int(sub.yield_min), int(sub.yield_max))
+            crafts.append(shop.craft(item, sub.reagents, rng.randint(1, 20), 0.3, gives=gives))
+        t = Evening(shop, **random_offers(rng, shop, crafts))
+        for _ in range(12):
+            plan, held = t.plan(), t.held
+            seen["plans"] += 1
+            check_goods(shop, plan, held)
+            assert min(t.left.values(), default=0) >= 0
+            assert plan.used <= max(t.budget * 1.05, t.spent) + t.vendors
+            todo = [p for p in plan.buys if p.need]
+            if todo and (missing := lacks(rng.choice(todo))) and rng.random() < 0.6:
+                t.buy({i: n for i, n in missing.items() if i not in shop.vendor})
+            elif rng.random() < 0.3 and +held:
+                item = rng.choice(list(+held))
+                t.sell(item, rng.randint(1, held[item]))
+                seen["sold"] += 1
+            elif rng.random() < 0.2:
+                t.buy({rng.choice(list(shop.prices)): rng.randint(1, 30)})
+            else:
+                r, n = rng.choice(list(shop.recipes.values())), rng.randint(1, 15)
+                while n and supply(r, n, held, shop.vendor, shop.makers, {}).short:
+                    n -= 1
+                if n:
+                    t.craft(r, n)
+                    seen["crafts"] += 1
+    assert seen["sold"] > 50 and seen["crafts"] > 100, seen

@@ -83,10 +83,10 @@ def recognise(recipes: Iterable[Recipe], product: int | None, used: Iterable[int
     return next((r for r in recipes if r.product == product and items <= r.reagents.keys()), None)
 
 
-def crafts_of(r: Recipe, used: Mapping[int, int]) -> int:
-    """How many crafts took these units. The addon's entry is less what came back, so the
-    reagent that says most counts, rounded up."""
-    return max(-(-units // r.reagents[item]) for item, units in used.items())
+def crafts_of(reagents: Mapping[int, int], used: Mapping[int, int]) -> int:
+    """How many crafts of a recipe took these units. The addon's entry is less what came back, so
+    the reagent that says most counts, rounded up."""
+    return max(-(-units // reagents[item]) for item, units in used.items())
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,12 +165,18 @@ def _newest(last: dict[str, Made], m: Made) -> None:
 
 
 def load(
-    conn: psycopg.Connection, uid: int, house: int, now: datetime, horizon_days: float
+    conn: psycopg.Connection,
+    uid: int,
+    house: int,
+    now: datetime,
+    horizon_days: float,
+    until: datetime | None = None,
 ) -> Crafted:
     """The cooldowns of a user's crafts; also those that ended within the last day at least,
     which tell the page that a ticked row is a new offer (spec 09 section 2a). And the crafts of
     the last `horizon_days`, which count against what the market takes. Only of the characters
-    who craft for `house`: one of the other faction waits for nothing here."""
+    who craft for `house`: one of the other faction waits for nothing here. `until`: as if
+    nothing had been made after it."""
     recipes = _recipes(conn)
     if not recipes:
         return Crafted({}, {})
@@ -178,8 +184,10 @@ def load(
     since = min(horizon, now - timedelta(seconds=max(DAY, *(r.cooldown_s for r in recipes))))
     neutral = blackwater(load_houses(conn))
     houses = None if house == neutral else [h for h in (house, neutral) if h is not None]
-    ledger = _ledger(conn, uid, houses, recipes, since, now)
+    ledger = _ledger(conn, uid, houses, recipes, since, until or now)
     casts = _casts(conn, uid, houses, recipes, since)
+    if until is not None:
+        casts = [m for m in casts if m.ts <= until]
     return Crafted(waiting(ledger, casts, now), made(ledger, casts, horizon))
 
 
@@ -221,7 +229,7 @@ def _ledger(
         used = rows["craft_in"]
         r = recognise(recipes, next(iter(rows["craft_out"]), None), used)
         if r is not None:
-            out.append(Made(r, ts, crafts_of(r, used)))
+            out.append(Made(r, ts, crafts_of(r.reagents, used)))
     return out
 
 

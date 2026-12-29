@@ -36,27 +36,28 @@ once for each character who can make it, less those who
 The budget is the gold you are willing to have tied up at one time, so **the stock you
 hold counts**: the plan spends the budget less what your open positions in
 [Inventory](/inventory) cost. With a budget of 2,000 g and 1,500 g in stock, the plan
-buys for at most 500 g; when the stock alone reaches the budget, there is nothing to
-buy until you sell or raise the budget. Selling frees the gold again. A row you have
-just bought and logged stays in the list until the next snapshot; it is not counted a
-second time.
+buys for at most 500 g; when the stock alone reaches the budget, there is nothing new
+to buy until you sell or raise the budget. Only to finish a craft that you have begun it may
+buy a little more (below). Selling frees the gold again. A row you have just bought and
+logged stays in the list until the next snapshot; it is not counted a second time.
 
 **Goods for a craft count once, too.** What you hold for a craft of the plan is part of your
 stock, so the craft takes only what you still have to buy from the budget, and its shopping
 list says how much that is. The plan stays the same while you work through the list at its
-prices. When you pay more, or the next snapshot brings new prices, it can change:
+prices. When you pay more or less, or the next snapshot brings new prices, it can change:
 
 - What you have begun comes before what is new: a craft counts with what it earns on the gold that
   you still have to spend for it. Of two big transmutes the one whose reagents you hold stays,
-  unless the other earns more than the auction house would take from you for selling them.
+  unless the other earns more, by more than the auction house would take from you for selling them.
 - To finish a craft the plan may go up to {{finish_share}} beyond your budget, once you hold the
   goods for half of its cost or more.
 - When that is not enough, the craft is cut to the number that your goods make.
 - A craft can still leave the plan: it may no longer be worth it, or a better one may take its
   place. Its goods are then for sale.
 
-What you bought to resell stays for sale, unless a craft that fits the budget anyway can use it.
-A craft that you made and logged comes off its row until the next snapshot.
+A craft that you made and logged comes off its row until the next snapshot, and the other rows
+stay as they are. What you made of a row, or bought to resell, stays for sale. It brings no new
+craft into the plan, but one that is in it anyway uses such goods instead of buying more of them.
 
 Each row is one action, said as a sentence: what to buy, at or below which price, and what
 to list it at. Beside it are the item's price over the last 7 days (a red line ends lower

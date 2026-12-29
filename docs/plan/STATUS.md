@@ -668,14 +668,22 @@ what the next session must know, open problems.
     `SIM_VERSION` 4 stay.
   - *What came with it out of the trials*, named to the user with the pull request: what is begun
     comes before what is new; to finish it the plan may go up to 5% beyond the budget; a craft that
-    does not fit is made of what is held; a logged craft is off its row until the next snapshot.
-  - *Trials on the recorded market of 23 December* (the table in spec 07): an hour later 808 g of
-    21,202 g of reagents are for sale instead of 9,838 g, all but a few because a better transmute
-    takes the cooldown. At the prices of the plan nothing leaves it while the user buys.
-  - *Tried and left out*: cutting a craft to the budget (8 g of 37,500 g less for sale, but the plan
-    could then grow beyond the budget); "most held first" and a separate rule for the half that an
-    item class may hold (no effect); keeping what was in stock before the plan apart from what was
-    bought for it (exact also with old goods, but too much for 0.2% of the gold).
+    does not fit is made of what is held; a logged craft is off its row until the next snapshot and
+    changes no other row; goods that are there to be sold go into a craft only in place of a
+    purchase (`ledger.core.stock_by_use`, spec 09 section 3). "I crafted this" from a row takes the
+    goods that the plan has put into it.
+  - *Trials on the recorded market of 23 December* (the table in spec 07): 808 g of 21,202 g of reagents
+    are for sale an hour later instead of 9,836 g, all but a few because a better transmute takes the
+    cooldown. At the prices of the plan nothing leaves it while the user buys and crafts.
+  - *To repeat such trials* give `craft_job.run_house` and `generate.Replanner` the recorded time as
+    `now`. With the date of today the statistics of the last seven days run empty, the confidence
+    moves, and one transmute gives way to another for that reason alone.
+  - *Tried and left out*: cutting a craft to the budget (hardly less for sale, but the plan could then
+    grow beyond the budget); a separate rule for the half that an item class may hold (no effect);
+    keeping what was in stock before the plan apart from what was bought for it (exact also with old
+    goods, but too much for 0.2% of the gold).
+  - *Not built, for the user to decide*: crafts without a cooldown that were made in the last two days
+    do not count against what the market takes (those with one do, spec 08 section 4).
 
 - **2026-12-28, outside the phases: Twenty flaws of crafts with a cooldown repaired** (found on
   2026-12-26 in a check of PR 70; asked for by the user). Branch `claude/fix-crafting-plan-flaws`.

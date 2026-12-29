@@ -143,7 +143,7 @@ class Advisor:
             if (r := personal.size(o, settings, plan_again, held.get(o.sku_id, 0))) is not None
         ]
         # as in the daily plan the stock held counts against the budget (there the goods of a
-        # craft count once, spec 11 section 3); losses do too, because the plan cannot spend
+        # craft count once, spec 11 section 2); losses do too, because the plan cannot spend
         # gold that is gone
         spent = max(sum(held.values()), settings.budget - state.cash)
 
