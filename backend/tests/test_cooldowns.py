@@ -41,9 +41,9 @@ def test_a_craft_is_known_by_product_and_reagents(
 
 
 def test_the_crafts_follow_from_the_units() -> None:
-    assert cd.crafts_of(TO_GOLD, {IRON: 6}) == 3
-    assert cd.crafts_of(TO_GOLD, {IRON: 5}) == 3  # one iron came back
-    assert cd.crafts_of(ARCANITE, {THORIUM: 1, CRYSTAL: 2}) == 2
+    assert cd.crafts_of(TO_GOLD.reagents, {IRON: 6}) == 3
+    assert cd.crafts_of(TO_GOLD.reagents, {IRON: 5}) == 3  # one iron came back
+    assert cd.crafts_of(ARCANITE.reagents, {THORIUM: 1, CRYSTAL: 2}) == 2
 
 
 def _ends(ledger: list[cd.Made], casts: list[cd.Made], now: float) -> list[datetime]:

@@ -949,8 +949,8 @@ with `floor((q*g - floor(q*g*5/100)) / q + 0.5)` = TSM's price; total = `q*g`, c
 ## 10. Shopping list for TSM
 
 A button "Copy for TSM" stands beside "Copy shopping list" (daily plan and Flips) and takes the
-same lines (`purchases` and `merge` of `lib/opportunities.ts`): reagents of crafts are in,
-vendor goods are out, an item that occurs twice is one entry with the units added and the higher
+same lines (`purchases` and `merge` of `lib/opportunities.ts`): reagents of crafts are in (in the
+daily plan those that are not held, spec 07 section 6), vendor goods are out, an item that occurs twice is one entry with the units added and the higher
 limit, keys `sku:` (gear with a suffix) are left out and counted. One text per buying house. The
 text goes into the search box of TSM's Shopping tab [A27]: one entry per item, joined with `;`,
 each `i:<item>/<limit>/x<units>`. The limit is the price for one unit in whole gold, silver and

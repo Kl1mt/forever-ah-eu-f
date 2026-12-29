@@ -7,7 +7,7 @@ from __future__ import annotations
 import sys
 import threading
 from bisect import bisect_right
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from functools import wraps
@@ -64,12 +64,18 @@ def to_trade(r: dict[str, Any] | tuple[Any, ...]) -> core.Trade:
     )
 
 
-def load_trades(conn: psycopg.Connection, uid: int) -> list[core.Trade]:
-    """All trades of a user in the order of the replay. They come a few at a time, because the rows
-    of a ledger of years take more memory than its trades."""
-    query = f"SELECT {TRADE_COLS} FROM trade WHERE user_id = %s ORDER BY ts, trade_id"  # noqa: S608
+def load_trades(
+    conn: psycopg.Connection, uid: int, skus: Collection[int] | None = None
+) -> list[core.Trade]:
+    """All trades of a user in the order of the replay, or those of some `skus`. They come a few at
+    a time, because the rows of a ledger of years take more memory than its trades."""
+    query = (
+        f"SELECT {TRADE_COLS} FROM trade WHERE user_id = %s"  # noqa: S608
+        " AND (%s::int[] IS NULL OR sku_id = ANY(%s)) ORDER BY ts, trade_id"
+    )
+    some = None if skus is None else sorted(skus)
     with conn.cursor() as cur:
-        return [to_trade(r) for r in cur.stream(query, (uid,), size=1_000)]
+        return [to_trade(r) for r in cur.stream(query, (uid, some, some), size=1_000)]
 
 
 def one_at_a_time[**P, R](view: Callable[P, R]) -> Callable[P, R]:
@@ -83,6 +89,19 @@ def one_at_a_time[**P, R](view: Callable[P, R]) -> Callable[P, R]:
             return view(*args, **kwargs)
 
     return run
+
+
+@one_at_a_time
+def stock_by_use(
+    conn: psycopg.Connection,
+    uid: int,
+    skus: Collection[int],
+    use: Callable[[core.Trade], int],
+    uses: int,
+    since: Mapping[int, datetime],
+) -> tuple[core.ByUse, core.ByUse]:
+    """`core.stock_by_use` for some `skus` of a user."""
+    return core.stock_by_use(load_trades(conn, uid, skus), use, uses, since)
 
 
 def cut_map(conn: psycopg.Connection) -> dict[int, int]:

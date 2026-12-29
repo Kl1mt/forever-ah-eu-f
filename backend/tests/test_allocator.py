@@ -98,6 +98,14 @@ def test_spent_reduces_remaining() -> None:
     assert plan.buys == []
 
 
+def test_a_purchase_pays_for_its_flip_and_for_no_craft() -> None:
+    """250 of the stock bought from the first row, which takes the rest of its cost. The same
+    does not pay for a craft, whose product it can be."""
+    opps = [opp(1, 400, 0.9), opp(2, 300, 0.8, strategy="craft")]
+    plan = allocate(opps, 1_000, lambda s: s, spent=500, paid=lambda _: 250)
+    assert [p.charge for p in plan.buys] == [150, 300]
+
+
 BOOK = [(600, 10), (700, 15), (900, 40), (1000, 200)]
 STATS = SellStats(
     tier="B",

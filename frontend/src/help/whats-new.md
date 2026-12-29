@@ -2,6 +2,33 @@
 
 Changes you can see, newest first.
 
+## 2026-12-29 · Goods for a craft count once
+
+- **Buying the reagents no longer pushes a craft out of the plan.** They counted against your
+  budget twice: as stock you hold and as the cost of the craft. When a plan used most of the
+  budget, its crafts could vanish while you bought for them, and their reagents turned up under
+  "Sell", often below what you paid. Now a craft takes from the budget only what you still have to
+  buy. More under [The daily plan](/help/dashboard#plan).
+- **The more you hold for a craft, the earlier it comes.** A craft now counts with what it earns on
+  the gold that you still have to spend for it. Before, the next prices could bring a new deal in
+  and push out a craft for which you had bought everything. Once you hold the goods for half of a
+  craft, the plan may even go up to 5% beyond your budget to finish it.
+- **No room left in the budget? The plan uses up what you hold.** It makes as many of a craft as
+  you have the goods for and marks the row "resized".
+- **The shopping list leaves out what you hold.** An opened craft of the plan says how many of
+  each reagent you still have to buy. "Copy shopping list" copies only those, and the daily message
+  says what they cost.
+- **A craft that you logged comes off the plan** until the next snapshot, one with a cooldown until
+  a character is ready again. The other rows stay, also when you make and log the reagents one by
+  one. Before, the plan asked for a craft without a cooldown once more, with all its reagents, and
+  other crafts shrank or dropped out.
+- **"I crafted this" takes the goods of the plan.** When you smelt bars for sale and hold ore for a
+  transmute, logging the transmute from the plan uses the ore and leaves the bars. That holds until
+  the next snapshot; from then on finished bars are used first.
+- **What you bought to resell brings no new craft into the plan.** It is for sale. From the next
+  snapshot on, a craft that is in the plan anyway uses some of it instead of buying, and one that
+  waits for its cooldown keeps what it needs.
+
 ## 2026-12-28 · Crafts with a cooldown, from the plan to the log
 
 - **As many crafts as your cooldowns allow now.** The daily plan, Flips and alerts said

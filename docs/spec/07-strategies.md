@@ -287,7 +287,9 @@ Input: active opportunities, `budget`, open positions.
 2. Sort by `score` descending. Walk the list; take an opportunity when its `buy_cost` fits
    the remaining budget and its item class holds under 50% of the budget so far. When it
    does not fit, re-plan it with the quantity that fits and take it if it still meets
-   section 2 step 8.
+   section 2 step 8. A craft is not re-planned: of the budget it takes only what is still to be
+   bought for it, it comes the earlier the more of its goods are there, and a craft that does not
+   fit is made of the goods that are held ("The goods of a craft count once").
 3. Output: the buy list (item, quantity, limit price, cost), the craft list, the sell list
    from the sell advisor, totals (capital used, expected profit, conservative profit).
    As built (P10): the sell list holds every open position with advice, the best
@@ -330,46 +332,285 @@ but not once in 780 plans for the recorded hours.
 trades, so the walk starts with `budget - held`, where `held` is the cost basis of all
 open positions of the user (every sku and house; `allocate(..., spent=held)`). The plan
 ignored it before: with 15 g of a 20 g budget in stock it still planned 7.3 g of buys.
-With `held >= budget` the plan has no buys and says so. One correction keeps the plan
+With `held >= budget` the plan has no buys and says so (a craft that is begun may still be
+finished, below). One correction keeps the plan
 steady while the user works through it: a purchase logged with "I bought this" from a
 flip of the current snapshot (same match as "units other users bought", section 6b) is
 in `held`, and the row it came from stays in the plan until the next snapshot shows the
 smaller book. That row takes from the budget only its cost less what was paid from its
-book (`paid`, at most the cost held in that sku), so the purchase is not counted in
-both and the rows below it are not pushed out. The class rule is unchanged: it counts
-the plan's rows, not the stock. The totals carry `held`, `capital` (the cost of the
-plan's rows) and `used` (`held` plus what the rows take; never over the budget unless
-`held` alone is). Example (`test_the_stock_held_counts_against_the_budget`): budget
-200,000, rows of 10,000, 24,000 and 39,000; with 150,000 in stock the first two are
-taken and the third is cut to the 16,000 left. Example (`test_a_purchase_logged_from_a_
-row_is_not_counted_twice`): 127,000 in stock, the three rows use the budget to the
-copper; after the 24,000 row is bought and logged, `held` is 151,000, the other two rows
-stay whole and `used` is still 200,000. For the budget, reagents bought for a craft are
-stock like any other: `held` counts their cost, and the craft row takes its whole cost once
-more, as if it stood for a further craft. They are not for sale all the same:
+book (`paid`), so the purchase is not counted in both and the rows below it are not pushed
+out. It counts for at most as many units of that sku as are there to be sold again, on whatever
+house, or came from a flip of the current snapshot and went into crafts since: units that are
+there for a craft do not. The position cap counts it at once (section 6b): when what is held
+leaves too little room under it, a dip, route or cycle row gets smaller or leaves. The class
+rule is unchanged: it counts the plan's rows, not the stock. The totals carry `held`, `capital`
+(the cost of the plan's rows) and `used` (`held` plus what the rows take; over the budget only
+when `held` alone is, for crafts that are begun, or for the vendors' goods of a log, both below).
+Example (`test_the_stock_held_counts_against_the_budget`): budget 200,000, rows of 10,000,
+24,000 and 39,000; with 150,000 in stock the first two are taken, `used` is 184,000, and the
+third is left out: for the 16,000 that are left it would be 26 units for 15,600, whose profit
+of 9,028 is under `MIN_PROFIT`. Example
+(`test_a_purchase_logged_from_a_row_is_not_counted_twice`): 127,000 in stock, the three rows
+use the budget to the copper; after the 24,000 row is bought and logged, `held` is 151,000,
+the other two rows stay whole and `used` is still 200,000. For a craft the next paragraph does
+the same.
+
+**The goods of a craft count once (28 December 2026, decided by the user).** Reagents that were
+bought for a craft are in `held`, and until then the craft took its whole cost from the budget
+once more. A plan that used more than half of the budget lost its own crafts while the user
+bought their reagents, and then it offered these reagents for sale, below their cost. Now
+(`allocate(..., goods=)`, `strategy/goods.py`):
+
+- *A craft takes from the budget what is still to be bought for it* (`Goods.need`). That is read
+  off its own shopping list with the stock of its house. Nothing is bought that is held, or that
+  something held stands in for: with a bar in the bags the ore for it is not needed. Where the
+  list buys a reagent ready made, raw goods stand in for as many units as the stock has
+  everything for. A missing unit costs the average of its line, the sum per line rounded half up
+  (of an item on two lines the cheaper one is bought first). `used` is `held` plus all this.
+- *A unit counts for one craft.* Before the walk that makes the plan, another one hands out the
+  goods: each craft that fits claims the units that its own list names. In the plan a craft gets at
+  its turn what it claimed and what nobody did; what a craft claimed that is left out is free for
+  those after it. So goods stay with the rows that they were bought for, and the rest helps where it
+  can. When two rows name the same reagent, what is held counts for one of them, mostly the better
+  one, also when it was bought for the other. That one asks for it again, and the sum is the same.
+- *The more of a craft is there, the earlier it comes.* It stands in the walk by what it earns on
+  the gold that is still to be spent for it, `score * buy_cost / to buy` (first of all when
+  everything is there). Otherwise an hour later a new craft, or a flip of the same product, took the
+  place of one whose goods had been bought. In the half that an item class may hold every craft counts
+  with its whole cost, as before. On the page the rows keep the order of the plain score.
+- *Whom the goods were bought for* is a guess that this `to buy` needs. The first guess is the crafts
+  that the walk by the plain score takes within the budget and without goods that stand in for
+  others: these are the rows of the plan while the prices stay. Crafts that fit only with the 5%
+  below claim what is left after that. So what is bought for a row brings in no craft that had no
+  room beside it. The second guess is what this walk takes with the 5% and with such goods, for a
+  craft that has become dearer since its goods were bought, and the third one every craft that could
+  use the goods. Each is corrected: when a craft of the plan got fewer goods than it was ranked with,
+  or one that is not made was ranked with any, the plan is made again with what these have to buy,
+  until every craft stands where the goods bring it that it gets. The plan of another guess is taken
+  when its crafts use some goods that the first one leaves over, goods worth more in all (at the
+  prices of their lists), and its conservative profit is not lower.
+- *Of the crafts of one cooldown* the one that earns most per hour of it is still first. What the
+  auction house would take if the goods held for a craft were sold instead counts as profit of this
+  craft (`Goods.saved`), so a transmute gives way to another one only for more than that. The group
+  stands at the place of its first craft or, if that is better, of the best plain score in it: goods
+  for a craft that is not made bring nothing forward.
+- *To finish a craft of which at least half is there the plan may go beyond the budget*, by 5% of it
+  (`FINISH_SHARE`) for all such crafts together, less what `held` alone is over it. Half means
+  `2 * to buy <= buy_cost`. The prices of the plan are not those that the user pays, and without
+  this rule the last crafts dropped out with most of their goods bought. The plan never asks for
+  goods beyond 105% of the budget (but for vendors' goods of a log, below).
+- *A craft that does not fit is made of the goods that are held*, as often as those allow that no
+  other craft claimed; a reagent that comes several at a time counts in whole batches. What is
+  missing and sold by a vendor is bought, as far as the budget goes. The row is marked `replanned`
+  when the number is smaller. The half of its item class does not stop it, because next to nothing is
+  bought. It is left out below `MIN_PROFIT` (a craft with a cooldown is worth a single cast), and
+  when vendors' goods are all that is held of it.
+- *What is there for something else brings no craft into the plan*, and none forward: goods that were
+  bought to be sold again (spec 09 section 3, "What the units are there for"), and the reagents of a
+  craft that waits for its cooldown ("What the crafts keep"), as far as no craft of the plan claims
+  them. Once the rows of the plan are chosen both go into its crafts, but only in place of what would
+  have to be bought, and no craft gives up goods of its own for them. Until then a craft takes from
+  the room what it lacks without them, so it is still there when the user has bought the other rows.
+  The plan puts units from a flip of the current snapshot into no craft: its row stays and has been
+  paid with them.
+- *A craft that is logged changes nothing else until the next snapshot.* The plan is made as if the
+  crafts since its prices had not been made yet (the time of the trade counts, not when it was
+  logged): the goods that went into them count as there, and what was made of them does not
+  (`Goods.crafted`). Then every row takes its goods from the stock as it really is, and what was made
+  of a row comes off it (`Goods.settle`). So the other rows stay, and so does what is still to be
+  bought for all of them, whether the reagents of a craft were made in one go with it or logged by
+  themselves. For which of two rows a reagent was made the log does not say: one of them can ask
+  again for goods that the other then no longer needs (about 1 in 500 logs on random plans). And a
+  flip of a reagent can get larger again: the position cap counts what is held now, and what went
+  into the craft is not.
+  - *Which goods a row takes.* Each row keeps what its crafts have left of the units that the plan
+    gave it. When some of these were made into a reagent, it takes the reagent first, as far as no
+    row counts on it. Then it takes what nobody needs, and then the rest of what was made, until it
+    lacks no more than in the plan. What a craft takes of the product of another row is to be made
+    again for that row; the rest of it is there to be sold.
+  - *What a craft with a cooldown made* cannot be made again for days. It goes into another craft of
+    the plan in place of a purchase, and the plan then asks for less
+    (`test_what_a_cooldown_made_is_not_bought_as_well`).
+  - *Goods that went into something else* are gone, as goods are that were sold. When the rows
+    together lack more of something than before and that costs more, the plan is made once more, of
+    the stock as it is. What is finished of the rows of the first plan needs no more goods in the
+    second one and is for sale; what else was made of an offer since its prices is no longer to do.
+    So a miner who smelts all of the ore keeps the Arcanite, for which the bars are there, and has to
+    buy ore for the row that needs it as ore. A craft that was made of goods that the plan had for
+    another row takes nothing away: the other row lacks them now, and this one lacks so much less.
+    The same holds for a reagent that was made of them.
+    What vendors were paid with a log does not count while the first plan is made, because the row of
+    its craft had the room for it. So after a craft that the plan does not have there is that much
+    more room until the next snapshot or until the plan is made once more, also when its product is
+    sold, and `used` can go beyond the 105%.
+  - *How much of a row is done* is counted by the reagents of the logs as in spec 08 section 4, and
+    by the units when another recipe made the product. What a lucky craft gives beyond the expected
+    yield is there for the other crafts. With a cooldown only its own casts count, not what another
+    recipe made of the same item. The row then says no more than can still be cast, and a cast that
+    only the addon saw counts, too: a row for two of three alchemists, because the goods allow no
+    more, stays when the third one casts something else. When the craft that took
+    the cooldown is all done and a character is left who can make another craft of this cooldown, that
+    craft follows, as often as it can still be made, with the room that the others leave. When nobody
+    is left, the others are no longer counted as left out because of a craft in the plan.
+- *The row says what is still to be bought*: `to_buy`, and `missing` on each line of its shopping
+  list. The sentence of the opened row, the list, both copy buttons and the daily message name only
+  that. The closed row shows what all of the reagents cost. With nothing of it held `to_buy` is
+  `buy_cost`, and the lines have no `missing`.
+
+So the plan keeps its rows and `used` while the user works through it, whatever part of the lists
+is bought and whatever is made, as long as the prices of the plan hold (random plans:
+`test_following_the_plan_does_not_change_it`, `test_a_craft_that_is_logged_changes_nothing_else`).
+The few exceptions are below. Example (`tests/test_api_transmutes.py`): a budget of 600,000, 100,000
+of it in four Essences of Water that no craft needs, and the plan "2 x Transmute: Arcanite" for
+290,000, of 2 ore at 3,000 and 2 crystals at 142,000:
+
+| Bought for it | `held` | To buy | `used` | Before |
+|---|---|---|---|---|
+| nothing | 100,000 | 290,000 | 390,000 | 390,000 |
+| 2 crystals | 384,000 | 6,000 | 390,000 | 674,000: does not fit |
+| 2 crystals, 2 ore | 390,000 | 0 | 390,000 | 680,000: does not fit |
+
+Before, Undeath to Water took the cooldown in the second and third row, and the crystals were for
+sale. When the crystals rise to 150,000 after that, Arcanite costs 306,000, over the half that an
+item class may hold: it stays, nothing is left to buy. With only the crystals bought it leaves the
+plan. Second example: a budget of 300,000 and 393,400 in stock (the essences, 2 crystals, 1 bar):
+nothing is bought, and the plan makes one Arcanite instead of two.
+
+Examples (`tests/test_goods.py`). What is begun: a budget of 10,000 with 6,900 of other stock has
+room for bags (2,000, score 0.9) or for gloves (2,000 of cloth, score 0.5). With cloth for 900 in
+stock 1,100 are still to be spent, 0.5 * 2,000 / 1,100 = 0.91: the gloves are planned. With cloth
+for 880 it is 0.5 * 2,000 / 1,120 = 0.89: the bags are planned, and 8 of the 20 gloves are made of
+the cloth.
+
+The guesses: a budget of 20,000 with 17,100 of other stock. Boots of 62 leather for 3,100 (score 0.9)
+have no room, bags of 40 leather and 40 cloth for 2,800 (score 0.5) are the plan. When the 40 leather
+are bought, the boots would lack only 1,100 and fit with the 5% beyond the budget. The first guess
+gives the leather to the bags, and the plan stays.
+
+The last guess: a budget of 10,000, all the goods of 23 gloves (4,600 of the 5,000 that an item class
+may hold, score 0.37), and a new flip of the same class for 460 (score 0.38). With the first guess
+the flip takes the room, 8 pairs of shoulders (score 0.16) the goods that they share with the gloves,
+and after 7 gloves of the rest cloth for 1,440 is unused. With the last one the gloves come first and
+use everything: the plan is the 23 gloves.
+
+The 5%: a budget of 20,000 and 60 boots of 2 leather at 50 each, 6,000 in all.
+
+| Leather held | Other stock | To buy | Plan |
+|---|---|---|---|
+| 60 (3,000) | 15,000 | 3,000 | 60 boots, `used` 21,000 |
+| 60 (3,000) | 15,001 | 3,000 | 30 boots of what is held |
+| 59 (2,950) | 15,000 | 3,050 | 29 boots: less than half is there |
+| 59 (2,950) | 14,000 | 3,050 | 60 boots, they fit the budget |
+
+What was made: a budget of 2,000 with 1,140 of other stock, a row of 5 plates of 2 ore each, and 4
+mails of a plate and a leather each. Ore costs 30, plates 90 and leather 50, and the list of the
+mails names plates (`allow_subcraft` is off). The user has bought 8 ore and made 2 plates of 4 of
+them. The row says 3 plates and lacks 2 ore, as before, the mails lack 4 plates and 4 leather, as
+before, `used` is still 2,000, and the 2 plates are for sale. With 1,141 of other stock there are no
+mails, before the log and after it.
+
+What was made for another craft: 10 mails of a plate each and a row of 15 plates. A plate is made of
+2 ore, which is cheaper than to buy it, so the list of the mails names ore. The budget is 2,000 with
+500 of other stock. The user buys 20 ore, makes the 10 plates of the mails by themselves and logs
+them. The plan is still 10 mails, now with these plates, and 15 plates, for which 30 ore are to be
+bought. When the mails are logged, too, only the 15 plates are left.
+
+What is to be made again: a row of 10 plates of 2 ore each, 4 mails of a plate each, and 28 ore. The
+10 plates are made, and then the mails, of 4 of these plates. The row says 4 plates, and has the 8
+ore that the plan had for the mails.
+
+**What this does not do.** The rows stay as long as the prices of the plan hold. The user pays other
+ones, and an hour later all of them are new. Trials with the recorded market of 23 December: five
+crews (one alchemist and two alchemists with the balanced profile, and four characters with seven
+professions in each of the three profiles) with budgets of 50 to 1,000 g. An evening buys its way
+through the plan of one hour, a line or half of one at a time, and reads the plan again after each.
+"With crafts" it also makes what is complete, all of it or a part, and logs it from its row. "An hour
+later" buys a part of the reagents and reads the plan of the next hour. Lost is what goods that were
+bought for the plan's crafts cost, less what their sale would bring, when the plan offers them for
+sale (in an evening at the worst moment).
+
+| Trial | Before | Now |
+|---|---|---|
+| 120 evenings at the prices of the plan | 427 g lost, 84% of the crafts stay | nothing, 100% |
+| the same, everything 3% dearer | 661 g, 81% | 4 g, 96% |
+| the same, 10% dearer | 1,245 g, 74% | 13 g, 93% |
+| 180 evenings with crafts | 589 g, 60% of the crafts made | nothing, 98.5% |
+| 480 plans an hour later, reagents for 21,202 g | 9,836 g of them for sale, 383 g lost | 808 g, 13 g |
+| the same, 5% dearer (22,262 g) | 11,510 g, 935 g | 978 g, 60 g |
+
+The missing 1.5% (of the crafts by their cost) are from 6 of the 180 evenings: two crafts of the plan
+need the same reagent, the auction house has a unit less than both, and the trial makes no craft of
+which something is missing. The last two lines count the goods of crafts that left the plan. At the
+prices of the plan these are the goods of transmutes that gave way to a better one (two thirds of it
+crystals that sell above their cost by then); with everything 5% dearer that is true of 755 of the
+978 g. Goods for another 167 g (7 g lost; 5% dearer 175 g and 15 g) are for sale because the market
+takes fewer of a craft than an hour before. And:
+
+- A craft that no longer fits leaves the plan or is made of its goods. That is one of which less than
+  half is there, one that still needs more than the 5%, and one whose whole cost is over the half
+  that an item class may hold while something is still missing.
+- A log changes `used` when the craft was made another way than the list says: of ore that the plan
+  had for another row, while the list buys the bar. A small row can then come or go.
+- When the user makes a craft that the plan had left out, of goods that it had for its rows, and buys
+  these goods again, that craft counts as a row of the plan until the next snapshot, and another one
+  can have to leave (87 of 840 random evenings in which somebody did just that).
+- What was made of a reagent that has a row of its own counts for this row or for a craft that uses
+  it. After the next purchase the row can say a few more or fewer than before, with the same `used`.
+- While the plan is over the budget to finish a craft, buying for this craft can take out a row that
+  is not begun: the craft then comes first and takes the room.
+- The craft that follows on a cooldown can shrink or leave while its list is bought or made, mostly
+  when it earns more than the one that is done. That needs two characters who can use the cooldown,
+  and a first craft that not all of them can make (33 of 2,743 random evenings with up to five).
+- After goods went into something else and the plan was made once more, a row that only this second
+  plan has still takes room and goods for the crafts that are made of it, so another row can leave.
+  And a reagent that is made by itself is for sale when the first plan had a row of it, also when the
+  page no longer shows this row (together 32 of 3,322 steps on random plans). Both last until the
+  next snapshot.
+- Goods from earlier that several lists can use may go to another craft while the user buys, and rows
+  with them (random plans with much of such stock: 1.0% of the looks). When they stood in for a
+  purchase and do so no longer, the plan asks for a little more (14 of 400 random plans with such
+  goods for sale, 0.2% of their gold).
+- A line has one average price, so `used` can move by a little when the first units are cheaper,
+  and a small row that had just fit can drop out (4 of 3,000 random evenings in which each list had
+  prices of its own; 62 with goods from earlier). It also moves by a little when a craft was made of
+  goods that the plan had for another row, because these units cost something else on that list.
+- Reagents count for the position cap (section 6b), so buying or making them can make the row of a
+  flip of the same item smaller, or take it out.
+- Reagents that a recipe makes several at a time can leave units over. The list for the crafts that
+  are left is a part of the whole list, rounded up: for the last batch it can be a few units short,
+  or name a few that the crafts do not need, and the row then asks for them. So a log can change
+  `used` a little (about 3 of 100 logs on random plans with many such recipes, mostly by less than
+  half a percent) and, seldom, move another row by one craft.
+- When two recipes make one reagent and the list names the goods of both, the plan cannot tell which
+  of them the list means. The row can then ask for goods that the craft does not need.
 
 **What the crafts keep (28 December 2026).** Units that a craft needs are not on the sell
 list. Before, the plan said "Craft 2 x Transmute: Arcanite" and, once the user had bought the
 reagents and logged them, offered them for sale below their cost. The claims on the stock, in
 this order, a unit being kept once:
 
-1. each craft of the plan: its number of crafts, with a cooldown at least one for every
-   character who can make it (at most the stored quantity), those who still wait included;
-2. each craft that is left out only because its cooldown is running or the market takes no
+1. each craft of the plan: the goods that it was planned with;
+2. each craft of the plan once more: raw goods for a part of what its list still lacks (an hour
+   later it may name ore instead of bars); the crafts that the budget has no room for when the
+   row is cut; and with a cooldown one for every character who can make it (at most the stored
+   quantity), those who still wait included;
+3. each craft that is left out only because its cooldown is running or the market takes no
    more of it for now (spec 08 section 4), of
    crafts that share a cooldown the one the plan would take, and none when one of them is in
    the plan: one for every character who can make it, at most the stored quantity.
 
-A claim takes the reagents of the recipe from the stock on the house of the craft (an item with
-variants: the base one). For the units of a reagent that are missing it takes what the user's
-professions make them of, by the recipes the calculation may use (spec 08 section 2), as far as
-that is held: ore while the bars are missing. The shopping list does not decide this: it can
-name ore while the bars are in the bags, and it changes from bars to ore and back with the
-hour's prices. What is held beyond the claims stays on the sell list with the smaller quantity
-and the cost of the units that leave first. `GET /api/plan` answers `kept`: per house and item
-the units kept (`qty`) and held, and the crafts they are for; the page names them under the
-sell list. Without a budget there is no plan and nothing is kept, and the Inventory page still
-advises on everything.
+The first part of claim 2 goes by what the list still lacks. For all else the claims 2 and 3 take the
+reagents of the recipe from the stock on the house of the craft (an item with variants: the base
+one). For the units of a reagent that are missing they take what the user's professions make them of,
+by the recipes the calculation may use (spec 08 section 2), as far as that is held: ore while the
+bars are missing. There the shopping list does not decide: it can name ore while the bars are in the
+bags, and it changes from bars to ore and back with the hour's prices. The claims 2 and 3 leave alone
+what is for sale until the next snapshot: units from a flip of the current one, and what was made of
+a row of the plan since its prices. What is held beyond the claims stays on the sell list with the
+smaller quantity and the cost of the units that leave first.
+`GET /api/plan` answers `kept`: per house and item the units kept (`qty`) and held, and the crafts
+they are for; the page names them under the sell list. Without a budget there is no plan and nothing
+is kept, and the Inventory page still advises on everything.
 
 Example (`tests/test_api_transmutes.py`), two alchemists, one of them a miner, plan "2 x
 Transmute: Arcanite" (1 Thorium Bar and 1 Arcane Crystal each):
@@ -382,8 +623,6 @@ Transmute: Arcanite" (1 Thorium Bar and 1 Arcane Crystal each):
 | 6 ore, 1 bar | 5 ore | 1 bar, 1 ore |
 | 3 bars, 5 crystals, both alchemists wait | 1 bar, 3 crystals | 2 bars, 2 crystals |
 
-A known limit: a craft that no longer fits the budget once its reagents are in the stock leaves
-the plan like any row that does not fit, and then its reagents are for sale.
 
 ## 6b. Several users (P09B)
 
@@ -473,8 +712,8 @@ deal count beside them: 260 for a third user.
 other **active** users whose current plan (section 6, after sizing) contains the same
 deal, keyed by (strategy, buy house, sell house, sku, recipe). Active: enabled, seen in
 the last 7 days (`app_user.last_seen_at`) and a budget set. No names are shown. Plans
-of other users are cached in the API process until the active opportunities or that
-user's settings change, at most 15 minutes.
+of other users are cached in the API process until the active opportunities, that user's
+settings or one of that user's trades change, at most 15 minutes.
 
 ## 7. When opportunities are generated
 

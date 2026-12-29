@@ -486,8 +486,11 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
     row), and one that the user's professions make of goods they hold gets its craft logged
     first, with a batch of its own (`made` in the answer; `made_for` ties it to this craft).
     Any other is a 400 that says what to do. With `opp_id` (the craft plan the user followed)
-    the prediction is kept on the product row for advice scoring, as "I bought this" keeps it
-    on a buy; an id that is not a craft plan of this recipe is a 400."""
+    the goods are those that the daily plan has put into its row (`goods_of_craft`), and the
+    prediction is kept on the product row for advice scoring, as "I bought this" keeps it on
+    a buy; an id that is not a craft plan of this recipe is a 400."""
+    from fah.api.opportunities import goods_of_craft  # late: opportunities imports this module
+
     body = _body(raw)
     uid = _uid(request)
     houses = _st(request).settings.houses
@@ -518,16 +521,18 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
     trades = store.load_trades(conn, uid)
     # A back-dated craft: a reagent bought after the craft's time cannot have gone into
     # it, and one sold since is gone. The smaller of the two stocks counts as held.
-    now = stock_of(conn, core.replay(trades), house)
-    then = stock_of(conn, core.replay(t for t in trades if t.ts <= ts), house)
+    now = stock_of(conn, core.replay(trades).open_positions(), house)
+    then = stock_of(conn, core.replay(t for t in trades if t.ts <= ts).open_positions(), house)
     held = {item: min(n, then.get(item, 0)) for item, n in now.items()}
     vendor = {int(i): int(p) for i, p in conn.execute("SELECT item_id, price FROM vendor_item")}
-    makers: reagents.Makers = {}
-    got = reagents.supply(r, k, held, vendor, makers, {})
+    cs = craft_job.load_craft_settings(conn, uid, house)
+    horizon = generate.load_settings(conn, uid).horizon_days
+    makers, limits = craft_job.sub_crafts(craft_job.load_recipes(conn), cs, horizon)
+    # of a row of the plan the goods that the plan has put into it, so that no other row changes
+    mine = goods_of_craft(conn, uid, house, recipe, k) if advice is not None else None
+    stock = held if mine is None else {i: min(n, held.get(i, 0)) for i, n in mine.items()}
+    got = reagents.supply(r, k, stock, vendor, makers, limits)
     if got.short:
-        cs = craft_job.load_craft_settings(conn, uid, house)
-        horizon = generate.load_settings(conn, uid).horizon_days
-        makers, limits = craft_job.sub_crafts(craft_job.load_recipes(conn), cs, horizon)
         got = reagents.supply(r, k, held, vendor, makers, limits)
     if got.short:
         raise ApiError(400, _short(conn, r, k, got.short, now, ts))
@@ -561,7 +566,7 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
                 bought = replace(row, side="buy", qty=missing, batch=None, made_for=None)
                 price = vendor[item]
                 bought = replace(bought, unit_price=price, total=price * missing)
-                adds.append(store.NewTrade(replace(bought, note="vendor reagent")))
+                adds.append(store.NewTrade(replace(bought, note=core.VENDOR_NOTE)))
             adds.append(store.NewTrade(row))
         out = replace(base, side="craft_out", qty=step.made)
         if main:
@@ -606,22 +611,19 @@ def _recipe(conn: psycopg.Connection, recipe_id: int) -> cr.RecipeDef | None:
     return cr.RecipeDef(recipe_id, profession, name, product, low, high, reagents)
 
 
-def stock_of(conn: psycopg.Connection, led: core.Ledger, house: int) -> dict[int, int]:
-    """The units held on one house by item id: of an item with variants the base one, which is
-    what a craft uses and makes."""
-    held = {p.sku_id: p.qty for p in led.open_positions() if p.house_id == house}
-    rows = conn.execute("SELECT item_id FROM sku WHERE sku_id = ANY(%s)", (sorted(held),))
+def base_items(conn: psycopg.Connection, skus: Collection[int]) -> dict[int, int]:
+    """By sku the item of those that a craft uses and makes: of one with variants the base one."""
+    rows = conn.execute("SELECT item_id FROM sku WHERE sku_id = ANY(%s)", (sorted(skus),))
     base = base_skus(conn, {int(i) for (i,) in rows})
-    return {item: held[sku] for item, sku in base.items() if sku in held}
+    return {sku: item for item, sku in base.items() if sku in skus}
 
 
-@store.one_at_a_time
-def stocks(
-    conn: psycopg.Connection, uid: int, houses: Collection[int]
-) -> dict[int, dict[int, int]]:
-    """`stock_of` for each of the houses."""
-    led = core.replay(store.load_trades(conn, uid))
-    return {h: stock_of(conn, led, h) for h in houses}
+def stock_of(
+    conn: psycopg.Connection, positions: Collection[core.Position], house: int
+) -> dict[int, int]:
+    """The units held on one house by item id (`base_items`)."""
+    held = {p.sku_id: p.qty for p in positions if p.house_id == house}
+    return {item: held[sku] for sku, item in base_items(conn, held.keys()).items()}
 
 
 def _item_names(conn: psycopg.Connection, items: Collection[int]) -> dict[int, str]:

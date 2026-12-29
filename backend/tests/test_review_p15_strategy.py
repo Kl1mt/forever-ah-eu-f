@@ -357,10 +357,10 @@ def test_the_stock_held_counts_against_the_budget(two: Two) -> None:
     assert (totals["held"], totals["capital"], totals["used"]) == (0, 73_000, 73_000)
     _stock(b, 150_000)
     totals, rows = _plan(b)
-    assert totals["held"] == 150_000 and totals["used"] <= 200_000
-    assert rows[5] == (10, 10_000) and rows[6] == (20, 24_000)  # the best two fit 50,000
-    assert 1 not in rows or rows[1][1] <= 16_000  # the third is cut to what is left
-    assert totals["used"] == 150_000 + totals["capital"]
+    # the best two fit the 50,000. For the 16,000 that are left the third would be 26 units for
+    # 15,600, with a profit of 9,028, which is under the minimum
+    assert rows == {5: (10, 10_000), 6: (20, 24_000)}
+    assert (totals["held"], totals["used"]) == (150_000, 184_000)
     _stock(b, 60_000)  # more in stock than the budget: nothing to buy
     totals, rows = _plan(b)
     assert rows == {} and (totals["held"], totals["used"]) == (210_000, 210_000)

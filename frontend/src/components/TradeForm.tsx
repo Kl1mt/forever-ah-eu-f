@@ -272,7 +272,8 @@ export function CraftDialog({
   crafts?: number | null
   oppId?: number | null
   onClose: () => void
-  onSaved?: () => void
+  /** Gets the number that was logged. */
+  onSaved?: (crafts: number) => void
 }) {
   const [crafts, setCrafts] = useState(String(advised ?? 1))
   const [product, setProduct] = useState('')
@@ -296,7 +297,7 @@ export function CraftDialog({
       onSuccess: ({ made }) => {
         const more = madeText(made ?? [])
         if (more) toast.success(more, { duration: 15_000 })
-        onSaved?.()
+        onSaved?.(k)
         onClose()
       },
       onError: (err) => setError(err.message),
@@ -305,9 +306,10 @@ export function CraftDialog({
   return (
     <Modal title={`Crafted: ${recipe}`} onClose={onClose}>
       <p className="mb-3 text-sm text-muted">
-        Uses the reagents you hold on {HOUSE_NAMES[house] ?? house} (first in, first out) and books the product at their cost. Log the
-        reagents you bought first. What one of your professions makes of goods you hold, such as bars of ore, is logged along with it; vendor
-        reagents you do not hold are bought at the vendor price.
+        Uses the reagents you hold on {HOUSE_NAMES[house] ?? house}, the oldest first, and books the product at what they cost. A craft of
+        your daily plan uses those that the plan keeps for it. Log what you bought before you log the craft. What one of your professions
+        makes of goods you hold, such as bars of ore, is logged along with it, and so are missing reagents that vendors sell, at the vendor
+        price.
       </p>
       <form className="grid grid-cols-2 gap-3" onSubmit={submit} data-testid="craft-form">
         <div className={field}>

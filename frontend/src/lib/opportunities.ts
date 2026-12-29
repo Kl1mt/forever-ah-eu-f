@@ -67,13 +67,19 @@ function shopLines(shop: ShoppingLine[]): { ah: ListLine[]; vendor: ListLine[] }
   const line = (s: ShoppingLine): ListLine => ({
     key: `item:${s.item_id}`,
     label: s.name ?? `item ${s.item_id}`,
-    qty: s.qty,
+    qty: stillToBuy(s),
     price: s.limit ?? (s.qty ? Math.round(s.cost / s.qty) : 0),
   })
-  return { ah: shop.filter((s) => s.source === 'ah').map(line), vendor: shop.filter((s) => s.source === 'vendor').map(line) }
+  const from = (source: ShoppingLine['source']) => shop.filter((s) => s.source === source && stillToBuy(s) > 0).map(line)
+  return { ah: from('ah'), vendor: from('vendor') }
 }
 
-/** What a row buys: the item itself, or for a craft the reagents of its shopping list. */
+/** The units of a shopping line that the user does not hold yet; all of them where the stock is not known. */
+export function stillToBuy(s: ShoppingLine): number {
+  return s.missing ?? s.qty
+}
+
+/** What a row buys: the item itself, or for a craft the reagents of its shopping list that are still missing. */
 function purchases(o: Opportunity): { ah: ListLine[]; vendor: ListLine[] } {
   const shop = o.strategy === 'craft' ? o.details.shopping : undefined
   if (!shop) return { ah: [{ key: o.bonus_key ? `sku:${o.sku_id}` : `item:${o.item_id}`, label: itemLabel(o), qty: o.qty, price: o.max_buy_price }], vendor: [] }
@@ -106,15 +112,17 @@ function merge(lines: ListLine[]): ListLine[] {
 
 /**
  * "Copy shopping list": one line per item, `Item name; quantity; max price`. A craft row
- * contributes the auction-house reagents of its shopping list; its vendor reagents follow
- * a `# Vendor` line. When the rows buy on more than one house, each house's lines follow a
- * `# House` line, so a list never mixes the auction houses it is bought on.
+ * contributes the auction-house reagents of its shopping list that the user does not hold
+ * yet; its vendor reagents follow a `# Vendor` line. When there is something to buy on more
+ * than one house, each house's lines follow a `# House` line, so a list never mixes the
+ * auction houses it is bought on.
  */
 export function shoppingList(rows: Opportunity[]): string {
-  const block = (rs: Opportunity[]) => listText(rs.map(purchases))
-  const houses = [...new Set(rows.map((o) => o.buy_house))]
-  if (houses.length <= 1) return block(rows)
-  return houses.map((h) => `# ${houseName(h)}\n${block(rows.filter((o) => o.buy_house === h))}`).join('\n\n')
+  const texts = [...new Set(rows.map((o) => o.buy_house))]
+    .map((h) => ({ house: h, text: listText(rows.filter((o) => o.buy_house === h).map(purchases)) }))
+    .filter((t) => t.text)
+  if (texts.length <= 1) return texts[0]?.text ?? ''
+  return texts.map((t) => `# ${houseName(t.house)}\n${t.text}`).join('\n\n')
 }
 
 /** What the rows buy on one auction house, as text for TSM. */

@@ -149,6 +149,61 @@ describe('a logged craft', () => {
   })
 })
 
+describe('the reagents of a craft of the plan', () => {
+  const crystals = { ...LINES[0], item_id: 12363, name: 'Arcane Crystal', sku_id: 4, limit: 142_000, cost: 284_000 }
+  /** The opened row and the two buttons that copy what is to be bought. */
+  const opened = async (to_buy: number | undefined, missing: [number, number] | null, more: object = {}) => {
+    const shopping = [LINES[0], crystals].map((line, i) => (missing ? { ...line, missing: missing[i] } : line))
+    server({ plan: plan({ crafts: [{ ...ARCANITE, to_buy, details: { ...ARCANITE.details, shopping } }], ...more }) })
+    show(<DailyPlan />)
+    fireEvent.click(within(await screen.findByTestId('action-row')).getAllByRole('button')[0])
+    const row = screen.getByTestId('opportunity-plan')
+    const lines = [...within(row).getByTestId('shopping-list').querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => c.textContent))
+    return { say: row.querySelector('p')?.textContent, lines, copy: screen.getByRole('button', { name: 'Copy shopping list' }) as HTMLButtonElement }
+  }
+
+  it('are all on the list while none is held', async () => {
+    const { say, lines, copy } = await opened(290_000, null)
+    expect(say).toMatch(/^Buy the reagents below on Alliance \(about 29g 00s 00c now\), craft 2 × Transmute: Arcanite, then list/)
+    expect(lines.map((l) => l[2])).toEqual(['Qty', '2', '2'])
+    expect(copy.disabled).toBe(false)
+  })
+
+  it('are not to be bought again when they are held', async () => {
+    const some = await opened(6_000, [2, 0])
+    expect(some.say).toMatch(/^Buy what you still need on Alliance \(about 60s 00c now\), craft 2 × Transmute: Arcanite, then list/)
+    expect(some.lines.map((l) => l.slice(2))).toEqual([['Still to buy', 'Buy at or below', 'Cost now'], ['2', '30s 00c', '60s 00c'], ['0 of 2', '–', '–']])
+    cleanup()
+    const part = await opened(3_000, [1, 0])
+    expect(part.lines[1].slice(2)).toEqual(['1 of 2', '30s 00c', '30s 00c'])
+    cleanup()
+    const all = await opened(0, [0, 0])
+    expect(all.say).toMatch(/^You hold all the reagents on Alliance: craft 2 × Transmute: Arcanite, then list/)
+    expect(all.copy.disabled).toBe(true)
+  })
+
+  it('are still to be bought when the budget is used up: a craft that is begun may be finished', async () => {
+    await opened(6_000, [2, 0], { totals: { ...plan().totals, held: 1_020_000, used: 1_026_000 } })
+    expect(screen.getByText(/^Nothing to buy right now/).textContent).toBe(
+      'Nothing to buy right now: your stock already ties up the whole budget. Only what the crafts below still need is to be bought.',
+    )
+  })
+
+  it('are no reason to sell when they tie up the whole budget', async () => {
+    const totals = { ...plan().totals, held: 1_200_000, used: 1_200_000 }
+    const kept = [{ item_id: 12363, name: 'Arcane Crystal', quality: 2, icon: null, suffix_name: null, house_id: 111, sku_id: 4, qty: 2, held: 2, crafts: [{ recipe_id: 9840, recipe: 'Transmute: Arcanite', crafts: 2, qty: 2, ready_at: null }] }]
+    await opened(0, [0, 0], { totals, kept })
+    expect(screen.getByText(/^Nothing to buy right now/).textContent).toBe(
+      'Nothing to buy right now: your stock already ties up the whole budget, and it is kept for your crafts. Raise the budget in Settings to buy more.',
+    )
+    expect(screen.getByText(/^Nothing to sell/)).toBeTruthy()
+    cleanup()
+    // goods without a price: not for sale, and kept for nothing
+    await opened(0, [0, 0], { totals })
+    expect(screen.getByText(/^Nothing to buy right now/).textContent).toBe('Nothing to buy right now: your stock already ties up the whole budget. Raise the budget in Settings to buy more.')
+  })
+})
+
 describe('the units the plan keeps', () => {
   const use = { recipe_id: 9840, recipe: 'Transmute: Arcanite', crafts: 2, qty: 2, ready_at: null }
   const bar = { item_id: 12359, name: 'Thorium Bar', quality: 1, icon: null, suffix_name: null, house_id: 111, sku_id: 3, qty: 2, held: 5, crafts: [use] }
@@ -198,7 +253,7 @@ describe('a craft that has to wait', () => {
       const list = await screen.findByTestId('plan-crafts')
       expect(within(list).getByTestId('plan-waits').textContent).toBe(text)
       expect(list.textContent).toContain('Nothing to craft right now: a craft that passes the rules has to wait')
-      expect(list.textContent).not.toContain('No craft passes the rules')
+      expect(list.textContent).not.toContain('no craft is left')
       cleanup()
     }
   })
@@ -209,7 +264,7 @@ describe('a craft that has to wait', () => {
       server({ plan: plan({ crafts: [], cooldowns }) })
       show(<DailyPlan />)
       const list = await screen.findByTestId('plan-crafts')
-      expect(list.textContent).toContain('No craft passes the rules today or fits the budget.')
+      expect(list.textContent).toContain('Nothing to craft right now: no craft is left that passes the rules and fits the budget.')
       expect(within(list).queryByTestId('plan-waits')?.textContent ?? null).toEqual(text && expect.stringContaining(text))
       cleanup()
     }
@@ -286,6 +341,27 @@ describe('the tick of a craft with a cooldown', () => {
     show(<DailyPlan />)
     expect(await box()).toHaveProperty('checked', false)
     expect(screen.getByTestId('plan-todo').textContent).toBe('1 of 2 done')
+  })
+
+  it('is set on a craft without a cooldown when all of its row was logged', async () => {
+    const kits = (qty: number) => plan({ crafts: qty ? [{ ...ARCANITE, qty, cooldown: undefined }] : [] })
+    const state = { plan: kits(24), craft: () => ({ trade_ids: [1], batch: 1, made: [] }) }
+    server(state)
+    show(<DailyPlan />)
+    const logged = async (crafts: string, left: number) => {
+      state.plan = kits(left)
+      fireEvent.click(await box())
+      if (crafts) fireEvent.change(screen.getByLabelText('Crafts'), { target: { value: crafts } })
+      fireEvent.submit(screen.getByTestId('craft-form'))
+      await waitFor(() => expect(screen.queryByTestId('craft-form')).toBeNull())
+    }
+    await logged('10', 14)
+    expect(await screen.findByText('14')).toBeTruthy()
+    expect(await box()).toHaveProperty('checked', false)
+    expect(screen.getByTestId('plan-todo').textContent).toBe('0 of 1 done')
+    await logged('', 0) // the rest, as the form offers it
+    expect(await screen.findByText(/no craft is left/)).toBeTruthy()
+    expect(screen.getByTestId('plan-todo').textContent).toBe('1 of 1 done')
   })
 
   it('stays on a craft without a cooldown, which the plan offers all day', async () => {

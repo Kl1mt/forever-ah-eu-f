@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import psycopg
@@ -12,6 +13,7 @@ from fah.api import usersettings
 from fah.db import users
 from fah.db.migrate import migrate
 from fah.strategy import craft_job
+from fah.strategy.crafting import RecipeDef
 from tests.craft_seed import PRODUCT, R1, R2, R3, RECIPE, SUB_RECIPE, seed_example
 
 NOW = datetime(2026, 12, 16, 12, 3, tzinfo=UTC)
@@ -147,6 +149,18 @@ def test_flip_generation_keeps_craft_rows(db: psycopg.Connection) -> None:
         "SELECT count(*) FROM opportunity WHERE active AND strategy = 'craft'"
     ).fetchone() == (1,)
     assert craft_job.craft_due(db, 111)
+
+
+def test_a_recipe_whose_cooldown_runs_makes_no_reagent() -> None:
+    """A reagent that can be smelted, or transmuted once an hour: the transmute counts only when
+    the user says that the cooldowns are up, with one craft now and one per hour after it."""
+    cs = craft_job.CraftSettings({171: 300, 186: 300}, skills={171: [300], 186: [300]})
+    smelt = RecipeDef(1, 186, "Smelt", 9, 1, 1, ((8, 1),))
+    transmute = RecipeDef(2, 171, "Transmute", 9, 1, 1, ((7, 1),), cooldown_s=3_600)
+    recipes = [transmute, smelt]
+    assert craft_job.sub_crafts(recipes, cs, 2) == ({9: [smelt]}, {})
+    ready = replace(cs, cooldowns_ready=True)
+    assert craft_job.sub_crafts(recipes, ready, 2) == ({9: [transmute, smelt]}, {2: 49})
 
 
 @pytest.mark.db

@@ -25,7 +25,7 @@ from fah.addon.model import (
     Tie,
     Why,
 )
-from fah.ledger.core import LedgerError, Trade, share
+from fah.ledger.core import VENDOR_NOTE, LedgerError, Trade, share
 
 # What happens in one moment happens in this order: the trades of the ledger by their ids, the
 # rows of the entries, the sales to merchants, and what is made here for the next second.
@@ -297,7 +297,7 @@ class _Walk:
             price = goods.vendor_prices.get(goods.items.get(self.sku, 0))
             row = Row(at, house, self.sku, "adjust", rest, rest * cost, note="no purchase known")
             if side == "craft_in" and price is not None:
-                listed = replace(row, side="buy", total=rest * price, note="vendor reagent")
+                listed = replace(row, side="buy", total=rest * price, note=VENDOR_NOTE)
                 make(replace(listed, source=GUESS), "vendor")
             else:
                 make(replace(row, source="form" if cost else GUESS), "unknown")

@@ -103,6 +103,10 @@ sales and statistics), `metrics` (section 3), `runner` (`fah backtest`), `tune` 
   The simulation calls the same function without them, so its runs stay comparable
   (`SIM_VERSION` 4). It can make a craft more often than the plan would advise where the market
   takes fewer than the user's characters can make.
+  A second one since the same day: in the plan the goods held for a craft count once for the
+  budget, and the more of a craft is held, the earlier it comes (spec 07 section 6). The simulation
+  counts them as stock and the craft in full, so after a craft of which only a part of the reagents
+  was filled it can leave out one that the plan would take.
 - The streams of one hour are seconds apart; a step holds every snapshot up to 10 minutes
   after the clock, as the live jobs do.
 - **Statistics:** fair value, volatility, trend, tier, sales rate and cycles once per realm

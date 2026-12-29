@@ -253,6 +253,10 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
   const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
   const t = p?.totals
   const tick = (key: string, open: Form) => () => (isDone(key) ? done.set(key, false) : setForm(open))
+  // the row says how many are left of a craft that was logged in part, so it is not done
+  const crafted = (o: Opportunity, key: string) => (n?: number) => {
+    if (o.cooldown || n == null || n >= o.qty) done.set(key, true)
+  }
   const spark = (house: number, sku: number) => <Sparkline points={sparks.get(house, sku)} span={sparks.span} className="h-[26px] w-[84px] max-w-full plan-oneline:h-auto plan-oneline:w-24" />
   const elsewhere = (house: number) => (house !== home ? <> on {houseName(house)}</> : null)
 
@@ -306,8 +310,9 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                     info={
                       <InfoPopover label="About the capital used" to="/help/dashboard#plan" linkText="The daily plan">
                         <p>
-                          The gold tied up if you follow the plan: what your <b>stock</b> cost (the open positions in Inventory) plus the buys and crafts below. The plan
-                          keeps the sum within your budget.
+                          The gold tied up if you follow the plan: what your <b>stock</b> cost (the open positions in Inventory) plus the buys and crafts below. Goods you
+                          hold for one of these crafts count once. The plan stays within your budget; only to finish a craft you have begun it may go a little
+                          beyond.
                         </p>
                       </InfoPopover>
                     }
@@ -432,9 +437,14 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                 </ul>
                 {buys.length === 0 && (
                   <Empty>
+                    Nothing to buy right now:{' '}
                     {t && t.held >= t.budget
-                      ? 'Nothing to buy right now: your stock already ties up the whole budget. Sell from the list below, or raise the budget in Settings.'
-                      : 'Nothing to buy right now: no opportunity passes the rules, or none fits the budget.'}
+                      ? crafts.some((o) => o.to_buy)
+                        ? 'your stock already ties up the whole budget. Only what the crafts below still need is to be bought.'
+                        : sells.length > 0
+                          ? 'your stock already ties up the whole budget. Sell from the list below, or raise the budget in Settings.'
+                          : `your stock already ties up the whole budget${kept.length > 0 ? ', and it is kept for your crafts' : ''}. Raise the budget in Settings to buy more.`
+                      : 'no opportunity passes the rules, or none fits the budget.'}
                   </Empty>
                 )}
                 {skipped.length > 0 && <Empty>Left out: {skipped.map(([why, n]) => `${formatInt(n)} ${LEFT_OUT[why] ?? why}`).join(', ')}.</Empty>}
@@ -466,7 +476,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                               <StrategyBadge o={o} />
                             )}
                             {o.replanned && (
-                              <Chip variant="warn" title="Re-planned with a smaller quantity to fit the budget">
+                              <Chip variant="warn" title="As many as you hold the goods for: the budget, or the half of it for one item class, has no room for more">
                                 resized
                               </Chip>
                             )}
@@ -499,7 +509,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                         }
                         confidence={<ConfidenceMeter value={o.confidence} />}
                       >
-                        <OpportunityPlan o={o} readOnly={readOnly} onLogged={() => done.set(key, true)} />
+                        <OpportunityPlan o={o} readOnly={readOnly} onLogged={crafted(o, key)} />
                       </ActionRow>
                     )
                   })}
@@ -508,7 +518,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
                   <Empty>
                     {mustWait(cooldowns, full)
                       ? 'Nothing to craft right now: a craft that passes the rules has to wait, and no other passes them or fits the budget.'
-                      : 'No craft passes the rules today or fits the budget.'}{' '}
+                      : 'Nothing to craft right now: no craft is left that passes the rules and fits the budget.'}{' '}
                     The{' '}
                     <Link to="/crafting" className="text-accent-ink hover:underline">
                       Crafting page
@@ -601,7 +611,7 @@ export function DailyPlan({ given, owner, children }: { given?: PlanResponse; ow
           crafts={form.o.qty}
           oppId={form.o.opp_id}
           onClose={() => setForm(null)}
-          onSaved={() => done.set(form.key, true)}
+          onSaved={crafted(form.o, form.key)}
         />
       )}
       {form?.kind === 'sell' && <TradeDialog init={soldInit(form.p)} onClose={() => setForm(null)} onSaved={() => done.set(form.key, true)} />}

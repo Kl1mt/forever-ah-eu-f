@@ -15,7 +15,7 @@ import { zWord } from '@/lib/analytics'
 import { formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
 import { useAddonTrial } from '@/lib/queries'
 import { cn } from '@/lib/utils'
-import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, isNew, lastVisit, shoppingList, trackNote, trackText, tsmLists } from '@/lib/opportunities'
+import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, isNew, lastVisit, shoppingList, stillToBuy, trackNote, trackText, tsmLists } from '@/lib/opportunities'
 
 /** The strategy as a small badge; a route also names its houses. */
 export function StrategyBadge({ o }: { o: Opportunity }) {
@@ -88,9 +88,18 @@ function Why({ children, title }: { children: React.ReactNode; title?: string })
 export function PlanSentence({ o, className }: { o: Opportunity; className?: string }) {
   const d = o.details
   if (o.strategy === 'craft') {
+    const rest = o.to_buy ?? o.buy_cost
     return (
       <p className={cn('leading-relaxed [&_b]:font-semibold', className)}>
-        Buy the reagents below on <b>{houseName(o.buy_house)}</b> (about <GoldAmount copper={o.buy_cost} /> now), craft{' '}
+        {rest > 0 ? (
+          <>
+            Buy {rest < o.buy_cost ? 'what you still need' : 'the reagents below'} on <b>{houseName(o.buy_house)}</b> (about <GoldAmount copper={rest} /> now), craft
+          </>
+        ) : (
+          <>
+            You hold all the reagents on <b>{houseName(o.buy_house)}</b>: craft
+          </>
+        )}{' '}
         <b className="tabular">{formatInt(o.qty)}</b> × <b>{d.recipe ?? 'the recipe'}</b>, then list{' '}
         {d.units != null && <b className="tabular">{formatInt(d.units)} </b>}at <GoldAmount copper={o.sell_price} /> each for{' '}
         <b>{durationLabel(d.duration)}</b> on <b>{houseName(o.sell_house)}</b>.
@@ -131,8 +140,8 @@ export function OpportunityPlan({
   o: Opportunity
   showItemLink?: boolean
   readOnly?: boolean
-  /** After "I bought this" or "I crafted this" was saved. */
-  onLogged?: () => void
+  /** After "I bought this" or "I crafted this" was saved, with the number of crafts. */
+  onLogged?: (crafts?: number) => void
   /** The Item page's plan card: the sentence in the plan-sentence size. */
   hero?: boolean
 }) {
@@ -262,8 +271,10 @@ export function OpportunityPlan({
   )
 }
 
-/** A craft's shopping list: leaf purchases with the limit price (spec 08 section 5). */
+/** A craft's shopping list: leaf purchases with the limit price (spec 08 section 5). In the
+ * daily plan each line says how many of its units the user does not hold yet. */
 export function ShoppingTable({ lines, heading = true }: { lines: ShoppingLine[]; heading?: boolean }) {
+  const held = lines.some((s) => s.missing != null)
   return (
     <div className="overflow-x-auto">
       {heading && <h4 className="mb-1 text-label font-medium text-muted">Shopping list</h4>}
@@ -272,29 +283,33 @@ export function ShoppingTable({ lines, heading = true }: { lines: ShoppingLine[]
           <tr>
             <th className="py-1 pr-3 text-left font-normal">Reagent</th>
             <th className="py-1 pr-3 text-left font-normal">From</th>
-            <th className="py-1 pr-3 text-right font-normal">Qty</th>
+            <th className="py-1 pr-3 text-right font-normal">{held ? 'Still to buy' : 'Qty'}</th>
             <th className="py-1 pr-3 text-right font-normal">Buy at or below</th>
             <th className="py-1 text-right font-normal">Cost now</th>
           </tr>
         </thead>
         <tbody>
-          {lines.map((s) => (
-            <tr key={`${s.item_id}-${s.source}`} className="border-t border-line/50">
-              <td className="py-1 pr-3">
-                {s.sku_id != null ? (
-                  <ItemLink skuId={s.sku_id} name={s.name ?? `item ${s.item_id}`} quality={s.quality} icon={s.icon} className="max-w-56" />
-                ) : (
-                  (s.name ?? `item ${s.item_id}`)
-                )}
-              </td>
-              <td className="py-1 pr-3 text-muted">{s.source === 'ah' ? 'auction house' : 'vendor'}</td>
-              <td className="tabular py-1 pr-3 text-right">{formatInt(s.qty)}</td>
-              <td className="py-1 pr-3 text-right">{s.limit != null ? <GoldAmount copper={s.limit} /> : '–'}</td>
-              <td className="py-1 text-right">
-                <GoldAmount copper={s.cost} />
-              </td>
-            </tr>
-          ))}
+          {lines.map((s) => {
+            const n = stillToBuy(s)
+            return (
+              <tr key={`${s.item_id}-${s.source}`} className="border-t border-line/50">
+                <td className="py-1 pr-3">
+                  {s.sku_id != null ? (
+                    <ItemLink skuId={s.sku_id} name={s.name ?? `item ${s.item_id}`} quality={s.quality} icon={s.icon} className="max-w-56" />
+                  ) : (
+                    (s.name ?? `item ${s.item_id}`)
+                  )}
+                </td>
+                <td className="py-1 pr-3 text-muted">{s.source === 'ah' ? 'auction house' : 'vendor'}</td>
+                <td className="tabular py-1 pr-3 text-right">
+                  {formatInt(n)}
+                  {n < s.qty && <span className="text-muted"> of {formatInt(s.qty)}</span>}
+                </td>
+                <td className="py-1 pr-3 text-right">{n > 0 && s.limit != null ? <GoldAmount copper={s.limit} /> : '–'}</td>
+                <td className="py-1 text-right">{n > 0 ? <GoldAmount copper={Math.round((s.cost * n) / s.qty)} /> : '–'}</td>
+              </tr>
+            )
+          })}
         </tbody>
       </Table>
     </div>
@@ -328,7 +343,8 @@ function CopyButton({ label, title, text, disabled, onClick }: { label: string; 
 
 /** Copies `Item name; quantity; max price` lines for the rows shown. */
 export function CopyShoppingList({ rows }: { rows: Opportunity[] }) {
-  return <CopyButton label="Copy shopping list" title="Plain text: Item name; quantity; max price" text={() => shoppingList(rows)} disabled={rows.length === 0} />
+  const text = shoppingList(rows)
+  return <CopyButton label="Copy shopping list" title="Plain text: Item name; quantity; max price" text={() => text} disabled={text === ''} />
 }
 
 /** The same purchases as a search for TSM, a button for each auction house they are on. */

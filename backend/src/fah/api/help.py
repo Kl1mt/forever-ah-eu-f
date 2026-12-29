@@ -91,6 +91,7 @@ def code_values() -> dict[str, str]:
         "falling_knife": pct(-d.falling_knife),
         "undercut": gold_words(d.undercut),
         "class_share": pct(allocator.CLASS_SHARE),
+        "finish_share": pct(allocator.FINISH_SHARE),
         "sales_window_days": num(SALES_WINDOW_DAYS),
         "max_views": num(MAX_VIEWS),  # saved views per page (Market, Flips)
         # confidence (spec 07 section 3)

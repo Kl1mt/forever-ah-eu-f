@@ -80,7 +80,9 @@ One line per item; open it to see its single entries. What is certain has its ti
 - **"link all / none"** above purchases or crafts: these fit a plan that the tool showed you
   then. Link those you made because of it, and "Advice" on [Inventory](/inventory) compares
   the plan with what they brought. The numbers of the trades stay the same. Goods that the
-  plan sells in another house then count as carried there.
+  plan sells in another house then count as carried there. The link also tells the
+  [daily plan](/help/dashboard#plan) that you bought goods to resell them. Without it they count
+  as goods for your crafts.
 - **"Check"** shows every trade that "Book" would write or change, and writes nothing.
 - **Stock.** Where the ledger has more than your characters hold, say "Used by me" (no profit
   and no loss) or "Lost" (a loss). The mailbox and the bank count as you last opened them.

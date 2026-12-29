@@ -636,6 +636,8 @@ export interface ShoppingLine {
   cost: number
   /** Highest book price used; null for vendor purchases. */
   limit: number | null
+  /** Crafts of the daily plan: how many of `qty` are still to be bought. Absent when nothing is held. */
+  missing?: number
   name?: string | null
   quality?: number | null
   icon?: string | null
@@ -667,6 +669,8 @@ export interface Opportunity extends ItemCols {
   details: OpportunityDetails
   /** Plan rows only: the allocator re-planned the quantity to fit. */
   replanned?: boolean
+  /** Crafts of the daily plan: what the goods cost that are still to be bought; `buy_cost` when nothing is held. */
+  to_buy?: number
   /** Re-planned to the user's position cap (P09B). */
   sized?: boolean
   /** Other active users whose current plan has this row (P09B). */

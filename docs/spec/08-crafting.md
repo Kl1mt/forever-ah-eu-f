@@ -387,7 +387,8 @@ once) now come off the stored quantity:
 
 One more follows when enough of them are older than the horizon: with `qty` 1 and one craft made
 at 0 h, at 48 h. The plan (`full`) and the recipe's page (`cooldown.full_until`) say so. Recipes
-without a cooldown are not cut, and the backtest does not count this (spec 11 section 2).
+without a cooldown are not cut (the daily plan takes off what was made since its prices, spec 07
+section 6), and the backtest does not count this (spec 11 section 2).
 
 A craft for which nobody is ready leaves the plan, Flips, alerts and the recommendation of the
 recipe's page; the plan and that page say until when and who knows it (`by`: `ledger`, `addon`,

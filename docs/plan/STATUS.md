@@ -149,6 +149,9 @@ Finished phases kept their numbers, P09B included.
 
 ## User answers
 
+- **The budget and the goods of a craft (2026-12-28):** goods that are held count for the budget, but
+  reagents for a craft of the plan only once (spec 07 section 6). Asked because it changes the
+  rule of P15 that the stock counts.
 - **P18 (2026-12-25):** build as much as possible now, also for the website; the user tests later.
   So sessions A2 to C were built in one go, before the first evening of play.
 - **P18 scope (2026-12-24), four answers, all as recommended** (asked in a dialog once the plan
@@ -656,6 +659,42 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-29, outside the phases: The goods of a craft count once for the budget.** The gap (1) at
+  the end of the next note; the user agreed to the rule. Branch `claude/craft-budget-gap`. No
+  migration, no replay, nothing in `.env`; the usual update brings it.
+  - *What* (spec 07 section 6, "The goods of a craft count once"): a craft takes from the budget only
+    what is still to be bought for it. `strategy/goods.py` is the stock while the plan is made,
+    `allocate(..., goods=)` hands it out. The backtest calls the walk without it, so its results and
+    `SIM_VERSION` 4 stay.
+  - *What came with it out of the trials*, named to the user with the pull request: the more of a craft
+    is held, the earlier it comes; to finish it the plan may go up to 5% beyond the budget; a craft
+    that does not fit is made of what is held; goods that are there to be sold go into a craft only in
+    place of a purchase (`ledger.core.stock_by_use`, spec 09 section 3). "I crafted this" from a row
+    takes the goods that the plan has put into it (`Goods.for_log`), and bars that another row has
+    ready made instead of smelting on the way.
+  - *A logged craft changes nothing else.* The plan is made as if nothing had been crafted since its
+    prices (`goods.Crafted`), and its rows then take the stock as it is (`Goods.settle`). Earlier
+    forms looked at the logged crafts while the plan was made, and each moved some other row: a
+    reagent that was made by itself, a row that is a reagent of another one, the last craft of a row
+    that was cut. When goods of the plan went into something else, it is made once more, of the stock
+    as it is: so a craft whose bars are there stays when all the ore was smelted. (An earlier form took
+    the lost goods out of the first plan round by round. That was up to 200 rounds, and what the user
+    did next moved other rows three times as often.) Whoever changes this runs the random evenings of
+    `tests/test_goods.py` with other seeds and more steps, too.
+  - *Trials on the recorded market of 23 December* (the table in spec 07): 808 g of 21,202 g of reagents
+    are for sale an hour later instead of 9,836 g, all of them because a better transmute takes the
+    cooldown, and another 167 g because the market takes fewer of a craft. At the prices of the plan
+    nothing leaves it while the user buys and crafts.
+  - *To repeat such trials* give `craft_job.run_house` and `generate.Replanner` the recorded time as
+    `now`. With the date of today the statistics of the last seven days run empty, the confidence
+    moves, and one transmute gives way to another for that reason alone.
+  - *Tried and left out*: cutting a craft to the budget (hardly less for sale, but the plan could then
+    grow beyond the budget); a separate rule for the half that an item class may hold (no effect);
+    keeping what was in stock before the plan apart from what was bought for it (exact also with old
+    goods, but too much for 0.2% of the gold).
+  - *Not built, for the user to decide*: crafts without a cooldown that were made in the last two days
+    do not count against what the market takes (those with one do, spec 08 section 4).
+
 - **2026-12-28, outside the phases: Twenty flaws of crafts with a cooldown repaired** (found on
   2026-12-26 in a check of PR 70; asked for by the user). Branch `claude/fix-crafting-plan-flaws`.
   Migrations 0024 to 0026, nothing in `.env`, no replay. **Once after the deploy: `fah recipes load`**
@@ -682,8 +721,8 @@ what the next session must know, open problems.
     shows 47 hours after an essence transmute, `Made.until` in `strategy/cooldowns.py` is the place.
   - *Found on the way, not repaired*: (1) with a budget that only just holds a craft, buying its
     reagents makes the craft too dear for the plan (they count as stock and again as cost), so it
-    takes a cheaper transmute and offers the reagents for sale; (2) with letters of 24 px the search
-    box in the top bar wraps in windows under about 880 px.
+    takes a cheaper transmute and offers the reagents for sale (repaired since, the note above);
+    (2) with letters of 24 px the search box in the top bar wraps in windows under about 880 px.
 
 - **2026-12-28, outside the phases: Caddy limits connections and running requests.** Branch
   `claude/caddy-memory-limits`. Asked for by the user: what the note "a whole request body may take
@@ -992,6 +1031,7 @@ what the next session must know, open problems.
   - Noticed, older, left as it is: spec 07 section 6 step 2 cuts a plan to the quantity that
     fits the budget. The code does that for flips only; a craft that does not fit is left out
     (`Replanner.replan`). The help now says so. For P17 to decide: build it or change the spec.
+    (Decided on 2026-12-28: such a craft is cut to the goods that are held, and the spec says so.)
   - **Decided by the user (2026-12-26): the sell advice stays as it is**, without the vendor's
     price as a limit; nothing is left to do. On Blackwater players pay more than vendors ask:
     hardly anything cheaper is listed there, and why they do not go to a vendor is not known

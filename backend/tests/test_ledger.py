@@ -232,6 +232,38 @@ def test_thousands_of_lots_of_one_item_are_no_loop_inside_a_loop(side: str) -> N
     assert held == ({H: 2 * n, BW: 0} if side == "move" else {H: 0, BW: n})
 
 
+def test_units_leave_the_stock_by_what_they_are_there_for() -> None:
+    """Spec 07 section 6: two for a craft, ten to be sold again, and one that turned up. The replay
+    books out the oldest first, for their cost. What crafts took after a time counts by itself."""
+    stock = [tr("buy", 2, 100), tr("buy", 10, 90, hours=1, strategy="dip"), tr("adjust", 1, 0)]
+
+    def left(*after: Trade, sku: int = 1, house: int = H) -> list[int]:
+        def use(t: Trade) -> int:
+            return 1 if t.strategy == "dip" else 0
+
+        trades = [*after, *stock]
+        held, used = core.stock_by_use(trades, use, 2, {H: stock[0].ts + timedelta(hours=1)})
+        made = [t.qty for t in after if t.side == "craft_in"]
+        assert used == ({(H, 1): [3, made[0] - 3]} if made else {})
+        for late in ({}, {BW: stock[0].ts}, {H: stock[0].ts + timedelta(hours=2)}):
+            assert core.stock_by_use(trades, use, 2, late) == (held, {})
+        return held[house, sku]
+
+    assert left() == [3, 10]
+    assert left(tr("sell", 9, 120, hours=2)) == [3, 1]
+    assert left(tr("sell", 11, 120, hours=2)) == [2, 0]
+    assert left(tr("vendor_sell", 4, 1, hours=2)) == left(tr("adjust", -4, 0, hours=2)) == [3, 6]
+    assert left(tr("craft_in", 4, 0, hours=2, batch=1)) == [0, 9]
+    assert left(tr("craft_out", 5, 0, hours=2, batch=1)) == [8, 10]
+    assert left(tr("deposit_lost", 1, 5, hours=2)) == [3, 10]
+    # in the order of their time, and what is moved stays what it was
+    sold = tr("sell", 1, 120, hours=0.5)
+    assert left(sold) == [2, 10]
+    away = tr("move", 11, 0, to_house=BW, hours=2)
+    assert left(away) == [2, 0] and left(away, house=BW) == [1, 10]
+    assert left(away, sku=2) == [0, 0]
+
+
 def test_deleting_a_trade_recomputes_everything_after_it() -> None:
     a, b = tr("buy", 10, 100), tr("buy", 10, 120, hours=1)
     sale = tr("sell", 10, 150, hours=2)
