@@ -4,7 +4,7 @@
 // browser it tells the page of a pick only when the field holds another file than before, and
 // Playwright's own way always does. Then the questions, "Check", "Book", "Undo", "Put back", a
 // correction of the stock, a character that does not count, and "Delete the addon's data", after
-// which the ledger is what it was. Another user has the CSV import alone.
+// which the ledger is what it was. Another user has the same page, and the CSV import beside it.
 //
 //   node frontend/e2e/addon-import.cjs      # exits 1 on a failed check or a console error
 //
@@ -323,7 +323,7 @@ const room = (ask) =>
       await bob.page.getByRole('heading', { name: 'How to get the addon' }).waitFor()
       await bob.fitting('import-new-user')
       await bob.page.getByRole('tab', { name: 'CSV file' }).click()
-      await bob.page.getByLabel('CSV file').waitFor({ state: 'attached' })
+      await bob.page.locator('input[type=file][accept*=csv]').waitFor({ state: 'attached' })
       await bob.fitting('import-csv')
     })
     await bob.page.context().close()

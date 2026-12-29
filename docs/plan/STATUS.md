@@ -695,9 +695,9 @@ what the next session must know, open problems.
     on 21 of 1,200, all of which no record can decide (`KNOWN` in `tests/addon/evenings.py`: goods used
     or found while a merchant's window is open, two equal auctions back at one moment, a posting the
     addon did not see, which run a craft logged by hand stands for).
-  - *Changed expected value:* `test_a_day_worked_out_by_hand` (`test_import_recorder.py`) has its sale at
-    the time the mailbox is opened, because the fake client dates that letter as the game does. No
-    example of a spec changed its numbers.
+  - *Changed expected values, dates and order only:* the fake client dates the letters of sales as the
+    game does, so the sales in `test_a_day_worked_out_by_hand` (`test_import_recorder.py`) and in three
+    tests of `test_addon_whole.py` have other times. No amount and no example of a spec changed.
   - The two points left for C2: (a) an opened item has "Book / For me / Later" once more for all its
     entries; (b) the gold line is never ticked beforehand, and the text beside it says why.
   - **For every user:** "Get the addon" and the tab "Addon". Only "Copy for TSM" stays with the admin

@@ -10,7 +10,7 @@ import { GameTrades } from '@/components/addon/GameTrades'
 import { type AddonBookRequest, type AddonEntry, type AddonInbox, type AddonReason, type AddonStockRow, api, OWN_ERROR } from '@/lib/api'
 import example from '@/lib/addon-import.example.json'
 import { shortTime } from '@/lib/addonImport'
-import { settingsSaved, useLedgerWrite } from '@/lib/queries'
+import { settingsSaved, useLedgerWrite, useSession } from '@/lib/queries'
 import { type Answer, type Call, json, mockApi, SETTINGS, show } from '@/lib/testing'
 import { DashboardPage } from '@/pages/Dashboard'
 import { ImportPage } from '@/pages/Import'
@@ -66,16 +66,11 @@ function serve(more: Partial<Server> = {}) {
   return { server, calls, of: (what: string) => calls.filter((c) => `${c.method} ${c.url.replace('/api', '')}` === what) }
 }
 
-/** The page, once it knows who looks at it. */
-async function open(page: ReactElement = <ImportPage />) {
-  const view = show(page, { path: '/inventory/import' })
-  await waitFor(() => expect(view.qc.getQueryData(['session'])).toBeDefined())
-  return view
-}
+const open = (page: ReactElement = <ImportPage />) => show(page, { path: '/inventory/import' })
 /** The page with this list on it. */
 async function openList(inbox: AddonInbox, more: Partial<Server> = {}) {
   const s = serve({ inbox, ...more })
-  const view = await open()
+  const view = open()
   await screen.findByTestId('addon-list')
   return { ...s, ...view }
 }
@@ -145,7 +140,7 @@ describe('who sees what', () => {
     ['the Dashboard', <DashboardPage key="d" />],
   ])('says on %s how far the trades from the game go', async (_, page) => {
     serve()
-    await open(page)
+    open(page)
     const said = await screen.findByTestId('game-trades')
     expect(said.textContent).toBe(`Trades from the game up to ${shortTime(TS)}Import`)
     expect(within(said).getByRole('link', { name: 'Import' }).getAttribute('href')).toBe('/inventory/import')
@@ -158,7 +153,7 @@ describe('who sees what', () => {
   it('leads from Inventory to the import, and says there what goes together with a trade', async () => {
     const trade = { trade_id: 5, ts: TS, sku_id: 1, house_id: 111, qty: 6, unit_price: 25, total: 150, cut: 0, strategy: null, opp_id: null, note: null, batch: null, to_house: null, source: 'addon', name: 'Cloth', quality: 1, icon: null, suffix_name: null, bonus_key: '', profit: null }
     serve({ trades: [{ ...trade, side: 'vendor_sell' }, { ...trade, trade_id: 6, side: 'sell' }, { ...trade, trade_id: 7, side: 'vendor_sell', source: 'form' }, { ...trade, trade_id: 8, side: 'buy', strategy: 'route' }, { ...trade, trade_id: 9, side: 'buy', strategy: 'dip' }] })
-    await open(<InventoryPage />)
+    open(<InventoryPage />)
     expect(within(button('Log trade').parentElement!).getByRole('link', { name: 'Import' }).getAttribute('href')).toBe('/inventory/import')
     const remove = await screen.findAllByRole('button', { name: 'Delete trade' })
     confirm.mockReturnValue(false)
@@ -177,7 +172,7 @@ describe('who sees what', () => {
     const trade = { trade_id: 7, ts: TS, sku_id: 1, house_id: 111, side: 'vendor_sell', qty: 6, unit_price: 25, total: 150, cut: 0, strategy: null, opp_id: null, note: null, batch: null, to_house: null, source: 'form', name: 'Cloth', quality: 1, icon: null, suffix_name: null, bonus_key: '', profit: null }
     const deleted = [[7, 8], [7]]
     serve({ trades: [trade], on: { 'DELETE /trades/7': () => ({ deleted: deleted.shift() }) } })
-    await open(<InventoryPage />)
+    open(<InventoryPage />)
     confirm.mockReturnValue(true)
     const success = vi.spyOn(toast, 'success')
     for (const said of ['Deleted 2 trades', 'Deleted']) {
@@ -190,7 +185,7 @@ describe('who sees what', () => {
 describe('the file', () => {
   it('explains the first steps while nothing was uploaded, and shows no list', async () => {
     serve({ inbox: NOTHING })
-    await open()
+    open()
     expect(await screen.findByRole('heading', { name: 'How to get the addon' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Get the addon' }).getAttribute('href')).toBe('/api/addon/download')
     expect(screen.getByText('ForeverAHTrader.lua').parentElement!.textContent).toBe('World of Warcraft/_forever_/WTF/Account/<account>/SavedVariables/ForeverAHTrader.lua')
@@ -201,7 +196,7 @@ describe('the file', () => {
 
   it('says that the list is being loaded, and nothing before it is known what is in it', async () => {
     serve({ inbox: () => new Promise(() => {}) })
-    await open()
+    open()
     expect(await screen.findByLabelText('Loading')).toBeTruthy()
     expect(screen.queryByText('How to get the addon')).toBeNull()
     expect(document.activeElement).toBe(document.body) // the focus goes only to what has been done
@@ -210,7 +205,7 @@ describe('the file', () => {
   it('is the main button until there is something to book', async () => {
     const main = () => screen.getAllByRole('button').filter((b) => b.classList.contains('bg-accent')).map((b) => b.textContent)
     serve({ inbox: NOTHING })
-    await open()
+    open()
     await screen.findByRole('heading', { name: 'How to get the addon' })
     expect(main()).toEqual(['Choose file'])
     cleanup()
@@ -389,7 +384,7 @@ describe('the file', () => {
 describe('a list that cannot be loaded', () => {
   it('says why, does not ask again by itself, and still offers to delete the data', async () => {
     const { server, of } = serve({ inbox: () => json(503, { error: 'another import is running; try again in a moment' }) })
-    await open()
+    open()
     const failed = await screen.findByTestId('addon-failed')
     expect(failed.textContent).toContain('Another import is running; try again in a moment.')
     // the first try and two more, as everywhere; the fields that appear here must not start it again
@@ -408,7 +403,7 @@ describe('a list that cannot be loaded', () => {
 
   it('tries again when the user asks for it', async () => {
     const { server } = serve({ inbox: () => json(500, { error: 'internal server error' }) })
-    await open()
+    open()
     await screen.findByTestId('addon-failed')
     server.inbox = EXAMPLE
     click('Try again')
@@ -1441,7 +1436,7 @@ describe('check, refusal and change', () => {
 
   it('keeps what the user chose while another page is open, and the list as it was', async () => {
     const { of } = serve({ inbox: EXAMPLE })
-    await open(
+    open(
       <Routes>
         <Route path="/inventory/import" element={<ImportPage />} />
         <Route path="/inventory" element={<Link to="/inventory/import">back</Link>} />
@@ -1469,7 +1464,7 @@ describe('check, refusal and change', () => {
       const log = useLedgerWrite(() => api('/trades', { method: 'POST', json: {} }))
       return <button onClick={() => log.mutate()}>{log.isSuccess ? 'Logged' : 'Log'}</button>
     }
-    const { qc } = await open(
+    const { qc } = open(
       <>
         <Link to="/inventory/import">to the import</Link>
         <Link to="/other">to another page</Link>
@@ -1502,7 +1497,7 @@ describe('check, refusal and change', () => {
   it('shows the list as it is after the last upload, though an older one is still on its way', async () => {
     const old = underWay()
     const { server, of } = serve({ inbox: old.route, on: { 'POST /addon/upload': () => upload() } })
-    await open()
+    open()
     await waitFor(() => expect(of('GET /addon/inbox')).toHaveLength(1))
     server.inbox = inboxOf({ entries: [entry('a')] })
     pick(file())
@@ -1513,7 +1508,15 @@ describe('check, refusal and change', () => {
   })
 
   it('does not change the list under the hands of the user when the window gets the focus or new prices come in', async () => {
-    const { of, qc } = await openList(EXAMPLE)
+    const Other = () => (useSession(), null) // another query of the app
+    const { of } = serve()
+    const { qc } = open(
+      <>
+        <ImportPage />
+        <Other />
+      </>,
+    )
+    await screen.findByTestId('addon-list')
     await act(async () => {
       await qc.invalidateQueries() // what a new snapshot does
       focusManager.setFocused(false)
@@ -1610,10 +1613,11 @@ describe('not booked and last bookings', () => {
 })
 
 describe('the CSV import', () => {
-  const openCsv = async () => {
-    await open()
+  const openCsv = () => {
+    open()
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'CSV file' }))
   }
+  const csvFile = () => screen.getByLabelText<HTMLInputElement>('CSV file', { selector: 'input' }) // not the tab's panel
 
   it('starts anew after an import, and says how many trades came in', async () => {
     const { of } = serve({
@@ -1622,8 +1626,8 @@ describe('the CSV import', () => {
         'POST /trades/import?dry_run=false': () => ({ dry_run: false, rows: 2, valid: 2, duplicates: 1, imported: 2, errors: [] }),
       },
     })
-    await openCsv()
-    const input = screen.getByLabelText<HTMLInputElement>('CSV file')
+    openCsv()
+    const input = csvFile()
     const csv = new File(['ts,house_id'], 'trades.csv')
     const emptied = vi.spyOn(input, 'value', 'set')
     fireEvent.change(input, { target: { files: [csv] } })
@@ -1647,8 +1651,8 @@ describe('the CSV import', () => {
 
   it('counts a single row as one, and names the line of each error', async () => {
     const { server } = serve({ on: { 'POST /trades/import?dry_run=true': () => ({ dry_run: true, rows: 1, valid: 1, imported: 0, errors: [] }) } })
-    await openCsv()
-    fireEvent.change(screen.getByLabelText('CSV file'), { target: { files: [new File(['ts,house_id'], 'trades.csv')] } })
+    openCsv()
+    fireEvent.change(csvFile(), { target: { files: [new File(['ts,house_id'], 'trades.csv')] } })
     await screen.findByText('trades.csv')
     click('Check')
     expect((await screen.findByTestId('import-result')).textContent).toBe('1 row is fine; nothing written yet.')
@@ -1658,7 +1662,7 @@ describe('the CSV import', () => {
     await waitFor(() => expect([...screen.getByTestId('import-result').querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Line 2: unknown side', 'no column "ts"']))
     expect(button('Import')).toHaveProperty('disabled', true)
     // a rejected import writes nothing, so nothing is said to be imported
-    fireEvent.change(screen.getByLabelText('CSV file'), { target: { files: [] } })
+    fireEvent.change(csvFile(), { target: { files: [] } })
     expect(await screen.findByText('No file chosen')).toBeTruthy()
     expect(screen.queryByTestId('import-result')).toBeNull()
     expect(button('Check')).toHaveProperty('disabled', true)
@@ -1668,8 +1672,8 @@ describe('the CSV import', () => {
     const fine = { rows: 1, valid: 1, imported: 0, errors: [] }
     const { route, answer } = underWay()
     const { server, of } = serve({ on: { 'POST /trades/import?dry_run=true': route, 'POST /trades/import?dry_run=false': route } })
-    await openCsv()
-    fireEvent.change(screen.getByLabelText('CSV file'), { target: { files: [new File(['ts,house_id'], 'trades.csv')] } })
+    openCsv()
+    fireEvent.change(csvFile(), { target: { files: [new File(['ts,house_id'], 'trades.csv')] } })
     await screen.findByText('trades.csv')
     const offered = () => ['Choose file', 'Check', 'Import'].filter((name) => !(button(name) as HTMLButtonElement).disabled)
     expect(offered()).toEqual(['Choose file', 'Check'])
@@ -1684,7 +1688,7 @@ describe('the CSV import', () => {
     expect(offered()).toEqual(['Choose file'])
     expect(of('POST /trades/import?dry_run=false')).toHaveLength(1)
 
-    fireEvent.change(screen.getByLabelText('CSV file'), { target: { files: [new File(['ts,house_id'], 'trades.csv')] } })
+    fireEvent.change(csvFile(), { target: { files: [new File(['ts,house_id'], 'trades.csv')] } })
     await screen.findByText('trades.csv')
     server.on = {
       'POST /trades/import?dry_run=true': () => ({ ...fine, dry_run: true }),

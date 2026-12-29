@@ -77,7 +77,7 @@ const tsm = (name: string | RegExp = /^Copy for TSM/) => screen.findByRole('butt
 describe('Get the addon', () => {
   it('is a plain link beside the CSV export, for every user', async () => {
     api(false)
-    await open(<InventoryPage />)
+    show(<InventoryPage />)
     const link = await screen.findByRole('link', { name: 'Get the addon' })
     expect(link.getAttribute('href')).toBe('/api/addon/download')
     expect(link.hasAttribute('download')).toBe(true)
@@ -86,7 +86,8 @@ describe('Get the addon', () => {
 
   it("is not offered in the admin's view of another user", async () => {
     api(true)
-    await open(<InventoryPage user={2} owner="bob" />)
+    show(<InventoryPage user={2} owner="bob" />)
+    await screen.findByText('Inventory of bob')
     expect(screen.queryByText('Get the addon')).toBeNull()
   })
 })

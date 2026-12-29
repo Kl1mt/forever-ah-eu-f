@@ -167,7 +167,9 @@ def test_two_evenings(me: TestClient, db: psycopg.Connection, clock: Clock) -> N
     assert answer["characters"] == [ALDA_PLAYS, BERT_PLAYS]
     listed = inbox(me)
     kinds = [entry["kind"] for entry in listed["entries"]]
-    assert kinds == ["sale", "sale", "lost", "craft", "purchase"]
+    # The letter of the tunic has the time of its sale in the night, that of the hides, which stack,
+    # the time at which the mailbox was opened, after some of them had come back [A13].
+    assert kinds == ["sale", "lost", "sale", "craft", "purchase"]
     assert booked(me, all_of(listed, wallet=True)) == {"booking": 2, "entries": 5}
     both = ledger(db)
     assert added_up(both) == added_up(t.rows)
@@ -217,7 +219,7 @@ def test_the_command_says_the_same_of_the_file_and_of_the_server(
         " live and in letters",
         "  2026-12-28 18:00:12  character 1: 1 x Sword (item 91), 30s, Alliance,"
         " live and in letters",
-        "  2026-12-29 18:00:59  character 2: 400 x Cloth (item 1), 90s, Alliance,"
+        "  2026-12-29 18:01:00  character 2: 400 x Cloth (item 1), 90s, Alliance,"
         " live and in letters",
         "postings: 2",
         "  2026-12-28 18:00:39  character 1: 40 x Leather (item 2), at 3s, Alliance, 24 h,"
@@ -225,9 +227,9 @@ def test_the_command_says_the_same_of_the_file_and_of_the_server(
         "  2026-12-28 18:00:40  character 1: 1 x Tunic of Agility (item 9809), at 90s,"
         " Alliance, 24 h, deposit 7s 20c, sold",
         "sales: 2",
-        "  2026-12-28 19:00:40  character 1: 25 x Leather (item 2), 75s, Alliance, cut 3s 75c",
-        "  2026-12-28 19:00:41  character 1: 1 x Tunic of Agility (item 9809), 90s, Alliance,"
+        "  2026-12-28 18:00:39  character 1: 1 x Tunic of Agility (item 9809), 90s, Alliance,"
         " cut 4s 50c",
+        "  2026-12-29 18:00:43  character 1: 25 x Leather (item 2), 75s, Alliance, cut 3s 75c",
         "lost deposits: 1",
         "  2026-12-29 18:00:39  character 1: 15 x Leather (item 2), 7s 20c, Alliance",
     ]
@@ -391,11 +393,11 @@ def test_the_evening_of_play(me: TestClient, db: psycopg.Connection, clock: Cloc
         ("merchant", CLOTH, 10, 200),
         ("craft", BAG, 1, 0),
         ("purchase", TUNIC_SKU, 1, 9_000),
-        ("sale", LEATHER, 12, 3_720),
+        ("sale", TUNIC_SKU, 1, 20_000),  # these two at the time of their sales
         ("sale", BAG, 1, 8_000),
-        ("sale", TUNIC_SKU, 1, 20_000),
         ("lost", LEATHER, 5, 240),
         ("lost", LEATHER, 18, 864),
+        ("sale", LEATHER, 12, 3_720),  # when the mailbox was opened [A13]
     ]
     by_hand = [entry.get("hand", {}).get("answer") for entry in listed["entries"]]
     assert by_hand == ["take", None, None, "take", *[None] * 9]
