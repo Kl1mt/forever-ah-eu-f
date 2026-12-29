@@ -2,9 +2,8 @@
 
 It writes down your trades while you play, so that you do not have to log them by hand.
 
-**In trial.** Only the admin gets the addon for now, and it still has to show in the game
-that it catches everything: look at each entry before you book it. Everybody else logs
-trades as before, see [Inventory](/help/inventory#log).
+You can still log trades by hand, see [Inventory](/help/inventory#log): when the addon saw the
+same trade, the import asks or recognizes it and does not count it twice.
 
 ## What it writes down {#what}
 
@@ -76,7 +75,8 @@ One line per item; open it to see its single entries. What is certain has its ti
   booked. If no answer fits, leave the entry out in the list.
 - **Three answers for each entry.** "Book" puts it into your ledger. "For me" (for a sale or a
   craft "Leave out") takes it off the list without booking it. "Later" leaves it there. What
-  you sold or made from a purchase that stays open waits with it.
+  you sold or made from a purchase that stays open waits with it. Above the entries of an open
+  item, the same three answer for all of them at once.
 - **"link all / none"** above purchases or crafts: these fit a plan that the tool showed you
   then. Link those you made because of it, and "Advice" on [Inventory](/inventory) compares
   the plan with what they brought. The numbers of the trades stay the same. Goods that the
@@ -86,7 +86,11 @@ One line per item; open it to see its single entries. What is certain has its ti
 - **"Check"** shows every trade that "Book" would write or change, and writes nothing.
 - **Stock.** Where the ledger has more than your characters hold, say "Used by me" (no profit
   and no loss) or "Lost" (a loss). The mailbox and the bank count as you last opened them.
-- **Gold.** The gold of all your characters becomes the gold you have.
+- **Gold.** Tick it, and the gold of all your characters becomes the gold you have. It has no
+  tick beforehand, because a character that you have not played since you installed the addon is
+  missing in it: log in to each of them once.
+- **Dates.** A purchase has the time of your click. A sale has the time of its letter, and for
+  goods that stack the game writes that letter when you open the mailbox.
 - **"Undo"** beside one of the last bookings takes it back, but not the gold and not its stock
   corrections: delete these in the ledger on [Inventory](/inventory). "Not booked" says what
   is not in the list and why; what you left out can be put back there.

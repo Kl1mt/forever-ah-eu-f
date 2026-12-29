@@ -18,8 +18,8 @@ move to the other house: when you edit or delete the purchase, the move follows.
 - **Craft** (the product of a craft), **Lost deposit** (a listing that expired or was cancelled);
 - **Move** (units carried to another house, at their cost), **Adjustment** (a correction).
 
-An [in-game addon](/help/addon) that writes your trades down for you is in trial; only the
-admin gets it for now.
+The [in-game addon](/help/addon) writes your trades down for you while you play. "Get the addon"
+above the positions downloads it.
 
 "I bought this" and "I crafted this" on a plan, and "Sold" on a sell advice, fill the form
 for you. "I bought this" starts with the plan's quantity and the plan's limit as the price

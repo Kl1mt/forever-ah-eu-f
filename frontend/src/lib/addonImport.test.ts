@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { type AddonBookRequest, type AddonEntry, type AddonInbox, type AddonItem, type AddonStockRow, type AddonUpload, ApiError } from '@/lib/api'
 import example from '@/lib/addon-import.example.json'
 import {
+  answerFor,
   answerHand,
   answerQuestion,
   asksOf,
@@ -33,6 +34,7 @@ import {
   requestOf,
   sameText,
   say,
+  sayAll,
   sentence,
   shortTime,
   skuOf,
@@ -84,7 +86,7 @@ describe('the example of the API', () => {
     c = say(c, [short], 'leave')
     c = answer(c, EXAMPLE, 'house:Player-1-0000000A:sword', 117)
     c = answer(c, EXAMPLE, 'sku:tunic of the owl:101,102', 101)
-    c = { ...c, costs: { '111:2': '20c' }, stock: { 60: { do: 'add', cost: '1s 50c' } } }
+    c = { ...c, costs: { '111:2': '20c' }, stock: { 60: { do: 'add', cost: '1s 50c' } }, wallet: true }
     expect(request(EXAMPLE, c)).toEqual(example.request)
     expect(plan in example.request.answers).toBe(true)
   })
@@ -277,6 +279,28 @@ describe('what is ticked', () => {
   })
 })
 
+describe('one answer for all entries of a line', () => {
+  const inbox = list([entry('a'), entry('b', { questions: ['house:a'] }), entry('c')], { questions: [HOUSE] })
+  const line = { entries: inbox.entries }
+  const of = (c: Choices) => answerFor(inbox.entries, c, standingOf(inbox, c))
+
+  it('is shown when all have it', () => {
+    expect(of(NO_CHOICES)).toBe('') // one of them asks something
+    expect(of(answer(NO_CHOICES, inbox, 'house:a', 111))).toBe('book')
+    expect(of(say(NO_CHOICES, ['a', 'b'], 'leave'))).toBe('')
+    expect(of(say(NO_CHOICES, ['a', 'b', 'c'], 'later'))).toBe('later')
+  })
+
+  it('is given to all, and what asks something is booked once it is answered', () => {
+    const mine = sayAll(NO_CHOICES, inbox, line, 'leave')
+    expect(of(mine)).toBe('leave')
+    const book = sayAll(mine, inbox, line, 'book')
+    expect(ticked(inbox, book)).toEqual(['a', 'c'])
+    expect([...standingOf(inbox, book).asking]).toEqual(['b'])
+    expect(ticked(inbox, answer(book, inbox, 'house:a', 117))).toEqual(['a', 'b', 'c'])
+  })
+})
+
 describe('a new list takes the choices over', () => {
   const both = { trades: [trade(1)], answer: null }
   const plan = { opp_id: 7, strategy: 'dip' as const }
@@ -288,7 +312,7 @@ describe('a new list takes the choices over', () => {
   c = answerHand(c, 'hand', 'take', 1)
   c = say(linkPlan(c, old.entries[2], true), ['plan'], 'book')
   c = answer(c, old, 'house:a', 117)
-  c = { ...c, costs: { '111:2': '20s' }, stock: { 5: { do: 'add', cost: '1g' }, 6: { do: 'used', cost: '' }, 7: { do: 'lost', cost: '' } }, wallet: false }
+  c = { ...c, costs: { '111:2': '20s' }, stock: { 5: { do: 'add', cost: '1g' }, 6: { do: 'used', cost: '' }, 7: { do: 'lost', cost: '' } }, wallet: true }
 
   it('keeps every answer when nothing has changed', () => {
     expect(request(old, takeOver(c, old))).toEqual(request(old, c))
@@ -301,7 +325,7 @@ describe('a new list takes the choices over', () => {
     const now = takeOver(c, { ...old, entries: old.entries.slice(0, 4) })
     expect(Object.keys(now.entries).sort()).toEqual(['hand', 'later', 'plan'])
     expect(now.costs).toEqual({ '111:2': '20s' })
-    expect(now.wallet).toBe(false)
+    expect(now.wallet).toBe(true)
   })
 
   it.each([
@@ -388,8 +412,12 @@ describe('a new list takes the choices over', () => {
   it('forgets after a booking what was sent, and keeps what stands on Later', () => {
     const waiting = answer(say(c, ['asked'], 'later'), old, 'house:a', 117)
     const left = forget(waiting, request(old, waiting))
-    expect(left).toEqual({ entries: { later: waiting.entries.later, asked: waiting.entries.asked }, questions: waiting.questions, costs: {}, stock: {}, wallet: false })
+    expect(left).toEqual({ entries: { later: waiting.entries.later, asked: waiting.entries.asked }, questions: waiting.questions, costs: {}, stock: {}, wallet: true })
     expect(forget(c, request(old, c)).questions).toEqual({})
+    // the gold of the next upload waits for a tick of its own
+    const gold = { ...old, gold: EXAMPLE.gold }
+    expect(forget(c, request(gold, c)).wallet).toBe(false)
+    expect(forget(c, { ...request(gold, c), wallet: false }).wallet).toBe(true)
     // one answer for two entries, and only one of them was sent
     const inbox = list([entry('a', { questions: ['house:a'] }), entry('b', { questions: ['house:a'] })], { questions: [HOUSE] })
     const half = say(answer(NO_CHOICES, inbox, 'house:a', 117), ['b'], 'later')
@@ -527,9 +555,10 @@ describe('the button', () => {
     const nothing = { ...r(0, 0, 0, false), costs: { '111:2': 20 } }
     expect(isEmpty(nothing)).toBe(true)
     expect(bookLabel(nothing)).toBe('Book')
-    expect(isEmpty(request(EXAMPLE, start({ wallet: false })))).toBe(false)
-    expect(request(list([]), NO_CHOICES).wallet).toBe(false) // no gold is proposed
-    expect(request(EXAMPLE, start({ wallet: false })).wallet).toBe(false)
+    expect(isEmpty(request(EXAMPLE))).toBe(false)
+    expect(request(list([]), start({ wallet: true })).wallet).toBe(false) // no gold is proposed
+    expect(request(EXAMPLE).wallet).toBe(false) // not ticked beforehand
+    expect(request(EXAMPLE, start({ wallet: true })).wallet).toBe(true)
   })
 
   it('leaves out a cost that is empty, 0 or no amount', () => {

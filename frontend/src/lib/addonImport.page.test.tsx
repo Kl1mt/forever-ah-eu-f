@@ -42,17 +42,16 @@ interface Server {
   inbox: AddonInbox | (() => Answer)
   /** Answers of single requests, by method and path. */
   on: Record<string, (body: unknown) => Answer>
-  admin: boolean
   trades: object[]
 }
 
 function serve(more: Partial<Server> = {}) {
-  const server: Server = { inbox: EXAMPLE, on: {}, admin: true, trades: [], ...more }
+  const server: Server = { inbox: EXAMPLE, on: {}, trades: [], ...more }
   const calls = mockApi((url, method, body) => {
     const path = url.replace('/api', '')
     const answer = server.on[`${method} ${path}`]
     if (answer) return answer(body)
-    if (path === '/session') return { authenticated: true, user: { user_id: 1, username: 'anna', is_admin: server.admin } }
+    if (path === '/session') return { authenticated: true, user: { user_id: 1, username: 'anna', is_admin: false } }
     if (path === '/settings') return SETTINGS
     if (path === '/addon/inbox') return typeof server.inbox === 'function' ? server.inbox() : server.inbox
     if (path === '/plan') return { ...NO_PLAN, addon_ts: TS }
@@ -62,7 +61,6 @@ function serve(more: Partial<Server> = {}) {
     if (path.startsWith('/networth')) return { from: '2026-11-19', to: '2026-12-18', wallet_set: false, points: [] }
     if (path.startsWith('/alerts/events')) return { events: [], active: [], stale: false, unseen: 0 }
     if (path.startsWith('/health')) return { status: 'ok', now: TS, version: 'dev', streams: [] }
-    if (path === '/system') return new Promise(() => {}) // the admin's strip on the Dashboard is not looked at here
     return {}
   })
   return { server, calls, of: (what: string) => calls.filter((c) => `${c.method} ${c.url.replace('/api', '')}` === what) }
@@ -133,17 +131,7 @@ afterEach(() => {
 })
 
 describe('who sees what', () => {
-  it('shows the CSV import alone, without tabs and without a word about the addon, to everybody but the admin', async () => {
-    const { of } = serve({ admin: false })
-    await open()
-    expect(screen.getByLabelText('CSV file')).toBeTruthy()
-    expect(screen.queryByRole('tab')).toBeNull()
-    expect(document.body.textContent).not.toMatch(/addon/i)
-    expect(screen.getByTestId('page-help').getAttribute('href')).toBe('/help/inventory')
-    expect(of('GET /addon/inbox')).toHaveLength(0)
-  })
-
-  it('opens the addon for the admin, with the CSV import on a tab of its own', async () => {
+  it('opens the addon for every user, with the CSV import on a tab of its own', async () => {
     await openList(EXAMPLE)
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Addon', 'CSV file'])
     expect(screen.getByTestId('page-help').getAttribute('href')).toBe('/help/addon')
@@ -227,7 +215,7 @@ describe('the file', () => {
     expect(main()).toEqual(['Choose file'])
     cleanup()
     await openList(EXAMPLE)
-    expect(main()).toEqual(['Book 5 entries and the gold'])
+    expect(main()).toEqual(['Book 5 entries'])
   })
 
   it('keeps the first steps closed once data has arrived', async () => {
@@ -526,11 +514,28 @@ describe('the list', () => {
     expect(screen.queryAllByTestId('addon-entry')).toHaveLength(0)
   })
 
+  it('one answer for all entries of a line', async () => {
+    await openList(inboxOf({ entries: ['a', 'b', 'c'].map((key) => ({ ...SURE, key, hand: undefined })) }))
+    click(`Entries of ${EXAMPLE.items[SURE.sku_id!].name}`)
+    const all = screen.getByTestId('addon-all')
+    const pressed = () => within(screen.getByTestId('addon-purchase')).getAllByRole('button', { pressed: true }).map((b) => b.textContent)
+    expect(all.textContent).toContain('All 3 entries')
+    expect(pressed()).toEqual(['Book', 'Book', 'Book', 'Book'])
+    click('For me', all)
+    expect(pressed()).toEqual(['For me', 'For me', 'For me', 'For me'])
+    click('Book', screen.getAllByTestId('addon-entry')[1])
+    // they no longer have the same answer
+    expect(pressed()).toEqual(['For me', 'Book', 'For me'])
+  })
+
   it('ticks everything without a question, and one click books it: a request, a message and the way back', async () => {
     const after = inboxOf({ rev: 'after', bookings: [{ booking: 8, at: '2026-12-28T21:20:00Z', entries: 5 }] })
     const { server, of } = await openList(EXAMPLE, { on: { 'POST /addon/book': () => ({ booking: 8, entries: 5 }) } })
     expect(bar().textContent).toContain('5 of 10 entries ticked')
     expect(bar().textContent).toContain('3 questions')
+    // the gold waits for its tick: only the user knows whether a character is missing in it
+    expect(button('Book 5 entries', bar())).toHaveProperty('disabled', false)
+    fireEvent.click(within(screen.getByTestId('addon-gold')).getByRole('checkbox'))
     server.inbox = after
     click('Book 5 entries and the gold', bar())
     const told = await screen.findByText('Booked: 5 entries and the gold.')
@@ -575,8 +580,8 @@ describe('the list', () => {
   it('says what is still in the list after the booking, unless the new list cannot be loaded', async () => {
     const { server } = await openList(EXAMPLE, { on: { 'POST /addon/book': () => ({ booking: 8, entries: 4 }) } })
     server.inbox = { ...EXAMPLE, rev: 'after', gold: null, entries: [VENDOR, HAND] }
-    click('Book 5 entries and the gold', bar())
-    expect(await screen.findByText('Booked: 4 entries and the gold. Still in the list: 1 entry, because your ledger does not hold the goods yet.')).toBeTruthy()
+    click('Book 5 entries', bar())
+    expect(await screen.findByText('Booked: 4 entries. Still in the list: 1 entry, because your ledger does not hold the goods yet.')).toBeTruthy()
     server.inbox = () => json(500, { error: 'boom' })
     click('Book 1 entry', bar())
     expect(await screen.findByText('Booked: 1 entry.')).toBeTruthy()
@@ -1169,22 +1174,22 @@ describe('stock and gold', () => {
     const [, one, two] = within(part).getAllByRole('row')
     expect(one.textContent).toBe(`Testalda Beispiel155g 00s 00c11g 62s 80c30s 00c${shortTime(c.ts!)}`)
     expect(two.textContent).toBe('Testbert Beispiel8g 42s 00c0c0cnever')
-    expect(part.textContent).toContain('Characters not played since the addon was installed are missing.')
-    // new gold alone is worth a booking; without its tick nothing is left to send
-    expect(button('Book the gold', bar())).toHaveProperty('disabled', false)
-    fireEvent.click(within(part).getByRole('checkbox'))
+    expect(part.textContent).toContain('Characters not played since the addon was installed are missing, and their gold with them')
+    // not ticked beforehand: without its tick nothing is there to send
+    expect(within(part).getByRole('checkbox')).toHaveProperty('checked', false)
     expect(button('Book', bar())).toHaveProperty('disabled', true)
+    fireEvent.click(within(part).getByRole('checkbox'))
+    expect(button('Book the gold', bar())).toHaveProperty('disabled', false)
   })
 })
 
 describe('the gold', () => {
   it('can be booked alone, or left as it is', async () => {
     const { of } = await openList(inboxOf({ gold: EXAMPLE.gold }), { on: { 'POST /addon/book': () => ({ booking: null, entries: 0 }) } })
-    expect(bar().textContent).toBe('CheckBook the gold') // no count of entries: there are none
     const box = within(screen.getByTestId('addon-gold')).getByRole('checkbox')
-    fireEvent.click(box)
     expect(button('Book', bar())).toHaveProperty('disabled', true)
     fireEvent.click(box)
+    expect(bar().textContent).toBe('CheckBook the gold') // no count of entries: there are none
     click('Book the gold', bar())
     expect(await screen.findByText('Booked: the gold.')).toBeTruthy()
     expect(bodyOf(of('POST /addon/book'))).toEqual({ rev: EXAMPLE.rev, answers: {}, costs: {}, stock: {}, wallet: true })
@@ -1299,13 +1304,13 @@ describe('check, refusal and change', () => {
     const { of } = await openList(EXAMPLE, { on: { 'POST /addon/book?dry_run=true': route, 'POST /addon/book': route } })
     const buttons = () => within(bar()).getAllByRole<HTMLButtonElement>('button').slice(-2).map((b) => [b.textContent, b.disabled])
     click('Check', bar())
-    await waitFor(() => expect(buttons()).toEqual([['Checking…', true], ['Book 5 entries and the gold', true]]))
+    await waitFor(() => expect(buttons()).toEqual([['Checking…', true], ['Book 5 entries', true]]))
     answer(example.preview)
-    await waitFor(() => expect(buttons()).toEqual([['Check', false], ['Book 5 entries and the gold', false]]))
-    click('Book 5 entries and the gold', bar())
+    await waitFor(() => expect(buttons()).toEqual([['Check', false], ['Book 5 entries', false]]))
+    click('Book 5 entries', bar())
     await waitFor(() => expect(buttons()).toEqual([['Check', true], ['Booking…', true]]))
     answer({ booking: 8, entries: 5 })
-    await screen.findByText(/^Booked: /)
+    await screen.findByText(/^Still in the list: 5 entries/) // the server here always has the same list
     expect(of('POST /addon/book')).toHaveLength(1)
   })
 
@@ -1318,8 +1323,8 @@ describe('check, refusal and change', () => {
     }
     twice('Check')
     await screen.findByTestId('addon-preview')
-    twice('Book 5 entries and the gold')
-    await screen.findByText(/^Booked: /)
+    twice('Book 5 entries')
+    await screen.findByText(/^Still in the list: 5 entries/) // the server here always has the same list
     expect([of('POST /addon/book?dry_run=true').length, of('POST /addon/book').length]).toEqual([1, 1])
     // the next one is not held back
     click('Check', bar())
@@ -1330,7 +1335,7 @@ describe('check, refusal and change', () => {
     const reading = underWay()
     const { server, of } = await openList(EXAMPLE, { on: { 'POST /addon/upload': reading.route, 'POST /addon/book': () => json(409, { error: 'the list has changed; load it again' }) } })
     pick(file())
-    click('Book 5 entries and the gold', bar())
+    click('Book 5 entries', bar())
     await screen.findByText('Booking…')
     await waitFor(() => expect(of('POST /addon/upload')).toHaveLength(1))
     expect(of('POST /addon/book')).toHaveLength(0)
@@ -1344,15 +1349,15 @@ describe('check, refusal and change', () => {
   it('names it when the booking fails, and nothing the user chose is lost', async () => {
     const { server } = await openList(EXAMPLE, { on: { 'POST /addon/book': () => json(400, example.refusal) } })
     fireEvent.click(tick('Bolt'))
-    click('Book 4 entries and the gold', bar())
+    click('Book 4 entries', bar())
     await within(bar()).findByRole('alert')
     refused()
     expect(tick('Bolt').checked).toBe(false)
     // the next try starts without the old sentence
     server.on['POST /addon/book'] = () => ({ booking: 8, entries: 4 })
     server.inbox = { ...EXAMPLE, rev: 'after', entries: [PLAN, HAND] }
-    click('Book 4 entries and the gold', bar())
-    await screen.findByText('Booked: 4 entries and the gold.')
+    click('Book 4 entries', bar())
+    await screen.findByText('Booked: 4 entries.')
     expect(within(bar()).queryByRole('alert')).toBeNull()
   })
 
@@ -1360,9 +1365,9 @@ describe('check, refusal and change', () => {
     const { of } = await openList(EXAMPLE, { on: { 'POST /addon/book': () => Promise.reject(new TypeError('Failed to fetch')) } })
     onlineManager.setOnline(false)
     try {
-      click('Book 5 entries and the gold', bar())
+      click('Book 5 entries', bar())
       expect((await within(bar()).findByRole('alert')).textContent).toBe('The server does not answer. Try again in a moment.')
-      expect(button('Book 5 entries and the gold', bar())).toHaveProperty('disabled', false)
+      expect(button('Book 5 entries', bar())).toHaveProperty('disabled', false)
     } finally {
       onlineManager.setOnline(true)
     }
@@ -1376,7 +1381,7 @@ describe('check, refusal and change', () => {
     })
     click('Check', bar())
     await screen.findByTestId('addon-preview')
-    click('Book 5 entries and the gold', bar())
+    click('Book 5 entries', bar())
     await within(bar()).findByRole('alert')
     server.inbox = other
     click(/^Last bookings/)
@@ -1390,8 +1395,8 @@ describe('check, refusal and change', () => {
     await screen.findByTestId('addon-preview')
     server.on['POST /addon/book'] = () => ({ booking: 8, entries: 5 })
     server.inbox = inboxOf({ rev: 'after', bookings: [{ booking: 8, at: TS, entries: 5 }] })
-    click('Book 5 entries and the gold', bar())
-    await screen.findByText('Booked: 5 entries and the gold.')
+    click('Book 5 entries', bar())
+    await screen.findByText('Booked: 5 entries.')
     server.inbox = other
     click(/^Undo/, screen.getByTestId('addon-told'))
     await screen.findByText('Taken back: 5 entries are in the list again.')
@@ -1605,15 +1610,19 @@ describe('not booked and last bookings', () => {
 })
 
 describe('the CSV import', () => {
+  const openCsv = async () => {
+    await open()
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'CSV file' }))
+  }
+
   it('starts anew after an import, and says how many trades came in', async () => {
     const { of } = serve({
-      admin: false,
       on: {
         'POST /trades/import?dry_run=true': () => ({ dry_run: true, rows: 2, valid: 2, duplicates: 1, imported: 0, errors: [] }),
         'POST /trades/import?dry_run=false': () => ({ dry_run: false, rows: 2, valid: 2, duplicates: 1, imported: 2, errors: [] }),
       },
     })
-    await open()
+    await openCsv()
     const input = screen.getByLabelText<HTMLInputElement>('CSV file')
     const csv = new File(['ts,house_id'], 'trades.csv')
     const emptied = vi.spyOn(input, 'value', 'set')
@@ -1637,8 +1646,8 @@ describe('the CSV import', () => {
   })
 
   it('counts a single row as one, and names the line of each error', async () => {
-    const { server } = serve({ admin: false, on: { 'POST /trades/import?dry_run=true': () => ({ dry_run: true, rows: 1, valid: 1, imported: 0, errors: [] }) } })
-    await open()
+    const { server } = serve({ on: { 'POST /trades/import?dry_run=true': () => ({ dry_run: true, rows: 1, valid: 1, imported: 0, errors: [] }) } })
+    await openCsv()
     fireEvent.change(screen.getByLabelText('CSV file'), { target: { files: [new File(['ts,house_id'], 'trades.csv')] } })
     await screen.findByText('trades.csv')
     click('Check')
@@ -1658,8 +1667,8 @@ describe('the CSV import', () => {
   it('takes one click only, and shows the errors when the import is refused after a good check', async () => {
     const fine = { rows: 1, valid: 1, imported: 0, errors: [] }
     const { route, answer } = underWay()
-    const { server, of } = serve({ admin: false, on: { 'POST /trades/import?dry_run=true': route, 'POST /trades/import?dry_run=false': route } })
-    await open()
+    const { server, of } = serve({ on: { 'POST /trades/import?dry_run=true': route, 'POST /trades/import?dry_run=false': route } })
+    await openCsv()
     fireEvent.change(screen.getByLabelText('CSV file'), { target: { files: [new File(['ts,house_id'], 'trades.csv')] } })
     await screen.findByText('trades.csv')
     const offered = () => ['Choose file', 'Check', 'Import'].filter((name) => !(button(name) as HTMLButtonElement).disabled)

@@ -317,12 +317,13 @@ const room = (ask) =>
     await page.context().close()
 
     const bob = await session('bob', bobPw, width)
-    await check(`${width}: another user has the CSV import alone`, async () => {
+    await check(`${width}: another user has the same page, and learns how to get the addon`, async () => {
       await bob.go('/inventory')
       await bob.page.getByRole('link', { name: 'Import' }).click()
+      await bob.page.getByRole('heading', { name: 'How to get the addon' }).waitFor()
+      await bob.fitting('import-new-user')
+      await bob.page.getByRole('tab', { name: 'CSV file' }).click()
       await bob.page.getByLabel('CSV file').waitFor({ state: 'attached' })
-      assert.equal(await bob.page.getByRole('tab').count(), 0)
-      assert.doesNotMatch(await bob.page.getByTestId('import').innerText(), /addon/i)
       await bob.fitting('import-csv')
     })
     await bob.page.context().close()

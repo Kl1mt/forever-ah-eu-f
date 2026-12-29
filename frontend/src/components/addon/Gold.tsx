@@ -50,7 +50,7 @@ export function Gold({ gold, list }: { gold: AddonGold; list: List }) {
         </TableBody>
       </Table>
       <p className="mt-2 text-table text-muted">
-        Characters not played since the addon was installed are missing. Taken out right before you closed the mailbox or the bank? Open it once more.
+        Characters not played since the addon was installed are missing, and their gold with them: tick this once all of yours are here. Taken out right before you closed the mailbox or the bank? Open it once more.
       </p>
     </section>
   )

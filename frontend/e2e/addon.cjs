@@ -1,8 +1,8 @@
 // P18 page checks for what the in-game addon brings to the pages (backend/tests/seed_users.py,
 // then scripts/dev-stack.sh): "Get the addon" on Inventory downloads the zip; "Copy for TSM"
 // on the daily plan and on Flips copies the purchases as TSM reads them, one text per house,
-// and says what it left out; the admin sees both and another user neither, at 1440 and at
-// 390 px; the help article opens. Screenshots with SHOTS=dir.
+// and says what it left out; another user gets the addon and not "Copy for TSM", which is in
+// trial, at 1440 and at 390 px; the help article opens. Screenshots with SHOTS=dir.
 //
 //   node frontend/e2e/addon.cjs        # exits 1 on a failed check or a console error
 //
@@ -122,15 +122,15 @@ const TSM = /^i:\d+\/(?=\d)(\d+g)?(\d+s)?(\d+c)?\/x\d+(;i:\d+\/(?=\d)(\d+g)?(\d+
     await check(`${width}: the help article`, async () => {
       await go('/help/addon')
       await page.getByRole('heading', { name: 'The in-game addon' }).waitFor()
-      await page.getByText('Only the admin gets the addon for now').waitFor()
       await fitting('help-addon')
     })
 
     const bob = await session('bob', bobPw, width)
-    await check(`${width}: another user sees neither button`, async () => {
+    await check(`${width}: another user gets the addon, but not the button in trial`, async () => {
       await bob.go('/inventory')
-      await bob.page.getByRole('link', { name: 'Export' }).waitFor()
-      assert.equal(await bob.page.getByRole('link', { name: 'Get the addon' }).count(), 0)
+      const link = bob.page.getByRole('link', { name: 'Get the addon' })
+      const [download] = await Promise.all([bob.page.waitForEvent('download'), link.click()])
+      assert.match(download.suggestedFilename(), /\.zip$/)
       for (const url of ['/', '/flips']) {
         await bob.go(url)
         await list(bob.page).waitFor()
