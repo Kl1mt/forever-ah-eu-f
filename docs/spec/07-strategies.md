@@ -558,6 +558,14 @@ takes fewer of a craft than an hour before. And:
   it. After the next purchase the row can say a few more or fewer than before, with the same `used`.
 - While the plan is over the budget to finish a craft, buying for this craft can take out a row that
   is not begun: the craft then comes first and takes the room.
+- The craft that follows on a cooldown can shrink or leave while its list is bought or made, mostly
+  when it earns more than the one that is done. That needs two characters who can use the cooldown,
+  and a first craft that not all of them can make (33 of 2,743 random evenings with up to five).
+- After goods went into something else and the plan was made once more, a row that only this second
+  plan has still takes room and goods for the crafts that are made of it, so another row can leave.
+  And a reagent that is made by itself is for sale when the first plan had a row of it, also when the
+  page no longer shows this row (together 32 of 3,322 steps on random plans). Both last until the
+  next snapshot.
 - Goods from earlier that several lists can use may go to another craft while the user buys, and rows
   with them (random plans with much of such stock: 1.0% of the looks). When they stood in for a
   purchase and do so no longer, the plan asks for a little more (14 of 400 random plans with such
