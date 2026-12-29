@@ -1002,6 +1002,22 @@ def test_what_another_recipe_made_is_counted_by_its_units(me: Trader) -> None:
     assert planned(t)[reforge] == 6
 
 
+def test_what_another_recipe_made_uses_no_cooldown(two_alchemists: Trader) -> None:
+    """Three Arcanite Bars are made without a transmute. Both alchemists can still cast."""
+    t = two_alchemists
+    reforge = recipe_without_cooldown(t)
+    t.db.execute("UPDATE recipe SET status = 'excluded' WHERE recipe_id = %s", (reforge,))
+    t.set()
+    t.buy(CRYSTAL, 5, 142_000)
+    t.buy(UNDEATH, 3, 20_000)
+    t.buy(BAR, 2, 9_400)
+    assert planned(t) == {ARCANITE: 2}
+    t.craft(reforge, 3)
+    assert planned(t) == {ARCANITE: 2} and rest_of(t)[0] == 0
+    t.craft(ARCANITE)
+    assert planned(t) == {ARCANITE: 1} and rest_of(t)[0] == 0
+
+
 def test_a_part_of_a_reagent_that_the_list_buys_ready_made_is_kept(two_alchemists: Trader) -> None:
     """Smelting takes an essence, too, so the list buys the bars. The ore that is there is not
     sold: the next prices can turn the list."""

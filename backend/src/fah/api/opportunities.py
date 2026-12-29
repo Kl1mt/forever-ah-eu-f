@@ -468,8 +468,8 @@ def crafts_done(
     kept: Mapping[int, Mapping[int, int]],
 ) -> dict[int, Done]:
     """Per craft of the advice (by `id`) what was made of its product since its prices: the next
-    snapshot shows whether more of it pays. `kept`: per house and item the units of it that are
-    still there or went into another craft."""
+    snapshot shows whether more of it pays. With a cooldown only its own casts count. `kept`: per
+    house and item the units of it that are still there or went into another craft."""
     out = {}
     for r, o in rows:
         crafts = units = 0
@@ -477,10 +477,11 @@ def crafts_done(
             made = next((t for t in craft if t["side"] == "craft_out"), None)
             if made and (made["house_id"], made["sku_id"]) == (o.buy_house, o.sku_id):
                 units += made["qty"]
-                crafts += _crafts_of(recipes.get(r["recipe_id"]), craft) or (
-                    -(-made["qty"] * o.qty // o.details["units"])  # another recipe made it
-                )
-        if units:
+                if own := _crafts_of(recipes.get(r["recipe_id"]), craft):
+                    crafts += own
+                elif not o.details.get("cooldown_s"):  # another recipe made it
+                    crafts += -(-made["qty"] * o.qty // o.details["units"])
+        if crafts:
             sold = max(0, units - kept[o.buy_house].get(r["item_id"], 0))
             # more than the row counts on is there for other crafts
             counted = max(1, crafts * o.details["units"] // o.qty)

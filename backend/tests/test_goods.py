@@ -922,6 +922,39 @@ def test_a_row_that_was_cut_and_is_all_made_keeps_its_place() -> None:
     assert rows(t.plan()) == [(3, 10)]
 
 
+def test_a_reagent_that_was_made_is_used_before_goods_that_are_left_over() -> None:
+    """Ten ore are there, and two bars are smelted for the transmutes. They take these bars, and not
+    two of the other eight ore."""
+    arcanite = SHOP.craft(1, [(CRYSTAL, 1), (BAR, 1)], 2, 0.9)
+    t = Evening(SHOP, [arcanite], 5_000, {ORE: 10, CRYSTAL: 2})
+    t.craft(SMELT, 2)
+    [p] = t.plan().buys
+    assert (goods_of(p), +t.left) == ({CRYSTAL: 2, BAR: 2}, {ORE: 8})
+
+
+def test_a_reagent_that_was_made_replaces_only_what_went_into_it() -> None:
+    """The belts have their four plates. A plate could be made of two bars, too, but the eight bars
+    that are smelted are for the mail, whose ore went into them."""
+    shop = Shop({ORE: 30, PLATE: 50}, [SMELT, recipe(904, PLATE, [(BAR, 2)])])
+    belts, mail = shop.craft(1, [(PLATE, 1)], 4, 0.9), shop.craft(2, [(BAR, 1)], 8, 0.5)
+    t = Evening(shop, [belts, mail], 5_000, {PLATE: 4, ORE: 8})
+    t.craft(SMELT, 8)
+    assert [goods_of(p) for p in t.plan().buys] == [{PLATE: 4}, {BAR: 8}]
+
+
+def test_a_row_does_not_keep_more_than_the_plan_gave_it() -> None:
+    """Of 25 ore nine smelts for sale have 18 and the four boots 6, which lack one bar. One pair is
+    made of two ore. The other three lack one bar, as before, and leave the smelts their ore."""
+    shop = Shop({ORE: 100, BAR: 100}, [recipe(901, BAR, [(ORE, 2)])])
+    boots, smelts = shop.craft(1, [(BAR, 1)], 4, 0.5), shop.craft(BAR, [(ORE, 2)], 9, 0.8)
+    t = Evening(shop, [boots, smelts], 3_000, {ORE: 25})
+    for made in (0, 1):
+        t.craft(shop.recipes[1], made)
+        plan = t.plan()
+        assert (rows(plan), plan.used) == ([(BAR, 9), (1, 4 - made)], 2_600)
+        assert [lacks(p) for p in plan.buys] == [{}, {BAR: 1}]
+
+
 @pytest.mark.parametrize("row_of_plates", [False, True])
 def test_what_was_made_for_another_craft_is_there_for_it(row_of_plates: bool) -> None:
     """The plates of the mail are made and logged by themselves. They are not for sale, also when
@@ -1038,6 +1071,85 @@ def test_goods_that_went_into_something_else_are_missing() -> None:
         assert rows(t.plan()) == [(1, 10)]
         t.craft(SHOP.recipes[7], 5)
         assert (rows(t.plan()), t.plan().used) == ([(1, crafts)], used)
+
+
+def test_the_goods_of_crafts_that_are_done_are_not_missing() -> None:
+    """All of the ore is made into plates: for the ten to sell, and what was bought for the belts.
+    These lack 300 now. The ore of the ten plates is not missed: the budget has room for 600 more,
+    and the belts would not fit besides it."""
+    shop = Shop({ORE: 30}, [])
+    plates, belts = shop.craft(PLATE, [(ORE, 2)], 10, 0.5), shop.craft(1, [(ORE, 1)], 10, 0.3)
+    t = Evening(shop, [plates, belts], 2_000, other=500)
+    t.buy({ORE: 30})
+    t.craft(shop.recipes[PLATE], 15)
+    assert (rows(t.plan()), t.plan().used) == ([(1, 10)], 1_700)
+
+
+def test_a_row_that_lacks_goods_keeps_the_crafts_that_are_left() -> None:
+    """Four leather are there, for three boots and a belt, and no gold for more. A second belt is
+    made, so two pairs of boots are left. When one of them is made, too, it is one."""
+    boots, belt = SHOP.craft(1, [(LEATHER, 1)], 3, 0.6), SHOP.craft(2, [(LEATHER, 1)], 1, 0.4)
+    t = Evening(SHOP, [boots, belt], 200, {LEATHER: 4})
+    assert rows(t.plan()) == [(1, 3), (2, 1)]
+    for product, crafts, left in ((2, 2, 2), (1, 1, 1)):
+        t.craft(SHOP.recipes[product], crafts)
+        assert rows(t.plan()) == [(1, left)]
+
+
+def test_goods_that_went_into_another_row_of_the_plan_are_not_lost() -> None:
+    """The gloves and the boots need the same leather. That for the boots is bought first, and the
+    plan counts it for the gloves, which are better. Five pairs of boots are made of it: the gloves
+    lack ten leather, and the boots ten less. The ten cost 5 more on the list of the gloves."""
+    gloves = SHOP.craft(1, [(LEATHER, 2)], 10, 0.5)
+    boots = SHOP.craft(2, [(LEATHER, 2)], 10, 0.4, cost=990)
+    t = Evening(SHOP, [gloves, boots], 2_000)
+    t.buy({LEATHER: 20})
+    assert (rows(t.plan()), t.plan().used) == ([(1, 10), (2, 10)], 1_990)
+    t.craft(SHOP.recipes[2], 5)
+    assert (rows(t.plan()), t.plan().used) == ([(1, 10), (2, 5)], 1_995)
+
+
+def test_a_reagent_made_of_the_goods_of_another_row_loses_nothing() -> None:
+    """The ore for the rings is bought, and eight of it are smelted for the belts. The rings lack
+    eight ore, and the belts eight less. When three more ore go into something else, only these
+    three are to be bought again, and the budget has room for them."""
+    shop = Shop({ORE: 100}, [SMELT])
+    rings, belts = shop.craft(1, [(ORE, 3)], 7, 0.9), shop.craft(2, [(BAR, 1)], 20, 0.5)
+    shop.recipes[7] = recipe(7, 7, [(ORE, 1)])
+    t = Evening(shop, [rings, belts], 4_400)
+    t.buy({ORE: 21})
+    for other, crafts, ore, used in ((SMELT, 8, 13, 4_100), (shop.recipes[7], 3, 10, 4_400)):
+        t.craft(other, crafts)
+        plan = t.plan()
+        assert (rows(plan), plan.used) == ([(1, 7), (2, 20)], used)
+        assert [goods_of(p) for p in plan.buys] == [{ORE: ore}, {BAR: 8}]
+
+
+def test_only_what_went_into_something_else_is_lost() -> None:
+    """The leather for the boots is bought, and the plan counts it for the gloves. Five pairs of
+    boots are made of it, and five leather go into bags that the plan does not have. The budget has
+    room for these five, but not for the ten that the gloves lack besides."""
+    gloves, boots = SHOP.craft(1, [(LEATHER, 2)], 10, 0.5), SHOP.craft(2, [(LEATHER, 2)], 10, 0.4)
+    SHOP.recipes[7] = recipe(7, 7, [(LEATHER, 1)])
+    t = Evening(SHOP, [gloves, boots], 2_250)
+    t.buy({LEATHER: 20})
+    t.craft(SHOP.recipes[2], 5)
+    assert (rows(t.plan()), t.plan().used) == ([(1, 10), (2, 5)], 2_000)
+    t.craft(SHOP.recipes[7], 5)
+    assert (rows(t.plan()), t.plan().used) == ([(1, 10), (2, 5)], 2_250)
+
+
+def test_dear_goods_that_went_in_instead_of_cheap_ones_are_lost() -> None:
+    """The list of the belts buys bars: the ore for one costs six times as much. Still one belt is
+    made of three ore that were bought for the mail. The mail lacks 600 now and the belts only 100
+    less. That is too much for the budget, and the mail is made of the ore that is left."""
+    shop = Shop({ORE: 200, BAR: 100}, [recipe(901, BAR, [(ORE, 3)])])
+    belts, mail = shop.craft(1, [(BAR, 1)], 7, 0.7), shop.craft(2, [(ORE, 1)], 5, 0.2)
+    t = Evening(shop, [belts, mail], 2_000)
+    t.buy({ORE: 5})
+    assert (rows(t.plan()), t.plan().used) == ([(1, 7), (2, 5)], 1_700)
+    t.craft(shop.recipes[1], 1)
+    assert (rows(t.plan()), t.plan().used) == ([(1, 6), (2, 2)], 1_600)
 
 
 def test_goods_that_were_made_into_a_reagent_are_not_lost() -> None:

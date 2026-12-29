@@ -18,14 +18,15 @@ Changes you can see, newest first.
 - **The shopping list leaves out what you hold.** An opened craft of the plan says how many of
   each reagent you still have to buy. "Copy shopping list" copies only those, and the daily message
   says what they cost.
-- **A craft that you logged comes off the plan** until the next snapshot, and nothing else in it
-  changes, also when you make and log the reagents one by one. Before, the plan asked for the craft
-  and its reagents once more, and other crafts shrank or dropped out.
+- **A craft that you logged comes off the plan** until the next snapshot, one with a cooldown until
+  a character is ready again. The other rows stay, also when you make and log the reagents one by
+  one. Before, the plan asked for the craft and its reagents once more, and other crafts shrank or
+  dropped out.
 - **"I crafted this" takes the goods of the plan.** When you smelt bars for sale and hold ore for a
   transmute, logging the transmute from the plan uses the ore and leaves the bars.
-- **What you bought to resell brings no new craft into the plan.** It is for sale. Only a craft that
-  is in the plan anyway uses some of it instead of buying, and one that waits for its cooldown keeps
-  what it needs.
+- **What you bought to resell brings no new craft into the plan.** It is for sale. From the next
+  snapshot on, a craft that is in the plan anyway uses some of it instead of buying, and one that
+  waits for its cooldown keeps what it needs.
 
 ## 2026-12-28 · Crafts with a cooldown, from the plan to the log
 

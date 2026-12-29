@@ -31,7 +31,7 @@ and marked "resized". A craft that does not fit is left out, or cut to the numbe
 goods you hold make. Of the [big transmutes](/help/crafting#transmutes), which share one
 cooldown, it takes the one that earns most per hour of it. A craft with a cooldown is planned
 once for each character who can make it, less those who
-[still wait](/help/crafting#cooldowns) after a craft.
+[still wait](/help/crafting#cooldowns) after a craft, and no more often than buyers take.
 
 The budget is the gold you are willing to have tied up at one time, so **the stock you
 hold counts**: the plan spends the budget less what your open positions in
@@ -39,7 +39,8 @@ hold counts**: the plan spends the budget less what your open positions in
 buys for at most 500 g; when the stock alone reaches the budget, there is nothing new
 to buy until you sell or raise the budget. Only to finish a craft that you have begun it may
 buy a little more (below). Selling frees the gold again. A row you have just bought and
-logged stays in the list until the next snapshot; it is not counted a second time.
+logged is not counted a second time. It stays in the list until the next snapshot, or it gets
+smaller or leaves when you hold as much of the item now as your risk profile allows.
 
 **Goods for a craft count once, too.** What you hold for a craft of the plan is part of your
 stock, so the craft takes only what you still have to buy from the budget, and its shopping
@@ -54,18 +55,23 @@ prices. When you pay more or less, or the next snapshot brings new prices, it ca
   goods for half of its cost or more.
 - When that is not enough, the craft is cut to the number that your goods make.
 - A craft can still leave the plan: it may no longer be worth it, a better one may take its place,
-  it may cost more than the {{class_share}} of the budget that one item class may hold, or there is
-  no room for the rest and your goods do not make even one. Its goods are then for sale.
+  or there is no room for the rest, in the budget or in the {{class_share}} of it that one item
+  class may hold, and your goods do not make even one. Its goods are then for sale.
 
-**A craft that you made and logged** leaves the list until the next snapshot. When you made only a
-part of it, its row says how many are left. Nothing else in the plan changes, also when you make
-and log the reagents one by one.
+**A craft that you made and logged** leaves the list until the next snapshot, one with a cooldown
+until a character is ready again. When you made only a part of it, its row says how many are left.
+The other rows stay, also when you make and log the reagents one by one. When another craft of the
+plan takes what you made of a row, the row asks for as many again, and that craft needs fewer
+reagents.
 
-**What you made of a row, or bought to resell**, is there to be sold. The plan knows what you bought
-to resell by the strategy of the purchase: choose one when you log such goods by hand, because
-without one they count as goods for your crafts. Goods to resell bring no new craft into the plan.
-A craft that is in it anyway uses them instead of buying more, and one that waits for its cooldown
-keeps what it needs of them.
+**What you made of a row** is for sale until the next snapshot. From then on it counts like all
+goods that you hold: it can bring a craft into the plan, and a craft keeps what it needs of it.
+
+**What you bought to resell** is there to be sold and brings no new craft into the plan. From the
+next snapshot on, a craft that is in the plan anyway uses it instead of buying more, and one that
+waits for its cooldown keeps what it needs of it. The plan knows such goods by the strategy of the
+purchase. Choose one when you log them by hand, and [link](/help/addon#list) them to their plan when
+you book them with the import. Without a strategy they count as goods for your crafts.
 
 Each row is one action, said as a sentence: what to buy, at or below which price, and what
 to list it at. Beside it are the item's price over the last 7 days (a red line ends lower
@@ -94,7 +100,8 @@ the day, also when a later snapshot plans more of it; one with a cooldown that i
 always still to do. "Copy shopping list" copies
 `item; quantity; max price` lines for everything to buy, without the reagents you hold, and
 "Copy for TSM" the same as a search for the addon TradeSkillMaster
-([in trial](/help/flips#tsm), only the admin sees it).
+([in trial](/help/flips#tsm), only the admin sees it). A buy that you ticked is still among them
+until the next snapshot.
 Plans are refreshed after every hourly snapshot.
 
 ## Reading a plan: an example {#reading-a-plan}

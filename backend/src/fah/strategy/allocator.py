@@ -312,22 +312,17 @@ def allocate(
         other, plan = made(alone), made(given)
         if saves(other) > saves(plan) and other.cons_profit >= plan.cons_profit:
             plan = made(alone)
-        complete(plan)
-        return plan
-
-    def complete(plan: Plan) -> None:
-        """What is left over helps where it can."""
-        for p in plan.buys:
+        for p in plan.buys:  # what is left over helps where it can
             if p.need is not None:
                 p.need = goods.complete(p.source, p.opp, p.need)
                 p.charge = p.need.cost
+        return plan
 
     plan = best()
     while goods.crafted or goods.casts:
         rest = goods.settle([(p.source, p.opp, p.need, p.done) for p in plan.buys if p.need])
         if rest is not None:
             plan.buys = _still_to_do(plan.buys, rest)
-            complete(plan)
             break
         plan = best()  # without goods that went into something else
     plan.spent = spent
