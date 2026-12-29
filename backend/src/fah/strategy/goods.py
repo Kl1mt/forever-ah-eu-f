@@ -8,7 +8,8 @@ plan is made a craft gets only units that its list names, so they stay with the 
 were bought for. In the plan what is left helps where it can.
 
 The plan is made as if the crafts that were logged since its prices had not been made yet
-(`Crafted`). Then its rows take the goods that are really there (`settle`).
+(`Crafted`). Then its rows take the goods that are really there (`settle`). When goods that it
+counted on went into something else, a second plan is made of those that are there.
 """
 
 from __future__ import annotations
@@ -209,11 +210,14 @@ class Goods:
     later: Stock = field(init=False)  # of it, what is there for `waits`
     made: Stock = field(init=False)  # of it, what was made of the rows since the prices, to sell
     given: dict[int, tuple[int, Mapping[int, int]]] = field(init=False)  # id(row) -> house, units
+    bought: int = field(init=False)  # what vendors were paid with crafts that count as not made
     # The stock without `fresh`, and of it what is `aside`: as it is, and as if nothing had been
     # crafted since the prices
     _now: tuple[Stock, Stock] = field(init=False)
     _then: tuple[Stock, Stock] = field(init=False)
-    _as_is: bool = field(init=False)  # `_then` is without the crafts of the rows only (`_lost`)
+    _second: bool = field(init=False)  # goods are gone, and this is the second plan (`_again`)
+    _finished: dict[int, int] = field(init=False)  # id(row of the first one) -> crafts made of it
+    _sold: Stock = field(init=False)  # what these made and is there to be sold
     _went_in: Stock = field(init=False)  # what went into crafts since the prices
     _made: Stock = field(init=False)  # what these made and is still there
     _aside: Stock = field(init=False)
@@ -230,7 +234,8 @@ class Goods:
         aside = {house: Counter(self.aside.get(house, {})) for house in own}
         self._now = own, aside
         self._then = sums(c.used, c.made, own), sums(c.aside, {}, aside)
-        self._as_is = False
+        self._second, self._finished, self.bought = False, {}, c.bought
+        self._rare = set()
         self._went_in = {house: Counter(c.used.get(house, {})) for house in own}
         self._made = {house: Counter(c.made.get(house, {})) for house in own}
         self._parts = {}
@@ -240,11 +245,12 @@ class Goods:
         self.left = _copy(units)
         self.later = {house: Counter() for house in units}
         self.made = {house: Counter() for house in units}
-        self.given, self._rare = {}, set()
+        self.given = {}
         self._aside = aside
 
     def release(self) -> None:
-        """Every unit is free, as if nothing had been crafted since the prices (but `_as_is`)."""
+        """Every unit is free, as if nothing had been crafted since the prices. For the second plan
+        the stock is as it is."""
         self._start(*self._then)
 
     def wait(self) -> None:
@@ -268,18 +274,42 @@ class Goods:
 
     def over(self, o: Opportunity, planned: Opportunity) -> bool:
         """Whether nothing is left to do of `planned`, a row `o` with a cooldown."""
+        if self._second:
+            return self._left(o, planned) is None
         return self._split(o, planned, 0, Counter())[1] is None
+
+    def off(self, o: Opportunity) -> int:
+        """In the second plan: how many crafts of the offer `o` were made that the first one did
+        not have."""
+        if not self._second:
+            return 0
+        made = self._split(o, o, 0, self._made[o.buy_house])[0]
+        return (made.qty if made else 0) - self._finished.get(id(o), 0)
+
+    def _to_do(self, o: Opportunity, planned: Opportunity) -> Opportunity | None:
+        """The crafts of `planned` that need goods: all of them, as if none had been made. In the
+        second plan those are done that were made of the first one's row, and no others."""
+        return cap_crafts(planned, planned.qty - self._finished.get(id(o), 0))
+
+    def _left(self, o: Opportunity, planned: Opportunity) -> Opportunity | None:
+        """What is left to do of `planned`, a row `o` of the second plan."""
+        crafts = min(planned.qty, o.qty - self.off(o)) - self._finished.get(id(o), 0)
+        if o.details.get("cooldown_s"):
+            crafts = min(crafts, o.qty - self.casts.get(id(o), 0))
+        return cap_crafts(planned, crafts)
 
     def settle(self, rows: Sequence[Row]) -> Rest | None:
         """What is left to do of the rows of the plan, with the goods that are really there. What
         was made of a row's product is for sale and comes off the row, unless another craft takes
         it. None when goods are gone that nothing makes up for: they went into something else,
-        and the plan is to be made again without them."""
+        and a second plan is to be made of what is there. There its rows have their goods."""
+        if self._second:
+            return self._as_planned(rows)
         self._start(*self._now)
         made, sale = _copy(self._made), self._sale(rows)
         in_turn = self._in_turn(rows)
         self._keep(in_turn, made, sale)
-        rest, own, went_in = self._fill(in_turn, made)
+        rest, own, bought = self._fill(in_turn, made)
         for o, *_ in rows:
             if done := self.done.get(id(o)):
                 house, item = o.buy_house, self._product(o)
@@ -290,7 +320,36 @@ class Goods:
         for o, *_ in rows:
             if got := rest[id(o)]:
                 rest[id(o)] = got[0], self.complete(o, *got)
-        return None if self._lost(rows, rest, own, went_in, sale) else rest
+        if not self._lost(rows, rest, own, bought):
+            return rest
+        self._again(rows, sale)
+        return None
+
+    def _again(self, rows: Sequence[Row], sale: Stock) -> None:
+        """From now on it is the second plan. The finished crafts of the `rows` of the first one
+        need no more goods, and what they made is for `sale`."""
+        for o, planned, _, off in rows:
+            if crafted := self._split(o, planned, off, self._made[o.buy_house])[0]:
+                self._finished[id(o)] = crafted.qty
+        self._second, self._sold, self.bought = True, sale, 0
+        self._then = {h: units - sale[h] for h, units in self._now[0].items()}, self._now[1]
+
+    def _as_planned(self, rows: Sequence[Row]) -> Rest:
+        """What is left to do of the rows of the second plan, with the goods that they have."""
+        for house, units in self._sold.items():
+            self.left[house].update(units)
+            self.made[house] = units.copy()
+        rest: Rest = {}
+        for o, planned, need, _ in rows:
+            self.free(o)
+            rest[id(o)] = None
+            if some := self._left(o, planned):
+                rest[id(o)] = some, (now := self._need(some, need.goods))
+                self.take(o, now)
+        for o, *_ in rows:
+            if got := rest[id(o)]:
+                rest[id(o)] = got[0], self._complete(o, *got)
+        return rest
 
     def _sale(self, rows: Sequence[Row]) -> Stock:
         """What was made of the rows and is there to be sold."""
@@ -320,20 +379,20 @@ class Goods:
                 made[house] -= first
                 self.take(o, Need(0, (), first + self._fewest(some, due, own, first)))
 
-    def _fill(
-        self, rows: Sequence[Row], made: Stock
-    ) -> tuple[Rest, dict[int, Counter[int]], Stock]:
+    def _fill(self, rows: Sequence[Row], made: Stock) -> tuple[Rest, dict[int, Counter[int]], int]:
         """Each row takes what nobody needs, and then what was `made`, until it lacks no more than
         in the plan. Returned with what is left to do: the units that the plan gave to each row
-        for that, and what went into crafts besides those of the rows."""
+        for that, and what the finished crafts had to buy at the prices of the plan."""
         rest: Rest = {}
         planned_for: dict[int, Counter[int]] = {}
-        went_in = _copy(self._went_in)
+        went_in, bought = _copy(self._went_in), 0
         for o, planned, need, off in rows:
             house, due, own = o.buy_house, lacks(planned, need), Counter(need.goods)
             crafted, some = self._split(o, planned, off, made[house])
             if crafted:
-                went_in[house] -= Counter(self._need(crafted, went_in[house]).goods)
+                used = self._need(crafted, went_in[house])
+                went_in[house] -= Counter(used.goods)
+                bought += used.cost
                 own -= Counter(self._need(crafted, own).goods)
             planned_for[id(o)] = own
             if some is None:
@@ -347,24 +406,20 @@ class Goods:
             now = self._need(some, mine + more)
             self.take(o, now)
             rest[id(o)] = some, now
-        return rest, planned_for, went_in
+        return rest, planned_for, bought
 
     def _lost(
         self,
         rows: Sequence[Row],
         rest: Rest,
         own: Mapping[int, Counter[int]],
-        others: Stock,
-        sale: Stock,
+        cost: int,
     ) -> bool:
-        """Whether the rows together lack more of something than in the plan, and it costs more:
-        then goods that the plan counted on are gone. What went into the `others`, the crafts that
-        are none of the rows, was not there, and what they made was: the next plan is made of the
-        stock as it is, as if only the crafts of the rows had not been made. If its rows still
-        miss something, the one after it does without that."""
-        more: Stock = {house: Counter() for house in others}
-        gone: Stock = {house: Counter() for house in others}
-        cost = 0
+        """Whether the rows together lack more of something than in the plan, and it costs more,
+        with the `cost` of what the finished crafts had to buy: then goods that the plan counted on
+        are gone."""
+        more: Stock = {house: Counter() for house in self._went_in}
+        gone: Stock = {house: Counter() for house in self._went_in}
         for o, planned, need, _ in rows:
             house, due = o.buy_house, lacks(planned, need)
             more[house].subtract(due)
@@ -375,21 +430,7 @@ class Goods:
                 more[house].update(lacks(some, now))
                 cost += now.cost
                 gone[house] += self._fewest(some, due, own[id(o)] - mine, mine)
-        if cost <= 0 or not any(gone.values()) or not any(+units for units in more.values()):
-            return False
-        stock, aside = self._then
-        for house, units in gone.items():
-            there = self._now[0][house] + (self._went_in[house] - others[house]) - sale[house]
-            if not self._as_is:
-                stock[house] = there
-            else:
-                for item, n in units.items():
-                    before = stock[house][item]
-                    stock[house][item] = there[item] if there[item] < before else before - n
-            for item in others[house]:
-                aside[house][item] = min(aside[house][item], self._now[1][house][item])
-        self._as_is = True
-        return True
+        return cost > 0 and any(gone.values()) and any(+units for units in more.values())
 
     def _split(
         self, o: Opportunity, planned: Opportunity, off: int, new: Counter[int]
@@ -417,7 +458,7 @@ class Goods:
         if not more or not (none := lost(Counter())) or (least := lost(more)) == none:
             return Counter()
         some = Counter(self._need(o, stock + more).goods) - stock
-        for item in sorted(some):
+        for item in sorted(some, key=lambda i: (i in self.makers, i)):  # what is made comes last
 
             def too_few(n: int, item: int = item) -> bool:
                 units = some.copy()
@@ -459,20 +500,24 @@ class Goods:
         place of what would have to be bought, also when it is there for something else: but not
         what was made of a row that could make it again. The craft gives up none of its own goods
         for that."""
+        some = self._to_do(o, planned)
+        return self._complete(o, some, need) if some else need
+
+    def _complete(self, o: Opportunity, some: Opportunity, need: Need) -> Need:
         house, mine = self.given[id(o)]
         made = {i: n for i, n in self.made[house].items() if (house, i) not in self._rare}
         stock, left = Counter(mine), self._without(self._free(o), house, {house: made})
 
         def keeps(item: int, n: int) -> bool:
-            goods = self._need(planned, stock + Counter({item: n})).goods
+            goods = self._need(some, stock + Counter({item: n})).goods
             return all(goods.get(i, 0) >= k for i, k in need.goods.items())
 
-        whole = self._need(planned, stock + left)
+        whole = self._need(some, stock + left)
         if whole.cost >= need.cost:
             return need
         for item in sorted(whole.goods.keys() & left.keys()):
             stock[item] += _most(left[item], partial(keeps, item))
-        need = self._need(planned, stock)
+        need = self._need(some, stock)
         self.take(o, need)
         return need
 
@@ -534,7 +579,15 @@ class Goods:
         """What the craft `o`, or only `some` of it, takes of the units that are free or were given
         to it, and what is still to be bought for it at the prices of its list. `own`: only units
         that its list names, no goods that stand in for others."""
-        return self._need(some or o, self._stock(o), own)
+        return self._still(o, some or o, self._stock(o), own)
+
+    def _still(
+        self, o: Opportunity, planned: Opportunity, stock: Mapping[int, int], own: bool = False
+    ) -> Need:
+        """The need of what is to be made of `planned`."""
+        if (some := self._to_do(o, planned)) is None:
+            return Need(0, (0,) * len(planned.details.get("shopping") or ()))
+        return self._need(some, stock, own)
 
     def _need(self, o: Opportunity, stock: Mapping[int, int], own: bool = False) -> Need:
         lines = o.details.get("shopping") or ()
@@ -580,7 +633,7 @@ class Goods:
         def made(crafts: int) -> tuple[Opportunity, Need] | None:
             if (some := cap_crafts(o, crafts)) is None:
                 return None
-            need = self._need(some, stock)
+            need = self._still(o, some, stock)
             lines = zip(some.details["shopping"], need.missing, strict=True)
             if any(n and line["item_id"] not in self.vendor for line, n in lines):
                 return None
@@ -593,7 +646,8 @@ class Goods:
         if some.exp_profit < self.min_profit and not o.details.get("cooldown_s"):
             return None
         # goods that every vendor sells are no reason to make it
-        return found if need.goods.keys() - self.vendor.keys() else None
+        begun = need.goods.keys() - self.vendor.keys() or id(o) in self._finished
+        return found if begun else None
 
     def keep(self, o: Opportunity, crafts: int, lacks: Mapping[int, int]) -> dict[int, int]:
         """The units that are kept for `o` besides those that it uses: for `crafts` more of it,
