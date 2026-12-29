@@ -1288,6 +1288,63 @@ def test_a_craft_logged_from_its_row_takes_no_goods_of_another_row(two_alchemist
     assert to_buy() == {third: 0, SMELT: 6_000} and offered(t) == {BAR: 78, ARCANITE_BAR: 2}
 
 
+@pytest.mark.parametrize("ago", [None, 1])
+def test_bars_smelted_by_hand_go_into_the_craft_that_is_logged(
+    two_alchemists: Trader, ago: float | None
+) -> None:
+    """Two crafts need bars, and the ore for both is there. The user smelts two, logs that, and
+    makes the Arcanite. The plan counts these bars for the other craft, which comes first. The log
+    takes them all the same: no ore is smelted on the way, so all of it is there for the others."""
+    t = two_alchemists
+    other = recipe_without_cooldown(t)  # of a bar and an essence, and it makes water
+    t.db.execute("UPDATE recipe SET crafted_item_id = %s WHERE recipe_id = %s", (WATER, other))
+    t.db.execute(
+        "UPDATE recipe_reagent SET item_id = %s WHERE recipe_id = %s AND item_id = %s",
+        (BAR, other, CRYSTAL),
+    )
+    t.db.execute("DELETE FROM recipe WHERE recipe_id = %s", (TO_WATER,))
+    water = 80_000, t.skus[WATER]
+    t.db.execute("UPDATE sku_stats SET fv = %s, fv_cons = 80000 WHERE sku_id = %s", water)
+    t.db.execute("UPDATE book_level SET unit_price = %s WHERE sku_id = %s", water)
+    t.set()
+    n = planned(t)[other]
+    t.buy(CRYSTAL, 2, 142_000, ago=3)
+    t.buy(ORE, 2 + n, 3_000, ago=3)
+    t.buy(UNDEATH, n, 20_000, ago=3)
+    more: dict[str, Any] = {"ts": iso(ago)} if ago else {}
+    t.craft(SMELT, 2, **more)
+    assert kept(t)[BAR][2] == [("Reforge", 2)] and planned(t) == {ARCANITE: 2, other: n}
+    assert t.craft(ARCANITE, 2, opp_id=row_of(t, ARCANITE))["made"] == []
+    assert t.held()[ORE] == (n, 3_000) and BAR not in t.held()
+    assert planned(t) == {other: n} and rest_of(t)[0] == 0
+    t.craft(SMELT, n)
+    assert t.craft(other, n, opp_id=row_of(t, other))["made"] == []
+    assert t.held().keys() == {ARCANITE_BAR, WATER}
+
+
+def test_a_row_without_goods_takes_none_of_another_one(me: Trader) -> None:
+    """A vendor sells the essences. All of them that are held are there for a craft with crystals.
+    One that is made of nothing else buys its own."""
+    t = me
+    reforge, brew = recipe_without_cooldown(t), 991
+    t.db.execute("DELETE FROM recipe WHERE recipe_id IN (%s, %s)", (TO_WATER, ARCANITE))
+    t.db.execute(
+        "INSERT INTO recipe (recipe_id, profession_id, name, crafted_item_id, yield_min,"
+        " yield_max, source, status, product_by, raw)"
+        " VALUES (%s, %s, 'Brew', %s, 1, 1, 'blizzard', 'ok', 'api', '{}')",
+        (brew, ALCHEMY, WATER),
+    )
+    t.db.execute("INSERT INTO recipe_reagent VALUES (%s, %s, 3)", (brew, UNDEATH))
+    t.db.execute("INSERT INTO vendor_item (item_id, price) VALUES (%s, 5000)", (UNDEATH,))
+    t.set(characters=[alchemist("Aldra")], budget=10_000_000, min_profit=1)
+    n = planned(t)[reforge]
+    t.buy(CRYSTAL, n, 142_000)
+    t.buy(UNDEATH, n, 5_000)
+    assert kept(t)[UNDEATH] == (n, n, [("Reforge", n)])
+    t.craft(brew, 1, opp_id=row_of(t, brew))
+    assert kept(t)[UNDEATH] == (n, n, [("Reforge", n)]) and t.held()[WATER] == (1, 15_000)
+
+
 def test_vendor_goods_are_not_bought_twice(me: Trader) -> None:
     """Three crafts are logged from the row, which buys their essences from a vendor. One entry was
     wrong, so it is deleted and logged again. Then more crafts than the row has, of goods that are

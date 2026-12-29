@@ -529,9 +529,9 @@ def craft(request: Request, raw: RawBody, conn: Conn) -> Response:
     horizon = generate.load_settings(conn, uid).horizon_days
     makers, limits = craft_job.sub_crafts(craft_job.load_recipes(conn), cs, horizon)
     # of a row of the plan the goods that the plan has put into it, so that no other row changes
-    planned = goods_of_craft(conn, uid, house, recipe, k) if advice is not None else {}
-    mine = {item: min(n, held.get(item, 0)) for item, n in planned.items()}
-    got = reagents.supply(r, k, mine or held, vendor, makers, limits)
+    mine = goods_of_craft(conn, uid, house, recipe, k) if advice is not None else None
+    stock = held if mine is None else {i: min(n, held.get(i, 0)) for i, n in mine.items()}
+    got = reagents.supply(r, k, stock, vendor, makers, limits)
     if got.short:
         got = reagents.supply(r, k, held, vendor, makers, limits)
     if got.short:

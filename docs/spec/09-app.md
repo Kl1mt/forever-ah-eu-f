@@ -916,7 +916,9 @@ and `vendor_sell` in, the rest none.
   - **With the `opp_id` of a recommendation** (from a row of the plan or of Flips, and from the page
     of a recipe while it is recommended) the craft takes the goods that the plan has put into its
     row (`goods_of_craft`, spec 07 section 6). With 80 bars smelted for sale and 2 ore bought for
-    it, "2 x Transmute: Arcanite" smelts the ore and leaves the 80 bars. When these goods do not
+    it, "2 x Transmute: Arcanite" smelts the ore and leaves the 80 bars. Bars that the plan has put
+    into the row of another craft are taken instead of smelting the ore on the way, and that row
+    gets the ore: the user smelted two bars for the Arcanite and logged that. When these goods do not
     suffice, when more is logged than the row has, or when the plan has no such row, the craft
     takes from all that is held, what is ready made first, as it does without an `opp_id`.
   - **When it is refused**, the message names each reagent with the units needed and held and

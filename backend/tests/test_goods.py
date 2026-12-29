@@ -838,6 +838,7 @@ class Evening:
         )
         class_of = self.classes.get if self.classes else lambda sku: sku
         plan = allocate(self.opps, self.budget, class_of, spent=self.spent, goods=goods)
+        self.goods = goods
         self.left = Counter(goods.left[HOUSE])  # what no craft of the plan takes
         return plan
 
@@ -1189,6 +1190,20 @@ def test_goods_that_were_made_into_a_reagent_are_not_lost() -> None:
     assert [lacks(p) for p in plan.buys] == [{LEATHER: 10}, {}]
 
 
+def test_a_craft_whose_bars_are_there_stays_when_all_the_ore_is_smelted() -> None:
+    """The ore for two swords and for ten rings is there, and the user smelts all of it. The swords
+    cost more than half of the budget, so nothing but their goods keeps them in the plan: two of the
+    bars. Only the rings have to buy ore again."""
+    swords = SHOP.craft(1, [(CRYSTAL, 1), (BAR, 1)], 2, 0.9)
+    t = Evening(SHOP, [swords, SHOP.craft(2, [(ORE, 1), (LEATHER, 1)], 10, 0.5)], 5_000)
+    t.buy({CRYSTAL: 2, ORE: 12, LEATHER: 10})
+    assert (rows(t.plan()), t.plan().used) == ([(1, 2), (2, 10)], 3_660)
+    t.craft(SMELT, 12)
+    plan = t.plan()
+    assert (rows(plan), plan.used) == ([(1, 2), (2, 10)], 3_960)
+    assert [goods_of(p) for p in plan.buys] == [{CRYSTAL: 2, BAR: 2}, {LEATHER: 10}]
+
+
 def test_goods_for_sale_that_are_gone_are_not_missed_twice() -> None:
     """Ten leather that were bought to be sold again went into bags, and 20 were bought for the
     boots. The gloves (half of the 1,000 that the boots cost) used the ten in place of a purchase:
@@ -1280,8 +1295,8 @@ def test_a_craft_that_follows_is_cut_to_what_can_still_be_cast() -> None:
     essence = SHOP.craft(2, [(LEATHER, 1)], 6, 0.3, hours=23)
     essence.details["cooldown_group"] = "transmute"
     more: dict[str, Any] = {
-        "crafted": Crafted({HOUSE: {CRYSTAL: 2, BAR: 2, LEATHER: 1}}, {HOUSE: {2: 1}}),
-        "done": {id(essence): Done(1, 1)},
+        "crafted": Crafted({HOUSE: {CRYSTAL: 2, BAR: 2, LEATHER: 1}}, {HOUSE: {1: 2, 2: 1}}),
+        "done": {id(arcanite): Done(2, 2), id(essence): Done(1, 1)},
         "casts": {id(arcanite): 2, id(essence): 3},
     }
     for leather, crafts, partial in ((4, 3, False), (3, 3, False), (1, 1, True)):
@@ -1507,7 +1522,8 @@ def test_a_craft_that_is_logged_changes_nothing_else(before: bool) -> None:
                 t.craft(step.recipe, rng.randint(1, step.crafts), goods)
                 seen["by hand"] += 1
             else:
-                t.make(p, rng.randint(1, n), rng.choice((goods, None)))
+                n = rng.randint(1, n)
+                t.make(p, n, rng.choice((t.goods.for_log(p.source, n), None)))
                 seen["crafts"] += 1
             plan = t.plan()
             if any(p.done and p.source not in [b.source for b in then.buys] for p in plan.buys):

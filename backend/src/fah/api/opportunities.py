@@ -786,16 +786,18 @@ def make_plan(conn: psycopg.Connection, uid: int, budget: int) -> Made:
 
 def goods_of_craft(
     conn: psycopg.Connection, uid: int, house: int, recipe: int, crafts: int
-) -> Mapping[int, int]:
-    """The units of the stock, by item, that the plan has put into its row of a recipe: "I crafted
-    this" takes the same ones. Nothing when it has no such row, or one of fewer `crafts`."""
+) -> Mapping[int, int] | None:
+    """The units of the stock, by item, that "I crafted this" takes for `crafts` of the plan's row
+    of a recipe (`Goods.for_log`). None when the plan has no such row, or one of fewer crafts."""
     settings, _ = user_settings(conn, uid)
     if settings.budget:
-        for p in make_plan(conn, uid, settings.budget).plan.buys:
+        made = make_plan(conn, uid, settings.budget)
+        for p in made.plan.buys:
             o = p.opp
             if p.need and (o.buy_house, o.details["recipe_id"]) == (house, recipe):
-                return p.need.goods if crafts <= o.qty else {}
-    return {}
+                assert made.goods is not None  # there is a stock
+                return made.goods.for_log(p.source, crafts) if crafts <= o.qty else None
+    return None
 
 
 def build_plan(

@@ -416,7 +416,11 @@ bought their reagents, and then it offered these reagents for sale, below their 
   logged): the goods that went into them count as there, and what was made of them does not
   (`Goods.crafted`). Then every row takes its goods from the stock as it really is, and what was made
   of a row comes off it (`Goods.settle`). So the other rows stay, and so does what is still to be
-  bought, whether the reagents of a craft were made in one go with it or logged by themselves.
+  bought for all of them, whether the reagents of a craft were made in one go with it or logged by
+  themselves. For which of two rows a reagent was made the log does not say: one of them can ask
+  again for goods that the other then no longer needs (about 1 in 500 logs on random plans). And a
+  flip of a reagent can get larger again: the position cap counts what is held now, and what went
+  into the craft is not.
   - *Which goods a row takes.* Each row keeps what its crafts have left of the units that the plan
     gave it. When some of these were made into a reagent, it takes the reagent first, as far as no
     row counts on it. Then it takes what nobody needs, and then the rest of what was made, until it
@@ -425,10 +429,13 @@ bought their reagents, and then it offered these reagents for sale, below their 
   - *What a craft with a cooldown made* cannot be made again for days. It goes into another craft of
     the plan in place of a purchase, and the plan then asks for less
     (`test_what_a_cooldown_made_is_not_bought_as_well`).
-  - *Goods that went into something else*, or were sold, are gone. The plan is made again without
-    them when its rows together lack more of something than before and that costs more. A craft that
-    was made of goods that the plan had for another row takes nothing away: the other row lacks them
-    now, and this one lacks so much less. The same holds for a reagent that was made of them.
+  - *Goods that went into something else*, or were sold, are gone. When the rows together lack more
+    of something than before and that costs more, the plan is made again of the stock as it is, as if
+    only the crafts of its rows had not been made. So a miner who smelts all of the ore keeps the
+    Arcanite, for which the bars are there, and has to buy ore for the row that needs it as ore. If
+    the rows of that plan still miss something, it is made once more without that. A craft that was
+    made of goods that the plan had for another row takes nothing away: the other row lacks them now,
+    and this one lacks so much less. The same holds for a reagent that was made of them.
     What vendors were paid with a log does not count while the plan is made, because the row of its
     craft had the room for it. So after a craft that the plan does not have there is that much more
     room until the next snapshot, also when its product is sold, and `used` can go beyond the 105%.
