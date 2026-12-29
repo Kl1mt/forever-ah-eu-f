@@ -13,7 +13,7 @@ import pytest
 
 from fah.strategy.allocator import Pick, Plan, allocate, cooldown_key
 from fah.strategy.crafting import Market, RecipeDef, recipe_cost, shopping_list, units
-from fah.strategy.goods import Crafted, Done, Goods, Rest, Row
+from fah.strategy.goods import Crafted, Done, Goods, Need, Rest, Row
 from fah.strategy.reagents import supply
 from fah.strategy.strategies import Opportunity
 
@@ -605,6 +605,20 @@ def test_goods_of_another_house_are_other_goods() -> None:
             ),
         )
         assert rows(plan) == found
+
+
+def test_a_log_takes_no_bars_of_a_row_on_another_house() -> None:
+    """The rods here are made of the ore that is here. Bars are there for a row of the other house,
+    and later for another row here: these need not be smelted."""
+    rods, belts = SHOP.craft(1, [(BAR, 2)], 2, 0.5), SHOP.craft(2, [(BAR, 1)], 4, 0.5)
+    goods = Goods({HOUSE: {ORE: 4}, OTHER: {BAR: 4}}, SHOP.recipes, SHOP.makers, {}, SHOP.vendor)
+    for o in (rods, replace(belts, buy_house=OTHER)):
+        goods.take(o, goods.need(o))
+    assert goods.for_log(rods, 2) == {ORE: 4}
+    goods = SHOP.goods({ORE: 4, BAR: 4})
+    goods.take(rods, Need(0, (0,), {ORE: 4}))
+    goods.take(belts, Need(0, (0,), {BAR: 4}))
+    assert goods.for_log(rods, 1) == {ORE: 4, BAR: 2}
 
 
 def test_goods_that_a_row_needs_make_no_room_for_a_craft_before_it() -> None:
