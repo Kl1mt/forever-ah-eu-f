@@ -80,12 +80,16 @@ def _ways_back(reading: Reading, own: Sequence[Auction]) -> dict[str, int]:
 
     def bring_back(some: Iterable[Letter], *, sure: bool) -> list[Letter]:
         """Returns those that found no auction."""
-        left = []
+        left, asked = [], dict[object, int]()
         for m in some:
-            house = HOUSE_NAMES.get(m.data.get("from", ""))
-            if a := mine.came_back(m, about(m) or "", house, sure=sure):
+            what, house = about(m) or "", HOUSE_NAMES.get(m.data.get("from", ""))
+            equal = what, house, _goods(m), m.at, m.inside
+            if asked.get(equal) == len(back):  # nothing has changed since one like it found none
+                left.append(m)
+            elif a := mine.came_back(m, what, house, sure=sure):
                 back[m.first.id] = a.id
             else:
+                asked[equal] = len(back)
                 left.append(m)
         return left
 
