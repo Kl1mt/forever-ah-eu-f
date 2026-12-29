@@ -279,6 +279,9 @@ end (time + 2, 8 or 24 h), deposit, house of the visit.
   and a letter with returned goods (3.5) also finds it after 2 or 8; the units of a commodity are
   then not known (a letter of any size fits, section 5 does not count it).
 - Deposit paid: `dep` for a commodity; `dep` per auction for other goods.
+- Of a cancellation the player's own click is taken: the `gone` that answers it names the house
+  instead of the auction [A7]. It belongs to the oldest `cancel` of its session that still waits
+  and is at most 30 seconds old. A `gone` with the auction's own id says that it sold or expired.
 - A posting is no ledger row. The goods stay in stock.
 
 | Records | Own auctions |
@@ -291,28 +294,38 @@ end (time + 2, 8 or 24 h), deposit, house of the visit.
 
 A letter of type `seller` gives one `sell` row: `count` units (0 or missing counts as 1, as in
 Blizzard's own window, unless the letter was taken before the game had loaded it), total = `bid`,
-cut = `cut`, time = the letter's arrival (end of life minus 30 days). Type `seller_temp_invoice`
+cut = `cut`, time = that of the letter (end of life minus 30 days). For goods that stack that is
+when the player opened the mailbox: one letter then holds all units of one item and price that were
+paid out by then, an hour after they sold. For a single piece it is the time of the sale [A13, A14].
+The letter tells the two apart: for goods that stack, its `buyout` is the number of units [A11]. Type `seller_temp_invoice`
 is not paid out yet and is never booked. A letter that by its subject is a sale or a purchase but
 names no money is not booked either: it is listed as taken before the game had loaded it.
 
 The own auction gives the sku and, if the letter does not decide it, the house: same character,
 same name, price of one = `bid / count` (an auction with a `bid` in its `post` or its `own` row:
-any price from that on, up to its buyout), units left, posted at most 27 hours before the arrival
-(24 hours of duration, one for the letter, two in reserve). Only if none of those fits, at most
-31 days before it, because a letter may be dated when the mailbox is opened (check C7). Of several
-that fit, those with exactly this price come before those with a starting bid, and the newest
-first, as the game sells commodities of one price (FACTS section 1, check C4); one posted after the
-sale, which was made an hour before its letter came [A13], comes last. A letter may take units from
-several; one of unknown size (3.3) gives all that are still missing.
+any price from that on, up to its buyout), units left, posted at most 31 days before the letter.
+A letter may take units from several, in this order:
+
+1. those posted before the sale can have been made: an hour before the letter for goods that stack
+   (what was posted later comes last);
+2. those with exactly this price before those with a starting bid;
+3. auctions that are over, if this is the first letter an hour after their end or their return:
+   what did not come back of them was sold, and this letter pays for it;
+4. auctions of which a `notice` with `what` 4, else a sold `own` row, tells of a sale that this
+   letter pays for;
+5. the newest first, as the game sells commodities of one price (FACTS section 1, check C4).
+
+One of unknown size (3.3) gives all that are still missing. Auctions posted more than 27 hours
+before the letter, to which neither 3 nor 4 applies, count only if the others have too few units.
 
 If those that fit differ in house or sku, the letter waits until all others, those of returned
 goods too, have taken their units: often only one auction is left then. If several are, and the
 letters that wait take everything these auctions still hold, it does not matter which letter is
 which, and nobody is asked. Otherwise the page asks.
 
-Letters are worked through in order of arrival, that of a sale as if it had come when the sale was
-made; each takes its units from the auctions, one that is booked first from those of its trade's
-item and house. One row per letter, with the letter's cut: three sales of 33 copper cost
+The letters that bring goods back (3.5) are worked through first: what is missing in them was sold.
+Then those of sales, in the order of the last moment at which they can have been made; each takes
+its units from the auctions, one that is booked first from those of its trade's item and house. One row per letter, with the letter's cut: three sales of 33 copper cost
 1 + 1 + 1 = 3, one of 99 costs 4.
 
 Worked example, faction house: 20 units posted at 2,000 each for 24 h, vendor price 75, so the
@@ -323,10 +336,19 @@ Second example: 20 at 2,000 posted on Monday on Alliance without any letter, 20 
 on Thursday on Blackwater, a sale letter on Thursday whose sender is unknown and whose cut is 0:
 Blackwater, no question.
 
-A sale is also linked to the `notice` with `what` 4 (not one within 30 seconds of the start of a
-session [A8]), else to the sold `own` row, of its auction that lies nearest to one hour before
-the letter; each is used once, and a sale whose auction is not known gets none. Section 7 reads
-the time of the sale from it.
+A sale is also linked to the notices of the auctions it took units from (`what` 4, not one within 30
+seconds of the start of a session [A8]), else to their sold `own` rows: for goods that stack to all
+that are at least an hour older than the letter and not linked yet, for a single piece to one from a
+minute before to five seconds after its time. A sold `own` row tells the sale's time as `t + left`
+minus an hour [A9]. A sale whose auction is asked for gets none. Section 7 reads the time of the
+sale from the links.
+
+| Auctions, notices and letters of Cloth at 2,000 | Taken from |
+|---|---|
+| 7: 20 units on Monday 0:00, 8: 20 units on Tuesday 6:00; a letter on Wednesday 2:00 with 25 | 20 of 8, 5 of 7 |
+| 7 and 8 with 20 each; a notice for 7 an hour before a letter with 1 | 1 of 7 |
+| 1: 20 units, 12 came back after a day; 2: 20 units an hour later; a letter with 8 | 8 of 1 |
+| 1: 20 units; 2: 50 units ten minutes before the letter with 20 | 20 of 1 |
 
 ### 3.5 Lost deposits
 
@@ -340,8 +362,13 @@ used once:
   running then (the weekly maintenance returns them early [A5]; whether that letter says expired or
   cancelled is not known). One with a `cancel` counts as running until its letter has come.
 
-Of several: one that ended within a minute of the arrival, as most do [A13], then one whose units
-left equal the returned ones, then the nearest in time, then the one that ended first. If sales had
+Of several: one of which a `notice` with `what` 5 says at that moment that it expired, then one that
+ended within a minute of the arrival, as most do [A13], then one whose units left equal the returned
+ones, then the nearest in time, then the one that ended first. The letters that fit only one
+auction ended within that minute come first. For the others, which came back together (the weekly
+maintenance), it counts what is left after all sales of 3.4 have taken their units on trial. 20 at
+2,000 and 20 at 2,100, back at one moment with 12 and with 20, then a letter for 8 at 2,000: the 12
+are of the first. If sales had
 already taken some of these units from it (3.4), they were sold from the other auctions of this
 item, house and price and leave those instead. More than 16 stacks come back in several letters, as
 with purchases [A14]: one whose 16 places are all filled leaves its auction to the next, unless it
@@ -552,7 +579,9 @@ the same trade when side and sku are equal, the house too (if the proposal still
 house, a row on the character's home house or on Blackwater answers it; if it asks for the item,
 a row with one of those to choose from), and it lies within 24 hours of the proposal; for a
 letter the 24 hours after it count from the moment the letter was first seen (`t` of its record),
-because users log a sale when they read it. Equal money goes first, then the nearest in time.
+because users log a sale when they read it, and the time before it from the posting of the first
+auction that the sale took units from, if that is earlier: they can log it as soon as the game
+tells of it, days before the letter is written. Equal money goes first, then the nearest in time.
 
 - **The units fit**, in this order: one row and one proposal; one row and neighbouring purchases
   or sale letters that add up to it; neighbouring rows that add up to one letter. Neighbouring
@@ -785,7 +814,7 @@ deposits: 163 g 30 s. 20 posted with a deposit of 900, a sale letter for 8: 540 
 gets the time of the newest reading of gold or mailbox, not of the click, and is proposed again
 as soon as a reading is newer than the last entry of the wallet. The line names each character
 with the time of its last look and says: 'Characters not played since the addon was installed are
-missing.'
+missing, and their gold with them: tick this once all of yours are here.'
 
 ## 6. API and page
 
@@ -816,8 +845,11 @@ stock, gold, not booked, last bookings ('42 entries, 24 Dec 22:14', with "Undo")
   the single entries.
 - Everything without a question is ticked from the start, and a question with a preselected
   answer counts as answered. Exceptions: 3.7 (gold that does not cover the visit), 3.8 (an open
-  purchase before it), 3.9 (units that do not fit), and stock.
-- A purchase has three answers: "Book" (chosen beforehand), "For me", "Later".
+  purchase before it), 3.9 (units that do not fit), stock, and the gold: only the user knows
+  whether a character is missing in it, and a wallet that is too low makes the plans too small.
+- A purchase has three answers: "Book" (chosen beforehand), "For me", "Later". A line with several
+  entries has the same three once more for all of them; "Book" leaves out what asks something until
+  its question is answered.
 - One request books everything, because writes are limited to 60 a minute. The button names what
   it sends ('Book 42 entries, 2 stock corrections and the gold') and is there for each of the
   three alone.
@@ -839,13 +871,14 @@ entry.
 **Sales check (spec 11 section 6).** Today it takes the 24 hours before a sale was logged, and
 what a user sold of an item at one price on one day counts as one sale. With the addon:
 
-- The time of a sale is that of its linked record (3.4): the `notice`, else the sold `own` row
+- The time of a sale is that of its linked records (3.4): the notices, else the sold `own` rows
   (`t + left` - 1 hour). The window is the interval between two snapshots that holds it and one on
-  each side; the sale is left out when a snapshot of its window is missing. The 24 hours and
+  each side; one letter can pay for several sales, and then its window reaches from the first to the
+  last of them. The sale is left out when a snapshot of its window is missing. The 24 hours and
   `MIN_SNAPSHOTS` = 12 stay for rows logged by hand.
-- A sale known only from its letter stays out until check C7 has shown how such a letter is
-  dated. If it is dated an hour after the sale, it counts with the intervals that touch the
-  three hours before its arrival.
+- Without a link, the letter of a single piece still has the time of its sale. That of goods that
+  stack has the time at which the mailbox was opened [A13], which says nothing about the sale: it
+  stays out.
 - Sales of one item and house in the same interval count as one sale, units and totals added:
   ten buyers of one posting are not ten proofs.
 - One query for all sales instead of one per sale, because an import can bring hundreds.

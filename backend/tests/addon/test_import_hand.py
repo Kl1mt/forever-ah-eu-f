@@ -162,6 +162,24 @@ def test_the_24_hours_after_a_letter_count_from_the_moment_it_was_seen(at: int, 
     assert hands([p], trade(1, at, "sell", 10, 9_000)) == [((1,), "take") if same else None]
 
 
+@pytest.mark.parametrize(
+    ("since", "at", "same"),
+    [
+        (None, -DAY - 1, False),  # its auction is not known
+        (-3 * DAY, -3 * DAY, True),
+        (-3 * DAY, -3 * DAY - 1, False),
+        (-HOUR, -DAY, True),
+    ],
+)
+def test_a_sale_can_be_logged_as_soon_as_its_auction_is_up(
+    since: int | None, at: int, same: bool
+) -> None:
+    """When the game told of it. Its letter is written later, when the mailbox is opened [A13]."""
+    p = sold(0, 10, 9_000, seen=5 * DAY, since=None if since is None else T0 + since)
+    expected = ((1,), "take") if same else None
+    assert hands([p], trade(1, at, "sell", 10, 9_000)) == [expected]
+
+
 @pytest.mark.parametrize("house", [HOME, BLACKWATER, HORDE])
 @pytest.mark.parametrize("kind", ["purchase", "sale", "lost", "merchant"])
 def test_an_entry_without_a_house_can_be_a_trade_on_its_home_house_or_on_blackwater(

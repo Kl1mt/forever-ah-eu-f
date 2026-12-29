@@ -93,7 +93,7 @@ end
 -- `returned` and `payment` for letters of players; `late`, the seconds its texts need to load.
 function mail.send(letter, time)
   local function arrive()
-    letter.ends = game.now + 30 * DAY
+    letter.ends = (letter.dated or game.now) + 30 * DAY
     letter.goods, letter.gold = letter.goods or {}, letter.gold or 0
     table.insert(mail.letters, letter)
     table.insert(mail.box, 1, letter)

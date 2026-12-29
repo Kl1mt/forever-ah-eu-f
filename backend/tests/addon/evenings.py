@@ -153,10 +153,12 @@ SETS: dict[int, Style] = {
 }
 # The seeds up to 100 whose ledger is not the true one, because the records do not tell it.
 KNOWN = {
-    7: {100},  # the addon has not seen one of the postings
-    8: {4, 21, 27, 57},  # which run a craft logged by hand stands for; two auctions back at once
-    11: {34, 38, 79, 89},  # goods used up or found while a merchant's window is open
-    12: {7, 11, 69, 79, 80, 89},
+    7: {56, 79, 94},  # the addon has not seen one of the postings
+    8: {9, 27, 60},  # which run a craft logged by hand stands for
+    # Goods used up or found while a merchant's window is open; two auctions of one item that were
+    # cancelled within two seconds, or that came back at one moment.
+    11: {3, 33, 34, 38, 53, 61, 79, 89, 90},
+    12: {11, 77, 79, 80, 82, 89},
 }
 
 CATALOGUE = Catalogue(

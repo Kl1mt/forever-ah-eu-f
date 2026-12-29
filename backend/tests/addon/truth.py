@@ -551,7 +551,7 @@ class Realm:
             up = (b for b in self.auctions if b.left and self.now < b.end)
             alike = (b for b in up if (b.char, b.item, b.unit, b.house) == same)
             a = max(alike, key=lambda b: b.id, default=a)
-        rng, units = self.rng, min(units, a.left)
+        units = min(units, a.left)
         if units <= 0 or self.now >= a.end:
             return
         a.left -= units
