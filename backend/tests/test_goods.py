@@ -539,6 +539,28 @@ def test_a_craft_that_needs_the_five_percent_claims_its_goods() -> None:
     assert (rows(plan), plan.used) == ([(1, 40)], 10_100)
 
 
+def test_goods_bought_for_a_row_bring_in_no_craft_that_had_no_room() -> None:
+    """The boots earn more than the bags, but they cost 3,100 and 2,900 are left. With the leather
+    of the bags they could be finished beyond the budget. The bags stay, whatever is bought."""
+    boots = SHOP.craft(1, [(LEATHER, 2)], 31, 0.9)
+    bags = SHOP.craft(2, [(LEATHER, 2), (CLOTH, 2)], 20, 0.5)
+    for held in ({}, {LEATHER: 30}, {LEATHER: 40}, {LEATHER: 40, CLOTH: 40}):
+        plan = SHOP.plan([boots, bags], 20_000, held, other=17_100)
+        assert (rows(plan), plan.used) == ([(2, 20)], 19_900)
+
+
+def test_goods_that_a_row_needs_make_no_room_for_a_craft_before_it() -> None:
+    """Bombs of 10 plates, which could be made of 20 ore, take 500 of 1,000. Rods of 18 ore for 540
+    do not fit beside them, belts of 10 ore and 10 cloth for 500 do. The user buys the ore."""
+    shop = Shop({ORE: 30, PLATE: 50, CLOTH: 20}, [recipe(904, PLATE, [(ORE, 2)])])
+    bombs = shop.craft(1, [(PLATE, 1)], 10, 0.9)
+    rods = shop.craft(2, [(ORE, 1)], 18, 0.5)
+    belts = shop.craft(3, [(ORE, 1), (CLOTH, 1)], 10, 0.3)
+    for ore in (0, 10):
+        plan = shop.plan([bombs, rods, belts], 2_000, {ORE: ore}, other=1_000)
+        assert (rows(plan), plan.used) == ([(1, 10), (3, 10)], 2_000)
+
+
 def test_goods_of_a_craft_that_leaves_the_plan_are_used_by_another() -> None:
     """The bags are begun, but there is no gold for the crystal and no bag without it. Two pairs
     of gloves are made of the leather."""
@@ -1219,8 +1241,11 @@ def test_another_craft_of_the_cooldown_follows_the_one_that_is_done() -> None:
     air.details["cooldown_group"] = "transmute"
     casts = {id(arcanite): 2, id(essence): 1}
     opps = [arcanite, essence, air]
-    assert rows(SHOP.plan(opps, 20_000, {})) == [(1, 2)]
-    assert rows(SHOP.plan(opps, 20_000, {}, casts=casts)) == [(2, 1)]
+    plan = SHOP.plan(opps, 20_000, {})
+    others = "share a cooldown with a craft in the plan"
+    assert (rows(plan), plan.skipped) == ([(1, 2)], {others: 2})
+    plan = SHOP.plan(opps, 20_000, {}, casts=casts)
+    assert (rows(plan), plan.skipped) == ([(2, 1)], {others: 1})
     # what it makes is bought already, from a flip that has its place
     assert rows(SHOP.plan([*opps[:2], flip(2, 5, 1_000, 0.1)], 20_000, {}, casts=casts)) == [(2, 5)]
     # it needs room for the one craft of 50, not for the row of two
@@ -1230,6 +1255,9 @@ def test_another_craft_of_the_cooldown_follows_the_one_that_is_done() -> None:
         assert rows(plan) == crafts
     casts |= {id(essence): 2, id(air): 1}
     assert rows(SHOP.plan(opps, 20_000, {}, casts=casts)) == [(4, 1)]
+    # when everybody waits no craft of it is in the plan that the others could share it with
+    plan = SHOP.plan(opps, 20_000, {}, casts=casts | {id(air): 2})
+    assert (rows(plan), plan.skipped) == ([], {})
 
 
 def test_a_craft_that_follows_has_the_goods_it_claimed() -> None:

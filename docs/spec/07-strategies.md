@@ -338,8 +338,8 @@ steady while the user works through it: a purchase logged with "I bought this" f
 flip of the current snapshot (same match as "units other users bought", section 6b) is
 in `held`, and the row it came from stays in the plan until the next snapshot shows the
 smaller book. That row takes from the budget only its cost less what was paid from its
-book (`paid`, at most the cost held in that sku), so the purchase is not counted in
-both and the rows below it are not pushed out. The position cap counts it at once
+book (`paid`, for at most as many units as are held of that sku), so the purchase is not
+counted in both and the rows below it are not pushed out. The position cap counts it at once
 (section 6b): when what is held leaves too little room under it, a dip, route or cycle row
 gets smaller or leaves. The class rule is unchanged: it counts
 the plan's rows, not the stock. The totals carry `held`, `capital` (the cost of the
@@ -368,20 +368,25 @@ bought their reagents, and then it offered these reagents for sale, below their 
 - *A unit counts for one craft.* Before the walk that makes the plan, another one hands out the
   goods: each craft that fits claims the units that its own list names. In the plan a craft gets at
   its turn what it claimed and what nobody did; what a craft claimed that is left out is free for
-  those after it. So goods stay with the craft that they were bought for, and the rest helps where
-  it can.
+  those after it. So goods stay with the rows that they were bought for, and the rest helps where it
+  can. When two rows name the same reagent, what is held counts for one of them, mostly the better
+  one, also when it was bought for the other. That one asks for it again, and the sum is the same.
 - *The more of a craft is there, the earlier it comes.* It stands in the walk by what it earns on
   the gold that is still to be spent for it, `score * buy_cost / to buy` (first of all when
   everything is there). Otherwise an hour later a new craft, or a flip of the same product, took the
   place of one whose goods had been bought. In the half that an item class may hold every craft counts
   with its whole cost, as before. On the page the rows keep the order of the plain score.
-- *Whom the goods were bought for* is a guess that this `to buy` needs. There are two: the crafts
-  that the walk by the plain score takes, which are the rows of the plan while the prices stay, or
-  every craft that could use the goods. Both are corrected: when a craft of the plan got fewer
-  goods than it was ranked with, or one that is not made was ranked with any, the plan is made
-  again with what these have to buy, until every craft stands where the goods bring it that it gets.
-  The plan of the second guess is taken when its crafts use goods worth more (at the prices of
-  their lists) and its conservative profit is not lower.
+- *Whom the goods were bought for* is a guess that this `to buy` needs. The first guess is the crafts
+  that the walk by the plain score takes within the budget and without goods that stand in for
+  others: these are the rows of the plan while the prices stay. Crafts that fit only with the 5%
+  below claim what is left after that. So what is bought for a row brings in no craft that had no
+  room beside it. The second guess is what this walk takes with the 5% and with such goods, for a
+  craft that has become dearer since its goods were bought, and the third one every craft that could
+  use the goods. Each is corrected: when a craft of the plan got fewer goods than it was ranked with,
+  or one that is not made was ranked with any, the plan is made again with what these have to buy,
+  until every craft stands where the goods bring it that it gets. The plan of another guess is taken
+  when its crafts use some goods that the first one leaves over, goods worth more in all (at the
+  prices of their lists), and its conservative profit is not lower.
 - *Of the crafts of one cooldown* the one that earns most per hour of it is still first. What the
   auction house would take if the goods held for a craft were sold instead counts as profit of this
   craft (`Goods.saved`), so a transmute gives way to another one only for more than that. The group
@@ -425,8 +430,8 @@ bought their reagents, and then it offered these reagents for sale, below their 
     was made of goods that the plan had for another row takes nothing away: the other row lacks them
     now, and this one lacks so much less. The same holds for a reagent that was made of them.
     What vendors were paid with a log does not count while the plan is made, because the row of its
-    craft had the room for it. So `used` can go beyond the 105% by that much after a craft that the
-    plan does not have.
+    craft had the room for it. So after a craft that the plan does not have there is that much more
+    room until the next snapshot, also when its product is sold, and `used` can go beyond the 105%.
   - *How much of a row is done* is counted by the reagents of the logs as in spec 08 section 4, and
     by the units when another recipe made the product. What a lucky craft gives beyond the expected
     yield is there for the other crafts. With a cooldown only its own casts count, not what another
@@ -434,7 +439,8 @@ bought their reagents, and then it offered these reagents for sale, below their 
     only the addon saw counts, too: a row for two of three alchemists, because the goods allow no
     more, stays when the third one casts something else. When the craft that took
     the cooldown is all done and a character is left who can make another craft of this cooldown, that
-    craft follows, as often as it can still be made, with the room that the others leave.
+    craft follows, as often as it can still be made, with the room that the others leave. When nobody
+    is left, the others are no longer counted as left out because of a craft in the plan.
 - *The row says what is still to be bought*: `to_buy`, and `missing` on each line of its shopping
   list. The sentence of the opened row, the list, both copy buttons and the daily message name only
   that. The closed row shows what all of the reagents cost. With nothing of it held `to_buy` is
@@ -465,11 +471,16 @@ stock 1,100 are still to be spent, 0.5 * 2,000 / 1,100 = 0.91: the gloves are pl
 for 880 it is 0.5 * 2,000 / 1,120 = 0.89: the bags are planned, and 8 of the 20 gloves are made of
 the cloth.
 
-The two guesses: a budget of 10,000, all the goods of 23 gloves (4,600 of the 5,000 that an item
-class may hold, score 0.37), and a new flip of the same class for 460 (score 0.38). With the first
-guess the flip takes the room, 8 pairs of shoulders (score 0.16) the goods that they share with the
-gloves, and after 7 gloves of the rest cloth for 1,440 is unused. With the second one the gloves
-come first and use everything: the plan is the 23 gloves.
+The guesses: a budget of 20,000 with 17,100 of other stock. Boots of 62 leather for 3,100 (score 0.9)
+have no room, bags of 40 leather and 40 cloth for 2,800 (score 0.5) are the plan. When the 40 leather
+are bought, the boots would lack only 1,100 and fit with the 5% beyond the budget. The first guess
+gives the leather to the bags, and the plan stays.
+
+The last guess: a budget of 10,000, all the goods of 23 gloves (4,600 of the 5,000 that an item class
+may hold, score 0.37), and a new flip of the same class for 460 (score 0.38). With the first guess
+the flip takes the room, 8 pairs of shoulders (score 0.16) the goods that they share with the gloves,
+and after 7 gloves of the rest cloth for 1,440 is unused. With the last one the gloves come first and
+use everything: the plan is the 23 gloves.
 
 The 5%: a budget of 20,000 and 60 boots of 2 leather at 50 each, 6,000 in all.
 
@@ -529,9 +540,6 @@ another 167 g are for sale because the market takes fewer of a craft than before
   it. After the next purchase the row can say a few more or fewer than before, with the same `used`.
 - While the plan is over the budget to finish a craft, buying for this craft can take out a row that
   is not begun: the craft then comes first and takes the room.
-- A craft that just did not fit can come in when goods that are bought for another row are half of
-  what it needs: it may then use the 5%, and the other row leaves (4 of 23,000 purchases on random
-  plans).
 - Goods from earlier that several lists can use may go to another craft while the user buys, and rows
   with them (random plans with much of such stock: 1.0% of the looks). When they stood in for a
   purchase and do so no longer, the plan asks for a little more (14 of 400 random plans with such
@@ -542,7 +550,8 @@ another 167 g are for sale because the market takes fewer of a craft than before
 - Reagents count for the position cap (section 6b), so buying or making them can make the row of a
   flip of the same item smaller, or take it out.
 - Reagents that a recipe makes several at a time can leave a unit over when a craft is made in parts,
-  and then a log can move another row by one craft.
+  and then a log can move another row by one craft. The list for the crafts that are left is a part
+  of the whole list, rounded up: for the last batch it can be a few units short.
 - When two recipes make one reagent and the list names the goods of both, the plan cannot tell which
   of them the list means. The row can then ask for goods that the craft does not need.
 

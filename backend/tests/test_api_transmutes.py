@@ -713,6 +713,17 @@ def test_a_cast_the_addon_saw_and_one_logged_by_hand(two_alchemists: Trader) -> 
     assert datetime.fromisoformat(both["ready_at"]) == NOW + timedelta(hours=22)
 
 
+def test_a_cast_that_only_the_addon_saw_counts_when_the_bags_are_empty(
+    two_alchemists: Trader,
+) -> None:
+    """Nothing is held and nothing was logged. The row says who can still cast."""
+    t = two_alchemists
+    assert planned(t) == {ARCANITE: 2} and t.held() == {}
+    for who, crafts in (("Aldra", {ARCANITE: 1}), ("Brim", {})):
+        addon_cast(t, who, -0.0001)  # just after the prices
+        assert planned(t) == crafts
+
+
 def test_no_more_than_the_market_takes_in_two_days(me: Trader) -> None:
     """Three alchemists and a market for one bar in two days: the plan said "Craft 1" to each
     of them in turn."""
@@ -1232,6 +1243,24 @@ def test_bars_of_a_flip_stay_for_sale(two_alchemists: Trader) -> None:
     t.craft(ARCANITE, 2, opp_id=row_of(t, ARCANITE))
     # made of the ore and that bar; two of the nine that are left are kept for the next Arcanite
     assert offered(t) == {BAR: 7, ARCANITE_BAR: 2} and kept(t)[BAR] == (2, 9, [(T_ARCANITE, 2)])
+
+
+def test_a_flip_has_been_paid_when_a_craft_makes_the_same_item(two_alchemists: Trader) -> None:
+    """Ten bars are bought from a flip. The two for the Arcanite are smelted on the way, of ore for
+    3,000, and the ledger books out the two oldest ones: the ten that are left cost 81,200 instead
+    of 94,000. The row of the flip asks for nothing more. It does when some of them are sold."""
+    t = two_alchemists
+    t.set(max_position_pct=1.0)
+    deal = flip_of(t, BAR, 10, 9_400, 12_000)
+    t.buy(ORE, 2, 3_000)
+    t.buy(CRYSTAL, 2, 142_000)
+    t.trade("buy", BAR, 10, 9_400, opp_id=deal)
+    assert planned(t) == {ARCANITE: 2} and budget_of(t) == (384_000, 384_000)
+    t.craft(ARCANITE, 2, opp_id=row_of(t, ARCANITE))
+    assert t.held() == {BAR: (10, 8_120), ARCANITE_BAR: (2, 151_400)}
+    assert planned(t) == {} and budget_of(t) == (384_000, 384_000)
+    t.trade("sell", BAR, 4, 12_000)
+    assert budget_of(t) == (384_000 - 4 * 9_400, 384_000)
 
 
 def test_a_craft_logged_from_its_row_takes_no_goods_of_another_row(two_alchemists: Trader) -> None:

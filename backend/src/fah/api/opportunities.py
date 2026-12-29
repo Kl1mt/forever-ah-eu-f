@@ -351,14 +351,15 @@ def taken_by_others(
 
 def own_buys(
     conn: psycopg.Connection, uid: int, snapshots: set[datetime]
-) -> dict[tuple[int, int, datetime], tuple[int, frozenset[int]]]:
+) -> dict[tuple[int, int, datetime], tuple[int, int, frozenset[int]]]:
     """What the user logged as bought from a flip of these snapshots, per (buy house, sku,
-    snapshot): what was paid, in copper, and the flips. The same match as `taken_by_others`.
+    snapshot): what was paid, in copper, the units and the flips. The same match as
+    `taken_by_others`.
     The daily plan does not charge that part of a row to the budget a second time (P15)."""
     if not snapshots:
         return {}
     rows = conn.execute(
-        "SELECT o.buy_house, o.sku_id, o.snapshot_ts, sum(t.total), array_agg(o.opp_id)"
+        "SELECT o.buy_house, o.sku_id, o.snapshot_ts, sum(t.total), sum(t.qty), array_agg(o.opp_id)"
         " FROM trade t"
         " JOIN trade_advice ad USING (trade_id) JOIN opportunity o ON o.opp_id = ad.opp_id"
         " AND o.sku_id = t.sku_id AND o.buy_house = t.house_id"
@@ -366,7 +367,7 @@ def own_buys(
         " AND o.snapshot_ts = ANY(%s) GROUP BY 1, 2, 3",
         (uid, sorted(snapshots)),
     ).fetchall()
-    return {(int(h), int(s), ts): (int(paid), frozenset(ids)) for h, s, ts, paid, ids in rows}
+    return {(int(h), int(s), ts): (int(p), int(n), frozenset(ids)) for h, s, ts, p, n, ids in rows}
 
 
 # What a unit of the stock is there for (`store.stock_by_use`: a craft takes those of the first use
@@ -379,7 +380,8 @@ def goods_held(
     conn: psycopg.Connection, uid: int, adv: Advice, fresh: Collection[int]
 ) -> Goods | None:
     """The stock on the houses where the user crafts, and what they crafted since the prices; None
-    when there is neither. `fresh`: the flips of the current snapshots from which they bought."""
+    when there is neither and no cooldown was used. `fresh`: the flips of the current snapshots
+    from which they bought."""
     from fah.api import ledger  # late: the ledger API imports this module
 
     rows = [(r, o) for r, o in zip(adv.rows, adv.opps, strict=True) if o.strategy == "craft"]
@@ -406,7 +408,7 @@ def goods_held(
         return out
 
     now = units(held, FOR_CRAFTS, MADE, TO_SELL, FRESH)
-    if not crafts and not any(n.total() for n in now.values()):
+    if not crafts and not adv.done and not any(n.total() for n in now.values()):
         return None
     recipes = {r.recipe_id: r for r in craft_job.load_recipes(conn)}
     makers, limits = craft_job.sub_crafts(
@@ -760,11 +762,18 @@ def make_plan(conn: psycopg.Connection, uid: int, budget: int) -> Made:
     held = sum(adv.held.values())
     own = own_buys(conn, uid, {r["snapshot_ts"] for r in adv.rows})
 
-    def paid(o: Opportunity) -> int:
-        cost, _ = own.get((o.buy_house, o.sku_id, row_of[id(o)]["snapshot_ts"]), (0, ()))
-        return min(cost, adv.held.get(o.sku_id, 0))
+    units: Counter[int] = Counter()
+    for p in adv.positions:
+        units[p.sku_id] += p.qty
 
-    fresh = {opp_id for _, ids in own.values() for opp_id in ids}
+    def paid(o: Opportunity) -> int:
+        """What was paid for the units bought from the flip `o`, as far as so many are there. In
+        units, for a craft that makes the same item for less leaves other lots of it."""
+        key = o.buy_house, o.sku_id, row_of[id(o)]["snapshot_ts"]
+        cost, bought, _ = own.get(key, (0, 1, ()))
+        return core.share(cost, min(bought, units[o.sku_id]), bought)
+
+    fresh = {opp_id for *_, ids in own.values() for opp_id in ids}
     goods = goods_held(conn, uid, adv, fresh)
     waits: list[Row] = []
     if goods is not None:

@@ -6,6 +6,7 @@ how to load the book and statistics again.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from operator import attrgetter
@@ -182,12 +183,14 @@ def allocate(
     a craft does not lose them to one that could use them, too. To finish a craft of which at
     least half of the cost is there the plan may go beyond the budget by `FINISH_SHARE` of it.
     A craft that does not fit is made as often as the goods allow that no other claimed.
-    For the ranking there are two guesses whom the goods were bought for: the crafts that the
-    plain score takes, or each craft that needs them. Both are corrected until every craft
-    stands where the goods bring it that it gets. The second one makes the plan when its crafts
-    use more of the goods and it earns no less. All that is done as if nothing had been crafted
-    since the prices, so a craft that is logged changes nothing in the plan. At the end what was
-    made comes off its row, and the rows take the goods that are really there (`Goods.settle`)."""
+    For the ranking there are three guesses whom the goods were bought for: the crafts that the
+    plain score takes within the budget (`strict`), those that it takes with goods that stand in
+    for others and with what may go beyond the budget, or each craft that needs them. Each is
+    corrected until every craft stands where the goods bring it that it gets. Another one than
+    the first makes the plan when its crafts use goods that the first leaves over, more in all,
+    and it earns no less. All that is done as if nothing had been crafted since the prices, so a
+    craft that is logged changes nothing in the plan. At the end what was made comes off its row,
+    and the rows take the goods that are really there (`Goods.settle`)."""
     opps = list(opps)
     # what a log bought from vendors is in the cost of what was made
     before = spent - goods.crafted.bought if goods is not None and goods.crafted else spent
@@ -209,11 +212,13 @@ def allocate(
             return None
         return Pick(r, o, r is not o, charge=max(0, r.buy_cost - credit))
 
-    def craft(w: _Walk, o: Opportunity, stock: Goods, own: bool, off: int = 0) -> Pick | None:
+    def craft(
+        w: _Walk, o: Opportunity, stock: Goods, own: bool, strict: bool = False, off: int = 0
+    ) -> Pick | None:
         """`off`: how many crafts the cooldown does not allow any more."""
         if (some := cap_crafts(o, o.qty - off)) is None:
             return None
-        need = stock.need(o, some=some)
+        need = stock.need(o, own=strict, some=some)
         room = w.room + w.finish if 2 * need.cost <= some.buy_cost else w.room
         if need.cost > room or some.buy_cost > w.class_room(o):
             if own or (made := stock.cut(o, w.room, o.qty - off)) is None:
@@ -222,39 +227,51 @@ def allocate(
         stock.take(o, stock.need(o, own=True, some=some) if own else need)
         return Pick(some, o, some.qty < o.qty - off, charge=need.cost, need=need, done=off)
 
-    def walk(cands: list[Opportunity], own: bool = False) -> _Walk:
-        """`own`: only crafts that fit, each with nothing but the goods that its list names."""
+    def walk(cands: Iterable[Opportunity], own: bool = False, strict: bool = False) -> _Walk:
+        """`own`: only crafts that fit, each with nothing but the goods that its list names.
+        `strict`: they fit without goods that stand in for others, and those that fit only beyond
+        the budget come after all others."""
         w = _Walk(budget, before, class_of)
         over: set[str | None] = set()  # cooldowns whose craft in the plan is all done
         later: list[Opportunity] = []
 
         def leave_out(o: Opportunity) -> None:
-            w.skip(w.blocked(o) or "does not fit")
+            if cooldown_key(o) not in over:  # else it waits like the craft that is done
+                w.skip(w.blocked(o) or "does not fit")
             if goods is not None:
                 goods.free(o)  # what it claimed is there for the crafts that follow
 
-        for o in cands:
-            if w.blocked(o):
-                pick = None
-            elif goods is not None and o.strategy == "craft":
-                pick = craft(w, o, goods, own)
-            else:
-                pick = trade(w, o)
-            if pick is not None:
-                w.take(pick)
-                if goods is not None and (key := cooldown_key(o)) and goods.over(o, pick.opp):
-                    over.add(key)
-            elif cooldown_key(o) in over:
-                later.append(o)
-            else:
-                leave_out(o)
+        def go(cands: Iterable[Opportunity], left_out: Callable[[Opportunity], None]) -> None:
+            for o in cands:
+                if w.blocked(o):
+                    pick = None
+                elif goods is not None and o.strategy == "craft":
+                    pick = craft(w, o, goods, own, strict)
+                else:
+                    pick = trade(w, o)
+                if pick is not None:
+                    w.take(pick)
+                    if goods is not None and (key := cooldown_key(o)) and goods.over(o, pick.opp):
+                        over.add(key)
+                elif cooldown_key(o) in over:
+                    later.append(o)
+                else:
+                    left_out(o)
+
+        if strict:
+            beyond: list[Opportunity] = []
+            finish, w.finish = w.finish, 0
+            go(cands, beyond.append)
+            w.finish = finish
+            cands = (o for o in beyond if o.strategy == "craft")
+        go(cands, leave_out)
         # Who cannot make the craft that took a cooldown can make another one of it: when the
         # first is all done that one follows, with the room that the others leave
         for o in later:
             assert goods is not None  # else no craft is done
             pick = None
             if cooldown_key(o) in over and not w.has(o):
-                pick = craft(w, o, goods, own, goods.casts.get(id(o), 0))
+                pick = craft(w, o, goods, own, strict, goods.casts.get(id(o), 0))
             if pick is not None:
                 w.take(pick)
                 over.remove(cooldown_key(o))
@@ -270,9 +287,9 @@ def allocate(
         """What is still to be bought for each craft, with the goods that are free or its own."""
         return {id(o): goods.need(o).cost for o in opps if o.strategy == "craft"}
 
-    def hand_out(cands: list[Opportunity]) -> None:
+    def hand_out(cands: list[Opportunity], strict: bool = False) -> None:
         goods.release()
-        walk(cands, own=True)
+        walk(cands, own=True, strict=strict)
         goods.wait()
 
     def made(to_buy: Mapping[int, int]) -> Plan:
@@ -299,9 +316,20 @@ def allocate(
                 return plan
             to_buy |= less
 
-    def saves(plan: Plan) -> int:
-        """What the goods are worth that the crafts of the plan use."""
-        return sum(p.opp.buy_cost - p.charge for p in plan.buys if p.need)
+    def uses(plan: Plan) -> tuple[int, Counter[tuple[int, int]]]:
+        """What the goods are worth that the crafts of the plan use, and their units."""
+        worth, units = 0, Counter[tuple[int, int]]()
+        for p in plan.buys:
+            if p.need:
+                worth += p.opp.buy_cost - p.charge
+                units.update({(p.opp.buy_house, item): n for item, n in p.need.goods.items()})
+        return worth, units
+
+    def better(new: Plan, old: Plan) -> bool:
+        """Whether `new` uses goods that `old` leaves over, uses more in all and earns no less."""
+        (more, goods_of_new), (worth, goods_of_old) = uses(new), uses(old)
+        left_over = goods_of_new - goods_of_old
+        return bool(left_over) and more > worth and new.cons_profit >= old.cons_profit
 
     def best() -> Plan:
         goods.release()
@@ -309,9 +337,14 @@ def allocate(
         alone = lacking()  # as if all the goods were there for each craft
         hand_out(plain)
         given = lacking()
-        other, plan = made(alone), made(given)
-        if saves(other) > saves(plan) and other.cons_profit >= plan.cons_profit:
-            plan = made(alone)
+        others = [(guess, made(guess)) for guess in (given, alone)]
+        hand_out(plain, strict=True)
+        plan, again = made(lacking()), None
+        for guess, other in others:
+            if better(other, plan):
+                plan, again = other, guess
+        if again is not None:
+            plan = made(again)  # the goods are as this plan uses them
         for p in plan.buys:  # what is left over helps where it can
             if p.need is not None:
                 p.need = goods.complete(p.source, p.opp, p.need)

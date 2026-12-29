@@ -44,8 +44,12 @@ smaller or leaves when you hold as much of the item now as your risk profile all
 
 **Goods for a craft count once, too.** What you hold for a craft of the plan is part of your
 stock, so the craft takes only what you still have to buy from the budget, and its shopping
-list says how much that is. The plan stays the same while you work through the list at its
-prices. When you pay more or less, or the next snapshot brings new prices, it can change:
+list says how much that is. When two crafts of the plan need the same reagent, what you hold
+counts for one of them, and the other one asks for it again: what you still have to spend for
+both together stays the same.
+
+The plan stays the same while you work through the list at its prices. When you pay more or less,
+or the next snapshot brings new prices, it can change:
 
 - The more of its goods you hold, the earlier a craft comes: it counts with what it earns on the
   gold that you still have to spend for it. A new one can still come before a craft that you have
