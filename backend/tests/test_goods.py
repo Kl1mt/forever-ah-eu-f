@@ -1117,6 +1117,20 @@ def test_goods_that_nobody_needs_are_used_before_the_plates_of_a_row() -> None:
     assert t.left[PLATE] == 10 and t.goods.keep(row.source, 1, {}) == {}
 
 
+def test_a_row_takes_no_more_of_what_is_left_over_than_it_lacks() -> None:
+    """The mail buys five plates, and the ring has the stones for its two. One of these goes into
+    the first mail. The user buys six plates: four for the mail, and one for the ring, which keeps
+    its other stone. The sixth one is left."""
+    shop = Shop({STONE: 100, PLATE: 100}, [recipe(903, PLATE, [(STONE, 1)])])
+    mail, ring = shop.craft(1, [(PLATE, 1)], 5, 0.9), shop.craft(2, [(PLATE, 2)], 1, 0.6)
+    t = Evening(shop, [mail, ring], 1_000, {STONE: 2})
+    assert [goods_of(p) for p in t.plan().buys] == [{}, {STONE: 2}]
+    t.craft(shop.recipes[1], 1)
+    t.buy({PLATE: 6})
+    assert [goods_of(p) for p in t.plan().buys] == [{PLATE: 4}, {STONE: 1, PLATE: 1}]
+    assert t.left[PLATE] == 1
+
+
 def test_what_a_craft_uses_of_a_row_is_to_be_made_again() -> None:
     """All ten plates are made for sale. The mail is made of four of them and not of its own ore,
     which is there for four plates more. Three bags that the plan does not have take three plates,
