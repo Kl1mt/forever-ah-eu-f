@@ -157,6 +157,7 @@ class Advice:
     casts: dict[int, int]  # opp_id of a craft with a cooldown -> one per able character
     held_back: list[Row]  # crafts out for their cooldown or `full`, for as many `casts`
     done: dict[int, int]  # opp_id of such a craft -> how many fewer it is since its prices
+    capped: dict[int, int]  # opp_id of a flip -> the units that the position cap took off
 
 
 def cooldown_view(
@@ -279,6 +280,7 @@ def user_advice(
             if id(o) in gone or (cap is not None and o.buy_cost > cap - held.get(o.sku_id, 0))
         ]
     )
+    capped: dict[int, int] = {}
     for r, o in cands:
         if id(o) in gone:
             # others bought n units from this book since the snapshot: re-plan without them
@@ -291,6 +293,7 @@ def user_advice(
             continue
         if sized is not o:
             r = {**r, **_numbers(sized), "sized": True}
+            capped[r["opp_id"]] = max(0, o.qty - sized.qty)
         if min_conf is None or sized.confidence >= min_conf:
             picked.append((r, sized))
     picked.sort(key=lambda p: (-p[1].score, p[0]["opp_id"]))
@@ -317,6 +320,7 @@ def user_advice(
         casts=casts,
         held_back=held_back,
         done=done,
+        capped=capped,
     )
 
 
@@ -779,9 +783,11 @@ def make_plan(conn: psycopg.Connection, uid: int, budget: int) -> Made:
 
     def paid(o: Opportunity) -> int:
         """What was paid for the units bought from the flip `o`, as far as so many are there to be
-        sold again or went into crafts since its prices. In units, for a craft that makes the same
-        item for less leaves other lots of it."""
-        if (mine := own.get((o.buy_house, o.sku_id, row_of[id(o)]["snapshot_ts"]))) is None:
+        sold again or went into crafts since its prices, less those that the position cap has taken
+        off the row: what the row does not contain it is not credited with. In units, for a craft
+        that makes the same item for less leaves other lots of it."""
+        r = row_of[id(o)]
+        if (mine := own.get((o.buy_house, o.sku_id, r["snapshot_ts"]))) is None:
             return 0
         cost, bought, _ = mine
         there = units[o.sku_id]
@@ -793,7 +799,8 @@ def make_plan(conn: psycopg.Connection, uid: int, budget: int) -> Made:
 
             there -= of(goods.held) - of(goods.fresh) - of(goods.aside)  # those for crafts
             there += of(goods.crafted.fresh) if goods.crafted else 0
-        return core.share(cost, min(bought, there), bought)
+        n = min(bought, there) - adv.capped.get(r["opp_id"], 0)
+        return core.share(cost, max(0, n), bought)
 
     waits: list[Row] = []
     if goods is not None:

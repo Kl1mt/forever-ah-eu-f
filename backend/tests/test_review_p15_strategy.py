@@ -384,6 +384,59 @@ def test_a_purchase_logged_from_a_row_is_not_counted_twice(two: Two) -> None:
     assert totals["used"] == 200_000  # stock 151,000, vendor 10,000 and dip 39,000
 
 
+def _tight(b: TestClient, db: psycopg.Connection, budget: int, stock: int) -> None:
+    """Bob's budget and stock, so that the vendor flip and the flip of sku 6 take the rest to the
+    copper. Any other row would come in with the smallest profit."""
+    assert b.put("/api/settings", json={"budget": budget}).status_code == 200
+    db.execute(
+        "INSERT INTO user_setting (user_id, key, value)"
+        " SELECT user_id, 'min_profit', '1' FROM app_user WHERE username = 'bob'"
+    )
+    _stock(b, stock)
+
+
+@pytest.mark.db
+def test_the_rest_of_a_row_at_the_position_cap_costs_what_it_costs(two: Two) -> None:
+    """The cap had taken the bought units off the row, and the row was credited with them as
+    well: its rest cost the budget nothing, and the dip on sku 1 came in for the same gold."""
+    _, b, db = two
+    _tight(b, db, 110_000, 78_400)
+    totals, rows = _plan(b)
+    assert rows == {5: (10, 10_000), 6: (18, 21_600)}  # 18 of the 20 offered: the cap is 22,000
+    assert totals["used"] == 110_000
+    _buy(b, db, "dip", 9)  # half of the row, for 10,800
+    totals, rows = _plan(b)
+    assert rows == {5: (10, 10_000), 6: (9, 10_800)}  # the other half, and nothing else
+    assert (totals["held"], totals["used"]) == (89_200, 110_000)
+
+
+@pytest.mark.db
+def test_a_row_that_the_position_cap_cut_in_part_is_credited_with_the_rest(two: Two) -> None:
+    """10 of 20 units are bought, and the cap leaves 15 of them in the row: 5 of those are bought
+    already, so the row takes the cost of 10."""
+    _, b, db = two
+    _tight(b, db, 150_000, 116_000)
+    totals, rows = _plan(b)
+    assert rows == {5: (10, 10_000), 6: (20, 24_000)} and totals["used"] == 150_000
+    _buy(b, db, "dip", 10)
+    totals, rows = _plan(b)
+    assert rows == {5: (10, 10_000), 6: (15, 18_000)}  # the cap: 30,000 less the 12,000 held
+    assert (totals["held"], totals["used"]) == (128_000, 150_000)  # 10,000 and 12,000 on top
+
+
+@pytest.mark.db
+def test_units_that_others_bought_are_not_what_the_cap_took_off(two: Two) -> None:
+    """The row offers 15 units after another user's 5, and the cap leaves all of them: the 10 that
+    were bought are in the row, so it takes the cost of 5."""
+    a, b, db = two
+    _tight(b, db, 150_000, 122_000)
+    _buy(a, db, "dip", 5)
+    _buy(b, db, "dip", 10)
+    totals, rows = _plan(b)
+    assert rows == {5: (10, 10_000), 6: (15, 18_000)}
+    assert (totals["held"], totals["used"]) == (134_000, 150_000)
+
+
 def test_a_row_is_charged_for_what_was_not_paid_yet() -> None:
     """The allocator's rule behind it: `paid` of a row is inside `spent`."""
     opps = [opp(1, 300, 0.9), opp(2, 300, 0.8), opp(3, 300, 0.7)]

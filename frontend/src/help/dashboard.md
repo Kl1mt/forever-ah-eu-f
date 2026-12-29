@@ -41,7 +41,7 @@ to buy until you sell or raise the budget. Only to finish a craft that you have 
 buy a little more (below). Selling frees the gold again. A row you have just bought and
 logged is not counted a second time, and it stays in the list until the next snapshot. It gets
 smaller, or leaves, when the row and what you now hold of the item are together more than your
-risk profile allows for one item.
+risk profile allows for one item. The plan keeps the gold for what you have not bought of it yet.
 
 **Goods for a craft count once, too.** What you hold for a craft of the plan is part of your
 stock, so the craft takes from the budget only what you still have to buy, and its shopping
