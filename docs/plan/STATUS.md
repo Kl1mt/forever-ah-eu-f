@@ -70,10 +70,9 @@ Updated by every session. Newest notes at the top of each section.
   (`docs/spec/12-addon.md`, `docs/spec/13-addon-import.md`, facts in `FACTS.md` section 4b).
   **Sessions A1, A2, B1, B2 and C are built (2026-12-25; PR 67, merged 2026-12-26)**: the
   recorder, its download, "Copy for TSM" and the import with its page. **Session C2 is done
-  (2026-12-29, branch `claude/youthful-dijkstra-9zkysg`)**: the user's file read, two facts and the
-  import corrected, the addon opened to every user. "Copy for TSM" stays with the admin until
-  check C8. **Next: the user sends the output of `fah addon-check` from the VPS (A10, A17); session D
-  after some weeks of records and after P16**
+  (2026-12-29, PR 83, merged and deployed that day)**: the user's file read, two facts and the
+  import corrected, the addon opened to every user, A10 settled on the VPS. "Copy for TSM" stays with
+  the admin until check C8. **Next: session D, after some weeks of records and after P16**
 
 **Phase numbers changed on 2026-12-17.** Old P12 (backtest) is P16 and old P14 (addon) is
 P18; P13 is still hardening. Every reference in the code, specs, phase files and the
@@ -703,13 +702,27 @@ what the next session must know, open problems.
   - **For every user:** "Get the addon" and the tab "Addon". Only "Copy for TSM" stays with the admin
     (hook `useTsmTrial`), because its text was never pasted into TSM (C8). The user does not want to do
     that test; whoever does it once can open the button.
-  - **Open:** A10 and A17 (need `fah addon-check` on the VPS); whether a letter that is left in the box
-    grows (rest of C7); Blackwater's window and deposits (C10); A2 for other addons and A27 (C8); the
-    German client (C13).
+  - **`fah addon-check` on the VPS** (2026-12-29, after the deploy; 1,571 records up to 28 December 22:26
+    UTC, the last play of the file above was not uploaded yet). No difference anywhere:
+    - *A10 settled:* 28 own auctions were in a snapshot, all with the item, price and units of the post
+      (4 partly sold). 112 were "not there and perhaps sold before", 1 had no two snapshots. The notices
+      in the file fit: 25 auctions were still up at the next snapshot, 106 were over before it, of 10 the
+      end is not known.
+    - *A17 stays open:* none of the 28 was of goods with bonus ids.
+    - All 141 deposits (Alliance, 2 h) follow the formula, 6 of them only when rounded down; the gold of
+      all 25 visits with a payment is right; 12 prices of merchants equal the item data. The 6 purchases
+      "in letters alone" were made before the addon was installed.
+    - *For session D:* from the newest snapshot to a purchase it took 24, 31 and 38 minutes (quarters), 50
+      at most, 13 purchases; none was linked to a plan, which is too few for `STALE_FILL`. No post of
+      several pieces and none of 8 or 24 h yet.
+    - *For session D and P16:* 105 of the 113 own sales whose time is known were over before the next
+      snapshot, most of them seconds after the post (nearly all one commodity). Snapshots never show such
+      sales, so the sales that the tool infers miss them. "Never in a snapshot" will be the largest
+      class of the table of step 3.
+  - **Open:** A17 (above); whether a letter that is left in the box grows (rest of C7); Blackwater's
+    window and deposits (C10); A2 for other addons and A27 (C8); the German client (C13).
   - `RAW_RETENTION_DAYS=30` stays until session D is done.
-  - **After the deploy** (usual update, both compose files): upload the file on Inventory, "Import",
-    book it, then `docker compose -f deploy/docker-compose.yml exec worker fah addon-check` and send the
-    output.
+  - **Deployed by the user 2026-12-29.**
 
 - **2026-12-29, outside the phases: The rest of a flip costs the budget what it costs.** Asked for by
   the user. Branch `claude/relaxed-tesla-gves34`. No migration, no replay, nothing in `.env`; the
