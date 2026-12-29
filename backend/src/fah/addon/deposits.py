@@ -12,7 +12,7 @@ from itertools import chain, pairwise
 
 import psycopg
 
-from fah.addon.auctions import LASTS, Post, posted
+from fah.addon.auctions import LASTS, Post, answered, posted
 from fah.addon.letters import read
 from fah.addon.model import ALLIANCE, BLACKWATER, HORDE, Reading, Source, Stored
 from fah.addon.report import HOUSES, merchants, quotes, some, tally, verdict, when
@@ -251,11 +251,12 @@ def _doubt(
         return {r.data["id"] for r in records if r.kind == kind}
 
     kinds = Counter(r.kind for r in records)
+    ended = {number for r, number in answered(records) if r.kind == "gone"}
     pieces = sum(post.data["qty"] // post.units for post in posts if post.ids or not post.refused)
     if (
         kinds["buy_yes"] != kinds["buy_ok"] + kinds["buy_no"]
         or auctions("bid") != auctions("bid_ok")  # one below the buyout never has an answer
-        or kinds["cancel"] != len(auctions("cancel") & auctions("gone"))
+        or kinds["cancel"] != len(auctions("cancel") & ended)
         or kinds["post_ok"] != pieces
         or kinds["post_no"]  # a series broke off, and one of its ids can be that of another post
     ):

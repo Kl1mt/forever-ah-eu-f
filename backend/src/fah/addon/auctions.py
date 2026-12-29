@@ -8,13 +8,24 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from operator import attrgetter
 from typing import Any, NamedTuple
 
 from fah.addon.letters import goods_of
-from fah.addon.model import DAY, Auction, Reading, Source, Stored, Visit, read_link
+from fah.addon.model import (
+    ALLIANCE,
+    BLACKWATER,
+    DAY,
+    HORDE,
+    Auction,
+    Reading,
+    Source,
+    Stored,
+    Visit,
+    read_link,
+)
 from fah.addon.where import agree
 
 LASTS = {1: 2 * 3600, 2: 8 * 3600, 3: DAY}  # seconds, by the game's number of the duration
@@ -24,6 +35,8 @@ ASKED = 2  # seconds between a post and the question whether the user means it
 REFUSED = 5  # seconds between a post and the error that refuses it
 LOOK = 2  # seconds between two rows of one look at the own auctions
 MIXED = 60  # seconds between an id and the post it really belongs to
+ANSWER = 30  # seconds the server has to answer a cancellation
+HOUSES = (ALLIANCE, HORDE, BLACKWATER)  # numbers that no auction has
 # Posts of a visit that wait at once, and posts on each side of a moment that an id is compared
 # with. Nobody clicks so fast, but a file made by hand would keep the server busy.
 MANY = 200
@@ -42,13 +55,35 @@ def auctions(reading: Reading) -> list[Auction]:
             out[number] = _of_post(number, ok, post, look)
         elif seen := look or (ok and _announced(reading.source, ok)):
             out[number] = _without_post(number, ok, seen, reading.visits.during)
-    for r in reading.records:
-        if r.kind in ("cancel", "gone") and (auction := out.get(r.data["id"])):
+    for r, number in answered(reading.records):
+        if auction := out.get(number):
             if r.kind == "cancel":
                 auction.cancelled, auction.cost = r.ts, r.data.get("cost", 0)
             elif auction.cancelled is not None:  # else some of it was sold [A7]
                 auction.gone.append(r.ts)
     return sorted(out.values(), key=lambda a: (a.posted, a.id))
+
+
+def answered(records: Iterable[Stored]) -> Iterator[tuple[Stored, int]]:
+    """Every `cancel` and `gone` with its auction. The answer to a cancellation names the house
+    instead [A7]: it is about the oldest one of the session that waits for it."""
+    waiting: list[Stored] = []
+    for r in records:
+        number = r.data.get("id") if r.kind in ("cancel", "gone") else None
+        if number is None:
+            continue
+        waiting = [
+            c for c in waiting if (c.db, c.session) == (r.db, r.session) and r.ts - c.ts <= ANSWER
+        ]
+        if r.kind == "cancel":
+            waiting = [*waiting[1 - MANY :], r]
+        elif number in HOUSES:
+            if not waiting:
+                continue
+            number = waiting.pop(0).data["id"]
+        else:  # it sold in that moment: another cancellation is answered before this one
+            waiting.sort(key=lambda c: c.data["id"] == number)
+        yield r, number
 
 
 def posted(reading: Reading) -> list[Post]:
