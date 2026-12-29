@@ -237,6 +237,13 @@ const room = (ask) =>
     })
 
     await check(`${width}: one click books all of it, "Undo" beside the message takes it back`, async () => {
+      if (width === 1440) {
+        // Entered once, the gold is not proposed again for the second width.
+        const gold = page.getByTestId('addon-gold').getByRole('checkbox')
+        assert.equal(await gold.isChecked(), false, 'only the user knows whether a character is missing in it')
+        await gold.click()
+        await bar.getByRole('button', { name: 'Book 9 entries and the gold' }).waitFor()
+      }
       await bar.getByRole('button', { name: /^Book 9 entries/ }).click()
       await told(/^Booked: 9 entries/)
       const booked = await trades()
