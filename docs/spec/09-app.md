@@ -921,6 +921,10 @@ and `vendor_sell` in, the rest none.
     gets the ore: the user smelted two bars for the Arcanite and logged that. When these goods do not
     suffice, when more is logged than the row has, or when the plan has no such row, the craft
     takes from all that is held, what is ready made first, as it does without an `opp_id`.
+    Bars that have a row of their own count for that row, whatever the user smelted them for: with 80
+    to sell and 2 for the Arcanite, two that were smelted and logged by themselves leave 78 to do, and
+    the transmute smelts its own two ore on the way. Until the last ore is smelted the stock then says
+    two bars where the bags hold two ore. The help says to log only the transmute in that case.
   - **When it is refused**, the message names each reagent with the units needed and held and
     says to log the purchase or the craft that made it. A reagent that is held in full today and
     was not at the time of the craft is named apart: its purchase needs an earlier time.

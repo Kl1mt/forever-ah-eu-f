@@ -338,9 +338,9 @@ steady while the user works through it: a purchase logged with "I bought this" f
 flip of the current snapshot (same match as "units other users bought", section 6b) is
 in `held`, and the row it came from stays in the plan until the next snapshot shows the
 smaller book. That row takes from the budget only its cost less what was paid from its
-book (`paid`, for at most as many units as are held of that sku or went into crafts since), so
-the purchase is not
-counted in both and the rows below it are not pushed out. The position cap counts it at once
+book (`paid`), so the purchase is not counted in both and the rows below it are not pushed
+out. It counts for at most as many units of that sku as are there to be sold again or went
+into crafts since: units that are there for a craft do not. The position cap counts it at once
 (section 6b): when what is held leaves too little room under it, a dip, route or cycle row
 gets smaller or leaves. The class rule is unchanged: it counts
 the plan's rows, not the stock. The totals carry `held`, `capital` (the cost of the
@@ -431,17 +431,18 @@ bought their reagents, and then it offered these reagents for sale, below their 
   - *What a craft with a cooldown made* cannot be made again for days. It goes into another craft of
     the plan in place of a purchase, and the plan then asks for less
     (`test_what_a_cooldown_made_is_not_bought_as_well`).
-  - *Goods that went into something else*, or were sold, are gone. When the rows together lack more
-    of something than before and that costs more, the plan is made again of the stock as it is, as if
-    only the crafts of its rows had not been made. So a miner who smelts all of the ore keeps the
-    Arcanite, for which the bars are there, and has to buy ore for the row that needs it as ore. As
-    long as the rows of the new plan still miss something, it is made again without that (on random
-    plans seldom more than twice). A craft that was made of goods that the plan had for another row
-    takes nothing away: the other row lacks them now, and this one lacks so much less. The same holds
-    for a reagent that was made of them.
-    What vendors were paid with a log does not count while the plan is made, because the row of its
-    craft had the room for it. So after a craft that the plan does not have there is that much more
-    room until the next snapshot, also when its product is sold, and `used` can go beyond the 105%.
+  - *Goods that went into something else* are gone, as goods are that were sold. When the rows
+    together lack more of something than before and that costs more, the plan is made once more, of
+    the stock as it is. What is finished of the rows of the first plan needs no more goods in the
+    second one and is for sale; what else was made of an offer since its prices is no longer to do.
+    So a miner who smelts all of the ore keeps the Arcanite, for which the bars are there, and has to
+    buy ore for the row that needs it as ore. A craft that was made of goods that the plan had for
+    another row takes nothing away: the other row lacks them now, and this one lacks so much less.
+    The same holds for a reagent that was made of them.
+    What vendors were paid with a log does not count while the first plan is made, because the row of
+    its craft had the room for it. So after a craft that the plan does not have there is that much
+    more room until the next snapshot, also when its product is sold, and `used` can go beyond the
+    105%.
   - *How much of a row is done* is counted by the reagents of the logs as in spec 08 section 4, and
     by the units when another recipe made the product. What a lucky craft gives beyond the expected
     yield is there for the other crafts. With a cooldown only its own casts count, not what another
@@ -550,6 +551,9 @@ takes fewer of a craft than an hour before. And:
   that an item class may hold while something is still missing.
 - A log changes `used` when the craft was made another way than the list says: of ore that the plan
   had for another row, while the list buys the bar. A small row can then come or go.
+- When the user makes a craft that the plan had left out, of goods that it had for its rows, and buys
+  these goods again, that craft counts as a row of the plan until the next snapshot, and another one
+  can have to leave (87 of 840 random evenings in which somebody did just that).
 - What was made of a reagent that has a row of its own counts for this row or for a craft that uses
   it. After the next purchase the row can say a few more or fewer than before, with the same `used`.
 - While the plan is over the budget to finish a craft, buying for this craft can take out a row that
@@ -559,7 +563,8 @@ takes fewer of a craft than an hour before. And:
   purchase and do so no longer, the plan asks for a little more (14 of 400 random plans with such
   goods for sale, 0.2% of their gold).
 - A line has one average price, so `used` can move by a little when the first units are cheaper,
-  and a small row that had just fit can drop out. It also moves by a little when a craft was made of
+  and a small row that had just fit can drop out (4 of 3,000 random evenings in which each list had
+  prices of its own; 62 with goods from earlier). It also moves by a little when a craft was made of
   goods that the plan had for another row, because these units cost something else on that list.
 - Reagents count for the position cap (section 6b), so buying or making them can make the row of a
   flip of the same item smaller, or take it out.

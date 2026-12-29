@@ -306,9 +306,9 @@ export function CraftDialog({
   return (
     <Modal title={`Crafted: ${recipe}`} onClose={onClose}>
       <p className="mb-3 text-sm text-muted">
-        Uses the reagents you hold on {HOUSE_NAMES[house] ?? house} (first in, first out) and books the product at their cost. Log the
-        reagents you bought first. What one of your professions makes of goods you hold, such as bars of ore, is logged along with it; vendor
-        reagents you do not hold are bought at the vendor price.
+        Uses the reagents you hold on {HOUSE_NAMES[house] ?? house} (first in, first out; from a row of the plan those it keeps for this
+        craft) and books the product at their cost. Log the reagents you bought first. What one of your professions makes of goods you hold,
+        such as bars of ore, is logged along with it, and so are vendor reagents you do not hold, at the vendor price.
       </p>
       <form className="grid grid-cols-2 gap-3" onSubmit={submit} data-testid="craft-form">
         <div className={field}>

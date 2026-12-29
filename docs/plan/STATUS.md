@@ -676,10 +676,11 @@ what the next session must know, open problems.
     prices (`goods.Crafted`), and its rows then take the stock as it is (`Goods.settle`). Earlier
     forms looked at the logged crafts while the plan was made, and each moved some other row: a
     reagent that was made by itself, a row that is a reagent of another one, the last craft of a row
-    that was cut. When goods of the plan went into something else, the plan is made again of the stock
-    as it is, as if only the crafts of the rows had not been made, and again as long as its rows miss
-    something: so a craft whose bars are there stays when all the ore was smelted. Whoever changes
-    this runs the random evenings of `tests/test_goods.py` with other seeds and more steps, too.
+    that was cut. When goods of the plan went into something else, it is made once more, of the stock
+    as it is: so a craft whose bars are there stays when all the ore was smelted. (An earlier form took
+    the lost goods out of the first plan round by round. That was up to 200 rounds, and what the user
+    did next moved other rows three times as often.) Whoever changes this runs the random evenings of
+    `tests/test_goods.py` with other seeds and more steps, too.
   - *Trials on the recorded market of 23 December* (the table in spec 07): 808 g of 21,202 g of reagents
     are for sale an hour later instead of 9,836 g, all but a few because a better transmute takes the
     cooldown, and another 167 g because the market takes fewer of a craft. At the prices of the plan
