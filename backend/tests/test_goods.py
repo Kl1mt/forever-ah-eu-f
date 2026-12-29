@@ -1332,6 +1332,51 @@ def test_a_craft_whose_bars_are_there_stays_when_all_the_ore_is_smelted() -> Non
     assert [goods_of(p) for p in plan.buys] == [{CRYSTAL: 2, BAR: 2}, {LEATHER: 10}]
 
 
+def test_a_ring_keeps_its_ore_when_bars_are_smelted_of_dear_ore() -> None:
+    """A bar costs 100 and takes three ore of 400 each. Three swords are made of the ore alone. The
+    ring still has its ore, and only the swords ask for the bars and ore that are gone."""
+    shop = Shop({ORE: 400, BAR: 100}, [recipe(901, BAR, [(ORE, 3)])])
+    swords = shop.craft(1, [(BAR, 1), (ORE, 2)], 5, 0.9)
+    t = Evening(shop, [swords, shop.craft(2, [(ORE, 1)], 1, 0.3)], 10_000, {ORE: 17})
+    assert [goods_of(p) for p in t.plan().buys] == [{ORE: 16}, {ORE: 1}]
+    t.craft(shop.recipes[1], 3)
+    plan = t.plan()
+    assert rows(plan) == [(1, 2), (2, 1)]
+    assert [goods_of(p) for p in plan.buys] == [{ORE: 1}, {ORE: 1}]
+    assert [lacks(p) for p in plan.buys] == [{BAR: 2, ORE: 3}, {}]
+
+
+def test_a_ring_takes_no_more_bars_than_it_lacks() -> None:
+    """A ring takes two bars, and two ore are there for it. One of them goes into a sword. Of the
+    bars that are bought then the ring takes one, and keeps the ore that it has."""
+    shop = Shop({ORE: 100, BAR: 100})
+    swords, ring = shop.craft(1, [(BAR, 1)], 5, 0.9), shop.craft(2, [(BAR, 2)], 1, 0.6)
+    t = Evening(shop, [swords, ring], 1_000, {ORE: 2})
+    assert [goods_of(p) for p in t.plan().buys] == [{}, {ORE: 2}]
+    t.craft(shop.recipes[1], 1)
+    assert [lacks(p) for p in t.plan().buys] == [{BAR: 4}, {BAR: 1}]
+    t.buy({BAR: 6})
+    assert [goods_of(p) for p in t.plan().buys] == [{BAR: 4}, {ORE: 1, BAR: 1}]
+    assert t.left[BAR] == 1
+
+
+def test_what_is_bought_for_one_row_moves_no_goods_between_two_others() -> None:
+    """All the ore went into plates by another recipe, by way of bars. The ore that is bought anew
+    goes to the bars that are to be sold and to the ring, and it stays there when the bars for the
+    other plates are bought."""
+    subs = [recipe(901, BAR, [(ORE, 2)]), recipe(902, PLATE, [(BAR, 3)])]
+    shop = Shop({ORE: 200, BAR: 100, PLATE: 100}, subs)
+    bars, plates = shop.craft(BAR, [(ORE, 2)], 5, 0.8), shop.craft(PLATE, [(BAR, 2)], 8, 0.2)
+    t = Evening(shop, [bars, plates, shop.craft(2, [(ORE, 1)], 1, 0.2)], 10_000)
+    t.buy({ORE: 24})
+    t.craft(shop.recipes[902], 4)
+    assert rows(t.plan()) == [(BAR, 5), (2, 1), (PLATE, 4)]
+    t.buy({ORE: 9})
+    assert [goods_of(p) for p in t.plan().buys] == [{ORE: 8}, {ORE: 1}, {}]
+    t.buy({BAR: 12})
+    assert [goods_of(p) for p in t.plan().buys] == [{ORE: 8}, {ORE: 1}, {BAR: 8}]
+
+
 def test_plates_from_before_are_there_when_the_plan_is_made_again() -> None:
     """Three plates are there for the mail, and four of ten to sell are made. Then two of the ore
     for the others go into bags. They cost 60, and that is all that is left: the mail still has its

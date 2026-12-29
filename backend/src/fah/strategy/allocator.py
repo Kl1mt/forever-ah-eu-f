@@ -178,9 +178,9 @@ def allocate(
     crafts that share a cooldown one is taken.
 
     `goods`: the stock itself. A craft then takes from the budget only what is still to be
-    bought for it, and is ranked by that: what is begun comes before what is new. A walk before
-    the one that makes the plan hands the goods out to the crafts whose lists name them, so that
-    a craft does not lose them to one that could use them, too. To finish a craft of which at
+    bought for it, and is ranked by that: the more of it is held, the earlier it comes. A walk
+    before the one that makes the plan hands the goods out to the crafts whose lists name them, so
+    that a craft does not lose them to one that could use them, too. To finish a craft of which at
     least half of the cost is there the plan may go beyond the budget by `FINISH_SHARE` of it.
     A craft that does not fit is made as often as the goods allow that no other claimed.
     For the ranking there are three guesses whom the goods were bought for: the crafts that the

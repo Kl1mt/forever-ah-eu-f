@@ -48,9 +48,10 @@ Rest = dict[int, tuple[Opportunity, Need] | None]  # by id(row as offered) what 
 class Crafted:
     """What the user crafted since the prices."""
 
-    used: Units  # what went into the crafts, but for what was bought from vendors with them
+    used: Units  # what went into the crafts, but for `fresh` and what vendors sold with them
     made: Units  # what was made and is still there
     aside: Units = field(default_factory=dict)  # of `used` what was there to be sold again
+    fresh: Units = field(default_factory=dict)  # units of the flips that are on offer now
     bought: int = 0  # what vendors were paid with the crafts
 
 
@@ -482,11 +483,13 @@ class Goods:
         house, mine = self.given[id(o)]
         r = self.recipes[int(o.details["recipe_id"])]
         steps = supply(r, crafts, mine, self.vendor, self.makers, self.limits).steps
-        others = Counter[int]()
+        on_the_way, others = Counter[int](), Counter[int]()
+        for step in steps[:-1]:  # a reagent can come at two levels
+            on_the_way[step.recipe.product] += step.made
         for key, (where, units) in self.given.items():
             if where == house and key != id(o):
                 others.update(units)
-        return Counter(mine) + (Counter({s.recipe.product: s.made for s in steps[:-1]}) & others)
+        return Counter(mine) + (on_the_way & others)
 
     def _return(self, key: int) -> None:
         house, units = self.given.pop(key, (0, {}))

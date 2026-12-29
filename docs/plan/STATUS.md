@@ -676,13 +676,14 @@ what the next session must know, open problems.
     prices (`goods.Crafted`), and its rows then take the stock as it is (`Goods.settle`). Earlier
     forms looked at the logged crafts while the plan was made, and each moved some other row: a
     reagent that was made by itself, a row that is a reagent of another one, the last craft of a row
-    that was cut. When goods of the plan went into something else, a second plan is made of the stock
-    as it is, as if only the crafts of the rows had not been made: so a craft whose bars are there
-    stays when all the ore was smelted. Whoever changes this runs the random evenings of
-    `tests/test_goods.py` with other seeds and more steps, too.
+    that was cut. When goods of the plan went into something else, the plan is made again of the stock
+    as it is, as if only the crafts of the rows had not been made, and again as long as its rows miss
+    something: so a craft whose bars are there stays when all the ore was smelted. Whoever changes
+    this runs the random evenings of `tests/test_goods.py` with other seeds and more steps, too.
   - *Trials on the recorded market of 23 December* (the table in spec 07): 808 g of 21,202 g of reagents
     are for sale an hour later instead of 9,836 g, all but a few because a better transmute takes the
-    cooldown. At the prices of the plan nothing leaves it while the user buys and crafts.
+    cooldown, and another 167 g because the market takes fewer of a craft. At the prices of the plan
+    nothing leaves it while the user buys and crafts.
   - *To repeat such trials* give `craft_job.run_house` and `generate.Replanner` the recorded time as
     `now`. With the date of today the statistics of the last seven days run empty, the confidence
     moves, and one transmute gives way to another for that reason alone.

@@ -20,8 +20,8 @@ Changes you can see, newest first.
   says what they cost.
 - **A craft that you logged comes off the plan** until the next snapshot, one with a cooldown until
   a character is ready again. The other rows stay, also when you make and log the reagents one by
-  one. Before, the plan asked for the craft and its reagents once more, and other crafts shrank or
-  dropped out.
+  one. Before, the plan asked for a craft without a cooldown once more, with all its reagents, and
+  other crafts shrank or dropped out.
 - **"I crafted this" takes the goods of the plan.** When you smelt bars for sale and hold ore for a
   transmute, logging the transmute from the plan uses the ore and leaves the bars.
 - **What you bought to resell brings no new craft into the plan.** It is for sale. From the next

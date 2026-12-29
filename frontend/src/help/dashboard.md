@@ -39,14 +39,15 @@ hold counts**: the plan spends the budget less what your open positions in
 buys for at most 500 g; when the stock alone reaches the budget, there is nothing new
 to buy until you sell or raise the budget. Only to finish a craft that you have begun it may
 buy a little more (below). Selling frees the gold again. A row you have just bought and
-logged is not counted a second time. It stays in the list until the next snapshot, or it gets
-smaller or leaves when you hold as much of the item now as your risk profile allows.
+logged is not counted a second time, and it stays in the list until the next snapshot. It gets
+smaller, or leaves, when the row and what you now hold of the item are together more than your
+risk profile allows for one item.
 
 **Goods for a craft count once, too.** What you hold for a craft of the plan is part of your
 stock, so the craft takes only what you still have to buy from the budget, and its shopping
 list says how much that is. When two crafts of the plan need the same reagent, what you hold
-counts for one of them, and the other one asks for it again: what you still have to spend for
-both together stays the same.
+counts for only one of them, and the other one still asks for it. That can be the one you bought
+it for. It costs you nothing more: together they ask for exactly what is still missing.
 
 The plan stays the same while you work through the list at its prices. When you pay more or less,
 or the next snapshot brings new prices, it can change:
@@ -60,16 +61,18 @@ or the next snapshot brings new prices, it can change:
 - When that is not enough, the craft is cut to the number that your goods make.
 - A craft can still leave the plan: it may no longer be worth it, a better one may take its place,
   or there is no room for the rest, in the budget or in the {{class_share}} of it that one item
-  class may hold, and your goods do not make even one. Its goods are then for sale.
+  class may hold, and your goods make none of it, or so few that they would earn less than
+  {{min_profit}}. Its goods are then for sale.
 
 **A craft that you made and logged** leaves the list until the next snapshot, one with a cooldown
 until a character is ready again. When you made only a part of it, its row says how many are left.
 The other rows stay, also when you make and log the reagents one by one. When another craft of the
-plan takes what you made of a row, the row asks for as many again, and that craft needs fewer
-reagents.
+plan takes what you made of a row, that craft needs fewer reagents, and the row asks for as many
+again, unless it has a cooldown.
 
-**What you made of a row** is for sale until the next snapshot. From then on it counts like all
-goods that you hold: it can bring a craft into the plan, and a craft keeps what it needs of it.
+**What you made of a row** is for sale until the next snapshot, except what another craft of the
+plan takes. From then on it counts like all goods that you hold: it can bring a craft into the
+plan, and a craft keeps what it needs of it.
 
 **What you bought to resell** is there to be sold and brings no new craft into the plan. From the
 next snapshot on, a craft that is in the plan anyway uses it instead of buying more, and one that

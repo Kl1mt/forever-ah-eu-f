@@ -427,7 +427,13 @@ def goods_held(
         fresh=units(held, FRESH),
         aside=units(held, TO_SELL),
         cut_bps={h: house.cut_bps for h, (house, _) in adv.replanner.houses.items()},
-        crafted=Crafted(went_in, made, units(used, TO_SELL), sum(t["total"] for t in bought))
+        crafted=Crafted(
+            went_in,
+            made,
+            aside=units(used, TO_SELL),
+            fresh=units(used, FRESH),
+            bought=sum(t["total"] for t in bought),
+        )
         if crafts
         else None,
         done=crafts_done(rows, crafts, recipes, {h: made[h] + used_up[h] for h in since}),
@@ -762,19 +768,28 @@ def make_plan(conn: psycopg.Connection, uid: int, budget: int) -> Made:
     held = sum(adv.held.values())
     own = own_buys(conn, uid, {r["snapshot_ts"] for r in adv.rows})
 
+    fresh = {opp_id for *_, ids in own.values() for opp_id in ids}
+    goods = goods_held(conn, uid, adv, fresh)
     units: Counter[int] = Counter()
     for p in adv.positions:
         units[p.sku_id] += p.qty
 
     def paid(o: Opportunity) -> int:
-        """What was paid for the units bought from the flip `o`, as far as so many are there. In
-        units, for a craft that makes the same item for less leaves other lots of it."""
-        key = o.buy_house, o.sku_id, row_of[id(o)]["snapshot_ts"]
-        cost, bought, _ = own.get(key, (0, 1, ()))
-        return core.share(cost, min(bought, units[o.sku_id]), bought)
+        """What was paid for the units bought from the flip `o`, as far as so many are there to be
+        sold again or went into crafts since its prices. In units, for a craft that makes the same
+        item for less leaves other lots of it."""
+        row = row_of[id(o)]
+        cost, bought, _ = own.get((o.buy_house, o.sku_id, row["snapshot_ts"]), (0, 1, ()))
+        there = units[o.sku_id]
+        if goods is not None:
 
-    fresh = {opp_id for *_, ids in own.values() for opp_id in ids}
-    goods = goods_held(conn, uid, adv, fresh)
+            def of(stock: Mapping[int, Mapping[int, int]]) -> int:
+                return stock.get(o.buy_house, {}).get(row["item_id"], 0)
+
+            there -= of(goods.held) - of(goods.fresh) - of(goods.aside)  # those for crafts
+            there += of(goods.crafted.fresh) if goods.crafted else 0
+        return core.share(cost, min(bought, there), bought)
+
     waits: list[Row] = []
     if goods is not None:
         waits = waiting(adv, goods)

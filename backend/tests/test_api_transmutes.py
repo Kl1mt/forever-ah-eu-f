@@ -508,18 +508,23 @@ def test_a_craft_that_is_cut_to_the_goods_keeps_the_others_too(two_alchemists: T
     assert {c["crafts"] for r in plan["kept"] for c in r["crafts"]} == {whole}
 
 
-def flip_of(t: Trader, item: int, qty: int, price: int, resale: int) -> int:
+def flip_of(t: Trader, item: int, qty: int, price: int, resale: int, score: float = 9) -> int:
     """A deal on offer since the last snapshot: `qty` of an item at `price`. Its id."""
     cost, profit = qty * price, qty * (resale - price)
     row = t.db.execute(
         "INSERT INTO opportunity (profile, generated_at, snapshot_ts, strategy, buy_house,"
         " sell_house, sku_id, qty, max_buy_price, buy_cost, sell_price, exp_profit, cons_profit,"
-        " roi, days_to_sell, confidence, score) VALUES ('balanced', %s, %s, 'dip', 111, 111, %s,"
-        " %s, %s, %s, %s, %s, %s, %s, 1, 1, 9) RETURNING opp_id",
-        (NOW, NOW, t.skus[item], qty, price, cost, resale, profit, profit, profit / cost),
+        " roi, days_to_sell, confidence, score) SELECT 'balanced', max(ts), max(ts), 'dip', 111,"
+        " 111, %s, %s, %s, %s, %s, %s, %s, %s, 1, 1, %s FROM snapshot RETURNING opp_id",
+        (t.skus[item], qty, price, cost, resale, profit, profit, profit / cost, score),
     ).fetchone()
     assert row is not None
     return int(row[0])
+
+
+def deals(t: Trader) -> list[int]:
+    """The items of the flips in the plan."""
+    return [r["item_id"] for r in t.get("/api/plan")["buys"]]
 
 
 def next_prices(t: Trader) -> None:
@@ -584,18 +589,22 @@ def test_the_goods_that_are_there_decide_between_two_transmutes(two_alchemists: 
     assert kept(t) == {BAR: (2, 2, [(T_ARCANITE, 2)]), CRYSTAL: (2, 2, [(T_ARCANITE, 2)])}
 
 
-def recipe_without_cooldown(t: Trader) -> int:
-    """Arcanite Bars of a crystal and an essence for 162,000, as often as one likes."""
-    rid = 990
+def new_recipe(t: Trader, rid: int, name: str, product: int, *needs: tuple[int, int]) -> int:
+    """A recipe of the alchemists without a cooldown, of so many units per reagent."""
     t.db.execute(
         "INSERT INTO recipe (recipe_id, profession_id, name, crafted_item_id, yield_min,"
         " yield_max, source, status, product_by, raw)"
-        " VALUES (%s, %s, 'Reforge', %s, 1, 1, 'blizzard', 'ok', 'api', '{}')",
-        (rid, ALCHEMY, ARCANITE_BAR),
+        " VALUES (%s, %s, %s, %s, 1, 1, 'blizzard', 'ok', 'api', '{}')",
+        (rid, ALCHEMY, name, product),
     )
-    for item in (CRYSTAL, UNDEATH):
-        t.db.execute("INSERT INTO recipe_reagent VALUES (%s, %s, 1)", (rid, item))
+    for item, qty in needs:
+        t.db.execute("INSERT INTO recipe_reagent VALUES (%s, %s, %s)", (rid, item, qty))
     return rid
+
+
+def recipe_without_cooldown(t: Trader) -> int:
+    """Arcanite Bars of a crystal and an essence for 162,000, as often as one likes."""
+    return new_recipe(t, 990, "Reforge", ARCANITE_BAR, (CRYSTAL, 1), (UNDEATH, 1))
 
 
 def test_the_goods_of_a_transmute_that_waits_do_not_become_another_craft(me: Trader) -> None:
@@ -1324,17 +1333,12 @@ def test_bars_smelted_by_hand_go_into_the_craft_that_is_logged(
 
 def test_a_row_without_goods_takes_none_of_another_one(me: Trader) -> None:
     """A vendor sells the essences. All of them that are held are there for a craft with crystals.
-    One that is made of nothing else buys its own."""
+    One that is made of nothing else buys its own. More of it than the row has are logged like a
+    craft without a row: of what is there first."""
     t = me
-    reforge, brew = recipe_without_cooldown(t), 991
+    reforge = recipe_without_cooldown(t)
+    brew = new_recipe(t, 991, "Brew", WATER, (UNDEATH, 3))
     t.db.execute("DELETE FROM recipe WHERE recipe_id IN (%s, %s)", (TO_WATER, ARCANITE))
-    t.db.execute(
-        "INSERT INTO recipe (recipe_id, profession_id, name, crafted_item_id, yield_min,"
-        " yield_max, source, status, product_by, raw)"
-        " VALUES (%s, %s, 'Brew', %s, 1, 1, 'blizzard', 'ok', 'api', '{}')",
-        (brew, ALCHEMY, WATER),
-    )
-    t.db.execute("INSERT INTO recipe_reagent VALUES (%s, %s, 3)", (brew, UNDEATH))
     t.db.execute("INSERT INTO vendor_item (item_id, price) VALUES (%s, 5000)", (UNDEATH,))
     t.set(characters=[alchemist("Aldra")], budget=10_000_000, min_profit=1)
     n = planned(t)[reforge]
@@ -1343,6 +1347,10 @@ def test_a_row_without_goods_takes_none_of_another_one(me: Trader) -> None:
     assert kept(t)[UNDEATH] == (n, n, [("Reforge", n)])
     t.craft(brew, 1, opp_id=row_of(t, brew))
     assert kept(t)[UNDEATH] == (n, n, [("Reforge", n)]) and t.held()[WATER] == (1, 15_000)
+    more = planned(t)[brew] + 1
+    assert 3 * more > n
+    t.craft(brew, more, opp_id=row_of(t, brew))
+    assert t.held().keys() == {CRYSTAL, WATER}
 
 
 def test_vendor_goods_are_not_bought_twice(me: Trader) -> None:
@@ -1366,6 +1374,233 @@ def test_vendor_goods_are_not_bought_twice(me: Trader) -> None:
     assert planned(t) == {reforge: whole - 3}
     t.craft(reforge, whole, opp_id=row)
     assert {item: n for item, (n, _) in t.held().items()} == {ARCANITE_BAR: whole + 3}
+
+
+def test_what_a_log_paid_to_a_vendor_moves_no_other_row(me: Trader) -> None:
+    """The plan uses the whole budget, and a small deal has no room. Three crafts are logged from
+    their row, and that buys their essences from a vendor for 60,000: the row had the room for
+    them. A craft that the plan does not have buys essences, too, and moves nothing either."""
+    t = me
+    reforge = recipe_without_cooldown(t)
+    brew = new_recipe(t, 991, "Brew", WATER, (UNDEATH, 3))  # dearer than what it makes
+    t.db.execute("DELETE FROM recipe WHERE recipe_id IN (%s, %s)", (TO_WATER, ARCANITE))
+    t.db.execute("INSERT INTO vendor_item (item_id, price) VALUES (%s, 20000)", (UNDEATH,))
+    t.db.execute("UPDATE item SET class_id = 0 WHERE item_id = %s", (WATER,))
+    t.set(characters=[alchemist("Aldra")], budget=1_000_000, min_profit=1, max_position_pct=1.0)
+    flip_of(t, WATER, 40, 11_600, 14_000, score=0.002)
+    flip_of(t, ORE, 10, 1_000, 2_000, score=0.001)
+
+    def state() -> tuple[dict[int, int], list[int], tuple[int, int]]:
+        return planned(t), deals(t), budget_of(t)
+
+    t.trade("buy", BAR, 10, 5_000)  # nobody needs them
+    t.trade("buy", CRYSTAL, 3, 142_000)
+    assert state() == ({reforge: 3}, [WATER], (476_000, 1_000_000))
+    t.craft(reforge, 3, opp_id=row_of(t, reforge))
+    assert state() == ({}, [WATER], (536_000, 1_000_000))
+    t.craft(brew)
+    assert state() == ({}, [WATER], (596_000, 1_060_000))
+
+
+def test_a_crystal_of_an_earlier_flip_that_is_used_up(two_alchemists: Trader) -> None:
+    """One of the two crystals was bought to be sold again. The Arcanite stands in the plan as if it
+    were to be bought, so one deal fits to the copper and a small one does not. That stays so when
+    the Arcanite are made of both crystals."""
+    t = two_alchemists
+    t.set(budget=800_000, max_position_pct=1.0)
+    earlier = flip_of(t, CRYSTAL, 1, 130_000, 160_000)
+    t.trade("buy", CRYSTAL, 1, 130_000, opp_id=earlier)
+    next_prices(t)
+    t.buy(CRYSTAL, 1, 142_000)
+    t.buy(ORE, 2, 3_000)
+    t.db.execute("UPDATE item SET class_id = 0 WHERE item_id = %s", (WATER,))
+    flip_of(t, WATER, 38, 10_000, 14_000, score=0.05)
+    flip_of(t, UNDEATH, 1, 10_000, 14_000, score=0.04)
+    assert planned(t) == {ARCANITE: 2} and rest_of(t)[0] == 0 and deals(t) == [WATER]
+    t.craft(ARCANITE, 2, opp_id=row_of(t, ARCANITE))
+    assert planned(t) == {} and deals(t) == [WATER] and budget_of(t) == (278_000, 658_000)
+
+
+def test_crystals_of_a_deal_of_now_that_are_used_up(two_alchemists: Trader) -> None:
+    """The plan has a deal of four crystals, two Arcanite that ask for crystals, and a deal for the
+    rest of the budget. The user makes the Arcanite of a crystal of an earlier deal and one of
+    this deal. Its row has been paid with all four, so the other deal stays, and no third one
+    comes in. Only a crystal that is sold can be bought again."""
+    t = two_alchemists
+    t.set(budget=1_330_000, max_position_pct=1.0)
+    t.db.execute("UPDATE item SET class_id = 0 WHERE item_id = %s", (WATER,))
+    t.db.execute("UPDATE item SET class_id = 1 WHERE item_id = %s", (CRYSTAL,))
+    earlier = flip_of(t, CRYSTAL, 1, 130_000, 160_000)
+    t.trade("buy", CRYSTAL, 1, 130_000, opp_id=earlier)
+    next_prices(t)
+    t.buy(ORE, 2, 3_000)
+    now = flip_of(t, CRYSTAL, 4, 130_000, 160_000)
+    flip_of(t, WATER, 39, 10_000, 14_000, score=0.05)
+    flip_of(t, UNDEATH, 1, 10_000, 14_000, score=0.04)
+    t.trade("buy", CRYSTAL, 4, 130_000, opp_id=now)
+    assert planned(t) == {ARCANITE: 2} and rest_of(t)[0] == 142_000  # one is of the earlier deal
+    assert deals(t) == [CRYSTAL, WATER] and budget_of(t) == (656_000, 1_188_000)
+    t.craft(ARCANITE, 2, opp_id=row_of(t, ARCANITE))
+    assert planned(t) == {} and budget_of(t) == (656_000, 1_046_000)
+    assert deals(t) == [CRYSTAL, WATER] and offered(t) == {ARCANITE_BAR: 2, CRYSTAL: 3}
+    t.trade("sell", CRYSTAL, 1, 160_000)
+    assert deals(t) == [CRYSTAL, WATER] and budget_of(t) == (526_000, 1_046_000)
+
+
+def test_a_deal_that_was_sold_again_is_not_paid_with_other_units(two_alchemists: Trader) -> None:
+    """Ten bars are bought from a deal and sold, so its row counts in full again. The bars that are
+    smelted for the Arcanite are none of the deal, and nothing moves when they are used up."""
+    t = two_alchemists
+    t.set(max_position_pct=1.0)
+    deal = flip_of(t, BAR, 10, 9_400, 12_000)
+    t.buy(ORE, 2, 3_000)
+    t.buy(CRYSTAL, 2, 142_000)
+    t.trade("buy", BAR, 10, 9_400, opp_id=deal)
+    assert budget_of(t) == (384_000, 384_000)
+    t.trade("sell", BAR, 10, 12_000)
+    assert budget_of(t) == (290_000, 384_000)
+    t.craft(SMELT, 2)
+    assert budget_of(t) == (290_000, 384_000)
+    t.craft(ARCANITE, 2, opp_id=row_of(t, ARCANITE))
+    assert budget_of(t) == (290_000, 384_000)
+
+
+def test_goods_that_came_later_did_not_go_into_a_craft(two_alchemists: Trader) -> None:
+    """The plan counts on two bars that were bought just now. The Arcanite were made an hour ago,
+    and that is what the log says: of the ore that was there."""
+    t = two_alchemists
+    t.buy(ORE, 2, 3_000, ago=3)
+    t.buy(CRYSTAL, 2, 142_000, ago=3)
+    t.trade("buy", BAR, 2, 9_400)
+    assert kept(t)[BAR] == (2, 2, [(T_ARCANITE, 2)]) and offered(t) == {ORE: 2}
+    t.craft(ARCANITE, 2, opp_id=row_of(t, ARCANITE), ts=iso(1))
+    assert t.held().keys() == {BAR, ARCANITE_BAR}
+
+
+def test_a_reagent_at_two_levels_is_taken_in_whole(two_alchemists: Trader) -> None:
+    """A pump needs three bars and a tube, and the tube three more. The user smelts twelve bars for
+    two of them, but the plan has these in the row of a better craft. The pumps take all twelve,
+    and that row has the ore for as many."""
+    t = two_alchemists
+    t.db.execute("DELETE FROM recipe WHERE recipe_id IN (%s, %s)", (TO_WATER, ARCANITE))
+    first = new_recipe(t, 990, "Reforge", ARCANITE_BAR, (CRYSTAL, 1), (BAR, 2))
+    new_recipe(t, 991, "Tube", UNDEATH, (BAR, 3))
+    pump = new_recipe(t, 992, "Pump", WATER, (UNDEATH, 1), (BAR, 3))
+    t.db.execute("UPDATE sku_stats SET tier = 'D' WHERE sku_id = %s", (t.skus[UNDEATH],))
+    t.set()
+    n = planned(t)
+    assert n.keys() == {first, pump} and n[first] >= 6
+    t.buy(ORE, 2 * n[first] + 12, 3_000)
+    t.buy(CRYSTAL, n[first], 142_000)
+    t.craft(SMELT, 12)
+    made = t.craft(pump, 2, opp_id=row_of(t, pump))["made"]
+    assert [(m["recipe"], m["crafts"]) for m in made] == [("Tube", 2)]
+    assert {i: n for i, (n, _) in t.held().items()} == {
+        ORE: 2 * n[first],
+        CRYSTAL: n[first],
+        WATER: 2,
+    }
+
+
+def test_a_craft_without_a_row_takes_what_is_ready_made(two_alchemists: Trader) -> None:
+    """80 bars are smelted for sale, and two ore are there for the Arcanite. Logged by hand and not
+    from the plan, it takes two of the bars. The ore is there for as many new ones."""
+    t = two_alchemists
+    bars(t, "A")
+    t.set()
+    t.buy(ORE, 82, 3_000)
+    t.buy(CRYSTAL, 2, 142_000)
+    t.craft(SMELT, 80, opp_id=row_of(t, SMELT))
+    assert t.craft(ARCANITE, 2)["made"] == []
+    assert offered(t) == {BAR: 78, ARCANITE_BAR: 2}
+    assert planned(t) == {SMELT: 2} and kept(t)[ORE][0] == 2
+
+
+def test_the_ore_beyond_the_rest_of_a_row_is_for_sale(two_alchemists: Trader) -> None:
+    """102 ore for 80 bars and two Arcanite: 20 of them are for sale, also when a half of the bars
+    is made."""
+    t = two_alchemists
+    bars(t, "A")
+    t.set()
+    t.buy(ORE, 102, 3_000)
+    assert offered(t) == {ORE: 20}
+    t.craft(SMELT, 40, opp_id=row_of(t, SMELT))
+    assert offered(t) == {BAR: 40, ORE: 20}
+
+
+def test_the_rest_of_a_row_after_a_lucky_part_of_it(two_alchemists: Trader) -> None:
+    """40 of 80 crafts give 43 bars, and the Arcanite take two of them. These are none that the row
+    counts on: it still says 40, and nothing is to be bought."""
+    t = two_alchemists
+    bars(t, "A")
+    t.set()
+    t.buy(ORE, 80, 3_000)
+    t.buy(CRYSTAL, 2, 142_000)
+    t.craft(SMELT, 40, opp_id=row_of(t, SMELT), product_qty=43)
+    t.craft(ARCANITE, 2, opp_id=row_of(t, ARCANITE))
+    assert planned(t) == {SMELT: 40} and rest_of(t)[0] == 0
+    assert offered(t) == {BAR: 41, ARCANITE_BAR: 2}
+
+
+def second_market(t: Trader, house: int, ago: float) -> dict[int, int]:
+    """The market of the first house also on `house`, with prices that are so many hours old.
+    Recipe id -> the row of the craft there."""
+    ts = NOW - timedelta(hours=ago)
+    t.db.execute(
+        "INSERT INTO book_level (house_id, kind, sku_id, unit_price, qty, n_auctions)"
+        " SELECT %s, kind, sku_id, unit_price, qty, n_auctions FROM book_level"
+        " WHERE house_id = 111",
+        (house,),
+    )
+    t.db.execute(
+        "INSERT INTO sku_stats (house_id, sku_id, computed_at, as_of, tier, fv, fv_cons, vol,"
+        " slope_7d, sold_per_day, days_seen)"
+        " SELECT %s, sku_id, computed_at, as_of, tier, fv, fv_cons, vol, slope_7d, sold_per_day,"
+        " days_seen FROM sku_stats WHERE house_id = 111",
+        (house,),
+    )
+    t.db.execute(
+        "INSERT INTO snapshot (house_id, kind, ts, processed_at)"
+        " SELECT %s, kind, %s, %s FROM snapshot WHERE house_id = 111",
+        (house, ts, ts),
+    )
+    craft_job.run_house(t.db, house, ts)
+    rows = t.db.execute(
+        "SELECT (details->>'recipe_id')::int, opp_id FROM opportunity"
+        " WHERE active AND buy_house = %s",
+        (house,),
+    ).fetchall()
+    return {int(recipe): int(opp_id) for recipe, opp_id in rows}
+
+
+def test_only_logs_of_the_same_house_since_its_prices_count(me: Trader) -> None:
+    """A user without characters who trades on Blackwater, too, sees the crafts of both houses. The
+    prices of Blackwater are an hour older. What was made half an hour ago is older than the
+    prices of the first house and changes no row there, nor does what was made on Blackwater."""
+    t = me
+    bars(t, "A")
+    t.set(characters=[], trade_blackwater=True, budget=10_000_000)
+    assert second_market(t, 117, 1).keys() == {SMELT, ARCANITE, TO_WATER}
+    assert planned(t) == {SMELT: 80, ARCANITE: 1}
+    for house, n in ((111, 5), (117, 7)):
+        t.buy(ORE, n, 3_000, ago=3, house=house)
+        t.craft(SMELT, n, house_id=house, ts=iso(0.5))
+        assert planned(t) == {SMELT: 80, ARCANITE: 1}
+
+
+def test_a_craft_on_another_house_takes_no_notice_of_the_plan(two_alchemists: Trader) -> None:
+    """On the home house the plan has ore for the Arcanite. One that is made on another house takes
+    the bar that is there, like a craft without a row."""
+    t = two_alchemists
+    bars(t, "A")
+    t.set(characters=[alchemist("Aldra", 300, MINING), alchemist("Brim", 300, MINING, house=114)])
+    there = second_market(t, 114, 0)[ARCANITE]
+    t.buy(ORE, 81, 3_000)
+    t.buy(CRYSTAL, 1, 142_000)
+    assert planned(t) == {SMELT: 80, ARCANITE: 1} and kept(t)[ORE][0] == 81
+    for item, price in ((ORE, 3_000), (BAR, 9_400), (CRYSTAL, 142_000)):
+        t.buy(item, 1, price, house=114)
+    assert t.craft(ARCANITE, house_id=114, opp_id=there)["made"] == []
 
 
 def test_a_flip_that_is_sold_leaves_the_craft_its_own(two_alchemists: Trader) -> None:
@@ -1394,12 +1629,7 @@ def test_the_flips_of_the_plan_leave_a_craft_there(two_alchemists: Trader) -> No
     t.trade("buy", CRYSTAL, 2, 130_000, opp_id=earlier)
     next_prices(t)
     t.db.execute("UPDATE item SET class_id = 0 WHERE item_id = %s", (WATER,))
-    deal = flip_of(t, WATER, 15, 10_000, 14_000)
-    t.db.execute(
-        "UPDATE opportunity SET score = 0.05, snapshot_ts = (SELECT max(ts) FROM snapshot)"
-        " WHERE opp_id = %s",
-        (deal,),
-    )
+    deal = flip_of(t, WATER, 15, 10_000, 14_000, score=0.05)
     [flip] = t.get("/api/plan")["buys"]
     assert planned(t) == {ARCANITE: 2} and rest_of(t)[0] == 6_000
     t.trade("buy", WATER, flip["qty"], 10_000, opp_id=deal)
@@ -1417,10 +1647,6 @@ def test_a_craft_uses_an_earlier_flip_and_none_of_now(two_alchemists: Trader) ->
     t.trade("buy", CRYSTAL, 2, 130_000, opp_id=earlier)
     next_prices(t)
     deal = flip_of(t, CRYSTAL, 10, 130_000, 160_000)
-    t.db.execute(
-        "UPDATE opportunity SET snapshot_ts = (SELECT max(ts) FROM snapshot) WHERE opp_id = %s",
-        (deal,),
-    )
     t.trade("buy", CRYSTAL, 10, 130_000, opp_id=deal)
     t.buy(BAR, 2, 9_400)
     assert planned(t) == {ARCANITE: 2} and rest_of(t)[0] == 0 and offered(t) == {CRYSTAL: 10}

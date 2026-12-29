@@ -338,16 +338,18 @@ steady while the user works through it: a purchase logged with "I bought this" f
 flip of the current snapshot (same match as "units other users bought", section 6b) is
 in `held`, and the row it came from stays in the plan until the next snapshot shows the
 smaller book. That row takes from the budget only its cost less what was paid from its
-book (`paid`, for at most as many units as are held of that sku), so the purchase is not
+book (`paid`, for at most as many units as are held of that sku or went into crafts since), so
+the purchase is not
 counted in both and the rows below it are not pushed out. The position cap counts it at once
 (section 6b): when what is held leaves too little room under it, a dip, route or cycle row
 gets smaller or leaves. The class rule is unchanged: it counts
 the plan's rows, not the stock. The totals carry `held`, `capital` (the cost of the
 plan's rows) and `used` (`held` plus what the rows take; over the budget only when `held`
-alone is, or for crafts that are begun, below). Example (`test_the_stock_held_counts_against_the_budget`): budget
-200,000, rows of 10,000, 24,000 and 39,000; with 150,000 in stock the first two are
-taken, `used` is 184,000, and the third is left out: for the 16,000 that are left it would be
-26 units for 15,600, whose profit of 9,028 is under `MIN_PROFIT`. Example
+alone is, for crafts that are begun, or for the vendors' goods of a log, both below).
+Example (`test_the_stock_held_counts_against_the_budget`): budget 200,000, rows of 10,000,
+24,000 and 39,000; with 150,000 in stock the first two are taken, `used` is 184,000, and the
+third is left out: for the 16,000 that are left it would be 26 units for 15,600, whose profit
+of 9,028 is under `MIN_PROFIT`. Example
 (`test_a_purchase_logged_from_a_row_is_not_counted_twice`): 127,000 in stock, the three rows
 use the budget to the copper; after the 24,000 row is bought and logged, `held` is 151,000,
 the other two rows stay whole and `used` is still 200,000. For a craft the next paragraph does
@@ -432,10 +434,11 @@ bought their reagents, and then it offered these reagents for sale, below their 
   - *Goods that went into something else*, or were sold, are gone. When the rows together lack more
     of something than before and that costs more, the plan is made again of the stock as it is, as if
     only the crafts of its rows had not been made. So a miner who smelts all of the ore keeps the
-    Arcanite, for which the bars are there, and has to buy ore for the row that needs it as ore. If
-    the rows of that plan still miss something, it is made once more without that. A craft that was
-    made of goods that the plan had for another row takes nothing away: the other row lacks them now,
-    and this one lacks so much less. The same holds for a reagent that was made of them.
+    Arcanite, for which the bars are there, and has to buy ore for the row that needs it as ore. As
+    long as the rows of the new plan still miss something, it is made again without that (on random
+    plans seldom more than twice). A craft that was made of goods that the plan had for another row
+    takes nothing away: the other row lacks them now, and this one lacks so much less. The same holds
+    for a reagent that was made of them.
     What vendors were paid with a log does not count while the plan is made, because the row of its
     craft had the room for it. So after a craft that the plan does not have there is that much more
     room until the next snapshot, also when its product is sold, and `used` can go beyond the 105%.
@@ -499,16 +502,17 @@ The 5%: a budget of 20,000 and 60 boots of 2 leather at 50 each, 6,000 in all.
 | 59 (2,950) | 14,000 | 3,050 | 60 boots, they fit the budget |
 
 What was made: a budget of 2,000 with 1,140 of other stock, a row of 5 plates of 2 ore each, and 4
-mails of a plate and a leather each. Ore costs 30, plates 90 and leather 50. The user has bought 8
-ore and made 2 plates of 4 of them. The row says 3 plates and lacks 2 ore, as before, the mails lack
-4 plates and 4 leather, as before, `used` is still 2,000, and the 2 plates are for sale. With 1,141
-of other stock there are no mails, before the log and after it.
+mails of a plate and a leather each. Ore costs 30, plates 90 and leather 50, and the list of the
+mails names plates (`allow_subcraft` is off). The user has bought 8 ore and made 2 plates of 4 of
+them. The row says 3 plates and lacks 2 ore, as before, the mails lack 4 plates and 4 leather, as
+before, `used` is still 2,000, and the 2 plates are for sale. With 1,141 of other stock there are no
+mails, before the log and after it.
 
 What was made for another craft: 10 mails of a plate each and a row of 15 plates. A plate is made of
-2 ore, which is cheaper than to buy it. The budget is 2,000 with 500 of other stock. The user buys 20
-ore, makes the 10 plates of the mails by themselves and logs them. The plan is still 10 mails, now
-with these plates, and 15 plates, for which 30 ore are to be bought. When the mails are logged, too,
-only the 15 plates are left.
+2 ore, which is cheaper than to buy it, so the list of the mails names ore. The budget is 2,000 with
+500 of other stock. The user buys 20 ore, makes the 10 plates of the mails by themselves and logs
+them. The plan is still 10 mails, now with these plates, and 15 plates, for which 30 ore are to be
+bought. When the mails are logged, too, only the 15 plates are left.
 
 What is to be made again: a row of 10 plates of 2 ore each, 4 mails of a plate each, and 28 ore. The
 10 plates are made, and then the mails, of 4 of these plates. The row says 4 plates, and has the 8
@@ -533,10 +537,13 @@ sale (in an evening at the worst moment).
 | 480 plans an hour later, reagents for 21,202 g | 9,836 g of them for sale, 383 g lost | 808 g, 13 g |
 | the same, 5% dearer (22,262 g) | 11,510 g, 935 g | 978 g, 60 g |
 
-The 1.5% are evenings in which two crafts of the plan need the same reagent, and the auction house
-has one unit less than both. What is still for sale an hour later are the goods of transmutes that
-gave way to a better one (two thirds of it crystals that sell above their cost by then). Goods for
-another 167 g are for sale because the market takes fewer of a craft than before. And:
+The missing 1.5% (of the crafts by their cost) are from 6 of the 180 evenings: two crafts of the plan
+need the same reagent, the auction house has a unit less than both, and the trial makes no craft of
+which something is missing. The last two lines count the goods of crafts that left the plan. At the
+prices of the plan these are the goods of transmutes that gave way to a better one (two thirds of it
+crystals that sell above their cost by then); with everything 5% dearer that is true of 755 of the
+978 g. Goods for another 167 g (7 g lost; 5% dearer 175 g and 15 g) are for sale because the market
+takes fewer of a craft than an hour before. And:
 
 - A craft that no longer fits leaves the plan or is made of its goods. That is one of which less than
   half is there, one that still needs more than the 5%, and one whose whole cost is over the half
@@ -556,9 +563,11 @@ another 167 g are for sale because the market takes fewer of a craft than before
   goods that the plan had for another row, because these units cost something else on that list.
 - Reagents count for the position cap (section 6b), so buying or making them can make the row of a
   flip of the same item smaller, or take it out.
-- Reagents that a recipe makes several at a time can leave a unit over, and then a log can move
-  another row by one craft. The list for the crafts that are left is a part of the whole list, rounded
-  up: for the last batch it can be a few units short.
+- Reagents that a recipe makes several at a time can leave units over. The list for the crafts that
+  are left is a part of the whole list, rounded up: for the last batch it can be a few units short,
+  or name a few that the crafts do not need, and the row then asks for them. So a log can change
+  `used` a little (about 3 of 100 logs on random plans with many such recipes, mostly by less than
+  half a percent) and, seldom, move another row by one craft.
 - When two recipes make one reagent and the list names the goods of both, the plan cannot tell which
   of them the list means. The row can then ask for goods that the craft does not need.
 
