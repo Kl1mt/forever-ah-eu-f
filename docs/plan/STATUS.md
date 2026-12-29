@@ -682,7 +682,7 @@ what the next session must know, open problems.
     did next moved other rows three times as often.) Whoever changes this runs the random evenings of
     `tests/test_goods.py` with other seeds and more steps, too.
   - *Trials on the recorded market of 23 December* (the table in spec 07): 808 g of 21,202 g of reagents
-    are for sale an hour later instead of 9,836 g, all but a few because a better transmute takes the
+    are for sale an hour later instead of 9,836 g, all of them because a better transmute takes the
     cooldown, and another 167 g because the market takes fewer of a craft. At the prices of the plan
     nothing leaves it while the user buys and crafts.
   - *To repeat such trials* give `craft_job.run_house` and `generate.Replanner` the recorded time as

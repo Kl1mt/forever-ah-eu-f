@@ -76,9 +76,11 @@ in today's recommendations follows your risk profile, like the list.
 "I crafted this" opens with the recommended number and logs the craft in your
 [inventory](/help/inventory): its reagents leave it, the product comes in at what they cost. When
 a reagent is missing that you made on the way, such as a bar you smelted from ore, that craft is
-logged with it, and a message says so. Deleting the craft deletes both. Reagents that vendors sell
-and that you do not hold are bought with it, so you need not log them yourself.
+logged with it, and a message says so. Deleting the craft deletes both. Missing reagents that
+vendors sell are bought with it, so you need not log them yourself.
 
-Opened from a row of the plan, it takes the goods that the plan keeps for this row. When the plan
-has a row for the bars, too, log only the craft that you smelted yours for: bars that you log by
-themselves count for their own row.
+For a craft of the daily plan it takes the goods that the plan keeps for this craft, also when you
+open it on Flips or on the recipe's page. When the plan has a row for the bars, too, log only the
+craft that you smelted yours for: the smelting is logged with it, while bars that you log by
+themselves can count for their own row. Only when you still hold bars from before the last snapshot,
+log the smelting first. Otherwise the craft takes those bars, and your ore stays in the log.

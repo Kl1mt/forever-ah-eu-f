@@ -44,10 +44,10 @@ smaller, or leaves, when the row and what you now hold of the item are together 
 risk profile allows for one item.
 
 **Goods for a craft count once, too.** What you hold for a craft of the plan is part of your
-stock, so the craft takes only what you still have to buy from the budget, and its shopping
-list says how much that is. When two crafts of the plan need the same reagent, what you hold
-counts for only one of them, and the other one still asks for it. That can be the one you bought
-it for. It costs you nothing more: together they ask for exactly what is still missing.
+stock, so the craft takes from the budget only what you still have to buy, and its shopping
+list says how much that is. When two crafts of the plan need the same reagent, each unit that you
+hold counts for only one of them, and the other one still asks for the rest. That can be the one
+you bought it for. It costs you nothing more: together they ask for exactly what is still missing.
 
 The plan stays the same while you work through the list at its prices. When you pay more or less,
 or the next snapshot brings new prices, it can change:

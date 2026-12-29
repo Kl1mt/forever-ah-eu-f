@@ -7,8 +7,8 @@ Changes you can see, newest first.
 - **Buying the reagents no longer pushes a craft out of the plan.** They counted against your
   budget twice: as stock you hold and as the cost of the craft. When a plan used most of the
   budget, its crafts could vanish while you bought for them, and their reagents turned up under
-  "Sell", often below what you paid. Now a craft takes only what you still have to buy from the
-  budget. More under [The daily plan](/help/dashboard#plan).
+  "Sell", often below what you paid. Now a craft takes from the budget only what you still have to
+  buy. More under [The daily plan](/help/dashboard#plan).
 - **The more you hold for a craft, the earlier it comes.** A craft now counts with what it earns on
   the gold that you still have to spend for it. Before, the next prices could bring a new deal in
   and push out a craft for which you had bought everything. Once you hold the goods for half of a
@@ -23,7 +23,8 @@ Changes you can see, newest first.
   one. Before, the plan asked for a craft without a cooldown once more, with all its reagents, and
   other crafts shrank or dropped out.
 - **"I crafted this" takes the goods of the plan.** When you smelt bars for sale and hold ore for a
-  transmute, logging the transmute from the plan uses the ore and leaves the bars.
+  transmute, logging the transmute from the plan uses the ore and leaves the bars. That holds until
+  the next snapshot; from then on finished bars are used first.
 - **What you bought to resell brings no new craft into the plan.** It is for sale. From the next
   snapshot on, a craft that is in the plan anyway uses some of it instead of buying, and one that
   waits for its cooldown keeps what it needs.

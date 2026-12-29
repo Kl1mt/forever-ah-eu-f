@@ -339,13 +339,13 @@ flip of the current snapshot (same match as "units other users bought", section 
 in `held`, and the row it came from stays in the plan until the next snapshot shows the
 smaller book. That row takes from the budget only its cost less what was paid from its
 book (`paid`), so the purchase is not counted in both and the rows below it are not pushed
-out. It counts for at most as many units of that sku as are there to be sold again or went
-into crafts since: units that are there for a craft do not. The position cap counts it at once
-(section 6b): when what is held leaves too little room under it, a dip, route or cycle row
-gets smaller or leaves. The class rule is unchanged: it counts
-the plan's rows, not the stock. The totals carry `held`, `capital` (the cost of the
-plan's rows) and `used` (`held` plus what the rows take; over the budget only when `held`
-alone is, for crafts that are begun, or for the vendors' goods of a log, both below).
+out. It counts for at most as many units of that sku as are there to be sold again, on whatever
+house, or came from a flip of the current snapshot and went into crafts since: units that are
+there for a craft do not. The position cap counts it at once (section 6b): when what is held
+leaves too little room under it, a dip, route or cycle row gets smaller or leaves. The class
+rule is unchanged: it counts the plan's rows, not the stock. The totals carry `held`, `capital`
+(the cost of the plan's rows) and `used` (`held` plus what the rows take; over the budget only
+when `held` alone is, for crafts that are begun, or for the vendors' goods of a log, both below).
 Example (`test_the_stock_held_counts_against_the_budget`): budget 200,000, rows of 10,000,
 24,000 and 39,000; with 150,000 in stock the first two are taken, `used` is 184,000, and the
 third is left out: for the 16,000 that are left it would be 26 units for 15,600, whose profit
@@ -411,8 +411,8 @@ bought their reagents, and then it offered these reagents for sale, below their 
   them. Once the rows of the plan are chosen both go into its crafts, but only in place of what would
   have to be bought, and no craft gives up goods of its own for them. Until then a craft takes from
   the room what it lacks without them, so it is still there when the user has bought the other rows.
-  Units from a flip of the current snapshot go into no craft: its row stays and has been paid with
-  them.
+  The plan puts units from a flip of the current snapshot into no craft: its row stays and has been
+  paid with them.
 - *A craft that is logged changes nothing else until the next snapshot.* The plan is made as if the
   crafts since its prices had not been made yet (the time of the trade counts, not when it was
   logged): the goods that went into them count as there, and what was made of them does not
@@ -441,8 +441,8 @@ bought their reagents, and then it offered these reagents for sale, below their 
     The same holds for a reagent that was made of them.
     What vendors were paid with a log does not count while the first plan is made, because the row of
     its craft had the room for it. So after a craft that the plan does not have there is that much
-    more room until the next snapshot, also when its product is sold, and `used` can go beyond the
-    105%.
+    more room until the next snapshot or until the plan is made once more, also when its product is
+    sold, and `used` can go beyond the 105%.
   - *How much of a row is done* is counted by the reagents of the logs as in spec 08 section 4, and
     by the units when another recipe made the product. What a lucky craft gives beyond the expected
     yield is there for the other crafts. With a cooldown only its own casts count, not what another
