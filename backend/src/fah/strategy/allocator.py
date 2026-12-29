@@ -263,7 +263,7 @@ def allocate(
             finish, w.finish = w.finish, 0
             go(cands, beyond.append)
             w.finish = finish
-            cands = (o for o in beyond if o.strategy == "craft")
+            cands = (o for o in beyond if o.strategy == "craft")  # flips have no more room now
         go(cands, leave_out)
         # Who cannot make the craft that took a cooldown can make another one of it: when the
         # first is all done that one follows, with the room that the others leave

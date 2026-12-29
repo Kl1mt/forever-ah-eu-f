@@ -556,9 +556,9 @@ another 167 g are for sale because the market takes fewer of a craft than before
   goods that the plan had for another row, because these units cost something else on that list.
 - Reagents count for the position cap (section 6b), so buying or making them can make the row of a
   flip of the same item smaller, or take it out.
-- Reagents that a recipe makes several at a time can leave a unit over when a craft is made in parts,
-  and then a log can move another row by one craft. The list for the crafts that are left is a part
-  of the whole list, rounded up: for the last batch it can be a few units short.
+- Reagents that a recipe makes several at a time can leave a unit over, and then a log can move
+  another row by one craft. The list for the crafts that are left is a part of the whole list, rounded
+  up: for the last batch it can be a few units short.
 - When two recipes make one reagent and the list names the goods of both, the plan cannot tell which
   of them the list means. The row can then ask for goods that the craft does not need.
 
