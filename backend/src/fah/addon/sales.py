@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections import defaultdict
-from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 from math import inf
 from operator import attrgetter, itemgetter
 from typing import Literal
@@ -38,12 +38,14 @@ from fah.addon.where import HOUSE_NAMES, agree, decide_house, house_of_letter
 from fah.ledger.core import share
 
 SOON = 27 * 3600  # from a post to the letter of a sale: a day, an hour for the letter, two spare
-LATE = 31 * DAY  # a letter may be dated when the mailbox is opened (check C7)
+LATE = 31 * DAY  # that of goods that stack is written when the mailbox is opened [A13]
 EXPIRED = 600  # seconds from the end of an auction to the letter that brings it back, at most
 AT_ONCE = 60  # and as a rule [A13]
 GONE_BEFORE, GONE_AFTER = 120, 60  # seconds from the end of a cancelled one to its letter
-LETTER = 3600  # seconds from a sale to its letter [A13]
-SOLD = 4  # `what` of a notice about a sale [A8]
+PAID = 3600  # seconds from a sale to its money [A13]
+SOLD, OVER = 4, 5  # `what` of a notice about a sale and about an auction that has expired [A8]
+BACK = ("expired", "cancelled", "returned")  # letters with goods that nobody bought
+MOMENT = 5  # seconds between two clocks that tell of the same thing
 OLD_NEWS = 30  # seconds after the start of a session in which such a notice may be an old one
 # Auctions of one price and house that a letter is compared with, sales that are put aside at once,
 # and how often these are gone through. No player comes near it; a file made by hand would keep the
@@ -54,12 +56,51 @@ ROUNDS = 20
 
 
 def sales(reading: Reading, own: Sequence[Auction]) -> Found:
-    """The entries. Every letter takes its units from `own`, that of a sale when it was made."""
-    entries = _Entries(reading, own)
-    for m in sorted(reading.letters, key=lambda m: m.at - (LETTER if about(m) == "sold" else 0)):
+    """The entries. Every letter takes its units from `own`: first those that bring goods back, so
+    that it is known how many units of these auctions were sold, then those of sales."""
+    entries = _Entries(reading, own, _ways_back(reading, own))
+    letters = sorted(reading.letters, key=_made_by)
+    for m in (m for m in letters if about(m) != "sold"):
+        entries.read(m)
+    for m in (m for m in letters if about(m) == "sold"):
         entries.read(m)
     entries.settle_aside()
+    entries.found.notes.sort(key=lambda n: n.ts)
+    entries.found.closed.sort(key=lambda c: c.proposal.ts)
     return entries.found
+
+
+def _ways_back(reading: Reading, own: Sequence[Auction]) -> dict[str, int]:
+    """The auction of every letter that brings goods back. Several can end at one moment; then the
+    units tell them apart that are left after all sales. So here, on copies, the sales come before
+    the letters that fit several auctions."""
+    evidence, back = _Evidence(reading), dict[str, int]()
+    mine = _Own([replace(a) for a in own], reading.who.home, evidence)
+    letters = sorted(reading.letters, key=_made_by)
+
+    def bring_back(some: Iterable[Letter], *, sure: bool) -> list[Letter]:
+        """Returns those that found no auction."""
+        left, asked = [], dict[object, int]()
+        for m in some:
+            what, house = about(m) or "", HOUSE_NAMES.get(m.data.get("from", ""))
+            equal = what, house, _goods(m), m.at, m.inside
+            if asked.get(equal) == len(back):  # nothing has changed since one like it found none
+                left.append(m)
+            elif a := mine.came_back(m, what, house, sure=sure):
+                back[m.first.id] = a.id
+            else:
+                asked[equal] = len(back)
+                left.append(m)
+        return left
+
+    goods = (m for m in letters if about(m) in BACK and m.item is not None and m.inside)
+    if left := bring_back(goods, sure=True):
+        mine.unsure = sorted(m.at for m in left)
+        for m in letters:
+            if about(m) == "sold" and (sale := _sale(m, reading.who.home)):
+                evidence.of(sale, _take(sale.units, mine.fitting(sale), m.at))
+        bring_back(left, sure=False)
+    return back
 
 
 # --- the own auctions, as the letters look for them ---------------------------------------
@@ -114,11 +155,36 @@ class _Sale:
     name: str
     units: int
     total: int
+    by: int  # the last moment at which it can have been made
 
     def pays(self, a: Auction) -> bool:
         """The price of the auction; with a starting bid any from that up to its buyout."""
         least, most = a.bid or a.unit or inf, a.unit or inf
         return least * self.units <= self.total <= most * self.units
+
+
+def _stacks(m: Letter) -> bool:
+    """Whether a sale is one of goods that stack: there the game has the units in place of the
+    buyout [A11]."""
+    units = m.data.get("count") or 1
+    return bool(m.data.get("buyout", units) == units)
+
+
+def _made_by(m: Letter) -> int:
+    """The last moment at which what a letter pays for can have been sold. That of goods that stack
+    is written when the player opens the mailbox, for all that is paid out by then; that of a single
+    piece has the time of its sale [A13]. Other letters have the time of what they tell."""
+    return m.at - PAID if about(m) == "sold" and _stacks(m) else m.at
+
+
+def _sale(m: Letter, home: int) -> _Sale | None:
+    """None: the letter was taken before the game had loaded it, or is damaged. The ledger would
+    refuse one that takes more than it pays."""
+    name, units, total = _said(m)
+    unread = m.data.get("part") and not m.data.get("count")
+    if not name or total is None or unread or m.data.get("cut", 0) > total:
+        return None
+    return _Sale(m, house_of_letter(m.data, home), name, units, total, _made_by(m))
 
 
 def _take(units: int, auctions: Iterable[Auction], at: int) -> list[Auction]:
@@ -136,6 +202,15 @@ def _take(units: int, auctions: Iterable[Auction], at: int) -> list[Auction]:
     return gave
 
 
+def _give_back(a: Auction, m: Letter) -> int:
+    """The letter brings back what was left of the auction. Returns the units that it lacks."""
+    lacking = m.inside - a.left
+    _take(m.inside, [a], m.at)
+    # More than 16 stacks come back in several letters, like those of a purchase [A14].
+    a.returned = m.at if len(m.data["att"]) < MAX_GOODS or not lacking else None
+    return lacking
+
+
 type _Goods = tuple[int | None, int | None]
 
 
@@ -151,15 +226,66 @@ def _ends(a: Auction) -> list[int]:
     return [a.posted + long for long in LASTS.values()]
 
 
+def _over(a: Auction) -> int:
+    return a.end if a.returned is None else a.returned
+
+
 def _is_empty(a: Auction) -> bool:
     return a.units is not None and not a.left
+
+
+class _Evidence:
+    """Records that show when an auction sold, and that it expired. Each is about one sale."""
+
+    def __init__(self, reading: Reading) -> None:
+        self.linked, self.used = reading.source.linked, set[str]()
+        self.looks = sorted({m.seen for m in reading.letters})  # into the mailbox
+        notices: list[tuple[int, int, str]] = []
+        rows: list[tuple[int, int, str]] = []
+        self.over: defaultdict[int | None, list[int]] = defaultdict(list)
+        for r in reading.records:
+            if r.kind == "notice" and r.ts - r.session > OLD_NEWS:
+                if r.data["what"] == SOLD and "id" in r.data:
+                    notices.append((r.data["id"], r.ts, r.id))
+                elif r.data["what"] == OVER:
+                    self.over[r.data.get("id")].append(r.ts)
+            elif r.kind == "own" and r.data["sold"] and "left" in r.data:
+                rows.append((r.data["id"], r.ts + r.data["left"] - PAID, r.id))
+        self.notices, self.rows = _lines(notices, self._is_used), _lines(rows, self._is_used)
+        self.known = self.notices.keys() | self.rows.keys()
+
+    def _is_used(self, record: str) -> bool:
+        return record in self.used or record in self.linked
+
+    def _about(self, a: Auction, sale: _Sale) -> list[str]:
+        """What tells of units of this auction that the letter pays for: notices, else rows."""
+        first = -inf if _stacks(sale.letter) else sale.by - AT_ONCE
+        for lines in (self.notices, self.rows):
+            if a.id in lines and (hits := lines[a.id].between(first, sale.by + MOMENT)):
+                return [record for _, record in hits]
+        return []
+
+    def tells(self, a: Auction, sale: _Sale) -> bool:
+        return bool(self._about(a, sale))
+
+    def of(self, sale: _Sale, auctions: Iterable[Auction]) -> list[str]:
+        """The records of a sale out of these auctions."""
+        records = [record for a in auctions for record in self._about(a, sale)]
+        self.used.update(records)
+        return records
+
+    def is_over(self, a: Auction, at: int) -> bool:
+        """Has the game said at this moment that it expired?"""
+        return any(abs(ts - at) <= MOMENT for ts in self.over.get(a.id, ()))
 
 
 class _Own:
     """The own auctions of a character."""
 
-    def __init__(self, own: Sequence[Auction], home: int) -> None:
-        self.home = home
+    def __init__(self, own: Sequence[Auction], home: int, evidence: _Evidence) -> None:
+        self.home, self.evidence, self.looks = home, evidence, evidence.looks
+        self.last: dict[int, int | None] = {}  # end of an auction -> its last letter of a sale
+        self.unsure: list[int] = []  # when goods came back of which the auction is not known yet
         self.named = _lines(
             (((a.name, None if a.bid else a.unit, a.house), a.posted, a) for a in own), _is_empty
         )
@@ -175,39 +301,76 @@ class _Own:
 
     def fitting(self, sale: _Sale) -> list[Auction]:
         """Those that the letter of a sale can be about: those at this price before those with a
-        starting bid, and the newest first, as the game sells commodities of one price (FACTS
-        section 1, check C4). One that was posted after the sale comes last."""
-        at, price = sale.letter.at, sale.total // sale.units
+        starting bid, of these the ones that the game has told a sale of, and the newest first, as
+        it sells commodities of one price (FACTS section 1, check C4). One that was posted after the
+        sale comes last. Older ones than a day count only when these have too few units."""
+        at, by, price = sale.letter.at, sale.by, sale.total // sale.units
 
-        def order(a: Auction) -> tuple[bool, bool, int, int]:
-            return a.posted > at - LETTER, a.unit != price, -a.posted, -a.id
+        def order(a: Auction) -> tuple[bool, bool, bool, bool, int, int]:
+            number = a.id
+            return (
+                a.posted > by,
+                a.unit != price,
+                number not in over,
+                number not in told,
+                -a.posted,
+                -number,
+            )
 
         houses = (self.home, BLACKWATER, None) if sale.house is None else (sale.house, None)
         keys = [(sale.name, unit, house) for unit in (price, None) for house in houses]
         lines = [self.named[key] for key in keys if key in self.named]
-        for long in (SOON, LATE):
-            near = (a for line in lines for _, a in line.between(at - long, at) if sale.pays(a))
-            if found := sorted(near, key=order):
-                return found
-        return []
+        found = [a for line in lines for _, a in line.between(at - LATE, at + MOMENT)]
+        found = [a for a in found if sale.pays(a)]
+        ends = {end for end in set(map(_over, found)) if self._last(end) == at}
+        over = {a.id for a in found if _over(a) in ends and self._is_over(a)} if ends else set()
+        known = self.evidence.known
+        told = {a.id for a in found if a.id in known and self.evidence.tells(a, sale)}
+        due = over | told
+        near = [a for a in found if a.posted <= by and (a.posted >= at - SOON or a.id in due)]
+        enough = any(a.units is None for a in near) or sum(a.left for a in near) >= sale.units
+        return sorted(near if near and enough else found, key=order)
 
-    def came_back(self, m: Letter, what: str, house: int | None) -> Auction | None:
-        """The auction whose goods a letter brings back. It loses these units."""
+    def _last(self, end: int) -> int | None:
+        """When the last letter of a sale was written for an auction that was over then: what did
+        not come back of it was sold, so the first one after all was paid out pays for the rest."""
+        if end not in self.last:
+            first = bisect_left(self.looks, end + PAID)
+            self.last[end] = self.looks[first] if first < len(self.looks) else None
+        return self.last[end]
+
+    def _is_over(self, a: Auction) -> bool:
+        """False: it may be one of those that came back early, all at one moment."""
+        if a.returned is not None:
+            return True
+        back = bisect_left(self.unsure, a.posted)
+        return back == len(self.unsure) or self.unsure[back] > a.end + AT_ONCE
+
+    def came_back(self, m: Letter, what: str, house: int | None, *, sure: bool) -> Auction | None:
+        """The auction whose goods a letter brings back. It loses these units. `sure`: only if
+        no other one ended at this moment too."""
         goods, at = _goods(m), m.at
         for near in self._ended(goods, at, what):
             fits = [
-                ((abs(ts - at) > AT_ONCE, a.left != m.inside, abs(ts - at)), a)
+                (
+                    (
+                        what != "cancelled" and not self.evidence.is_over(a, at),
+                        abs(ts - at) > AT_ONCE,
+                        a.left != m.inside,
+                        abs(ts - at),
+                    ),
+                    a,
+                )
                 for ts, a in near
                 if (a.units is None or a.units >= m.inside)
                 and a.looked <= at
                 and agree(a.house, house)
             ]
             if fits:
-                _, hit = min(fits, key=itemgetter(0))
-                lacking = m.inside - hit.left
-                _take(m.inside, [hit], at)
-                # More than 16 stacks come back in several letters, like those of a purchase [A14].
-                hit.returned = len(m.data["att"]) < MAX_GOODS or not lacking
+                best, hit = min(fits, key=itemgetter(0))
+                if sure and (best[1] or sum(rank[:2] == best[:2] for rank, _ in fits) > 1):
+                    return None
+                lacking = _give_back(hit, m)
                 if hit.units and lacking > 0:  # they were sold from others of this price
                     others = self.alike[goods, hit.house, hit.unit, hit.bid].between(-inf, at)
                     _take(lacking, (a for _, a in others), at)
@@ -220,39 +383,6 @@ class _Own:
         if what != "expired":
             yield self.gone[goods].between(at - GONE_BEFORE, at + GONE_AFTER)
         yield [(end, a) for end, a in self.ends[goods].between(at - EXPIRED, inf) if a.posted <= at]
-
-
-class _Evidence:
-    """Records that show when an auction sold. Each of them is about one sale."""
-
-    def __init__(self, reading: Reading) -> None:
-        self.linked, self.used = reading.source.linked, set[str]()
-        marks: list[tuple[tuple[object, ...], int, str]] = []
-        for r in reading.records:
-            if r.kind == "notice" and r.data["what"] == SOLD and r.ts - r.session > OLD_NEWS:
-                marks.append((("notice", r.data.get("id")), r.ts, r.id))
-            elif r.kind == "own" and r.data["sold"] and "left" in r.data:
-                number, due = r.data["id"], r.ts + r.data["left"]
-                marks.append(((number, r.data["qty"], r.data.get("price")), due, r.id))
-                marks.append(((number,), due, r.id))
-        self.lines = _lines(marks, lambda record: record in self.used or record in self.linked)
-
-    def of(self, sale: _Sale, auctions: Sequence[Auction]) -> list[str]:
-        """The record of a sale out of these auctions, the nearest in time: a notice, else a row of
-        the list, best one with the units and the money of the letter."""
-        at = sale.letter.at
-        for moment, keys in (
-            (at - LETTER, [("notice", a.id) for a in auctions]),
-            (at, [(a.id, sale.units, sale.total) for a in auctions]),
-            (at, [(a.id,) for a in auctions]),
-        ):
-            lines = [self.lines[key] for key in keys if key in self.lines]
-            near = [hit for line in lines for hit in line.nearest(moment)]
-            if near:
-                _, record = min(near, key=lambda x: abs(x[0] - moment))
-                self.used.add(record)
-                return [record]
-        return []
 
 
 # --- the letters --------------------------------------------------------------------------
@@ -294,11 +424,13 @@ def _groups(fits: Sequence[_Fit]) -> Iterable[list[_Fit]]:
 class _Entries:
     """What the page lists of them."""
 
-    def __init__(self, reading: Reading, own: Sequence[Auction]) -> None:
+    def __init__(self, reading: Reading, own: Sequence[Auction], back: Mapping[str, int]) -> None:
         self.reading, self.source, self.who = reading, reading.source, reading.who
         self.found = Found()
-        self.own = _Own(own, reading.who.home)
         self.evidence = _Evidence(reading)
+        self.own = _Own(own, reading.who.home, self.evidence)
+        numbers = {a.id: a for a in own}
+        self.back = {letter: numbers[number] for letter, number in back.items()}
         self.aside: list[_Fit] = []  # those whose item or house the auctions do not tell yet
         self.last: list[_Sale] = []  # of these the ones that nobody is asked about
         self.place = {r.id: r.place for r in reading.records if r.kind in DECIDING}
@@ -313,7 +445,7 @@ class _Entries:
             self._sold(m)
         elif what == "unpaid":
             self._unpaid(m)
-        elif what in ("expired", "cancelled", "returned"):
+        elif what in BACK:
             self._returned(m, what)
         else:
             return
@@ -351,18 +483,16 @@ class _Entries:
     def _unpaid(self, m: Letter) -> None:
         name, units, total = _said(m)
         paid = self.paid.get((name, units, total), [])
-        at = bisect_left(paid, m.at)
+        at = bisect_left(paid, m.at - MOMENT)  # that of a single piece has the time of the sale
         if at == len(paid) or paid[at] > m.at + DAY:
             self._note(m, "unpaid", "sale", None, name, units, total)
 
     def _sold(self, m: Letter) -> None:
-        name, units, total = _said(m)
-        unread = m.data.get("part") and not m.data.get("count")
-        # One that takes more than it pays is damaged, and the ledger would refuse it.
-        if not name or total is None or unread or m.data.get("cut", 0) > total:
+        sale = _sale(m, self.who.home)
+        if sale is None:
+            name, _, total = _said(m)
             self._note(m, "not_loaded", "sale", None, name, m.data.get("count", 0), total)
             return
-        sale = _Sale(m, house_of_letter(m.data, self.who.home), name, units, total)
         auctions = self.own.fitting(sale)
         booked = [self.source.trades[i] for r in m.ids for i in self.source.trades_of.get(r, ())]
         if booked:  # so its item and its house are known
@@ -386,9 +516,10 @@ class _Entries:
         sku, item = self._item(sale, auctions, ask)
         house, place = self._house(sale, auctions, ask)
         row = Row(m.at, house, sku, "sell", sale.units, sale.total, m.data.get("cut", 0))
-        clear = not ask and self.source.state(m.ids) == "open"
-        evidence = self.evidence.of(sale, gave or auctions) if clear else []
-        self._add("sale", m, row, sale.name, [*item, *place], evidence)
+        told = self.evidence.of(sale, gave or ([] if ask else auctions))
+        evidence = told if self.source.state(m.ids) == "open" else []
+        since = min((a.posted for a in gave or auctions), default=None)
+        self._add("sale", m, row, sale.name, [*item, *place], evidence, since)
 
     def _item(
         self, sale: _Sale, auctions: Sequence[Auction], ask: bool
@@ -437,7 +568,9 @@ class _Entries:
             return
         # Only the sender tells the house: a cut would belong to the text of another letter.
         house = HOUSE_NAMES.get(m.data.get("from", ""))
-        a = self.own.came_back(m, what, house)
+        a = self.back.get(m.first.id)
+        if a:
+            _give_back(a, m)
         if a is None or a.units is None or a.deposit is None:
             self._note(m, "item" if m.sku is None else "deposit", "lost", m.sku, name, units, 0)
             return
@@ -458,6 +591,7 @@ class _Entries:
         name: str | None,
         questions: list[Question],
         evidence: Sequence[str] = (),
+        since: int | None = None,
     ) -> None:
         state, asked = self.source.state(m.ids), any(q.what == "sku" for q in questions)
         if state == "booked":
@@ -477,6 +611,7 @@ class _Entries:
             records=records,
             name=name if asked else None,
             seen=m.seen,
+            since=since,
             evidence=[*evidence],
             questions=questions,
         )

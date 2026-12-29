@@ -51,10 +51,11 @@ export interface Choices {
   costs: Record<string, string>
   /** By sku. `cost` is the text in its "cost of one". */
   stock: Record<string, { do: AddonStockAnswer['do']; cost: string }>
+  /** Enter the gold. Never ticked beforehand: only the user knows whether a character is missing in it. */
   wallet: boolean
 }
 
-export const NO_CHOICES: Choices = { entries: {}, questions: {}, costs: {}, stock: {}, wallet: true }
+export const NO_CHOICES: Choices = { entries: {}, questions: {}, costs: {}, stock: {}, wallet: false }
 
 /** The field of an entry, and of its answer, that a question asks for. */
 const FIELD = { house: 'house_id', sku: 'sku_id' } as const
@@ -177,7 +178,7 @@ export function forget(choices: Choices, sent: AddonBookRequest): Choices {
     questions: Object.fromEntries(Object.entries(choices.questions).filter(([, q]) => q.keys.some(left))),
     costs: {},
     stock: {},
-    wallet: choices.wallet,
+    wallet: choices.wallet && !sent.wallet,
   }
 }
 
@@ -383,6 +384,23 @@ export function tickLine(choices: Choices, inbox: AddonInbox, line: Line): Choic
   const rest = keys.filter((key) => choices.entries[key]?.say !== 'leave')
   const those = rest.length ? rest : keys
   return say(choices, those, those.every((key) => ticked.has(key)) ? 'later' : 'book')
+}
+
+/** What "Book", "For me" and "Later" show for these entries: the answer they share, if they do. */
+export function answerFor(entries: AddonEntry[], choices: Choices, { ticked }: Standing): NonNullable<EntryChoice['say']> | '' {
+  const of = (e: AddonEntry) => {
+    const said = choices.entries[e.key]?.say
+    return ticked.has(e.key) ? 'book' : said === 'leave' || said === 'later' ? said : ''
+  }
+  const first = of(entries[0])
+  return entries.every((e) => of(e) === first) ? first : ''
+}
+
+/** One answer for all entries of a line. What asks something is booked once its question is answered. */
+export function sayAll(choices: Choices, inbox: AddonInbox, { entries }: Pick<Line, 'entries'>, what: NonNullable<EntryChoice['say']>): Choices {
+  const { asking } = standingOf(inbox, choices)
+  const keys = (asks: boolean) => entries.map((e) => e.key).filter((key) => asks === (what === 'book' && asking.has(key)))
+  return say(say(choices, keys(false), what), keys(true), undefined)
 }
 
 /** Every item the page can name: those of the list and those the user found. */

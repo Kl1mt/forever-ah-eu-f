@@ -4,10 +4,11 @@ import { GoldAmount } from '@/components/GoldAmount'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/tabs'
-import { amountOf, type EntryChoice, itemName, KIND_WORD, linkPlan, openAsks, plural, say, shortTime } from '@/lib/addonImport'
-import { type AddonEntry, type AddonTradeRef, HOUSE_NAMES } from '@/lib/api'
+import { amountOf, answerFor, type EntryChoice, itemName, KIND_WORD, linkPlan, openAsks, plural, say, shortTime } from '@/lib/addonImport'
+import { type AddonEntry, type AddonKind, type AddonTradeRef, HOUSE_NAMES } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 import { STRATEGY_LABEL } from '@/lib/opportunities'
+import { cn } from '@/lib/utils'
 
 type Say = NonNullable<EntryChoice['say']>
 
@@ -67,6 +68,21 @@ function Correction({ trade, now }: { trade: AddonTradeRef; now: ReturnType<type
   )
 }
 
+/** The three answers, for one entry or for all of a line. */
+export const Answers = ({ kind, className, ...props }: { kind: AddonKind; label: string; value: Say | ''; onChoose: (what: Say) => void; className?: string }) => (
+  <Segmented<Say | ''>
+    label={props.label}
+    className={cn('bg-surface max-md:grid max-md:grid-cols-3 max-md:[&>button]:h-10 max-md:[&>button]:justify-center', className)}
+    value={props.value}
+    onChange={(what) => what && props.onChoose(what)}
+    options={[
+      { value: 'book', label: 'Book' },
+      { value: 'leave', label: kind === 'purchase' ? 'For me' : 'Leave out' },
+      { value: 'later', label: 'Later' },
+    ]}
+  />
+)
+
 /** One entry of an open line: what it is, and the user's three answers. */
 export function Entry({ e, list }: { e: AddonEntry; list: List }) {
   const { inbox, choices, standing, change } = list
@@ -90,16 +106,12 @@ export function Entry({ e, list }: { e: AddonEntry; list: List }) {
             {shortTime(e.ts)}
             <span className="text-muted">{[house != null && HOUSE_NAMES[house], who].filter(Boolean).map((x) => ` · ${x}`)}</span>
           </span>
-          <Segmented<Say | ''>
+          <Answers
+            kind={e.kind}
             label="What to do with it"
-            className="bg-surface max-xl:order-last max-xl:col-span-full max-md:grid max-md:grid-cols-3 md:max-xl:justify-self-start max-md:[&>button]:h-10 max-md:[&>button]:justify-center"
-            value={standing.ticked.has(e.key) ? 'book' : c?.say === 'leave' || c?.say === 'later' ? c.say : ''}
-            onChange={(what) => what && choose(what)}
-            options={[
-              { value: 'book', label: 'Book' },
-              { value: 'leave', label: e.kind === 'purchase' ? 'For me' : 'Leave out' },
-              { value: 'later', label: 'Later' },
-            ]}
+            className="max-xl:order-last max-xl:col-span-full md:max-xl:justify-self-start"
+            value={answerFor([e], choices, standing)}
+            onChoose={choose}
           />
         </div>
         <span className="tabular text-right text-table max-xl:hidden">{formatInt(units)}</span>

@@ -441,10 +441,10 @@ from the client's own text constants, never from words.
   `addon/ForeverAHTrader/`: one folder at the top. The backend image contains the folder (`COPY
   addon /app/addon` and `ENV ADDON_DIR=/app/addon` in the last stage of
   `deploy/Dockerfile.backend`; the setting `ADDON_DIR` is by default the repository's `addon/`).
-- Until the addon has been tried in the game (one evening of play, `FACTS.md` section 5) only the
-  admin sees the button "Get the addon" on the Inventory page (spec 09 section 2, "As built in
-  P18"). It is `<a href="/api/addon/download" download>`, like the CSV export; a link inside a
-  help article would go to the router.
+- Every user has the button "Get the addon" on the Inventory page (spec 09 section 2, "As built in
+  P18"; only the admin until the first evening of play was read, 2026-12-29). It is
+  `<a href="/api/addon/download" download>`, like the CSV export; a link inside a help article
+  would go to the router.
 - The help article `addon` says where to unpack it (`World of
   Warcraft/_forever_/Interface/AddOns`), that the game must be started again, and where the
   saved file lies [A21].

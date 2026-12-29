@@ -1,5 +1,5 @@
 // What the in-game addon brings to the pages: the download on Inventory (spec 12 section 11)
-// and "Copy for TSM" (spec 13 section 10). Both are in trial, so only the admin sees them.
+// and "Copy for TSM" (spec 13 section 10), which is in trial, so only the admin sees it.
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { Toaster } from 'sonner'
@@ -74,28 +74,25 @@ afterEach(() => {
 
 const tsm = (name: string | RegExp = /^Copy for TSM/) => screen.findByRole('button', { name })
 
-describe('while the addon is in trial', () => {
-  it('only the admin is offered the addon, as a plain link beside the CSV export', async () => {
-    api(true)
-    await open(<InventoryPage />)
+describe('Get the addon', () => {
+  it('is a plain link beside the CSV export, for every user', async () => {
+    api(false)
+    show(<InventoryPage />)
     const link = await screen.findByRole('link', { name: 'Get the addon' })
     expect(link.getAttribute('href')).toBe('/api/addon/download')
     expect(link.hasAttribute('download')).toBe(true)
     expect(link.previousElementSibling).toBe(screen.getByRole('link', { name: 'Export' }))
-    cleanup()
-
-    api(false)
-    await open(<InventoryPage />)
-    expect(screen.getByRole('link', { name: 'Export' })).toBeTruthy()
-    expect(screen.queryByText('Get the addon')).toBeNull()
   })
 
   it("is not offered in the admin's view of another user", async () => {
     api(true)
-    await open(<InventoryPage user={2} owner="bob" />)
+    show(<InventoryPage user={2} owner="bob" />)
+    await screen.findByText('Inventory of bob')
     expect(screen.queryByText('Get the addon')).toBeNull()
   })
+})
 
+describe('while "Copy for TSM" is in trial', () => {
   it.each([
     ['the daily plan', <DailyPlan />],
     ['Flips', <FlipsPage />],

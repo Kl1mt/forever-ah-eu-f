@@ -180,6 +180,7 @@ def test_eight_of_twenty_units_are_sold() -> None:
         rows=[Row(T0 + 5_000, ALLIANCE, CLOTH, "sell", 8, 16_000, 800)],
         records=[letter],
         seen=T0 + 9_000,
+        since=T0 + 1,
     )
     assert units_left(world) == {7: 12}
 
@@ -279,7 +280,8 @@ def test_a_sale_that_is_not_paid_out_yet() -> None:
     [
         ((5_000 + DAY, 8, 16_000, CLOTH), False),
         ((5_001 + DAY, 8, 16_000, CLOTH), True),
-        ((4_999, 8, 16_000, CLOTH), True),  # that was another sale
+        ((4_995, 8, 16_000, CLOTH), False),  # both have the time of the sale
+        ((4_994, 8, 16_000, CLOTH), True),  # that was another sale
         ((9_000, 4, 16_000, CLOTH), True),
         ((9_000, 8, 16_001, CLOTH), True),
         ((9_000, 8, 16_000, LEATHER), True),
@@ -315,8 +317,8 @@ def test_other_letters_are_nothing_here(fields: dict[str, Any]) -> None:
         ({"name": "cloth"}, 0),  # the same text, not one that looks like it
         ({"total": 16_800}, 0),
         ({"total": 16_001}, 0),
-        ({"came": 0}, 0),  # it was posted a second later
-        ({"came": 1}, 8),
+        ({"came": -5}, 0),  # it was posted later
+        ({"came": -4}, 8),  # the clocks of two records are a few seconds apart
     ],
 )
 def test_name_price_and_time_of_an_auction_must_fit(sale: dict[str, Any], taken: int) -> None:
@@ -327,18 +329,23 @@ def test_name_price_and_time_of_an_auction_must_fit(sale: dict[str, Any], taken:
     assert units_left(World(play)) == {7: 20 - taken}
 
 
-@pytest.mark.parametrize(
-    ("came", "left"),
-    [(1 + 27 * HOUR, {7: 15, 8: 0}), (2 + 27 * HOUR, {7: 20, 8: 0})],
-)
-def test_an_auction_of_the_last_27_hours_comes_before_an_older_one(
-    came: int, left: dict[int, int]
-) -> None:
+@pytest.mark.parametrize(("came", "asks"), [(1 + 27 * HOUR, True), (2 + 27 * HOUR, False)])
+def test_an_auction_of_the_last_27_hours_comes_before_an_older_one(came: int, asks: bool) -> None:
+    """The older one, of another item with this name, is not even asked for."""
+    play = Play()
+    tunic(play, 0, 7, OTHER)
+    tunic(play, 20_000, 8)
+    tunic_sold(play, came)
+    assert bool(only(World(play, catalogue=TWINS)).questions) == asks
+
+
+def test_older_ones_count_when_the_others_have_too_few_units() -> None:
+    """The player was away for two days: one letter pays for all that was sold since then [A14]."""
     play = Play()
     up(play, 0, 7, 20)
-    up(play, 10_000, 8, 20)
-    play.sold(LATE, came, 25, 50_000)
-    assert units_left(World(play)) == left
+    up(play, 30 * HOUR, 8, 20)
+    play.sold(LATE, 50 * HOUR, 25, 50_000)
+    assert units_left(World(play)) == {7: 15, 8: 0}
 
 
 @pytest.mark.parametrize(("late", "taken"), [(0, 8), (1, 0)])
@@ -410,7 +417,7 @@ def test_nothing_is_taken_from_an_auction_older_than_one_of_unknown_size() -> No
     notice = play.add(1_400, "notice", what=4, id=7)
     play.sold(LATE, 5_000, 12, 24_000)
     world = World(play)
-    assert units_left(world) == {6: 20, 7: 0, 8: 0}
+    assert units_left(world) == {6: 20, 7: 0, 8: 5}  # the game has told of the sale of 7
     assert only(world).evidence == [notice]
 
 
@@ -650,9 +657,8 @@ def test_goods_without_a_sku_wait_and_are_tried_again() -> None:
         items={**CATALOGUE.items, 700: UNKNOWN},
         commodities={*CATALOGUE.commodities, UNKNOWN},
     )
-    entries = found(world)
-    assert [(p.kind, p.rows[0].sku) for p in entries.proposals] == [("sale", 700), ("lost", 700)]
-    assert entries.notes == []
+    assert [(p.kind, p.rows[0].sku) for p in proposed(world)] == [("sale", 700), ("lost", 700)]
+    assert found(world).notes == []
 
 
 # --- sales that several auctions fit ---------------------------------------------------------
@@ -1012,17 +1018,31 @@ def sold_at_ten(play: Play) -> None:
     play.sold(LATE, 10 * HOUR, 1, 2_000)
 
 
-def test_the_notice_nearest_to_an_hour_before_the_letter_is_linked() -> None:
+def test_the_notices_until_an_hour_before_the_letter_are_linked() -> None:
+    """The letter of goods that stack is written when the mailbox is opened, for all that is paid
+    out by then [A13, A14]."""
     play = Play()
     up(play, 0, 7, 20)
-    play.add(9 * HOUR - 500, "notice", what=4, id=7)
+    first = play.add(5 * HOUR, "notice", what=4, id=7)
     play.add(9 * HOUR - 10, "notice", what=4, id=8)  # another auction
     play.add(9 * HOUR - 5, "notice", what=2, id=7)  # it was no sale
     play.add(9 * HOUR - 1, "notice", what=4)
-    want = play.add(9 * HOUR + 400, "notice", what=4, id=7)
-    play.add(10 * HOUR, "notice", what=4, id=7)
-    sold_at_ten(play)
-    assert evidence(play) == [[want]]
+    last = play.add(9 * HOUR + 5, "notice", what=4, id=7)
+    play.add(9 * HOUR + 6, "notice", what=4, id=7)  # not paid out yet
+    play.sold(LATE, 10 * HOUR, 2, 4_000)
+    assert evidence(play) == [[first, last]]
+
+
+@pytest.mark.parametrize(
+    ("t", "linked"),
+    [(-2 * HOUR, False), (-61, False), (-60, True), (0, True), (5, True), (6, False)],
+)
+def test_the_letter_of_a_single_piece_has_the_time_of_its_sale(t: int, linked: bool) -> None:
+    play = Play()
+    tunic(play, 0, 7)
+    record = play.add(10 * HOUR + t, "notice", what=4, id=7)
+    play.sold(LATE, 10 * HOUR, 1, 50_000, item=TUNIC, bonus=AGILITY, buyout=50_000)
+    assert evidence(play) == [[record] if linked else []]
 
 
 @pytest.mark.parametrize(("t", "linked"), [(30, False), (31, True)])
@@ -1035,37 +1055,19 @@ def test_a_notice_at_the_start_of_a_session_may_be_an_old_one(t: int, linked: bo
     assert evidence(before, play) == [[record] if linked else []]
 
 
-def test_without_a_notice_the_row_of_that_sale_is_linked() -> None:
-    """The time in the row is the one until its letter comes."""
+def test_without_a_notice_the_rows_of_that_sale_are_linked() -> None:
+    """The time in the row is the one until its letter could come. The list can be old: then a
+    second look shows the same sale at another time."""
     play = Play()
     up(play, 0, 7, 20)
-    play.own(9 * HOUR + 60, 7, 3, 6_000, HOUR - 60, sold=1)  # another sale, right on time
-    want = play.own(8 * HOUR, 7, 1, 2_000, HOUR + 900, sold=1)
-    play.own(8 * HOUR, 7, 1, 2_000, HOUR + 800, sold=1)
+    first = play.own(8 * HOUR, 7, 1, 2_000, HOUR + 900, sold=1)
+    again = play.own(8 * HOUR + 60, 7, 1, 2_000, HOUR + 960, sold=1)
+    play.own(9 * HOUR + 60, 7, 3, 6_000, HOUR - 54, sold=1)  # it is not paid out yet
     play.own(9 * HOUR + 60, 7, 1, 2_000, None, sold=1)  # when it was sold nobody knows
     play.own(9 * HOUR + 60, 7, 16, 2_000, HOUR - 60)  # it is still running
     play.own(9 * HOUR + 60, 8, 1, 2_000, HOUR - 60, sold=1)  # another auction
     sold_at_ten(play)
-    assert evidence(play) == [[want]]
-
-
-def test_a_row_of_other_units_is_better_than_nothing() -> None:
-    """The letters of two sales may be one row."""
-    play = Play()
-    up(play, 0, 7, 20)
-    play.own(7 * HOUR, 7, 3, 6_000, HOUR, sold=1)
-    want = play.own(9 * HOUR, 7, 3, 6_000, HOUR + 60, sold=1)
-    sold_at_ten(play)
-    assert evidence(play) == [[want]]
-
-
-def test_the_row_with_the_units_and_the_money_of_the_letter() -> None:
-    play = Play()
-    up(play, 0, 7, 20)
-    play.own(9 * HOUR, 7, 1, 6_000, HOUR, sold=1)
-    want = play.own(8 * HOUR, 7, 3, 6_000, HOUR, sold=1)
-    play.sold(LATE, 10 * HOUR, 3, 6_000)
-    assert evidence(play) == [[want]]
+    assert evidence(play) == [[first, again]]
 
 
 @pytest.mark.parametrize(("sold", "left"), [(0, HOUR), (1, None)])
@@ -1091,9 +1093,9 @@ def test_every_record_shows_one_sale() -> None:
     up(play, 0, 7, 20)
     first = play.add(9 * HOUR, "notice", what=4, id=7)
     second = play.add(9 * HOUR + 50, "notice", what=4, id=7)
-    third = play.own(9 * HOUR + 60, 7, 1, 2_000, HOUR - 60, sold=1)
-    for _ in range(4):
-        sold_at_ten(play)
+    third = play.own(9 * HOUR + 60, 7, 1, 2_000, HOUR, sold=1)
+    for hour in (10, 11, 12, 13):
+        play.sold(LATE, hour * HOUR, 1, 2_000)
     assert evidence(play) == [[first], [second], [third], []]
 
 
@@ -1107,19 +1109,20 @@ def test_a_record_that_is_linked_already_shows_no_other_sale() -> None:
     entry = only(world)
     assert entry.evidence == [first]
     book(world, entry)
-    play.sold(LATE, 10 * HOUR + 3, 1, 2_000)
+    play.sold(LATE, 11 * HOUR, 1, 2_000)
     world.add(play)
     assert only(world).evidence == [second]
 
 
-def test_the_record_belongs_to_the_auction_that_gave_the_units() -> None:
+def test_the_auction_that_the_game_has_told_of_gave_the_units() -> None:
     play = Play()
     up(play, 0, 7, 20)
     up(play, 100, 8, 20)
-    play.add(9 * HOUR, "notice", what=4, id=7)
-    want = play.add(9 * HOUR + 900, "notice", what=4, id=8)
+    want = play.add(9 * HOUR, "notice", what=4, id=7)
+    play.add(9 * HOUR + 900, "notice", what=4, id=8)  # not paid out yet
     sold_at_ten(play)
     assert evidence(play) == [[want]]
+    assert units_left(World(play)) == {7: 19, 8: 20}
 
 
 def test_a_sale_from_before_the_first_look_can_have_a_record() -> None:
@@ -1348,6 +1351,73 @@ def test_of_several_the_one_with_these_units_left_then_the_nearest() -> None:
     play.back(LATE, DAY + 210, 20)
     play.back(LATE, DAY + 211, 20)
     assert lost(World(play)) == [(12, 60, 111), (20, 300, 111), (20, 200, 111)]
+
+
+def test_two_that_come_back_at_once_are_told_apart_by_what_was_sold() -> None:
+    """The weekly maintenance ends them early [A5]. The letter of the sale is written when the
+    player opens the mailbox, after those that bring the goods back [A13]."""
+    play = Play()
+    up(play, 0, 1, 20, 2_000, dep=100)
+    up(play, 100, 2, 20, 2_100, dep=200)
+    play.back(LATE, 6 * HOUR, 20)
+    play.back(LATE, 6 * HOUR, 12)
+    play.sold(LATE, 20 * HOUR, 8, 16_000)
+    world = World(play)
+    assert lost(world) == [(20, 200, ALLIANCE), (12, 60, ALLIANCE)]
+    assert units_left(world) == {1: 0, 2: 0}
+
+
+def test_what_a_returned_auction_lacks_was_sold_from_it() -> None:
+    """A newer one of this price still runs: the letter is not about that, although the older one
+    was posted more than a day before."""
+    play = Play()
+    up(play, 0, 1, 20, dep=100)
+    play.back(30 * HOUR, 1 + DAY, 12)
+    up(play, 25 * HOUR, 2, 20, dep=100)
+    play.sold(30 * HOUR, 30 * HOUR, 8, 16_000)
+    assert units_left(World(play)) == {1: 0, 2: 20}
+
+
+def test_one_that_is_over_and_did_not_come_back_was_sold() -> None:
+    play = Play()
+    up(play, 0, 1, 20, dur=1)  # ends after two hours
+    up(play, HOUR, 2, 20)
+    play.sold(10 * HOUR, 10 * HOUR, 20, 40_000)
+    assert units_left(World(play)) == {1: 0, 2: 20}
+    # But it may be the one that came back when several did, and that is not told apart yet.
+    play = Play()
+    up(play, 0, 1, 20, dur=2, dep=100)
+    up(play, HOUR, 2, 25, dep=100)
+    play.back(10 * HOUR, 5 * HOUR, 20)
+    play.back(10 * HOUR, 5 * HOUR, 5)
+    play.sold(10 * HOUR, 10 * HOUR, 20, 40_000)
+    world = World(play)
+    assert lost(world) == [(20, 100, ALLIANCE), (5, 20, ALLIANCE)]
+    assert units_left(world) == {1: 0, 2: 0}
+
+
+def test_an_auction_that_was_posted_after_the_sale_does_not_hide_an_older_one() -> None:
+    """The mailbox was opened after two days: what was posted in the last hour is not paid yet."""
+    play = Play()
+    up(play, 0, 1, 20)
+    up(play, 48 * HOUR, 2, 50)
+    play.sold(LATE, 48 * HOUR + 600, 20, 40_000)
+    assert units_left(World(play)) == {1: 0, 2: 50}
+
+
+def test_a_letter_without_a_sender_fits_auctions_of_both_houses() -> None:
+    """Its auction is known all the same when the other letters are clear."""
+    play = Play()
+    up(play, 0, 1, 12, 110, dep=12, dur=3)
+    up(play, 10, 2, 21, 110, dep=42)
+    up(play, 20, 3, 40, 120, where=BOOTY_BAY, dep=40)
+    play.back(LATE, 5 * HOUR, 21)
+    play.back(LATE, 5 * HOUR, 5, **FROM_ALLIANCE)
+    play.sold(LATE, 10 * HOUR, 40, 4_800, 720, **FROM_BLACKWATER)
+    play.sold(LATE, 10 * HOUR, 7, 770, **FROM_ALLIANCE)
+    world = World(play)
+    assert lost(world) == [(21, 42, ALLIANCE), (5, 5, ALLIANCE)]
+    assert units_left(world) == {1: 0, 2: 0, 3: 0}
 
 
 def test_of_two_equally_near_the_one_that_was_gone_first() -> None:
@@ -1841,8 +1911,8 @@ def test_many_auctions_that_come_back_at_once() -> None:
     assert len(quick(play).proposals) == 20_000
 
 
-@pytest.mark.parametrize("came", [3_000, 5_000])  # before all of its rows, and after them
-def test_one_auction_that_is_sold_unit_by_unit(came: int) -> None:
+@pytest.mark.parametrize(("came", "rows"), [(3_000, 0), (5_000, 25_000)])
+def test_one_auction_that_is_sold_unit_by_unit(came: int, rows: int) -> None:
     play = Play()
     play.open(0)
     play.post(0, 25_000, 10, CLOTH, [7])
@@ -1852,4 +1922,5 @@ def test_one_auction_that_is_sold_unit_by_unit(came: int) -> None:
     for _ in range(25_000):
         play.sold(LATE, came, 1, 10, 0)
     entries = quick(play).proposals
-    assert len({record for p in entries for record in p.evidence}) == 25_000
+    # The rows tell of sales from the first second on; what a letter does not pay for has none.
+    assert len({record for p in entries for record in p.evidence}) == rows

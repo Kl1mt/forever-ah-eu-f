@@ -362,7 +362,7 @@ class Auction:
     cancelled: int | None = None  # time of the `cancel` record
     cost: int = 0  # what the game names at the `cancel`, on top of the deposit
     gone: list[int] = field(default_factory=list)  # times of the `gone` records after it
-    returned: bool = False  # a letter brought its last units back
+    returned: int | None = None  # when a letter brought its last units back
 
 
 @dataclass(frozen=True, slots=True)
@@ -507,6 +507,9 @@ class Proposal:
     # Of letters alone: when the last of them was first seen, because the user may have logged it
     # only then. 0 for a purchase that was seen live, with or without its letters.
     seen: int = 0
+    # Sale: when the first of its auctions was posted, if known. The user may have logged a sale as
+    # soon as the game told of it, long before its letter was written.
+    since: int | None = None
     shown: int | None = None  # purchase: units that letters have shown; None: all of them
     evidence: list[str] = field(default_factory=list)  # sale: `notice` or `own` to link (3.4)
     ability: int | None = None  # craft: the recipe's id in the API

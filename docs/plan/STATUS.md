@@ -69,10 +69,11 @@ Updated by every session. Newest notes at the top of each section.
 - [ ] P18 In-game companion addon and trade import (was P14). Agreed with the user 2026-12-24
   (`docs/spec/12-addon.md`, `docs/spec/13-addon-import.md`, facts in `FACTS.md` section 4b).
   **Sessions A1, A2, B1, B2 and C are built (2026-12-25; PR 67, merged 2026-12-26)**: the
-  recorder, its download, "Copy for TSM" and the import with its page, all for the admin only.
-  The user's evening of play began on 2026-12-26: what it has shown so far is in the hand-off
-  note "the first evening with the addon". **Next: session C2** (what the evening shows; the
-  addon for every user), when the user comes back with their file and notes; later D
+  recorder, its download, "Copy for TSM" and the import with its page. **Session C2 is done
+  (2026-12-29, branch `claude/youthful-dijkstra-9zkysg`)**: the user's file read, two facts and the
+  import corrected, the addon opened to every user. "Copy for TSM" stays with the admin until
+  check C8. **Next: the user sends the output of `fah addon-check` from the VPS (A10, A17); session D
+  after some weeks of records and after P16**
 
 **Phase numbers changed on 2026-12-17.** Old P12 (backtest) is P16 and old P14 (addon) is
 P18; P13 is still hardening. Every reference in the code, specs, phase files and the
@@ -149,6 +150,10 @@ Finished phases kept their numbers, P09B included.
 
 ## User answers
 
+- **P18 session C2 (2026-12-29), two answers:** the two facts that the first file contradicts (A7, A13)
+  are corrected as recommended: a cancelled auction is known by the player's own click, and the time of
+  a sale comes from the game's notice instead of the letter. And: until now only the game's own auction
+  window was used, no other addon, so A2's "the hook also sees other addons" and check C8 stay open.
 - **The budget and the goods of a craft (2026-12-28):** goods that are held count for the budget, but
   reagents for a craft of the plan only once (spec 07 section 6). Asked because it changes the
   rule of P15 that the stock counts.
@@ -658,6 +663,53 @@ files.
 
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
+
+- **2026-12-29, P18 session C2: the user's first file, four days of play** (addon 0.2.0, 15 sessions,
+  1,607 records, English client). Branch `claude/youthful-dijkstra-9zkysg`. No migration, no replay,
+  nothing in `.env`; the addon itself did not change.
+  - **Result.** The ten sales in the user's notes equal their letters in proceeds and cut to the copper;
+    all 96 cuts of the file are exact, the 13 purchases that were seen live equal their letters, and all
+    118 deposits with a known vendor price follow the formula. 138 entries, **no question**. Eight
+    returned auctions have no known deposit, because they were posted before the addon came.
+  - **Two measurements contradicted `FACTS.md` section 4b** (the user was asked, see "User answers"):
+    1. *A7, the end of a cancelled auction.* After the player's `cancel` the game sends the notice of
+       kind 1 and `AUCTION_CANCELED` with the id **111**, the number of the house, instead of the id of
+       the auction. The import looked for a `gone` with the auction's own id, found none, and gave the
+       returned stone to another auction of the same item that had been sold. Here it cost nothing,
+       because both deposits were 3 copper. One case only.
+    2. *A13, the date of a sale letter.* The letter of goods that stack is dated **when the mailbox is
+       opened**: 95 of 95 had exactly 30 days left at the first look, up to 19 hours after the sale.
+       That of a single item is dated in **the second of the sale** (one letter). The import took "an
+       hour before the letter" for the time of a sale.
+  - **Built in the import** (spec 13 sections 3.3 to 3.5, 3.9 and 7): a cancellation is matched by the
+    click before it. Letters that bring goods back are read before those of sales, so what is missing in
+    them is known to be sold. A sale takes its units from auctions that were up before it can have been
+    made; then from those that are over and must be paid by this letter, those that a notice tells of, the
+    newest first. It is linked with the notices of just these auctions (80 of the 96; the others sold
+    while no notice was written). A trade logged by hand between the posting and the letter is
+    recognized as the same sale.
+  - **The date of a booked sale is still that of its letter**: for goods that stack the time at which the
+    mailbox was opened. The time of the sale itself is in the links and is for session D.
+  - **The simulated evenings play by the measured rules now** (`tests/addon/truth.py`, `trader.py`,
+    `client/mailbox.lua`). With them the old import was wrong on 65 of 240 evenings; the new one differs
+    on 21 of 1,200, all of which no record can decide (`KNOWN` in `tests/addon/evenings.py`: goods used
+    or found while a merchant's window is open, two equal auctions back at one moment, a posting the
+    addon did not see, which run a craft logged by hand stands for).
+  - *Changed expected values, dates and order only:* the fake client dates the letters of sales as the
+    game does, so the sales in `test_a_day_worked_out_by_hand` (`test_import_recorder.py`) and in three
+    tests of `test_addon_whole.py` have other times. No amount and no example of a spec changed.
+  - The two points left for C2: (a) an opened item has "Book / For me / Later" once more for all its
+    entries; (b) the gold line is never ticked beforehand, and the text beside it says why.
+  - **For every user:** "Get the addon" and the tab "Addon". Only "Copy for TSM" stays with the admin
+    (hook `useTsmTrial`), because its text was never pasted into TSM (C8). The user does not want to do
+    that test; whoever does it once can open the button.
+  - **Open:** A10 and A17 (need `fah addon-check` on the VPS); whether a letter that is left in the box
+    grows (rest of C7); Blackwater's window and deposits (C10); A2 for other addons and A27 (C8); the
+    German client (C13).
+  - `RAW_RETENTION_DAYS=30` stays until session D is done.
+  - **After the deploy** (usual update, both compose files): upload the file on Inventory, "Import",
+    book it, then `docker compose -f deploy/docker-compose.yml exec worker fah addon-check` and send the
+    output.
 
 - **2026-12-29, outside the phases: The rest of a flip costs the budget what it costs.** Asked for by
   the user. Branch `claude/relaxed-tesla-gves34`. No migration, no replay, nothing in `.env`; the

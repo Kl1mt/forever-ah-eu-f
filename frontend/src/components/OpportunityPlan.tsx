@@ -13,7 +13,7 @@ import { ItemLink } from '@/components/ItemLink'
 import type { HouseSnapshot, Opportunity, ShoppingLine } from '@/lib/api'
 import { zWord } from '@/lib/analytics'
 import { formatInt, formatPct, formatRate, formatTime } from '@/lib/format'
-import { useAddonTrial } from '@/lib/queries'
+import { useTsmTrial } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { STRATEGY_LABEL, durationLabel, flagLabel, formatDaysToSell, houseName, isNew, lastVisit, shoppingList, stillToBuy, trackNote, trackText, tsmLists } from '@/lib/opportunities'
 
@@ -349,7 +349,7 @@ export function CopyShoppingList({ rows }: { rows: Opportunity[] }) {
 
 /** The same purchases as a search for TSM, a button for each auction house they are on. */
 export function CopyForTsm({ rows }: { rows: Opportunity[] }) {
-  const trial = useAddonTrial()
+  const trial = useTsmTrial()
   if (!trial) return null
   const title = 'For the search box on the Shopping tab of TradeSkillMaster: item, highest price of one, quantity'
   const lists = tsmLists(rows)

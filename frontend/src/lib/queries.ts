@@ -174,11 +174,10 @@ export const usePlan = (enabled = true) =>
 export const useSession = () =>
   useQuery({ queryKey: ['session'], queryFn: () => api<SessionResponse>('/session'), retry: false, staleTime: 60_000 })
 
-/** Whether to show what still has to be tried in the game: "Get the addon" and "Copy for TSM".
- * Only the admin sees them until one evening of play has settled the checks C6, C8, C9, C11
- * and C12 (docs/plan/FACTS.md section 5). To give them to everyone, delete this hook and every
- * condition on it, and correct the help texts that `grep -rin "in trial" src/help` finds. */
-export const useAddonTrial = () => useSession().data?.user.is_admin ?? false
+/** Whether to show "Copy for TSM". Only the admin sees it until somebody has pasted such a text into
+ * TSM (check C8, docs/plan/FACTS.md section 5). To give it to everyone, delete this hook and its
+ * condition, and correct the help texts that `grep -rin "in trial" src/help` finds. */
+export const useTsmTrial = () => useSession().data?.user.is_admin ?? false
 
 export const useAdminUsers = () =>
   useQuery({ queryKey: ['admin-users'], queryFn: () => api<{ items: AdminUser[]; total: number }>('/admin/users') })

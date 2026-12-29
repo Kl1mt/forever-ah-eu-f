@@ -4,7 +4,7 @@
 // browser it tells the page of a pick only when the field holds another file than before, and
 // Playwright's own way always does. Then the questions, "Check", "Book", "Undo", "Put back", a
 // correction of the stock, a character that does not count, and "Delete the addon's data", after
-// which the ledger is what it was. Another user has the CSV import alone.
+// which the ledger is what it was. Another user has the same page, and the CSV import beside it.
 //
 //   node frontend/e2e/addon-import.cjs      # exits 1 on a failed check or a console error
 //
@@ -237,6 +237,13 @@ const room = (ask) =>
     })
 
     await check(`${width}: one click books all of it, "Undo" beside the message takes it back`, async () => {
+      if (width === 1440) {
+        // Entered once, the gold is not proposed again for the second width.
+        const gold = page.getByTestId('addon-gold').getByRole('checkbox')
+        assert.equal(await gold.isChecked(), false, 'only the user knows whether a character is missing in it')
+        await gold.click()
+        await bar.getByRole('button', { name: 'Book 9 entries and the gold' }).waitFor()
+      }
       await bar.getByRole('button', { name: /^Book 9 entries/ }).click()
       await told(/^Booked: 9 entries/)
       const booked = await trades()
@@ -317,12 +324,13 @@ const room = (ask) =>
     await page.context().close()
 
     const bob = await session('bob', bobPw, width)
-    await check(`${width}: another user has the CSV import alone`, async () => {
+    await check(`${width}: another user has the same page, and learns how to get the addon`, async () => {
       await bob.go('/inventory')
       await bob.page.getByRole('link', { name: 'Import' }).click()
-      await bob.page.getByLabel('CSV file').waitFor({ state: 'attached' })
-      assert.equal(await bob.page.getByRole('tab').count(), 0)
-      assert.doesNotMatch(await bob.page.getByTestId('import').innerText(), /addon/i)
+      await bob.page.getByRole('heading', { name: 'How to get the addon' }).waitFor()
+      await bob.fitting('import-new-user')
+      await bob.page.getByRole('tab', { name: 'CSV file' }).click()
+      await bob.page.locator('input[type=file][accept*=csv]').waitFor({ state: 'attached' })
       await bob.fitting('import-csv')
     })
     await bob.page.context().close()

@@ -322,8 +322,9 @@ ANSWER = left_out("with clicks and answers that do not match")
 PRICE = left_out("with a price not known")
 
 
-def everything_paid(left: int) -> Play:
-    """A visit with all that can cost gold, after which so much has left the purse."""
+def everything_paid(left: int, answer: int | None = None) -> Play:
+    """A visit with all that can cost gold, after which so much has left the purse. `answer`: what
+    the game names when it answers a cancellation, else the auction."""
     play = visit(100_000)
     play.buy(10, 10, 900)
     play.bid(20, 7, 4_000, 4_000)
@@ -331,7 +332,7 @@ def everything_paid(left: int) -> Play:
     play.post(50, 20, 100, BOLT, [10], dep=2_700)
     for t, auction, cost in ((60, 10, 45), (61, 9, 0)):
         play.add(t, "cancel", id=auction, cost=cost)
-        play.add(t, "gone", id=auction)
+        play.add(t, "gone", id=answer or auction)
     play.add(62, "gold", gold=100_000 - left)
     play.close(70)
     return play
@@ -341,6 +342,7 @@ def test_what_left_the_purse_is_what_the_records_say() -> None:
     """Of nine equal pieces each has its own deposit [A6]."""
     paid = 900 + 4_000 + 9 * 82 + 2_700 + 45
     assert purse(everything_paid(paid)) == EQUAL
+    assert purse(everything_paid(paid, answer=111)) == EQUAL  # the house [A7]
     assert purse(everything_paid(paid + 5)) == [
         "0 equal, 1 different",
         f"{MONDAY}: purse 83s 88c, records 83s 83c (purchases 49s, cancelling 45c,"

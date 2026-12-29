@@ -107,7 +107,7 @@ the day, also when a later snapshot plans more of it; one with a cooldown that i
 always still to do. "Copy shopping list" copies
 `item; quantity; max price` lines for everything to buy, without the reagents you hold, and
 "Copy for TSM" the same as a search for the addon TradeSkillMaster
-([in trial](/help/flips#tsm), only the admin sees it). A buy that you ticked is still among them
+([in trial](/help/flips#tsm), only the admin sees this button). A buy that you ticked is still among them
 until the next snapshot.
 Plans are refreshed after every hourly snapshot.
 

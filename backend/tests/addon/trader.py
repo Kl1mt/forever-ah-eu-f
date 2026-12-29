@@ -94,6 +94,18 @@ class Person:
     bank: Counter[Good] = field(default_factory=Counter)
     letters: list[Letter] = field(default_factory=list)  # in the order of arrival
     buyback: list[tuple[Good, int]] = field(default_factory=list)  # with units, the newest last
+    sold: list[Sold] = field(default_factory=list)  # sales that no letter tells of yet
+
+
+@dataclass(eq=False)
+class Sold:
+    """Goods that stack: their letter is written when the owner opens the mailbox [A13]."""
+
+    good: Good
+    unit: int
+    house: int
+    parts: Sequence[tuple[Auction, int]]
+    paid: int  # when the money is there
 
 
 @dataclass(eq=False)
@@ -119,6 +131,7 @@ class Auction:
 class Letter:
     number: int  # in client/trader.lua
     came: int
+    dated: int  # the time that it bears
     what: str
     good: Good
     units: int
@@ -645,42 +658,69 @@ class Trader:
         self._pass(1)
         if cost:
             self._pay(-cost)
-        self._do("game.fire", "AUCTION_CANCELED", auction.id)
-        self.play.add(self.now, "gone", id=auction.id)
+        self._tell(1, auction, auction.house)  # the answer names the house instead [A7]
         self._return(auction, "cancelled")
 
-    def sell(self, *parts: tuple[Auction, int], late: int = 0, price: int | None = None) -> None:
-        """Somebody buys units of own auctions of one price, or wins them for `price` each. A letter
-        says so at once [A11]. An hour later, or `late` seconds after that, another one takes its
-        place and pays for all of them."""
-        first, units = parts[0][0], sum(n for _, n in parts)
+    def sell(self, *parts: tuple[Auction, int], price: int | None = None) -> None:
+        """Somebody buys units of own auctions of one price, or wins them for `price` each. The
+        money takes an hour. For goods that do not stack a letter says so at once [A11], and that
+        with the money has the time of the sale; for the others see `_write_sales`."""
+        first = parts[0][0]
         unit = price or first.unit
         for auction, n in parts:
             auction.left -= n
             assert auction.left >= 0
             self._tell(4, auction)
+            auction.sales.append((n, n * unit, self.now + HOUR))
+        if first.good[0] in CATALOGUE.commodities:
+            sold = Sold(first.good, unit, first.house, parts, self.now + HOUR)
+            first.owner.sold.append(sold)
+        else:
+            now, about = self.now, (first.good, unit, parts)
+            self._send_sale(first.owner, "pending", *about, gone=now + HOUR)
+            self._send_sale(first.owner, "sold", *about, later=HOUR, dated=now)
+
+    def _write_sales(self) -> None:
+        """The player is about to open the mailbox: one letter for all that is paid out by now of
+        one item and price [A14]."""
+        paid = [x for x in self.who.sold if x.paid <= self.now]
+        self.who.sold = [x for x in self.who.sold if x.paid > self.now]
+        groups: dict[tuple[Good, int, int], list[tuple[Auction, int]]] = {}
+        for x in paid:
+            groups.setdefault((x.good, x.unit, x.house), []).extend(x.parts)
+        for (good, unit, _), parts in groups.items():
+            self._send_sale(self.who, "sold", good, unit, parts, dated=self.now)
+        if paid:
+            self._pass(1)
+
+    def _send_sale(
+        self,
+        owner: Person,
+        what: str,
+        good: Good,
+        unit: int,
+        parts: Sequence[tuple[Auction, int]],
+        **when: Any,
+    ) -> None:
+        first, units = parts[0][0], sum(n for _, n in parts)
         total, deposit = units * unit, sum(n * auction.fee for auction, n in parts)
         cut = total * CUT[first.house] // 100
-        com = first.good[0] in CATALOGUE.commodities
+        com = good[0] in CATALOGUE.commodities
         invoice = {"bid": total, "buyout": units if com else units * first.unit}
         invoice |= {"dep": deposit, "cut": cut}
-        about = (first.good, units, first.house)
-        gold, later = total + deposit - cut, HOUR + late
-        letter = self._send(
-            first.owner, "sold", *about, invoice=invoice, gold=gold, settles=parts, later=later
-        )
-        self._send(first.owner, "pending", *about, invoice=invoice, gone=letter.came)
-        for auction, n in parts:
-            auction.sales.append((n, n * unit, letter.came))
+        more: dict[str, Any] = {"invoice": invoice}
+        if what == "sold":
+            more |= {"gold": total + deposit - cut, "settles": parts}
+        self._send(owner, what, good, units, first.house, **more, **when)
 
-    def _tell(self, what: int, auction: Auction) -> None:
-        """The game tells the owner that an auction sold (4) or ended (5)."""
+    def _tell(self, what: int, auction: Auction, number: int | None = None) -> None:
+        """The game tells the owner that an auction was cancelled (1), sold (4) or ended (5)."""
         if self.online and auction.owner is self.who:
-            show = "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION"
-            self._do("game.fire", "AUCTION_CANCELED", auction.id)
-            self._do("game.fire", show, what, "Fremder Spieler", auction.id)
-            self.play.add(self.now, "gone", id=auction.id)
-            self.play.add(self.now, "notice", what=what, id=auction.id)
+            show, number = "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", number or auction.id
+            self._do("game.fire", show, what, "Fremder Spieler", number)
+            self._do("game.fire", "AUCTION_CANCELED", number)
+            self.play.add(self.now, "notice", what=what, id=number)
+            self.play.add(self.now, "gone", id=number)
 
     def _return(self, auction: Auction, what: str) -> None:
         """The letters with what nobody bought. The deposit for it is lost."""
@@ -704,12 +744,16 @@ class Trader:
         gold: int = 0,
         settles: Sequence[tuple[Auction, int]] = (),
         later: int = 0,
+        dated: int | None = None,
         gone: int | None = None,
     ) -> Letter:
-        """A letter comes. No two of a character come within the same second."""
-        came = self.now + later
-        while any(letter.came == came for letter in owner.letters):
+        """A letter comes. No two of a character bear the same second: nobody can say in which
+        order the addon writes such letters."""
+        came, used = self.now + later, {letter.dated for letter in owner.letters}
+        while dated is None and came in used:
             came += 1
+        while dated in used:
+            dated -= 1
         size = STACK if good[0] in CATALOGUE.commodities else 1
         inside = 0 if what in ("sold", "pending", "outbid") else units
         stacks = [min(size, inside - i) for i in range(0, inside, size)]
@@ -720,10 +764,12 @@ class Trader:
             text |= invoice | {"type": INVOICES[what]}
         if units:
             text["count"] = units
+        if dated is not None:
+            text["dated"] = T0 + dated + 0.25
         end = gone and T0 + gone + 0.25
         number = self._do("trader.send", owner.guid, text, T0 + came + 0.25, end)
         about = (what, good, units, house, gold, stacks, invoice, settles, gone)
-        letter = Letter(number, came, *about)
+        letter = Letter(number, came, came if dated is None else dated, *about)
         owner.letters.append(letter)
         owner.letters.sort(key=lambda letter: letter.came)
         return letter
@@ -731,10 +777,11 @@ class Trader:
     def mail(self, take: int | None = None) -> None:
         """Opens the mailbox, takes so many letters, all of them without `take`, the newest first,
         and closes it."""
+        self._write_sales()
         self._enter("mail.open")
         self._saw_letters = True
         shown = [x for x in self.who.letters if x.is_there(self.now)]
-        for letter in shown:
+        for letter in sorted(shown, key=lambda letter: letter.dated):  # as the addon does
             if self.computer not in letter.records:
                 letter.records[self.computer] = self._write(letter)
             self._read(letter)
@@ -752,6 +799,7 @@ class Trader:
         """The same with an addon that takes all letters as fast as the server lets it. What the
         client has shown and what was taken is up to the fake client, so from here on the files
         written by hand tell nothing."""
+        self._write_sales()
         self._enter("mail.open")
         self._do("mail.openAll", 0.35, T0 + self.now + seconds, 0)
         self._pass(seconds)
@@ -787,7 +835,7 @@ class Trader:
 
     def _write(self, letter: Letter) -> str:
         """The record of a letter, by hand."""
-        play, t, came, units = self.play, self.now, letter.came, letter.units
+        play, t, came, units = self.play, self.now, letter.dated, letter.units
         item, bonus = letter.good
         goods = [(item, n) for n in letter.stacks]
         fields: dict[str, Any] = {"from": SENDER[letter.house], "bonus": bonus}

@@ -252,7 +252,7 @@ sales-derived number, "not enough history" placeholder.
 | Flips | P08 | opportunities table by strategy with filters; a row expands to the plan: buy up to N at or below X, list at Y for duration D, expected and conservative profit, reasons, flags; button "I bought this" opens the trade form prefilled; from P14 the best-scored plan under the filters said in full above the table, a 7-day line per row (the price where the plan sells) and saved views as on Market; Return and Score start hidden (both are in the row's plan) |
 | Crafting | P09 | recipe table and recipe detail (spec 08 section 5) |
 | Inventory | P10 | positions with sell advice, trade ledger, profit and loss by day, item and strategy, net worth chart |
-| Import | P18 | trades from the in-game addon (admin only, in trial) or from a CSV file; see "As built in P18" below |
+| Import | P18 | trades from the in-game addon or from a CSV file; see "As built in P18" below |
 | Alerts | P11 | rules, history, channel test button |
 | Help | P12 | articles per page, glossary, questions and answers, what's new, problem report, search; the "how recommendations work" page is one of the articles |
 | Model | P16 | backtest results per strategy and tier, forecast calibration, sales-inference check against own trades; see "As built in P16" below |
@@ -604,18 +604,16 @@ ones are named beside it and count, "200 never sold in time").
 Rows of `/api/opportunities` and `/api/plan` carry it as `track`; `min_conf` filters after
 the track-record factor.
 
-As built in P18: what has not been tried in the game yet is shown to the admin only. One
-hook decides it (`useAddonTrial` in `lib/queries.ts`) for two buttons and the tab "Addon" below. "Get the addon" on
-Inventory, beside "Export", is a plain link to the download; the admin's view of another
-user has none. "Copy for TSM" stands beside "Copy shopping list" on the daily plan and
-Flips (spec 13 section 10). The help article `addon` can be read by every user, like
-`admin`; its first lines say that the addon is in trial.
+As built in P18: "Get the addon" on Inventory, beside "Export", is a plain link to the download
+for every user; the admin's view of another user has none. "Copy for TSM" stands beside "Copy
+shopping list" on the daily plan and Flips (spec 13 section 10). Its text has not been tried in
+TSM yet (check C8), so only the admin sees it: one hook decides that (`useTsmTrial` in
+`lib/queries.ts`).
 
 **Import** (`/inventory/import`, `pages/Import.tsx`, every user), opened by "Import" on
 Inventory. The CSV import moved there from a dialog of Inventory (`components/CsvImport.tsx`);
 after an import it starts anew and says how many trades came in, because a second click would
-add every row once more. The admin has the tabs "Addon" and "CSV file"; everybody else sees
-the CSV import alone, without tabs.
+add every row once more. The page has the tabs "Addon" and "CSV file".
 
 The tab "Addon" (`components/addon/`, rules in `lib/addonImport.ts`) is the page of spec 13
 section 6. Top to bottom: the box for the saved file (dropped anywhere on the page or picked;

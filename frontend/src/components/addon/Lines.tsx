@@ -1,12 +1,12 @@
 import { ChevronDown } from 'lucide-react'
 import { memo } from 'react'
 import { Link } from 'react-router'
-import { Entry } from '@/components/addon/Entry'
+import { Answers, Entry } from '@/components/addon/Entry'
 import { Item, type List, toQuestion, useMore } from '@/components/addon/parts'
 import { GoldAmount } from '@/components/GoldAmount'
 import { Chip } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/input'
-import { type Group, itemName, countText, type Line, type LineState, lineState, linkPlans, plural, skuOf, tickLine } from '@/lib/addonImport'
+import { answerFor, type Group, itemName, countText, type Line, type LineState, lineState, linkPlans, plural, sayAll, skuOf, tickLine } from '@/lib/addonImport'
 import type { AddonKind } from '@/lib/api'
 import { formatInt } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -150,6 +150,18 @@ function Entries({ line, sku, list }: { line: Line; sku: number | null; list: Li
   const [shown, more] = useMore(line.entries)
   return (
     <div className="pb-2 md:pl-9">
+      {line.entries.length > 1 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-3 py-3 md:px-4" data-testid="addon-all">
+          <span className="text-table text-muted xl:w-72">All {plural(line.entries.length, 'entry', 'entries')}</span>
+          <Answers
+            kind={line.kind}
+            label="What to do with all of them"
+            className="max-md:w-full"
+            value={answerFor(line.entries, list.choices, list.standing)}
+            onChoose={(what) => list.change((now) => sayAll(now, list.inbox, line, what))}
+          />
+        </div>
+      )}
       <ul className="divide-y divide-line">
         {shown.map((e) => (
           <Entry key={e.key} e={e} list={list} />

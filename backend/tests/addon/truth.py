@@ -34,10 +34,9 @@ ALLIANCE, HORDE, BLACKWATER = 111, 114, 117
 SENDER = {ALLIANCE: "Alliance", HORDE: "Horde", BLACKWATER: "Blackwater"}
 HOURS = {1: 2, 2: 8, 3: 24}  # how long an auction lasts, by the number the game has for it
 KEPT = 12  # so many stacks a merchant sells back
+PAID = 3600  # seconds from a sale to its money
 
 # How often the odd things happen that the records of others and the game's own code show.
-SALE_JOINS = 0.5  # a sale comes in the letter of an earlier one of the same item and price
-SALE_LATE = 0.13  # its letter comes later than an hour after it
 QUOTE_OFF = 0.011  # a purchase costs another sum than its quote
 NAMED = 0.8  # the client knows what an auction is when its posting is confirmed
 WRONG_TEXT = 0.01  # a letter that returns goods has the text of another auction
@@ -166,7 +165,7 @@ class Auction:
 
 @dataclass(slots=True, eq=False)
 class Payment:
-    """Money on its way. One letter can bring that of several sales."""
+    """Money of a sale on its way."""
 
     char: Char
     item: Item
@@ -174,6 +173,7 @@ class Payment:
     house: int
     units: int
     deposit: int
+    sold: int  # when
     events: set[int] = field(default_factory=set)  # its event, as soon as the letter is there
 
 
@@ -541,8 +541,8 @@ class Realm:
 
     def _notice(self, a: Auction, what: int) -> None:
         if self.online is a.char:
-            self._record(a.char, "gone", id=a.id)
             self._record(a.char, "notice", what=what, id=a.id)
+            self._record(a.char, "gone", id=a.id)
 
     def _sell(self, a: Auction, units: int) -> None:
         """Somebody buys. Of commodities at one price the newest go first (FACTS section 1)."""
@@ -551,39 +551,45 @@ class Realm:
             up = (b for b in self.auctions if b.left and self.now < b.end)
             alike = (b for b in up if (b.char, b.item, b.unit, b.house) == same)
             a = max(alike, key=lambda b: b.id, default=a)
-        rng, units = self.rng, min(units, a.left)
+        units = min(units, a.left)
         if units <= 0 or self.now >= a.end:
             return
         a.left -= units
         deposit = core.share(a.deposit, a.units - a.left, a.units) - a.refunded
         a.refunded += deposit
-        late = rng.randint(1440, 5760) if rng.random() < SALE_LATE else rng.randint(-5, 5)
-        comes = self.now + 3600 + late
-        a.sold.append((units, units * a.unit, comes))
+        a.sold.append((units, units * a.unit, self.now + PAID))
         self._notice(a, 4)
-        for payment in self.payments:
-            other = (payment.char, payment.item, payment.unit, payment.house)
-            if other == same and rng.random() < SALE_JOINS:
-                payment.units += units
-                payment.deposit += deposit
-                break
-        else:
-            payment = Payment(*same, units, deposit)
-            self.payments.append(payment)
-            self._at(comes, partial(self._pay_out, payment))
+        payment = Payment(*same, units, deposit, self.now)
+        self.payments.append(payment)
+        if not a.item.commodity:  # its letter is dated at the sale and comes when the money does
+            self._at(self.now + PAID, partial(self._pay_out, [payment], self.now))
         if self.on_sale and self.online is a.char:
             self.on_sale(a, units, payment)
 
-    def _pay_out(self, p: Payment) -> None:
-        self.payments.remove(p)
-        bid = p.units * p.unit
+    def _pay_out(self, some: Sequence[Payment], ts: int) -> None:
+        """One letter for sales of one price."""
+        p = some[0]
+        units, deposit = sum(x.units for x in some), sum(x.deposit for x in some)
+        bid = units * p.unit
         cut = fees.cut(bid, 1500 if p.house == BLACKWATER else 500)
         fields: dict[str, Any] = {"house": p.house, "cut": cut}
-        event = self._happened("sell", p.char, p.item, p.units, total=bid, **fields)
-        p.events.add(event)
-        fields |= {"count": p.units, "bid": bid, "deposit": p.deposit, "event": event}
-        came, gold = self.now + self.rng.random(), bid + p.deposit - cut
-        self._mail(p.char, came, "sold", p.item, gold=gold, **fields)
+        event = self._happened("sell", p.char, p.item, units, total=bid, **fields)
+        self.events[event].ts = ts
+        for payment in some:
+            self.payments.remove(payment)
+            payment.events.add(event)
+        fields |= {"count": units, "bid": bid, "deposit": deposit, "event": event}
+        self._mail(p.char, float(ts), "sold", p.item, gold=bid + deposit - cut, **fields)
+
+    def _write_sales(self, char: Char) -> None:
+        """What sold of goods that stack has no letter until the player opens the mailbox: then
+        all that is paid out by now becomes one letter for each item and price."""
+        paid: dict[tuple[Item, int, int], list[Payment]] = {}
+        for p in self.payments:
+            if p.char is char and p.item.commodity and p.sold + PAID <= self.now:
+                paid.setdefault((p.item, p.unit, p.house), []).append(p)
+        for some in paid.values():
+            self._pay_out(some, self.now)
 
     def _return(self, a: Auction, what: str, cost: int = 0) -> None:
         units, a.left = a.left, 0
@@ -621,7 +627,8 @@ class Realm:
         self._return(a, "cancelled", cost)
         if char.letters[-1].came + LATENCY >= self.now + 1:  # the client hears of it a second later
             self.go(1)
-        self._record(char, "gone", id=a.id)
+        self._record(char, "notice", what=1, id=a.house)  # both name the house, not the auction
+        self._record(char, "gone", id=a.house)
 
     # --- mailbox ---
 
@@ -630,6 +637,7 @@ class Realm:
 
     def take(self, char: Char, keeps: Callable[[], bool] = lambda: False) -> list[Letter]:
         """Opens the mailbox and takes the letters out, one by one."""
+        self._write_sales(char)
         there = (x for x in char.letters if not x.taken and x.came <= self.now)
         char.listed, char.listed_at, char.shown = {x.number for x in there}, self.now, set()
         out = []
@@ -651,7 +659,8 @@ class Realm:
         """What the addon sees in the list that the client was sent: letters that are new to it,
         and those that are gone since the last look."""
         there = [x for x in char.letters if x.number in char.listed and not x.taken]
-        real = char.listed_at + self.rng.random()  # the server made the list within that second
+        # The server made the list within that second, and with it the letters of sales.
+        real = char.listed_at + self.rng.random()
         known = char.pc.letters.setdefault(char.guid, {})
         for number in char.shown - {x.number for x in there}:
             if number in known:
@@ -679,7 +688,7 @@ class Realm:
             fields |= {"type": "seller" if x.what == "sold" else "buyer", "buyout": x.count}
             fields |= {"count": x.count, "bid": x.bid, "dep": x.deposit, "cut": x.cut}
         goods = [[item.id, item.link, units, item.name] for item, units in x.goods]
-        left = round(30 - (real - x.came) / DAY, 5)
+        left = 30 if x.came == char.listed_at else round(30 - (real - x.came) / DAY, 5)
         fields |= {"gold": x.gold, "seen": char.listed_at, "left": left, "att": goods or None}
         return self._record(char, "letter", x.event, **fields)
 

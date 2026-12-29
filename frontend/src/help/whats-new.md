@@ -2,6 +2,22 @@
 
 Changes you can see, newest first.
 
+## 2026-12-29 · An addon that writes down your trades
+
+- **No more logging by hand.** "Get the addon" on [Inventory](/inventory) downloads an addon for
+  the game. It writes down what you buy, post, sell, craft and sell to vendors. In the evening you
+  drop its file on [Import](/inventory/import), look over the list and book it with one click. It
+  only watches: it never buys, posts or cancels anything. How to install it and what to do every
+  evening is under [The in-game addon](/help/addon).
+- **One answer for all entries of an item.** Open an item in the list, and "Book", "For me" and
+  "Later" above its entries count for all of them: useful when you bought the goods in five steps
+  for yourself.
+- **The gold waits for your tick.** Characters that you have not played since you installed the
+  addon are missing in it. Tick it when all of yours are there.
+- **Cancelled auctions are recognized.** The game does not name the auction when you cancel one, so
+  the import took it for one that sold. A sale is now matched with the right one of several
+  postings as well.
+
 ## 2026-12-29 · The rest of a deal keeps its gold
 
 - **Bought half of a deal? The plan still counts the other half.** When a deal was as large as your

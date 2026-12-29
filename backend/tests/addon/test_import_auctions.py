@@ -1117,6 +1117,51 @@ def test_what_the_player_took_back_and_what_was_sold() -> None:
     assert (second.cancelled, second.gone) == (None, [])
 
 
+def test_the_answer_to_a_cancellation_names_the_house() -> None:
+    """One answer for each, in the order of the clicks [A7]."""
+    play = Play()
+    play.open(0)
+    play.post(5, 3, 100, BAG, ids=[7, 8, 9], dep=30)
+    play.add(50, "cancel", id=8)
+    play.add(51, "cancel", id=7)
+    play.add(52, "gone", id=111)
+    play.add(53, "gone", id=111)
+    play.add(54, "gone", id=111)  # the answer to nothing
+    assert [a.gone for a in up(play)] == [[T0 + 53], [T0 + 52], []]
+
+
+def test_one_that_sold_while_its_cancellation_waited() -> None:
+    """The answer that names the house is about the other one."""
+    play = Play()
+    play.open(0)
+    play.post(5, 2, 100, BAG, ids=[7, 8], dep=30)
+    play.add(50, "cancel", id=7)
+    play.add(51, "cancel", id=8)
+    play.add(52, "gone", id=7)
+    play.add(53, "gone", id=111)
+    assert [a.gone for a in up(play)] == [[T0 + 52], [T0 + 53]]
+
+
+@pytest.mark.parametrize(("house", "wait", "answers"), [(111, 30, 1), (117, 30, 1), (111, 31, 0)])
+def test_an_answer_comes_within_half_a_minute(house: int, wait: int, answers: int) -> None:
+    play = Play()
+    play.open(0)
+    play.post(5, 1, 100, BAG, ids=[7], dep=30)
+    play.add(50, "cancel", id=7)
+    play.add(50 + wait, "gone", id=house)
+    assert len(only(play).gone) == answers
+
+
+def test_the_answer_to_a_cancellation_comes_in_its_session() -> None:
+    before = Play()
+    before.open(0)
+    before.post(5, 1, 100, BAG, ids=[7], dep=30)
+    before.add(50, "cancel", id=7)
+    after = Play(60, prev=before)
+    after.add(70, "gone", id=111)
+    assert only(before, after).gone == []
+
+
 def test_own_auctions_come_in_the_order_of_time_and_id() -> None:
     play = Play()
     play.open(0)

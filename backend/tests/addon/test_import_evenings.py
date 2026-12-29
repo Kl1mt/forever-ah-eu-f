@@ -167,7 +167,7 @@ def test_a_file_that_is_too_large_is_taken_in_several_uploads(
 @pytest.fixture(scope="module")
 def evening() -> Player:
     """One with everything, and nothing is wrong."""
-    player = Player(9, SETS[8])
+    player = Player(47, SETS[8])
     player.play()
     assert differences(player) == []
     return player

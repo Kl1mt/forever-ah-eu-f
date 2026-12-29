@@ -179,7 +179,7 @@ def sales(t: Trader) -> None:
     t.look_at_own()
     t.close()
     t.wait(HOUR)
-    t.sell((a, 25), late=500)
+    t.sell((a, 25))
     t.sell((c, 1), price=7_000)
     t.open()
     t.cancel(b)
@@ -696,8 +696,9 @@ def test_a_day_worked_out_by_hand() -> None:
         (37, "craft_in", 111, BOLT, 3, 0, 0),
         (37, "craft_in", 111, THREAD, 1, 0, 0),
         (37, "craft_out", 111, BAG, 1, 0, 0),
-        (22 + HOUR, "sell", 111, LEATHER, 25, 7_500, 375),
         (22 + DAY, "deposit_lost", 111, LEATHER, 15, 720, 0),
+        # The letter of the sale is written when the mailbox is opened [A13].
+        (37 + DAY, "sell", 111, LEATHER, 25, 7_500, 375),
     ]
     true = truth(t)
     assert true["ledger"] == added_up(row[1:] for row in rows)
@@ -961,7 +962,7 @@ class Chance:
                 if units := min(left, b.left):
                     parts.append((b, units))
                     left -= units
-            self.t.sell(*parts, late=self.dice.choice([0, 0, 0, 1_000, 5_000]))
+            self.t.sell(*parts)
 
     def look(self) -> None:
         self.auctions()

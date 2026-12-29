@@ -36,6 +36,7 @@ class _Part[T]:
     total: int
     cut: int
     price: tuple[int, int]  # money for so many units, in lowest terms
+    begin: int  # an entry can be no trade from before
     came: int
     # A letter is read later than it comes, and the user can have logged either moment: when he
     # reads it, or its own time from a file. The second one is `came` for everything else.
@@ -69,20 +70,23 @@ def match(source: Source, proposals: Sequence[Proposal]) -> list[Proposal]:
     return [p for p in out if p is not None]
 
 
-def _part[T](what: T, of: Hashable, row: tuple[int, int, int], came: int, read: int) -> _Part[T]:
+def _part[T](
+    what: T, of: Hashable, row: tuple[int, int, int], begin: int, came: int, read: int
+) -> _Part[T]:
     units, total, cut = row
     n = gcd(total, units)
-    return _Part(what, of, units, total, cut, (total // n, units // n), came, read)
+    return _Part(what, of, units, total, cut, (total // n, units // n), begin, came, read)
 
 
 def _entry(p: Proposal) -> _Entry:
     row = p.rows[-1]  # of a craft its product, else the only one
-    return _part(p, p.guid, (row.qty, row.total, row.cut), p.ts, max(p.ts, p.seen))
+    begin = p.ts - DAY if p.since is None else min(p.ts - DAY, p.since)
+    return _part(p, p.guid, (row.qty, row.total, row.cut), begin, p.ts, max(p.ts, p.seen))
 
 
 def _logged(t: Trade) -> _Logged:
     at = int(t.ts.timestamp())
-    return _part(t, (t.side, t.sku_id, t.house_id), (t.qty, t.total, t.cut), at, at)
+    return _part(t, (t.side, t.sku_id, t.house_id), (t.qty, t.total, t.cut), at, at, at)
 
 
 # --- which trades an entry may be ----------------------------------------------------------
@@ -192,13 +196,14 @@ class _Matching:
         return out
 
     def _near(self, lines: Iterable[Sequence[_Logged]], e: _Entry) -> list[_Logged]:
-        """The trades on these lines from 24 hours before an entry until 24 hours after it was
-        read. They share the steps of the entry, because an item can have a hundred variants."""
+        """The trades on these lines from 24 hours before an entry, or from the posting of what it
+        sold, until 24 hours after it was read. They share the steps of the entry, because an item
+        can have a hundred variants."""
         full = [line for line in lines if line]
         look = max(1, self.look // (len(full) or 1))
         out: list[_Logged] = []
         for line in full:
-            begin = bisect_left(line, e.came - DAY, key=_CAME)
+            begin = bisect_left(line, e.begin, key=_CAME)
             end = bisect_right(line, e.read + DAY, key=_CAME)
             near: set[int] = set()
             for at in {bisect_left(line, e.came, key=_CAME), bisect_left(line, e.read, key=_CAME)}:
@@ -219,7 +224,7 @@ class _Matching:
             rows = shelf[x.of]
             at = bisect_left(rows, x.came, key=_CAME)
             near = [e for e in rows[max(0, at - look) : at + look] if e.what.key not in self.found]
-            yield x, [e for e in near if e.came - DAY <= x.came <= e.read + DAY]
+            yield x, [e for e in near if e.begin <= x.came <= e.read + DAY]
 
     def _take(self, run: Sequence[_Entry], trades: Sequence[_Logged], answer: HandAnswer) -> None:
         """These entries together are these trades."""
@@ -281,6 +286,7 @@ def _join(run: Sequence[Proposal]) -> Proposal:
         rows=[row for p in run for row in p.rows],
         records=[r for p in run for r in p.records],
         seen=max(p.seen for p in run),
+        since=min((p.since for p in run if p.since is not None), default=None),
         shown=None
         if shown == [None] * len(run)
         else sum(p.rows[-1].qty if p.shown is None else p.shown for p in run),

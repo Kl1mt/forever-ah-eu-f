@@ -29,7 +29,7 @@ export const ARTICLES: HelpDoc[] = [
   doc('flips', flips, 'Buy-and-resell plans and their strategies'),
   doc('crafting', crafting, 'Which recipes make money, and where reagents come from'),
   doc('inventory', inventory, 'Logging trades, positions, profit and sell advice'),
-  doc('addon', addon, 'What the in-game addon writes down, how to install it, and what to do every evening (in trial, admins)'),
+  doc('addon', addon, 'What the in-game addon writes down, how to install it, and what to do every evening'),
   doc('alerts', alerts, 'Alert rules, the daily plan message and Discord'),
   doc('model', model, 'How the advice did on past prices, and how good the estimates are'),
   doc('glossary', glossary, 'Tier, confidence, fair value, break-even and the other words'),
