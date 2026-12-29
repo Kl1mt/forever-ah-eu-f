@@ -783,8 +783,8 @@ def make_plan(conn: psycopg.Connection, uid: int, budget: int) -> Made:
         there = units[o.sku_id]
         if goods is not None:
 
-            def of(stock: Mapping[int, Mapping[int, int]]) -> int:
-                return stock.get(o.buy_house, {}).get(row["item_id"], 0)
+            def of(stock: Mapping[int, Mapping[int, int]]) -> int:  # a route brings them home
+                return sum(house.get(row["item_id"], 0) for house in stock.values())
 
             there -= of(goods.held) - of(goods.fresh) - of(goods.aside)  # those for crafts
             there += of(goods.crafted.fresh) if goods.crafted else 0

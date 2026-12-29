@@ -508,15 +508,19 @@ def test_a_craft_that_is_cut_to_the_goods_keeps_the_others_too(two_alchemists: T
     assert {c["crafts"] for r in plan["kept"] for c in r["crafts"]} == {whole}
 
 
-def flip_of(t: Trader, item: int, qty: int, price: int, resale: int, score: float = 9) -> int:
-    """A deal on offer since the last snapshot: `qty` of an item at `price`. Its id."""
+def flip_of(
+    t: Trader, item: int, qty: int, price: int, resale: int, score: float = 9, house: int = 111
+) -> int:
+    """A deal on offer since the last snapshot: `qty` of an item at `price` on `house`, to be sold
+    at home. Its id."""
+    way = "dip" if house == 111 else "route"
     cost, profit = qty * price, qty * (resale - price)
     row = t.db.execute(
-        "INSERT INTO opportunity (profile, generated_at, snapshot_ts, strategy, buy_house,"
-        " sell_house, sku_id, qty, max_buy_price, buy_cost, sell_price, exp_profit, cons_profit,"
-        " roi, days_to_sell, confidence, score) SELECT 'balanced', max(ts), max(ts), 'dip', 111,"
-        " 111, %s, %s, %s, %s, %s, %s, %s, %s, 1, 1, %s FROM snapshot RETURNING opp_id",
-        (t.skus[item], qty, price, cost, resale, profit, profit, profit / cost, score),
+        "INSERT INTO opportunity (profile, generated_at, snapshot_ts, sell_house, strategy,"
+        " buy_house, sku_id, qty, max_buy_price, buy_cost, sell_price, exp_profit, cons_profit,"
+        " roi, days_to_sell, confidence, score) SELECT 'balanced', max(ts), max(ts), 111, %s, %s,"
+        " %s, %s, %s, %s, %s, %s, %s, %s, 1, 1, %s FROM snapshot RETURNING opp_id",
+        (way, house, t.skus[item], qty, price, cost, resale, profit, profit, profit / cost, score),
     ).fetchone()
     assert row is not None
     return int(row[0])
@@ -1463,6 +1467,24 @@ def test_a_deal_that_was_sold_again_is_not_paid_with_other_units(two_alchemists:
     assert budget_of(t) == (290_000, 384_000)
     t.craft(ARCANITE, 2, opp_id=row_of(t, ARCANITE))
     assert budget_of(t) == (290_000, 384_000)
+
+
+def test_a_deal_on_another_house_is_paid_with_its_own_units(two_alchemists: Trader) -> None:
+    """Four crystals are bought on Blackwater and brought home, and two are sold there. These can be
+    bought again; the crystal that is at home for the Arcanite does not pay for them. One of the
+    deal that goes into the other Arcanite stays paid."""
+    t = two_alchemists
+    t.set(max_position_pct=1.0, trade_blackwater=True)
+    deal = flip_of(t, CRYSTAL, 4, 130_000, 160_000, house=117)
+    t.buy(ORE, 2, 3_000)
+    t.buy(CRYSTAL, 1, 142_000)
+    t.trade("buy", CRYSTAL, 4, 130_000, opp_id=deal, house_id=117, move_to=111)
+    assert budget_of(t) == (668_000, 810_000) and offered(t) == {CRYSTAL: 4}
+    t.trade("sell", CRYSTAL, 2, 160_000)
+    assert budget_of(t) == (396_000, 396_000 + 142_000 + 260_000) and offered(t) == {CRYSTAL: 2}
+    t.craft(ARCANITE, 2, opp_id=row_of(t, ARCANITE))
+    assert budget_of(t) == (396_000, 396_000 + 260_000)
+    assert offered(t) == {ARCANITE_BAR: 2, CRYSTAL: 1}
 
 
 def test_goods_that_came_later_did_not_go_into_a_craft(two_alchemists: Trader) -> None:
