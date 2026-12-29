@@ -659,6 +659,20 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-29, P18 session C2: the user's first file, four days of play** (addon 0.2.0, 15 sessions,
+  1,607 records, English client). Branch `claude/youthful-dijkstra-9zkysg`.
+  - **Two measurements contradict `FACTS.md` section 4b** (written down first, as CLAUDE.md asks):
+    1. *A7, the end of a cancelled auction.* After the player's `cancel` the game
+       sent the notice of kind 1 and `AUCTION_CANCELED` both with the id **111**, the number of the
+       Alliance house, and not with the id of the auction. The import looks for a `gone` with the
+       auction's own id, so it found none and gave the returned stone to another auction of the same
+       item, one that had been sold. Here it cost nothing, because both deposits were 3 copper.
+    2. *A13, the date of a sale letter.* The letter of goods that stack is dated **when the mailbox is
+       opened**: 95 of 95 had exactly 30 days left at the first look, up to 19 hours after the sale.
+       That of a single item is dated in **the second of the sale** (one letter: a scroll, 0 seconds
+       from its notice), not an hour later. The import takes "an hour before the letter" for the time
+       of a sale.
+
 - **2026-12-29, outside the phases: The rest of a flip costs the budget what it costs.** Asked for by
   the user. Branch `claude/relaxed-tesla-gves34`. No migration, no replay, nothing in `.env`; the
   usual update brings it.
