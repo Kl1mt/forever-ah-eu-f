@@ -3,9 +3,9 @@ Pure: item ids, units and the numbers of the opportunities.
 
 A craft of the plan takes from the budget what is still to be bought for it. That is read off its
 own shopping list: the units that are not held and that nothing held stands in for (`need`). A
-unit is there for one craft only. Which one that is, two walks through the opportunities decide
-(`allocator.allocate`). In the first a craft gets only units that its list names, so they stay
-with the craft that they were bought for. In the second what is left helps where it can.
+unit is there for one craft only. Which one that is, `allocator.allocate` decides: before the
+plan is made a craft gets only units that its list names, so they stay with the craft that they
+were bought for. In the plan what is left helps where it can.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from functools import partial
 
+from fah.strategy import fees
 from fah.strategy.crafting import MAX_DEPTH, RecipeDef
 from fah.strategy.personal import cap_crafts
 from fah.strategy.planner import EPS
@@ -150,7 +151,8 @@ class Goods:
     fresh: Mapping[int, Mapping[int, int]] = field(default_factory=dict)
     # of `held`, what is there for something else: to be sold again, or for a craft that waits.
     # A craft of the plan uses it, too, but it brings no craft into the plan
-    aside: Mapping[int, Mapping[int, int]] = field(default_factory=dict)
+    aside: dict[int, dict[int, int]] = field(default_factory=dict)
+    cut_bps: Mapping[int, int] = field(default_factory=dict)  # house -> its cut of a sale
     left: dict[int, dict[int, int]] = field(init=False)  # what no craft has
     given: dict[int, tuple[int, Mapping[int, int]]] = field(init=False)  # id(row) -> house, units
     _parts: dict[int, frozenset[int]] = field(init=False, default_factory=dict)
@@ -162,20 +164,23 @@ class Goods:
             sold = self.fresh.get(house) or {}
             self.left[house] = {i: n - sold.get(i, 0) for i, n in units.items()}
 
-    def release(self, rows: Collection[int] = ()) -> None:
-        """Every unit is free again, except those of the `rows` (ids of opportunities)."""
-        for key in [k for k in self.given if k not in rows]:
-            house, units = self.given.pop(key)
-            for item, n in units.items():
-                self.left[house][item] += n
+    def release(self) -> None:
+        """Every unit is free again."""
+        for key in list(self.given):
+            self._return(key)
 
     def take(self, o: Opportunity, need: Need) -> None:
         """The units of `need` are for the craft `o` and for no other."""
-        self.release(self.given.keys() - {id(o)})
+        self._return(id(o))
         if need.goods:
             for item, n in need.goods.items():
                 self.left[o.buy_house][item] -= n
             self.given[id(o)] = (o.buy_house, need.goods)
+
+    def _return(self, key: int) -> None:
+        house, units = self.given.pop(key, (0, {}))
+        for item, n in units.items():
+            self.left[house][item] += n
 
     def _stock(self, o: Opportunity, every: bool) -> dict[int, int]:
         """The units that are free or were given to the craft `o`; `every`: also those that are
@@ -237,6 +242,28 @@ class Goods:
             if n < qty:
                 saved += cost - (2 * cost * n + qty) // (2 * qty)  # the rest rounded half up
         return Need(max(0, o.buy_cost - saved), tuple(missing), dict(goods))
+
+    def unused(self, price: Mapping[int, int]) -> int:
+        """What the goods are worth that no craft has and that are not there for something else."""
+        return sum(
+            max(0, n - (self.aside.get(house) or {}).get(item, 0)) * price.get(item, 0)
+            for house, units in self.left.items()
+            for item, n in units.items()
+        )
+
+    def saved(self, o: Opportunity, to_buy: int) -> int:
+        """What the auction house would take if the goods that are there for `o` were sold
+        instead: all but those that are still to be bought for `to_buy`."""
+        return fees.cut(o.buy_cost - to_buy, self.cut_bps.get(o.buy_house, 0))
+
+    def put_aside(self, o: Opportunity) -> None:
+        """The reagents of the craft `o` are there for it: it waits."""
+        if (r := self.recipes.get(int(o.details.get("recipe_id") or 0))) is None:
+            return  # gone since the crafts were calculated
+        aside = self.aside.setdefault(o.buy_house, {})
+        free = self._stock(o, every=False)
+        for item, n in reserve(r, o.qty, free, self.makers, self.limits).items():
+            aside[item] = aside.get(item, 0) + n
 
     def cut(self, o: Opportunity, room: int) -> tuple[Opportunity, Need] | None:
         """The craft `o` as often as the goods make it that are free or were given to it and not

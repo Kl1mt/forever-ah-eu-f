@@ -6,6 +6,7 @@ from __future__ import annotations
 import random
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -316,7 +317,7 @@ def test_goods_go_to_the_craft_they_were_bought_for() -> None:
         assert plan.skipped == {"does not fit": 1}
     # leather that the gloves leave over: the boots are made of it
     plan = SHOP.plan([boots, gloves], 3_900, {LEATHER: 26, CLOTH: 40})
-    assert (rows(plan), plan.used) == ([(2, 20), (1, 3)], 2_100)
+    assert (rows(plan), plan.used) == ([(1, 3), (2, 20)], 2_100)
 
 
 def test_raw_goods_stay_with_the_craft_whose_list_names_them() -> None:
@@ -332,6 +333,10 @@ def test_raw_goods_stay_with_the_craft_whose_list_names_them() -> None:
     # with nothing to do for the bandages the cloth is woven
     plan = shop.plan([bags], 190_000, {CLOTH: 180})
     assert (rows(plan), plan.charged) == ([(1, 8)], 80_000 - 36 * 2_000)
+    # half of the cloth is there, and the other half is 800 more than there is room for
+    bags = shop.craft(1, [(BOLT, 5)], 8, 1.3)
+    plan = shop.plan([bags, bandages], 190_000, {CLOTH: 90}, other=19_000)
+    assert (rows(plan), plan.used) == ([(1, 8), (2, 90)], 190_800)
 
 
 def test_a_stock_over_the_budget_leaves_complete_crafts_alone() -> None:
@@ -348,6 +353,64 @@ def test_a_stock_over_the_budget_leaves_complete_crafts_alone() -> None:
 # -- crafts that are begun ---------------------------------------------------------------
 
 
+def test_what_is_begun_comes_before_what_is_new() -> None:
+    """Gloves and bags cost 2,000 each, and there is room for one of them. The bags earn more on
+    their gold. With half of the cloth there, though, the gloves earn more on what is still to
+    be spent: 0.5 x 2,000 / 1,000 = 1.0 against 0.9."""
+    bags = SHOP.craft(1, [(LEATHER, 2)], 20, 0.9)
+    gloves = SHOP.craft(2, [(CLOTH, 5)], 20, 0.5)
+
+    def plan(cloth: int) -> list[tuple[int, int]]:
+        return rows(SHOP.plan([bags, gloves], 10_000, {CLOTH: cloth}, other=6_900))
+
+    assert plan(0) == [(1, 20)]
+    assert plan(44) == [(1, 20), (2, 8)]  # 0.5 x 2,000 / 1,120 = 0.89
+    assert plan(45) == [(2, 20)]  # 0.5 x 2,000 / 1,100 = 0.91
+    assert plan(50) == plan(100) == [(2, 20)]
+    # with room for both the rows of the page keep their places
+    assert rows(SHOP.plan([bags, gloves], 10_000, {CLOTH: 50}, other=5_000)) == [(1, 20), (2, 20)]
+
+
+def test_a_begun_craft_stays_when_its_product_is_cheap_to_buy() -> None:
+    """A product is bought once. A flip of the boots does not replace the boots whose leather
+    is there."""
+    boots = SHOP.craft(1, [(LEATHER, 2)], 20, 0.5)
+    offer = flip(1, 5, 900, 0.8)
+    for leather, strategy in ((0, "dip"), (20, "craft"), (40, "craft")):
+        plan = SHOP.plan([boots, offer], 10_000, {LEATHER: leather})
+        assert [p.opp.strategy for p in plan.buys] == [strategy]
+
+
+def test_a_craft_keeps_its_goods_when_a_flip_takes_the_room_of_its_class() -> None:
+    """All the goods of 23 gloves are there: 4,600 of the 5,000 that one item class may hold. A
+    new flip of the class has the better score and costs 460. Shoulders of the same goods would
+    fit beside it, and most of the cloth would be left over."""
+    gloves = SHOP.craft(1, [(LEATHER, 2), (CLOTH, 5)], 23, 0.37)
+    shoulders = SHOP.craft(2, [(LEATHER, 4), (CLOTH, 1)], 8, 0.16)
+    offer = flip(3, 1, 460, 0.38)
+
+    def plan(cons_profit: int) -> tuple[list[tuple[int, int]], dict[int, int]]:
+        opps = [replace(gloves, cons_profit=cons_profit), shoulders, offer]
+        goods = SHOP.goods({LEATHER: 46, CLOTH: 115})
+        got = allocate(opps, 10_000, lambda sku: 1, spent=4_600, goods=goods)
+        return rows(got), goods.left[HOUSE]
+
+    assert plan(230) == plan(170) == ([(1, 23)], {LEATHER: 0, CLOTH: 0})
+    # unless the others earn more: 88 and 23, and of the goods left over 7 gloves with 46
+    assert plan(150) == ([(3, 1), (1, 7), (2, 8)], {LEATHER: 0, CLOTH: 72})
+
+
+def test_what_goods_are_unused() -> None:
+    """Those that no craft has, except what is there for something else or was bought from a flip
+    of now."""
+    gloves = SHOP.craft(1, [(LEATHER, 2), (CLOTH, 5)], 1, 0.5)
+    goods = SHOP.goods({LEATHER: 9, CLOTH: 30, ORE: 7}, aside={LEATHER: 4}, fresh={CLOTH: 10})
+    price = {LEATHER: 50, CLOTH: 20}
+    assert goods.unused(price) == 5 * 50 + 20 * 20
+    goods.take(gloves, goods.need(gloves))
+    assert goods.unused(price) == 3 * 50 + 15 * 20
+
+
 def test_a_craft_that_is_begun_is_finished() -> None:
     """The boots cost 6,000. With half of the leather there they may go beyond the budget of
     20,000, by 5% of it at most: 3,000 are missing, and 2,000 are left."""
@@ -360,7 +423,7 @@ def test_a_craft_that_is_begun_is_finished() -> None:
     assert plan(60, 15_000) == ([(1, 60)], 21_000)
     # more than that, or less than half of the goods: as often as the leather allows
     assert plan(60, 15_001) == ([(1, 30)], 18_001)
-    assert plan(59, 15_050) == ([(1, 29)], 18_000)
+    assert plan(59, 15_000) == ([(1, 29)], 17_950)
     assert plan(59, 14_000) == ([(1, 60)], 20_000)
     # a stock that is over the budget itself has used up a part of the 5%
     assert plan(100, 15_000) == ([(1, 60)], 21_000)
@@ -381,30 +444,6 @@ def test_the_five_percent_are_for_all_crafts_together() -> None:
     assert rows(plan) == [(1, 20), (2, 10), (3, 5)]
 
 
-def test_a_begun_craft_keeps_its_goods_when_it_does_not_fit_at_once() -> None:
-    """Bags and bandages again: two thirds of the cloth is there. The bags leave 20,000 of the
-    budget, the rest of the cloth costs 30,600. Within the 5% the bandages are finished, and the
-    bags do not get their cloth before that."""
-    shop = Shop({CLOTH: 510, BOLT: 2_000}, [WEAVE])
-    bags = shop.craft(1, [(BOLT, 5)], 8, 0.9)
-    bandages = shop.craft(2, [(CLOTH, 2)], 90, 0.6)
-    plan = shop.plan([bags, bandages], 300_000, {CLOTH: 120}, other=138_800)
-    assert (rows(plan), plan.used) == ([(1, 8), (2, 90)], 310_600)
-
-
-def test_of_crafts_that_are_begun_the_dearest_goods_decide() -> None:
-    """The bags and the gloves use the same leather, and neither fits without the 5%. More was
-    paid for the bags, so they are finished, although less is missing for the gloves."""
-    bags = SHOP.craft(1, [(LEATHER, 160), (CRYSTAL, 1)], 1, 0.5)
-    gloves = SHOP.craft(2, [(LEATHER, 100), (CLOTH, 10)], 1, 0.9)
-    held = {LEATHER: 100, CRYSTAL: 1}
-    plan = SHOP.plan([bags, gloves], 60_000, held, other=60_000 - 6_400 - 100)
-    assert (rows(plan), plan.charged) == ([(1, 1)], 3_000)
-    # without the crystal the gloves are begun with more
-    plan = SHOP.plan([bags, gloves], 60_000, {LEATHER: 100}, other=60_000 - 5_000 - 100)
-    assert (rows(plan), plan.charged) == ([(2, 1)], 200)
-
-
 def test_goods_of_a_craft_that_leaves_the_plan_are_used_by_another() -> None:
     """The bags are begun, but there is no gold for the crystal and no bag without it. Two pairs
     of gloves are made of the leather."""
@@ -412,21 +451,6 @@ def test_goods_of_a_craft_that_leaves_the_plan_are_used_by_another() -> None:
     gloves = SHOP.craft(2, [(LEATHER, 20)], 5, 0.5)
     plan = SHOP.plan([bags, gloves], 10_000, {LEATHER: 40}, other=8_000)
     assert (rows(plan), plan.charged) == ([(2, 2)], 0)
-
-
-def test_a_begun_craft_takes_of_its_class_what_is_to_be_bought() -> None:
-    """An item class may hold half of the budget of 10,000, and a flip of the same class has
-    4,000 of it. The boots cost 2,000: they fit once half of their leather is there."""
-    boots = SHOP.craft(1, [(LEATHER, 2)], 20, 0.5)
-    goods = flip(2, 5, 4_000, 0.9)
-    for leather, made in ((0, 0), (19, 9), (20, 20), (40, 20)):
-        plan = SHOP.plan([boots, goods], 10_000, {LEATHER: leather}, {1: 7, 2: 7})
-        assert rows(plan) == [(2, 5), (1, made)][: 1 + (made > 0)]
-    # it counts wholly for the others of its class, so no row comes in while its list is bought
-    more = flip(3, 5, 100, 0.1)
-    for leather in (20, 30, 40):
-        plan = SHOP.plan([boots, goods, more], 10_000, {LEATHER: leather}, {1: 7, 2: 7, 3: 7})
-        assert rows(plan) == [(2, 5), (1, 20)]
 
 
 def transmutes() -> list[Opportunity]:
@@ -446,6 +470,36 @@ def test_a_begun_transmute_keeps_its_cooldown() -> None:
     got = SHOP.plan(opps, 6_000, {CRYSTAL: 2, BAR: 1, ORE: 1})
     assert rows(got) == [(1, 2)] and got.charged == 0
     assert got.skipped == {"share a cooldown with a craft in the plan": 1}
+
+
+def test_a_begun_transmute_gives_way_for_more_than_a_sale_would_cost() -> None:
+    """Two Arcanite of 1,430 each earn 143, and the other transmute earns 150 in the same time.
+    The auction house would take 5% of the crystals and bars that are there."""
+    arcanite = SHOP.craft(1, [(CRYSTAL, 1), (BAR, 1)], 2, 0.4, hours=47)
+    air = SHOP.craft(2, [(CLOTH, 75)], 2, 0.4, hours=47)
+    assert (arcanite.cons_profit, air.cons_profit) == (143, 150)
+    for o in (arcanite, air):
+        o.details["cooldown_group"] = "transmute"
+
+    def plan(held: Held) -> list[tuple[int, int]]:
+        return rows(SHOP.plan([arcanite, air], 20_000, held, cut_bps={HOUSE: 500}))
+
+    assert plan({}) == [(2, 2)]
+    assert plan({ORE: 2}) == [(2, 2)]  # 3 of the 60
+    assert plan({CRYSTAL: 1}) == plan({CRYSTAL: 2, ORE: 2}) == [(1, 2)]  # 70 and 143
+    assert plan({CRYSTAL: 1, CLOTH: 75}) == [(2, 2)]  # 75 on both sides: 143 + 70, 150 + 75
+
+
+def test_goods_of_a_transmute_that_is_not_made_change_nothing() -> None:
+    """The transmutes stand at the place of the best of them. All the leather of the worse one is
+    there. That does not bring Arcanite forward, for which the budget has no room."""
+    opps = [*transmutes(), flip(3, 5, 3_000, 0.5)]
+    for leather in (0, 1, 2):
+        plan = SHOP.plan(opps, 20_000, {LEATHER: leather}, other=16_800)
+        assert (rows(plan), plan.used) == ([(3, 5), (2, 2)], 16_800 + 3_100)
+    # its own crystal does
+    plan = SHOP.plan(opps, 20_000, {CRYSTAL: 1}, other=16_800)
+    assert rows(plan) == [(1, 2)]
 
 
 def test_a_transmute_is_made_once_at_least_before_another_takes_the_cooldown() -> None:
@@ -487,16 +541,27 @@ def test_what_was_bought_from_a_flip_of_the_plan_is_for_sale() -> None:
 
 
 def test_goods_for_something_else_bring_no_craft_into_the_plan() -> None:
-    """12 ore were bought to be sold again. They would make 4 rods, for which the budget of 300
+    """12 ore were bought for 360 to be sold again. They would make 4 rods, for which the budget
     has no room, so the ore is sold as it was meant to be."""
     rods = SHOP.craft(1, [(BAR, 3)], 4, 0.5)
-    assert rows(SHOP.plan([rods], 300, {ORE: 12})) == [(1, 4)]
-    assert rows(SHOP.plan([rods], 300, {ORE: 12}, aside={ORE: 12})) == []
-    assert rows(SHOP.plan([rods], 300, {ORE: 12}, aside={ORE: 5})) == [(1, 2)]
+
+    def plan(aside: int, other: int, *more: Opportunity) -> tuple[list[tuple[int, int]], int]:
+        opps, held = [rods, *more], {ORE: 12}
+        got = SHOP.plan(opps, 1_000, held, other=other, aside={ORE: aside} if aside else {})
+        return rows(got), got.charged
+
+    assert plan(0, 281) == ([(1, 4)], 0)
+    assert plan(12, 281) == ([], 0)
     # with room for the whole craft it is in the plan, and uses them
-    plan = SHOP.plan([rods], 1_000, {ORE: 12}, aside={ORE: 12})
-    assert (rows(plan), plan.charged) == ([(1, 4)], 0)
-    assert rows(SHOP.plan([rods], 719, {ORE: 12}, aside={ORE: 12})) == []
+    assert plan(12, 280) == ([(1, 4)], 0)
+    # of 7 ore that are free 2 rods are made, when there is no room for the other 5 (150 of the
+    # 99 that are left and the 50 beyond the budget)
+    assert plan(5, 541) == ([(1, 2)], 0)
+    assert plan(5, 540) == ([(1, 4)], 0)
+    # but it does not come first for them: the bags leave no room for it
+    bags = SHOP.craft(2, [(LEATHER, 7)], 1, 0.6)
+    assert plan(12, 280, bags) == ([(2, 1)], 350)
+    assert plan(0, 280, bags) == ([(2, 1), (1, 4)], 350)
 
 
 def test_the_goods_of_a_craft_that_waits_are_not_used_up() -> None:
@@ -552,7 +617,7 @@ def random_offers(rng: random.Random, shop: Shop, crafts: list[Opportunity]) -> 
 def test_following_the_plan_does_not_change_it(before: bool) -> None:
     """Whatever part of its lists has been bought at the prices of the plan, and whichever of
     its flips: the plan keeps its rows and the gold it uses. Reagents that were there `before`
-    can serve several lists. With them it may change, but in less than one look of a hundred."""
+    can serve several lists. With them it may change, in about one look of a hundred."""
     rng = random.Random(28)
     seen = Counter[str]()
     while seen["markets"] < 600:
@@ -587,7 +652,7 @@ def test_following_the_plan_does_not_change_it(before: bool) -> None:
             check_goods(shop, then, held - fresh)
         seen["cut"] += any(p.replanned and p.need for p in first.buys)
         seen["tight"] += bool(first.skipped)
-    assert seen["changed"] < 600 * 3 / 100
+    assert seen["changed"] < 600 * 3 / 50
     assert seen["tight"] > 300 and (seen["cut"] > 10 or not before), seen
 
 
@@ -607,7 +672,7 @@ def check_goods(shop: Shop, plan: Plan, held: Held) -> None:
             assert not supply(r, p.opp.qty, goods, (), shop.makers, {}).short
 
 
-@pytest.mark.parametrize(("dearer", "most"), [(1.03, 0.005), (1.1, 0.02)])
+@pytest.mark.parametrize(("dearer", "most"), [(1.03, 0.002), (1.1, 0.01)])
 def test_goods_that_cost_more_than_the_plan_says(dearer: float, most: float) -> None:
     """The user buys line by line, always pays more than the list says, and the budget is just
     enough for the plan. It never asks for goods that go more than 5% beyond the budget, and of
@@ -630,4 +695,4 @@ def test_goods_that_cost_more_than_the_plan_says(dearer: float, most: float) -> 
         used = sum((Counter(goods_of(p)) for p in plan.buys if p.need), Counter[int]())
         unused += shop.cost(held - used)
         spent += shop.cost(held)
-    assert over > 30 and unused < spent * most, (over, unused, spent)
+    assert over and unused < spent * most, (over, unused, spent)

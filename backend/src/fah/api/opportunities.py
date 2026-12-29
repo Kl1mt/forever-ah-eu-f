@@ -29,7 +29,6 @@ from fah.ledger import core, store
 from fah.strategy import cooldowns, craft_job, generate, personal
 from fah.strategy.allocator import Pick, allocate, cooldown_key, cooldown_rate
 from fah.strategy.goods import Goods
-from fah.strategy.reagents import reserve
 from fah.strategy.settings import StrategySettings, track_key
 from fah.strategy.strategies import Opportunity
 
@@ -138,6 +137,9 @@ def _rows(
         ).fetchall()
 
 
+Row = tuple[dict[str, Any], Opportunity]  # as stored, with the item, and as a plan
+
+
 @dataclass
 class Advice:
     """One user's opportunities, selected and sized (P09B, spec 07 section 6b)."""
@@ -152,7 +154,7 @@ class Advice:
     cooldowns: list[dict[str, Any]]  # those that hold a craft back (`cooldown_view`)
     full: list[dict[str, Any]]  # crafts of which the market takes no more for now
     casts: dict[int, int]  # opp_id of a craft with a cooldown -> one per able character
-    held_back: list[tuple[dict[str, Any], Opportunity]]  # crafts out for their cooldown or `full`
+    held_back: list[Row]  # crafts out for their cooldown or `full`, for as many `casts`
 
 
 def cooldown_view(
@@ -205,12 +207,12 @@ def user_advice(
         **filters,
     )
     rp = generate.Replanner(conn)
-    picked: list[tuple[dict[str, Any], Opportunity]] = []
-    cands: list[tuple[dict[str, Any], Opportunity]] = []
+    picked: list[Row] = []
+    cands: list[Row] = []
     done: cooldowns.Crafted | None = None  # read when the first craft needs it
     waiting_for: dict[str, dict[str, Any]] = {}
     casts: dict[int, int] = {}
-    held_back: list[tuple[dict[str, Any], Opportunity]] = []
+    held_back: list[Row] = []
     for r in rows:
         o = _to_opp(r)
         if o.strategy == "craft":
@@ -229,9 +231,9 @@ def user_advice(
                 old = waiting_for.get(key)
                 if seen["waiting"] and (not old or seen["characters"] > old["characters"]):
                     waiting_for[key] = seen
-                casts[r["opp_id"]] = min(whole.qty, seen["characters"])
+                casts[r["opp_id"]] = n = min(whole.qty, seen["characters"])
                 if mine is None:
-                    held_back.append((r, whole))
+                    held_back.append((r, personal.cap_crafts(whole, n) or whole))
                     continue
             r, o = {**r, **_numbers(mine)}, mine
         cands.append((r, o))
@@ -400,26 +402,17 @@ def goods_held(
     makers, limits = craft_job.sub_crafts(
         recipes, craft_job.load_craft_settings(conn, uid), adv.settings.horizon_days
     )
-    by_id = {r.recipe_id: r for r in recipes}
-    just_bought = units(lambda lot: lot.opp_id in fresh)
-    # what was bought to be sold again, and of the rest the reagents of the crafts that wait
-    aside = units(lambda lot: lot.strategy not in (None, "craft") and lot.opp_id not in fresh)
-    for r, o in waiting(adv):
-        if (recipe := by_id.get(r["recipe_id"])) is None:
-            continue  # gone since the crafts were calculated
-        h, casts = o.buy_house, adv.casts[r["opp_id"]]
-        rest = {i: n - just_bought[h].get(i, 0) - aside[h].get(i, 0) for i, n in held[h].items()}
-        for i, n in reserve(recipe, casts, rest, makers, limits).items():
-            aside[h][i] = aside[h].get(i, 0) + n
     return Goods(
         held=held,
-        recipes=by_id,
+        recipes={r.recipe_id: r for r in recipes},
         makers=makers,
         limits=limits,
         vendor={int(i): int(p) for i, p in conn.execute("SELECT item_id, price FROM vendor_item")},
         min_profit=adv.settings.min_profit,
-        fresh=just_bought,
-        aside=aside,
+        fresh=units(lambda lot: lot.opp_id in fresh),
+        # what was bought to be sold again
+        aside=units(lambda lot: lot.strategy not in (None, "craft") and lot.opp_id not in fresh),
+        cut_bps={h: house.cut_bps for h, (house, _) in adv.replanner.houses.items()},
     )
 
 
@@ -434,7 +427,7 @@ class Claim:
     ready_at: datetime | None = None
 
 
-def claims(adv: Advice, stock: Goods, crafts: list[Pick]) -> list[Claim]:
+def claims(adv: Advice, stock: Goods, crafts: list[Pick], waits: list[Row]) -> list[Claim]:
     """The crafts of the plan first, in its order, with the goods that they took and those that
     they need besides: for as many as the market takes, also when the budget allows fewer, and
     with a cooldown for one cast of every character who can make it, the ones who wait included.
@@ -451,20 +444,23 @@ def claims(adv: Advice, stock: Goods, crafts: list[Pick]) -> list[Claim]:
         units.update(stock.keep(o, casts - p.opp.qty, lacks))
         out.append(Claim(o, casts, units))
         seen.add(cooldown_key(o))
-    for r, o in waiting(adv):
+    for r, o in waits:
         if cooldown_key(o) not in seen:
             c = r["cooldown"]
             cast = c["ready_at"] if c["waiting"] == c["characters"] else None
-            casts = adv.casts[r["opp_id"]]
             ready_at = max(filter(None, (cast, c["full_until"])))
-            out.append(Claim(o, casts, stock.keep(o, casts, {}), ready_at))
+            out.append(Claim(o, o.qty, stock.keep(o, o.qty, {}), ready_at))
     return out
 
 
-def waiting(adv: Advice) -> list[tuple[dict[str, Any], Opportunity]]:
+def waiting(adv: Advice, stock: Goods) -> list[Row]:
     """The crafts that wait, of each cooldown the one that the plan would take."""
-    best: dict[str | None, tuple[dict[str, Any], Opportunity]] = {}
-    for r, o in sorted(adv.held_back, key=lambda p: -cooldown_rate(p[1])):
+
+    def rate(p: Row) -> float:
+        return cooldown_rate(p[1], stock.saved(p[1], stock.need(p[1], every=False).cost))
+
+    best: dict[str | None, Row] = {}
+    for r, o in sorted(adv.held_back, key=rate, reverse=True):
         best.setdefault(cooldown_key(o), (r, o))
     return list(best.values())
 
@@ -694,6 +690,11 @@ def build_plan(
         return min(cost, adv.held.get(o.sku_id, 0))
 
     goods = goods_held(conn, user_id, adv, {opp_id for _, ids in own.values() for opp_id in ids})
+    waits: list[Row] = []
+    if goods is not None:
+        waits = waiting(adv, goods)
+        for _, o in waits:
+            goods.put_aside(o)
     result = allocate(
         adv.opps, settings.budget, classes.get, replan, spent=held, paid=paid, goods=goods
     )
@@ -714,7 +715,7 @@ def build_plan(
     if with_sells:
         if goods is not None:
             picks = [p for p in result.buys if p.opp.strategy == "craft"]
-            base["kept"] = kept_rows(conn, goods, claims(adv, goods, picks))
+            base["kept"] = kept_rows(conn, goods, claims(adv, goods, picks, waits))
         base["sells"] = sell_list(conn, user_id, base["kept"])
     return {
         **base,

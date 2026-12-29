@@ -56,11 +56,12 @@ price, and fewer units if fewer are there.
   or weekly price pattern and sells in the dear hours.
 - **Daily plan.** On the Dashboard the best plans by score are taken until the budget is
   used, each item once and no item class over {{class_share}} of the budget. A flip that
-  does not fit is recalculated with the quantity that fits. A craft needs only the goods you
-  [still have to buy](/help/dashboard#plan) from the budget, and one that you have begun may go
-  a little beyond it. One that does not fit is left out, or cut to the number that the goods you
-  hold make. Of the [big transmutes](/help/crafting#transmutes) only the one that earns most per
-  hour of cooldown is taken.
+  does not fit is recalculated with the quantity that fits. A craft takes only the goods you
+  [still have to buy](/help/dashboard#plan) from the budget, so one that you have begun comes
+  before a new one, and to finish it the plan may go a little beyond the budget. One that does
+  not fit is left out, or cut to the number that the goods you hold make. Of the
+  [big transmutes](/help/crafting#transmutes) only the one that earns most per hour of cooldown
+  is taken.
 
 ## What confidence means {#confidence}
 

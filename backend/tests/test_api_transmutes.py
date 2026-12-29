@@ -548,6 +548,25 @@ def test_a_recipe_that_is_gone_since_the_crafts_were_calculated(two_alchemists: 
     assert offered(t) == {ARCANITE_BAR: 2, BAR: 2, CRYSTAL: 2}
 
 
+def test_the_goods_that_are_there_decide_between_two_transmutes(two_alchemists: Trader) -> None:
+    """Water for 9 g 20 s: per hour of the cooldown its transmute earns 4% more than Arcanite.
+    The reagents of two Arcanite are there, and selling them would cost 5% of 29 g: that is more.
+    So Arcanite is made, and while the cooldown runs the reagents of the next two wait for it."""
+    t = two_alchemists
+    t.db.execute(
+        "UPDATE sku_stats SET fv = 92000, fv_cons = 92000 WHERE sku_id = %s", (t.skus[WATER],)
+    )
+    t.db.execute("UPDATE book_level SET unit_price = 92000 WHERE sku_id = %s", (t.skus[WATER],))
+    t.set()
+    assert planned(t) == {TO_WATER: 2}
+    t.buy(BAR, 4, 9_400)
+    t.buy(CRYSTAL, 4, 142_000)
+    assert planned(t) == {ARCANITE: 2}
+    t.craft(ARCANITE, 2)
+    assert planned(t) == {} and offered(t) == {ARCANITE_BAR: 2}
+    assert kept(t) == {BAR: (2, 2, [(T_ARCANITE, 2)]), CRYSTAL: (2, 2, [(T_ARCANITE, 2)])}
+
+
 def recipe_without_cooldown(t: Trader) -> int:
     """Arcanite Bars of a crystal and an essence for 162,000, as often as one likes."""
     rid = 990

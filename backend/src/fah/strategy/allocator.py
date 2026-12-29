@@ -6,8 +6,9 @@ how to load the book and statistics again.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from operator import attrgetter
 
 from fah.strategy.cooldowns import key_of
 from fah.strategy.goods import Goods, Need
@@ -17,6 +18,8 @@ CLASS_SHARE = 0.5
 FINISH_SHARE = 0.05  # of the budget: how far beyond it crafts that are begun may go
 
 Replan = Callable[[Opportunity, int], Opportunity | None]
+Rank = Callable[[Opportunity], float]
+SCORE: Rank = attrgetter("score")
 
 
 @dataclass(slots=True)
@@ -54,7 +57,7 @@ class Plan:
         return sum(p.opp.cons_profit for p in self.buys)
 
 
-def best_per_sku_house(opps: Iterable[Opportunity]) -> list[Opportunity]:
+def best_per_sku_house(opps: Iterable[Opportunity], score: Rank = SCORE) -> list[Opportunity]:
     """Step 1: the best-scoring opportunity per (sku, buy house). Behind a craft of a shared
     cooldown the best of the others stays, too: another craft may take that cooldown."""
     rows: dict[tuple[int, int], list[Opportunity]] = {}
@@ -62,12 +65,12 @@ def best_per_sku_house(opps: Iterable[Opportunity]) -> list[Opportunity]:
         rows.setdefault((o.sku_id, o.buy_house), []).append(o)
     kept: list[Opportunity] = []
     for same in rows.values():
-        best = max(same, key=lambda o: o.score)
+        best = max(same, key=score)
         kept.append(best)
         if best.details.get("cooldown_group"):
             others = [o for o in same if not o.details.get("cooldown_group")]
             if others:
-                kept.append(max(others, key=lambda o: o.score))
+                kept.append(max(others, key=score))
     return kept
 
 
@@ -79,27 +82,31 @@ def cooldown_key(o: Opportunity) -> str | None:
     return key_of(o.details.get("recipe_id"), o.details.get("cooldown_group"))
 
 
-def cooldown_rate(o: Opportunity) -> float:
+def cooldown_rate(o: Opportunity, saved: int = 0) -> float:
     """Conservative profit per second of cooldown, weighted by confidence as the score is:
-    what decides between crafts that share a cooldown."""
-    return o.cons_profit * o.confidence / (o.qty * float(o.details["cooldown_s"]))
+    what decides between crafts that share a cooldown. `saved`: what would be lost if the goods
+    that are held for the craft were sold instead."""
+    return (o.cons_profit + saved) * o.confidence / (o.qty * float(o.details["cooldown_s"]))
 
 
-def by_score(opps: Iterable[Opportunity]) -> list[Opportunity]:
+def by_score(
+    opps: Iterable[Opportunity], score: Rank = SCORE, rate: Rank = cooldown_rate
+) -> list[Opportunity]:
     """The order of the walk: by score; the crafts of one shared cooldown stand together at
     the place of their best score, the one that earns most per cooldown first."""
     opps = list(opps)
-    key = {id(o): cooldown_key(o) for o in opps}
-    lead: dict[str, float] = {}
+    shared: dict[str | None, list[Opportunity]] = {}
     for o in opps:
-        if (k := key[id(o)]) is not None:
-            lead[k] = max(o.score, lead.get(k, o.score))
+        shared.setdefault(cooldown_key(o), []).append(o)
+    shared.pop(None, None)
+    # with goods in stock only the first one moves the others along: it is the one to be made
+    lead = {k: max(score(max(same, key=rate)), *map(SCORE, same)) for k, same in shared.items()}
 
     def place(o: Opportunity) -> tuple[float, float, int, int]:
-        k = key[id(o)]
+        k = cooldown_key(o)
         if k is None:
-            return -o.score, 0.0, o.sku_id, o.buy_house
-        return -lead[k], -cooldown_rate(o), o.sku_id, o.buy_house
+            return -score(o), 0.0, o.sku_id, o.buy_house
+        return -lead[k], -rate(o), o.sku_id, o.buy_house
 
     return sorted(opps, key=place)
 
@@ -110,7 +117,7 @@ class _Walk:
     def __init__(self, budget: int, spent: int, class_of: Callable[[int], int | None]) -> None:
         self.plan = Plan(budget=budget, spent=spent)
         self.room = max(0, budget - spent)
-        # what crafts that are begun may go beyond the budget, less what the stock does already
+        # what a craft that is begun may go beyond the budget, less what the stock does already
         self.finish = max(0, int(budget * FINISH_SHARE) - max(0, spent - budget))
         self._class_of = class_of
         self._class_cap = int(budget * CLASS_SHARE)
@@ -162,84 +169,96 @@ def allocate(
     crafts that share a cooldown one is taken.
 
     `goods`: the stock itself. A craft then takes from the budget only what is still to be
-    bought for it. The walk is made twice, first with the goods that each shopping list names,
-    then with all that no craft of the first walk claims: so a craft does not lose its goods to
-    another one. A craft that is begun (at least half of its cost is there) is finished: it may
-    go beyond the budget by `FINISH_SHARE` of it, and of its class it takes only what is still
-    to be bought. If that is too much, it is made as often as its goods allow; so is one with a
-    cooldown, which another craft would take. The others that do not fit are made of what is
-    left over in the end."""
-    cands = by_score(best_per_sku_house(opps))
+    bought for it, and is ranked by that: what is begun comes before what is new. A walk before
+    the one that makes the plan hands the goods out to the crafts whose lists name them, so that
+    a craft does not lose them to one that could use them, too. To finish a craft of which at
+    least half of the cost is there the plan may go beyond the budget by `FINISH_SHARE` of it.
+    A craft that does not fit is made as often as the goods allow that no other claimed.
+    For the ranking there are two guesses whom the goods were bought for: the crafts that the
+    plain score takes, or each craft that needs them. The second one makes the plan when it
+    leaves less of the goods unused and earns no less."""
+    opps = list(opps)
     planned: dict[tuple[int, int], Opportunity | None] = {}
 
     def resized(o: Opportunity, room: int) -> Opportunity | None:
         if room < 1 or replan is None:
             return None
-        if (id(o), room) not in planned:  # both walks often ask the same
+        if (id(o), room) not in planned:  # the walks often ask the same
             planned[id(o), room] = replan(o, room)
         r = planned[id(o), room]
         return r if r is not None and r.buy_cost <= room else None
 
-    def craft(w: _Walk, o: Opportunity, stock: Goods, own: bool) -> bool:
-        """Takes the craft `o` whole, or as often as its goods make it when it is begun or has a
-        cooldown."""
+    def trade(w: _Walk, o: Opportunity) -> Pick | None:
+        credit = max(0, paid(o)) if paid is not None else 0
+        room = min(w.room + credit, w.class_room(o))
+        r = o if o.buy_cost <= room else resized(o, room)
+        if r is None:
+            return None
+        return Pick(r, o, r is not o, charge=max(0, r.buy_cost - credit))
+
+    def craft(w: _Walk, o: Opportunity, stock: Goods, own: bool) -> Pick | None:
         need = stock.need(o, own, every=False)
-        begun = not own and 2 * need.cost <= o.buy_cost
-        room, class_cost = w.room, o.buy_cost
-        if begun:
-            room, class_cost = room + w.finish, need.cost
-        if need.cost <= room and class_cost <= max(0, w.class_room(o)):
-            need = stock.need(o, own)
-            stock.take(o, need)
-            w.take(Pick(o, o, charge=need.cost, need=need))
-            return True
-        return not own and (begun or cooldown_key(o) is not None) and cut(w, o, stock)
-
-    def cut(w: _Walk, o: Opportunity, stock: Goods) -> bool:
-        made = stock.cut(o, w.room)
-        if made is None:
-            return False
-        some, need = made
+        room = w.room + w.finish if 2 * need.cost <= o.buy_cost else w.room
+        if need.cost <= room and o.buy_cost <= w.class_room(o):
+            some, need = o, stock.need(o, own)
+        elif not own and (made := stock.cut(o, w.room)) is not None:
+            some, need = made
+        else:
+            return None
         stock.take(o, need)
-        w.take(Pick(some, o, some is not o, charge=need.cost, need=need))
-        return True
+        return Pick(some, o, some is not o, charge=need.cost, need=need)
 
-    def walk(own: bool = False) -> tuple[_Walk, list[Opportunity]]:
-        """The walk, and the crafts that did not fit. `own`: each craft with nothing but the
-        goods that its list names."""
+    def walk(cands: list[Opportunity], own: bool = False) -> _Walk:
+        """`own`: only crafts that fit, each with nothing but the goods that its list names."""
         w = _Walk(budget, spent, class_of)
-        unfit = []
         for o in cands:
             if reason := w.blocked(o):
                 w.skip(reason)
-            elif goods is not None and o.strategy == "craft":
-                if not craft(w, o, goods, own):
-                    unfit.append(o)
+                continue
+            if goods is not None and o.strategy == "craft":
+                pick = craft(w, o, goods, own)
             else:
-                credit = max(0, paid(o)) if paid is not None else 0
-                room = min(w.room + credit, w.class_room(o))
-                r = o if o.buy_cost <= room else resized(o, room)
-                if r is None:
-                    w.skip("does not fit")
-                else:
-                    w.take(Pick(r, o, r is not o, charge=max(0, r.buy_cost - credit)))
-        return w, unfit
+                pick = trade(w, o)
+            if pick is None:
+                w.skip("does not fit")
+            else:
+                w.take(pick)
+        return w
 
+    plain = by_score(best_per_sku_house(opps))
     if goods is None:
-        return walk()[0].plan
+        return walk(plain).plan
 
-    def most_held(crafts: list[Opportunity]) -> list[Opportunity]:
-        """The one first for whose goods the most was paid: it is what they were bought for."""
-        return sorted(crafts, key=lambda o: goods.need(o, True, False).cost - o.buy_cost)
+    def lacking() -> dict[int, int]:
+        """What is still to be bought for each craft, with the goods that are free or its own."""
+        return {id(o): goods.need(o, every=False).cost for o in opps if o.strategy == "craft"}
 
-    _, unfit = walk(own=True)
-    # a craft that is begun but did not fit any more has its goods, too
-    for o in most_held(unfit):
-        if 2 * (need := goods.need(o, True, False)).cost <= o.buy_cost:
-            goods.take(o, need)
-    w, unfit = walk()
-    goods.release([id(p.source) for p in w.plan.buys])
-    for o in most_held(unfit):
-        if w.blocked(o) or not cut(w, o, goods):
-            w.skip("does not fit")
-    return w.plan
+    def made(to_buy: Mapping[int, int]) -> Plan:
+        def score(o: Opportunity) -> float:
+            """By the gold that is still to be spent for it."""
+            return o.score * o.buy_cost / max(1, to_buy.get(id(o), o.buy_cost))
+
+        def rate(o: Opportunity) -> float:
+            return cooldown_rate(o, goods.saved(o, to_buy[id(o)]))
+
+        cands = by_score(best_per_sku_house(opps, score), score, rate)
+        goods.release()
+        walk(cands, own=True)  # hands the goods out
+        return walk(cands).plan
+
+    alone = lacking()  # as if all the goods were there for each craft
+    walk(plain, own=True)
+    given = lacking()
+    price = {
+        line["item_id"]: line["limit"] or 0
+        for o in opps
+        for line in o.details.get("shopping") or ()
+    }
+    other, unused = made(alone), goods.unused(price)
+    plan = made(given)
+    if unused < goods.unused(price) and other.cons_profit >= plan.cons_profit:
+        plan = made(alone)
+    # the rows of the page do not change places while their goods are bought
+    place = {id(o): n for n, o in enumerate(by_score(opps))}
+    plan.buys.sort(key=lambda p: place[id(p.source)])
+    return plan

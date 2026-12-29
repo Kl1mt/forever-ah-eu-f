@@ -46,9 +46,11 @@ stock, so the craft takes only what you still have to buy from the budget, and i
 list says how much that is. The plan stays the same while you work through the list at its
 prices. When you pay more, or the next snapshot brings new prices, it can change:
 
-- A craft that you have begun is finished. Begun means that you hold the goods for half of its
-  cost or more. For the rest the plan may go up to {{finish_share}} beyond your budget, and only
-  the rest counts for the {{class_share}} of its item class.
+- What you have begun comes before what is new: a craft counts with what it earns on the gold that
+  you still have to spend for it. Of two big transmutes the one whose reagents you hold stays,
+  unless the other earns more than the auction house would take from you for selling them.
+- To finish a craft the plan may go up to {{finish_share}} beyond your budget, once you hold the
+  goods for half of its cost or more.
 - When that is not enough, the craft is cut to the number that your goods make.
 - A craft can still leave the plan: it may no longer be worth it, or a better one may take its
   place. Its goods are then for sale.

@@ -2,15 +2,17 @@
 
 Changes you can see, newest first.
 
-## 2026-12-28 · Goods for a craft count once
+## 2026-12-29 · Goods for a craft count once
 
 - **Buying the reagents no longer pushes a craft out of the plan.** They counted against your
   budget twice: as stock you hold and as the cost of the craft. When a plan used most of the
   budget, its crafts could vanish while you bought for them, and their reagents turned up under
   "Sell", often below what you paid. Now a craft takes only what you still have to buy from the
   budget. More under [The daily plan](/help/dashboard#plan).
-- **A craft that you have begun is finished.** Prices move while you buy. When you hold the goods
-  for half of a craft, the plan may go up to 5% beyond your budget for the rest.
+- **What you have begun comes first.** A craft now counts with what it earns on the gold that you
+  still have to spend for it. Before, the next prices could bring a new deal in and push out a
+  craft for which you had bought everything. Once you hold the goods for half of a craft, the plan
+  may even go up to 5% beyond your budget to finish it.
 - **No room left in the budget? The plan uses up what you hold.** It makes as many of a craft as
   you have the goods for and marks the row "resized".
 - **The shopping list leaves out what you hold.** An opened craft of the plan says how many of
