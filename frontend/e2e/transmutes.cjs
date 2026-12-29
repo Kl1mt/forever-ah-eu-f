@@ -138,7 +138,7 @@ const [ARCANITE, SMELT] = [9840, 8796] // recipe ids
     await t.buy('Thorium Ore', 2, 3_000)
     await t.buy('Arcane Crystal', 1, 142_000)
     await t.go('/')
-    await t.says(t.page.getByTestId('plan-sells'), /what you hold is kept for your crafts\. Kept for .+: 2 Thorium Ore\..* Transmute: Arcanite: 1 Arcane Crystal/)
+    await t.says(t.page.getByTestId('plan-sells'), /what you hold is kept for your crafts\. Kept for \d+ × Smelt Thorium: 1 Thorium Ore\. Kept for 1 × Transmute: Arcanite: 1 Thorium Ore, 1 Arcane Crystal\./)
     await t.box.click()
     await t.form.getByRole('button', { name: /Log|Save/ }).click()
     await t.page.getByText('Logged with it: Smelt Thorium × 1 (1 Thorium Ore into 1 Thorium Bar).').waitFor()
