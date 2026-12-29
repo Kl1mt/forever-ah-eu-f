@@ -666,12 +666,17 @@ what the next session must know, open problems.
     what is still to be bought for it. `strategy/goods.py` is the stock while the plan is made,
     `allocate(..., goods=)` hands it out. The backtest calls the walk without it, so its results and
     `SIM_VERSION` 4 stay.
-  - *What came with it out of the trials*, named to the user with the pull request: what is begun
-    comes before what is new; to finish it the plan may go up to 5% beyond the budget; a craft that
-    does not fit is made of what is held; a logged craft is off its row until the next snapshot and
-    changes no other row; goods that are there to be sold go into a craft only in place of a
-    purchase (`ledger.core.stock_by_use`, spec 09 section 3). "I crafted this" from a row takes the
-    goods that the plan has put into it.
+  - *What came with it out of the trials*, named to the user with the pull request: the more of a craft
+    is held, the earlier it comes; to finish it the plan may go up to 5% beyond the budget; a craft
+    that does not fit is made of what is held; goods that are there to be sold go into a craft only in
+    place of a purchase (`ledger.core.stock_by_use`, spec 09 section 3). "I crafted this" from a row
+    takes the goods that the plan has put into it.
+  - *A logged craft changes nothing else.* The plan is made as if nothing had been crafted since its
+    prices (`goods.Crafted`), and its rows then take the stock as it is (`Goods.settle`). Earlier
+    forms looked at the logged crafts while the plan was made, and each moved some other row: a
+    reagent that was made by itself, a row that is a reagent of another one, the last craft of a row
+    that was cut. Whoever changes this runs the random evenings of `tests/test_goods.py` with other
+    seeds and more steps, too.
   - *Trials on the recorded market of 23 December* (the table in spec 07): 808 g of 21,202 g of reagents
     are for sale an hour later instead of 9,836 g, all but a few because a better transmute takes the
     cooldown. At the prices of the plan nothing leaves it while the user buys and crafts.

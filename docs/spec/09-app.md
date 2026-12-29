@@ -542,7 +542,8 @@ since, and the count, the box and the click pass it over (`validTicks`). Other
 crafts and sales keep one tick per house and recipe or item for the realm day, as before (a
 tick stored before this change, without a snapshot, counts as done and is on no row). What was
 logged of such a craft is off its row until the next snapshot (28 December 2026, spec 07
-section 6), so it gets its tick when all of the row was logged; the tick counts as done either way.
+section 6). It gets its tick when all of the row was logged, and the tick counts as done although
+the row is gone.
 Flips: when `GET /api/opportunities` answers `truncated`, the eyebrow adds "The best N
 are shown." after the count (N = the rows of the answer, 1,000); the count is grouped
 (`1,500 opportunities`). Dashboard: the net worth tile shows "of which X at cost: not
@@ -868,12 +869,17 @@ and `vendor_sell` in, the rest none.
   First in, first out does not say it. Example: two crystals are bought for a transmute, then ten
   from a flip, and nine are sold. First in, first out books out the two and seven of the ten, and
   the plan would ask for two crystals again. So the units are counted once more by their use,
-  without costs: for the crafts, then made of a row of the plan since its prices, then bought from
-  an earlier flip, then from a flip of the current snapshot. A craft takes the units of the first
-  use first, and everything else (a sale, a trip to another house, a write-off) those of the last.
-  On another house they keep their use. In the example two crystals are left for the transmute and
-  one to be sold (`test_a_flip_that_is_sold_leaves_the_craft_its_own`). The costs stay first in,
-  first out.
+  without costs, in this order:
+  1. for the crafts: purchases without a strategy or with "Crafting", stock that was entered, what
+     the addon booked without a link to a flip, and what was made before the prices of the plan;
+  2. made since the prices of the plan, with or without a link to one of its rows;
+  3. to be sold again: purchases with the strategy of a flip, also when they were logged by hand;
+  4. bought from a flip of the current snapshot.
+
+  A craft takes the units of the first use first, and everything else (a sale, a trip to another
+  house, a write-off) those of the last. On another house they keep their use. In the example two
+  crystals are left for the transmute and one to be sold
+  (`test_a_flip_that_is_sold_leaves_the_craft_its_own`). The costs stay first in, first out.
 - **Unrealized value** of `n` units held: two figures, liquidation
   (`proceeds(n * (min_price - UNDERCUT))`) and fair (`proceeds(n * fv)`). A position
   that is not listed has no liquidation figure, one without a fair value no fair figure.
@@ -907,11 +913,12 @@ and `vendor_sell` in, the rest none.
     each and 2 Arcane Crystals at 142,000, nobody holds a bar. "2 x Transmute: Arcanite" logs
     2 x Smelt Thorium (2 ore, 2 bars at 3,000) and then the transmute: 2 Arcanite Bars at
     **145,000** each, 3 ore left. With one ore less than the bars need, nothing is logged.
-  - **From a row of the plan** (`opp_id`) the craft takes the goods that the plan has put into that
-    row (`goods_of_craft`, spec 07 section 6), so no other row changes. With 80 bars smelted for
-    sale and 2 ore bought for it, "2 x Transmute: Arcanite" smelts the ore and leaves the 80 bars.
-    When these goods do not suffice, when more is logged than the row has, or without a row, the
-    craft takes from all that is held, what is ready made first.
+  - **With the `opp_id` of a recommendation** (from a row of the plan or of Flips, and from the page
+    of a recipe while it is recommended) the craft takes the goods that the plan has put into its
+    row (`goods_of_craft`, spec 07 section 6). With 80 bars smelted for sale and 2 ore bought for
+    it, "2 x Transmute: Arcanite" smelts the ore and leaves the 80 bars. When these goods do not
+    suffice, when more is logged than the row has, or when the plan has no such row, the craft
+    takes from all that is held, what is ready made first, as it does without an `opp_id`.
   - **When it is refused**, the message names each reagent with the units needed and held and
     says to log the purchase or the craft that made it. A reagent that is held in full today and
     was not at the time of the craft is named apart: its purchase needs an earlier time.

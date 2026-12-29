@@ -6,6 +6,9 @@ own shopping list: the units that are not held and that nothing held stands in f
 unit is there for one craft only. Which one that is, `allocator.allocate` decides: before the
 plan is made a craft gets only units that its list names, so they stay with the craft that they
 were bought for. In the plan what is left helps where it can.
+
+The plan is made as if the crafts that were logged since its prices had not been made yet
+(`Crafted`). Then its rows take the goods that are really there (`settle`).
 """
 
 from __future__ import annotations

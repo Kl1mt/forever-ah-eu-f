@@ -9,19 +9,23 @@ Changes you can see, newest first.
   budget, its crafts could vanish while you bought for them, and their reagents turned up under
   "Sell", often below what you paid. Now a craft takes only what you still have to buy from the
   budget. More under [The daily plan](/help/dashboard#plan).
-- **What you have begun comes first.** A craft now counts with what it earns on the gold that you
-  still have to spend for it. Before, the next prices could bring a new deal in and push out a
-  craft for which you had bought everything. Once you hold the goods for half of a craft, the plan
-  may even go up to 5% beyond your budget to finish it.
+- **The more you hold for a craft, the earlier it comes.** A craft now counts with what it earns on
+  the gold that you still have to spend for it. Before, the next prices could bring a new deal in
+  and push out a craft for which you had bought everything. Once you hold the goods for half of a
+  craft, the plan may even go up to 5% beyond your budget to finish it.
 - **No room left in the budget? The plan uses up what you hold.** It makes as many of a craft as
   you have the goods for and marks the row "resized".
 - **The shopping list leaves out what you hold.** An opened craft of the plan says how many of
-  each reagent you still have to buy. "Copy shopping list" and the daily message name only those.
+  each reagent you still have to buy. "Copy shopping list" copies only those, and the daily message
+  says what they cost.
 - **A craft that you logged comes off the plan** until the next snapshot, and nothing else in it
-  changes. Before, the plan asked for it, and for its reagents, once more, and other crafts shrank
-  or dropped out.
-- **What you bought to resell stays for sale.** A craft uses such goods only when it is in the plan
-  anyway and would have to buy the same ones.
+  changes, also when you make and log the reagents one by one. Before, the plan asked for the craft
+  and its reagents once more, and other crafts shrank or dropped out.
+- **"I crafted this" takes the goods of the plan.** When you smelt bars for sale and hold ore for a
+  transmute, logging the transmute from the plan uses the ore and leaves the bars.
+- **What you bought to resell brings no new craft into the plan.** It is for sale. Only a craft that
+  is in the plan anyway uses some of it instead of buying, and one that waits for its cooldown keeps
+  what it needs.
 
 ## 2026-12-28 · Crafts with a cooldown, from the plan to the log
 

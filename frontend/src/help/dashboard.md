@@ -6,7 +6,7 @@ What the Dashboard shows, and how to read a plan.
 
 - **Today's plan**, at the top: the date, your home house and how old its data is, then
   the expected profit of the plan, the capital used against your budget (the cost of the
-  stock you hold plus the plan's buys), the
+  stock you hold plus what the plan still buys, reagents included), the
   [conservative profit](/help/glossary#conservative-profit) and how many actions are still
   to do. The age badge turns amber when the data is {{app_fresh_minutes}} minutes old or
   more.
@@ -46,18 +46,26 @@ stock, so the craft takes only what you still have to buy from the budget, and i
 list says how much that is. The plan stays the same while you work through the list at its
 prices. When you pay more or less, or the next snapshot brings new prices, it can change:
 
-- What you have begun comes before what is new: a craft counts with what it earns on the gold that
-  you still have to spend for it. Of two big transmutes the one whose reagents you hold stays,
-  unless the other earns more, by more than the auction house would take from you for selling them.
+- The more of its goods you hold, the earlier a craft comes: it counts with what it earns on the
+  gold that you still have to spend for it. A new one can still come before a craft that you have
+  only just begun. Of two big transmutes the one whose reagents you hold stays, unless the other
+  earns more, by more than the auction house would take from you for selling them.
 - To finish a craft the plan may go up to {{finish_share}} beyond your budget, once you hold the
   goods for half of its cost or more.
 - When that is not enough, the craft is cut to the number that your goods make.
-- A craft can still leave the plan: it may no longer be worth it, or a better one may take its
-  place. Its goods are then for sale.
+- A craft can still leave the plan: it may no longer be worth it, a better one may take its place,
+  it may cost more than the {{class_share}} of the budget that one item class may hold, or there is
+  no room for the rest and your goods do not make even one. Its goods are then for sale.
 
-A craft that you made and logged comes off its row until the next snapshot, and the other rows
-stay as they are. What you made of a row, or bought to resell, stays for sale. It brings no new
-craft into the plan, but one that is in it anyway uses such goods instead of buying more of them.
+**A craft that you made and logged** leaves the list until the next snapshot. When you made only a
+part of it, its row says how many are left. Nothing else in the plan changes, also when you make
+and log the reagents one by one.
+
+**What you made of a row, or bought to resell**, is there to be sold. The plan knows what you bought
+to resell by the strategy of the purchase: choose one when you log such goods by hand, because
+without one they count as goods for your crafts. Goods to resell bring no new craft into the plan.
+A craft that is in it anyway uses them instead of buying more, and one that waits for its cooldown
+keeps what it needs of them.
 
 Each row is one action, said as a sentence: what to buy, at or below which price, and what
 to list it at. Beside it are the item's price over the last 7 days (a red line ends lower
@@ -68,20 +76,22 @@ see the cost and the confidence.
 
 - **Buy**: "In N other plans" means other users have the same deal in their plan today:
   you compete with them for the same units.
-- **Craft**: the crafts, the reagents to buy and the price to list the product at.
+- **Craft**: the crafts, the reagents to buy and the price to list the product at. The cost counts
+  all of the reagents, also those that you hold: open the row to see what you still have to buy.
 - **Sell**: the goods you hold (from your logged trades) with the advice for each. The ten
   that should earn the most come first; "Show all" opens the rest. Reagents that a craft of the
   plan needs, or one that waits for its cooldown, are not offered for sale: a line below the list
   says what is kept for which craft.
 
 Click a row for the whole plan and the reasons behind it. Tick a row when you have done
-it: the trade form opens, filled with the plan's quantity, price and house, and the row is
-ticked once you save it, so your inventory follows. "To do" counts the buys, the crafts and
-at most ten sales a day.
+it: the trade form opens, filled with the plan's quantity, price and house. Once you save it the
+row is ticked, or a craft leaves the list, so your inventory follows. "To do" counts the buys, the
+crafts and at most ten sales a day.
 Ticks are kept in this browser and start again each day. A tick on a buy is for that
 one offer: when a later snapshot makes the plan offer the same item again, the new row
-is open, and the buy you ticked still counts as done. A craft with a cooldown that is in the plan
-is always still to do. "Copy shopping list" copies
+is open, and the buy you ticked still counts as done. A craft without a cooldown keeps its tick for
+the day, also when a later snapshot plans more of it; one with a cooldown that is in the plan is
+always still to do. "Copy shopping list" copies
 `item; quantity; max price` lines for everything to buy, without the reagents you hold, and
 "Copy for TSM" the same as a search for the addon TradeSkillMaster
 ([in trial](/help/flips#tsm), only the admin sees it).

@@ -451,6 +451,17 @@ def test_a_craft_stays_in_the_plan_when_its_reagents_are_bought(tight: Trader) -
     assert offered(t) == {WATER: 4, ORE: 2}
 
 
+def test_a_craft_that_became_too_dear_leaves_when_something_is_missing(tight: Trader) -> None:
+    """The crystals are bought, 98 % of the cost, and then they rise. Two Arcanite for 30 g 60 s are
+    over the half of the budget that an item class may hold. The two ore are missing, so the plan
+    cannot make them of what is held, and takes the other transmute."""
+    t = tight
+    t.buy(CRYSTAL, 2, 142_000)
+    t.db.execute("UPDATE book_level SET unit_price = 150000 WHERE sku_id = %s", (t.skus[CRYSTAL],))
+    t.set()
+    assert planned(t) == {TO_WATER: 2} and offered(t)[CRYSTAL] == 2
+
+
 def test_a_craft_of_goods_that_are_held_needs_no_budget(tight: Trader) -> None:
     """The stock ties up more than the budget. The plan buys nothing, and it makes what it can of
     the goods instead of selling them below their cost."""
