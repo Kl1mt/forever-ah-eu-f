@@ -417,10 +417,11 @@ bought their reagents, and then it offered these reagents for sale, below their 
     plan is made again without them. What vendors were paid with a log belongs to its craft.
   - *How much of a row is done* is counted by the reagents of the logs as in spec 08 section 4, and
     by the units when another recipe made the product. What a lucky craft gives beyond the expected
-    yield is there for the other crafts. With a cooldown it is as many as the row is fewer now than
-    at the time of its prices, so a cast that only the addon saw counts, too. When the craft that
-    took the cooldown is all done and somebody else can still make another one of it, that one
-    follows, as often as it can still be made, with the room that the others leave.
+    yield is there for the other crafts. With a cooldown the row says no more than can still be
+    cast, and a cast that only the addon saw counts, too: a row for two of three alchemists, because
+    the goods allow no more, stays when the third one casts something else. When the craft that took
+    the cooldown is all done and somebody else can still make another one of it, that one follows, as
+    often as it can still be made, with the room that the others leave.
 - *The row says what is still to be bought*: `to_buy`, and `missing` on each line of its shopping
   list. The sentence of the opened row, the list, both copy buttons and the daily message name only
   that. The closed row shows what all of the reagents cost. With nothing of it held `to_buy` is

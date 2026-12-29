@@ -255,9 +255,9 @@ class Goods:
         """The units of the craft `o` are free again."""
         self._return(id(o))
 
-    def over(self, o: Opportunity, crafts: int) -> bool:
-        """Whether the cooldown allows none of `crafts` of the row `o` any more."""
-        return id(o) in self.casts and self.casts[id(o)] >= crafts
+    def over(self, o: Opportunity, planned: Opportunity) -> bool:
+        """Whether nothing is left to do of `planned`, a row `o` with a cooldown."""
+        return self._split(o, planned, 0, Counter())[1] is None
 
     def settle(self, rows: Sequence[Row]) -> Rest | None:
         """What is left to do of the rows of the plan, with the goods that are really there. What
@@ -268,8 +268,8 @@ class Goods:
         crafted = self.crafted.made if self.crafted else {}
         made = {house: Counter(crafted.get(house, {})) for house in self.left}
         rows = self._in_turn(rows)
-        used = self._keep(rows, made)
-        rest, lost = self._fill(rows, made)
+        self._keep(rows, made)
+        rest, lost, used = self._fill(rows, made)
         cost = sum(got[1].cost for got in rest.values() if got)
         if any(lost.values()) and cost > sum(need.cost for _, _, need, _ in rows):
             own, aside = self._then
@@ -280,48 +280,44 @@ class Goods:
                     aside[house][item] = min(aside[house][item], self._now[1][house][item])
             return None
         for o, *_ in rows:
-            if id(o) in self.done:
+            if done := self.done.get(id(o)):
                 house, item = o.buy_house, self._product(o)
-                self.made[house][item] = min(made[house][item], o.details["units"])
+                for_sale = max(0, o.details["units"] - done.sold)
+                self.made[house][item] = min(made[house][item], for_sale)
                 if o.details.get("cooldown_s"):
                     self._rare.add((house, item))
         return rest
 
-    def _keep(self, rows: Sequence[Row], made: Stock) -> Stock:
+    def _keep(self, rows: Sequence[Row], made: Stock) -> None:
         """Each row keeps what is left of the units that the plan gave it, for the crafts that are
-        still to do. Before them it takes what was `made` and no row counts on. Returned: the
-        units that went into the crafts that are done."""
+        still to do. Before them it takes what was `made` and no row counts on."""
         for_sale: Stock = {house: Counter() for house in made}
-        used: Stock = {house: Counter() for house in made}
         for o, planned, *_ in rows:
             if done := self.done.get(id(o)):
                 units = max(0, planned.details["units"] - done.sold)
                 for_sale[o.buy_house][self._product(o)] = units
         for o, planned, need, off in rows:
             house, due, own = o.buy_house, lacks(planned, need), Counter(need.goods)
-            ready = self._ready(o, made[house]) - off
-            if part := cap_crafts(planned, ready):
-                went = Counter(self._need(part, own).goods)
-                used[house] += went
-                own -= went
-            if some := cap_crafts(planned, planned.qty - ready):
+            if some := self._split(o, planned, off, made[house])[1]:
                 more = self._usable(o, made[house] - for_sale[house])
                 first = self._fewest(some, due, more, Counter())
                 own &= self.left[house] - made[house]
                 made[house] -= first
                 self.take(o, Need(0, (), first + self._fewest(some, due, own, first)))
-        return used
 
-    def _fill(self, rows: Sequence[Row], made: Stock) -> tuple[Rest, Stock]:
+    def _fill(self, rows: Sequence[Row], made: Stock) -> tuple[Rest, Stock, Stock]:
         """Each row takes what nobody needs, and then what was `made`, until it lacks no more than
-        in the plan. Returned with what is left to do: the units of the plan that it misses."""
+        in the plan. Returned with what is left to do: the units of the plan that the rows miss, and
+        those that went into the crafts that are done or into what a row has instead of them."""
         rest: Rest = {}
         lost: Stock = {house: Counter() for house in made}
+        used: Stock = {house: Counter() for house in made}
         for o, planned, need, off in rows:
-            house, due = o.buy_house, lacks(planned, need)
-            some = cap_crafts(planned, planned.qty - self._ready(o, made[house]) + off)
+            house, due, own = o.buy_house, lacks(planned, need), Counter(need.goods)
+            crafted, some = self._split(o, planned, off, made[house])
             if some is None:
-                self.free(o)
+                if crafted:
+                    used[house] += Counter(self._need(crafted, own).goods)
                 rest[id(o)] = None
                 continue
             mine = Counter(self.given[id(o)][1] if id(o) in self.given else {})
@@ -330,19 +326,27 @@ class Goods:
             more = self._fewest(some, due, self._usable(o, made[house]), mine)
             made[house] -= more
             mine += more
-            lost[house] += self._fewest(some, due, Counter(need.goods) - mine, mine)
+            missed = self._fewest(some, due, own - mine, mine)
+            lost[house] += missed
+            used[house] += own - mine - missed
             now = self._need(some, mine)
             self.take(o, now)
             rest[id(o)] = some, now
-        return rest, lost
+        return rest, lost, used
 
-    def _ready(self, o: Opportunity, new: Counter[int]) -> int:
-        """How many crafts of the row `o` are done when no craft takes the `new` units."""
-        done = self.done.get(id(o))
-        if done is None or o.details.get("cooldown_s"):
-            return self.casts.get(id(o), 0)
-        units = min(done.units, done.sold + new[self._product(o)])
-        return units * done.crafts // done.units
+    def _split(
+        self, o: Opportunity, planned: Opportunity, off: int, new: Counter[int]
+    ) -> tuple[Opportunity | None, Opportunity | None]:
+        """Of the crafts of a row those that are made when no craft takes the `new` units, and those
+        that are still to do: what its cooldown allows, if it has one."""
+        made, left = 0, planned.qty
+        if done := self.done.get(id(o)):
+            units = min(done.units, done.sold + new[self._product(o)])
+            made = units * done.crafts // done.units
+        if o.details.get("cooldown_s"):
+            made = max(0, done.crafts - off) if done else 0
+            left = o.qty - self.casts.get(id(o), 0)
+        return cap_crafts(planned, made), cap_crafts(planned, min(left, planned.qty - made))
 
     def _fewest(
         self, o: Opportunity, due: Counter[int], more: Counter[int], stock: Counter[int]
@@ -449,7 +453,7 @@ class Goods:
 
     def _stock(self, o: Opportunity) -> Counter[int]:
         """The units that are free or were given to the craft `o`."""
-        stock = self._without(self._free(o), o.buy_house, self.made, self._aside, self.later)
+        stock = self._without(self._free(o), o.buy_house, self._aside, self.later)
         if mine := self.given.get(id(o)):
             stock.update(mine[1])
         return stock

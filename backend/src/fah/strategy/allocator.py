@@ -242,9 +242,9 @@ def allocate(
                 pick = trade(w, o)
             if pick is not None:
                 w.take(pick)
-                if goods is not None and (key := cooldown_key(o)) and goods.over(o, pick.opp.qty):
+                if goods is not None and (key := cooldown_key(o)) and goods.over(o, pick.opp):
                     over.add(key)
-            elif goods is not None and cooldown_key(o) in over and not goods.over(o, o.qty):
+            elif cooldown_key(o) in over:
                 later.append(o)
             else:
                 leave_out(o)
