@@ -2,6 +2,13 @@
 
 Changes you can see, newest first.
 
+## 2026-12-29 · The rest of a deal keeps its gold
+
+- **Bought half of a deal? The plan still counts the other half.** When a deal was as large as your
+  risk profile allows for one item and you logged a part of it, the rest stayed in the plan but took
+  nothing from your budget. Another deal came in for the same gold, and buying both went beyond the
+  budget. Now the rest takes what it costs. More under [The daily plan](/help/dashboard#plan).
+
 ## 2026-12-29 · Goods for a craft count once
 
 - **Buying the reagents no longer pushes a craft out of the plan.** They counted against your

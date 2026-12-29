@@ -342,9 +342,14 @@ book (`paid`), so the purchase is not counted in both and the rows below it are 
 out. It counts for at most as many units of that sku as are there to be sold again, on whatever
 house, or came from a flip of the current snapshot and went into crafts since: units that are
 there for a craft do not. The position cap counts it at once (section 6b): when what is held
-leaves too little room under it, a dip, route or cycle row gets smaller or leaves. The class
-rule is unchanged: it counts the plan's rows, not the stock. The totals carry `held`, `capital`
-(the cost of the plan's rows) and `used` (`held` plus what the rows take; over the budget only
+leaves too little room under it, a dip, route or cycle row gets smaller or leaves. The units that
+the cap took off are not in the row any more, so they come off the credited ones first:
+`paid` is the share of what was paid for `max(0, min(bought, there) - capped)` of the `bought`
+units, with `capped` the units offered (after those that other users bought) less the units of the
+sized row. With both rules for the same units the rest of the row cost nothing and other rows came
+in for that gold: on the recorded market of 23 December a plan for 100 g named about 10 g too much
+after half of a row was bought (29 December 2026). The class rule is unchanged: it counts the
+plan's rows, not the stock. The totals carry `held`, `capital` (the cost of the plan's rows) and `used` (`held` plus what the rows take; over the budget only
 when `held` alone is, for crafts that are begun, or for the vendors' goods of a log, both below).
 Example (`test_the_stock_held_counts_against_the_budget`): budget 200,000, rows of 10,000,
 24,000 and 39,000; with 150,000 in stock the first two are taken, `used` is 184,000, and the
@@ -352,8 +357,16 @@ third is left out: for the 16,000 that are left it would be 26 units for 15,600,
 of 9,028 is under `MIN_PROFIT`. Example
 (`test_a_purchase_logged_from_a_row_is_not_counted_twice`): 127,000 in stock, the three rows
 use the budget to the copper; after the 24,000 row is bought and logged, `held` is 151,000,
-the other two rows stay whole and `used` is still 200,000. For a craft the next paragraph does
-the same.
+the other two rows stay whole and `used` is still 200,000. The bought row now has 13 units, since
+the cap took 7 off, and is credited with the other 13, so it takes nothing more. Example
+(`test_the_rest_of_a_row_at_the_position_cap_costs_what_it_costs`): budget 110,000, so the cap is
+22,000; 78,400 in stock, rows of 10,000 and 21,600 (18 of 20 units offered at 1,200). After 9 of
+the 18 are bought, `held` is 89,200, the row has 9 units for 10,800 and is credited with none,
+since the cap took 11 off; `used` stays 110,000 and no other row comes in. Example
+(`test_a_row_that_the_position_cap_cut_in_part_is_credited_with_the_rest`): budget 150,000, the
+cap is 30,000; 116,000 in stock, rows of 10,000 and 24,000 (all 20 units). After 10 of the 20 are
+bought the cap leaves 15: 5 off, 5 credited, so the row of 18,000 takes 12,000, and `used` stays
+150,000. For a craft the next paragraph does the same.
 
 **The goods of a craft count once (28 December 2026, decided by the user).** Reagents that were
 bought for a craft are in `held`, and until then the craft took its whole cost from the budget
@@ -691,7 +704,8 @@ the run was for: the route 111 to 117 is written by the runs of both houses and 
 come off both (the houses' times differ by seconds; with the run's time the route kept
 them; P15, D2-2). The re-planner takes off a book the units its rows report, summed per
 book, and nothing logged against an older book. The user's own purchases count through
-the position cap instead. Craft purchases are not tracked per reagent. The next snapshot
+the position cap instead; the plan credits a row only with those that the cap has left in it
+(`Advice.capped`, section 6, "The stock held counts"). Craft purchases are not tracked per reagent. The next snapshot
 shows the real book and ends the adjustment. Example (`test_units_others_bought_leave_
 the_book_for_everyone`): book 600x30, 700x30, 1000x200, balanced dip of 60 units; another
 user logs 10: the row becomes 50 units, buy cost less 10 x 600; when they log all of

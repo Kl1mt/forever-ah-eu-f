@@ -659,6 +659,19 @@ files.
 Each session adds a dated entry: what was built, what deviates from the specs and why,
 what the next session must know, open problems.
 
+- **2026-12-29, outside the phases: The rest of a flip costs the budget what it costs.** Asked for by
+  the user. Branch `claude/relaxed-tesla-gves34`. No migration, no replay, nothing in `.env`; the
+  usual update brings it.
+  - *What* (spec 07 section 6, "The stock held counts"): the position cap takes the units that were
+    bought from a dip, route or cycle row off it, and `paid` in `make_plan` credited the row with them
+    as well. Now the units that the cap took off (`Advice.capped`, offered less sized) come off the
+    credited ones first. A row that the cap did not cut is charged as before.
+  - *Offered* is the quantity after the units that other users bought and before the cap. Those of
+    others are not the user's stock and must not count as cut by the cap.
+  - The example on the recorded market of 23 December that showed the fault was not run again; the
+    tests build the same case on the seed (`tests/test_review_p15_strategy.py`). The backtest calls
+    `allocate` without `paid`, so its results stay.
+
 - **2026-12-29, outside the phases: The goods of a craft count once for the budget.** The gap (1) at
   the end of the next note; the user agreed to the rule. Branch `claude/craft-budget-gap`. No
   migration, no replay, nothing in `.env`; the usual update brings it.
