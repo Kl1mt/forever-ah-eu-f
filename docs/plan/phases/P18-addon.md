@@ -6,13 +6,11 @@ the API cannot: your own purchases, sales, postings and what is in your bags.
 An addon only reads what the game exposes to addons and writes a saved-variables file; it
 never acts for the player.
 
-**State (2026-12-26).** The recorder and the import are built: sessions A1, A2, B1, B2 and C. The
-user asked for A2 to C in one go before the first evening of play, so the addon, the button "Copy
-for TSM" and the tab "Addon" are shown to the admin only. The evening of play has begun: the first
-ten minutes went well and a first file is booked (STATUS.md, note of 2026-12-26 "the first evening
-with the addon"). **Next: session C2**, when the user comes back with their file and notes. It
-settles what is assumed and opens the addon for every user. Session D follows after some weeks of
-records. The user agreed the scope on 2026-12-24 (STATUS.md, "User answers"): the addon writes down
+**State (2026-12-29).** The recorder and the import are built (sessions A1, A2, B1, B2 and C), the
+user has played with them, and session C2 has corrected what their file contradicted and opened the
+addon for every user. Only "Copy for TSM" is still shown to the admin alone, because nobody has
+pasted its text into TSM (check C8). **Next: session D**, after some weeks of records and after P16.
+The user agreed the scope on 2026-12-24 (STATUS.md, "User answers"): the addon writes down
 everything, goods that were not bought cost 0 or what the user types, TSM's old records are not read
 in, and Lua with `lupa` and `luacheck` is allowed for the tests. Behaviour: `docs/spec/12-addon.md`
 (the addon), `docs/spec/13-addon-import.md` (the import) and `docs/plan/FACTS.md` section 4b.
@@ -34,7 +32,7 @@ the archive keeps them: **`RAW_RETENTION_DAYS=30` on the VPS stays until session
 | A1 (done) | the recorder: auction house and letters | no |
 | A2, B1, B2, C (done together, 2026-12-25) | the rest of the recorder, "Copy for TSM", the download; the import with its page | yes, with migration 0023 |
 | *the user* | *two checks of a minute each and one evening of play with the addon (below)* | |
-| C2 | what the evening shows: facts confirmed, corrections, the addon for every user | yes |
+| C2 (done 2026-12-29) | what the evening shows: facts confirmed, corrections, the addon for every user | yes |
 | D | what the records prove: fees, sale times, the sales check | yes; the user runs one command before it and one after it |
 
 **Reading.** Of STATUS.md (240 KB) a session of this phase reads "Phases", "User answers", "How to
@@ -102,7 +100,11 @@ goes two ways: onto the page Inventory, "Import", where the user compares the li
 before anything is booked (a booking can be taken back there), and attached to the first message of
 C2, because every session starts on a fresh machine.
 
-## Session C2 — after the first evening
+## Session C2 — after the first evening (done 2026-12-29)
+
+What it found and built: STATUS.md, hand-off note "2026-12-29, P18 session C2". Left over: the output
+of `fah addon-check` on the VPS for A10 and A17 (step 2), which session D needs as well, and check C8
+for "Copy for TSM" (hook `useTsmTrial`).
 
 **Read.** STATUS.md, the hand-off notes of 2026-12-25 and of 2026-12-26 ("the first evening with
 the addon"); spec 13 sections 1 to 5, 7, 9 and 11; spec 12 sections 3 to 8; FACTS.md section 4b
@@ -138,6 +140,8 @@ P18". Needs some weeks of records.
 **Read.** Spec 13 sections 3.3 to 3.5 and 7; spec 12 sections 4 and 5; FACTS.md sections 4b and 5;
 spec 04 (its head and section 4); spec 05 section 3; spec 07 section 1; spec 11 section 6.
 
+0. From this output: A10 and A17 (the ids and bonus ids of own auctions in the archive), left over from
+   C2.
 1. From this output: the deposit table of spec 05 confirmed or corrected, with the rounding for
    goods that do not stack; the time between snapshot and purchase for `STALE_FILL`; the
    merchants' prices.
