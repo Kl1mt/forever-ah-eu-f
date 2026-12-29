@@ -559,15 +559,15 @@ def test_what_was_bought_to_be_sold_again_stays_for_sale(two_alchemists: Trader)
 
 def test_a_recipe_that_is_gone_since_the_crafts_were_calculated(two_alchemists: Trader) -> None:
     """The recipes are read again between two calculations. The goods of one that is gone are
-    for sale, whether its craft is in the plan or waits, and the plan can still be shown."""
+    for sale, whether its craft is in the plan or waits. The plan can still be shown and logged."""
     t = two_alchemists
     t.buy(BAR, 4, 9_400)
     t.buy(CRYSTAL, 4, 142_000)
     assert planned(t) == {ARCANITE: 2} and offered(t) == {BAR: 2, CRYSTAL: 2}
     t.db.execute("UPDATE recipe SET status = 'excluded' WHERE recipe_id = %s", (ARCANITE,))
     assert planned(t) == {ARCANITE: 2} and offered(t) == {BAR: 4, CRYSTAL: 4}
+    t.craft(ARCANITE, 2, opp_id=row_of(t, ARCANITE))  # of what is held, as without the row
     t.db.execute("UPDATE recipe SET status = 'ok' WHERE recipe_id = %s", (ARCANITE,))
-    t.craft(ARCANITE, 2)
     next_prices(t)
     assert offered(t) == {ARCANITE_BAR: 2}
     t.db.execute("UPDATE recipe SET status = 'excluded' WHERE recipe_id = %s", (ARCANITE,))
@@ -1485,6 +1485,24 @@ def test_a_deal_on_another_house_is_paid_with_its_own_units(two_alchemists: Trad
     t.craft(ARCANITE, 2, opp_id=row_of(t, ARCANITE))
     assert budget_of(t) == (396_000, 396_000 + 260_000)
     assert offered(t) == {ARCANITE_BAR: 2, CRYSTAL: 1}
+
+
+def test_a_deal_of_another_variant_is_paid_with_its_own_units(two_alchemists: Trader) -> None:
+    """Three rings of the first kind are held, and two of another kind are bought from a deal. A
+    craft takes only the first kind of an item, so these are no units of the deal."""
+    t = two_alchemists
+    t.set(max_position_pct=1.0)
+    t.db.execute("INSERT INTO item (item_id, name, class_id) VALUES (1, 'Ring', 4)")
+    for key, kind in ((-1, "of the Bear"), (-2, "of the Owl")):
+        new = "INSERT INTO sku (item_id, bonus_key) VALUES (1, %s) RETURNING sku_id"
+        ((t.skus[key],),) = t.db.execute(new, (kind,)).fetchall()
+    deal = flip_of(t, -2, 2, 100_000, 140_000)
+    t.buy(-1, 3, 50_000)
+    assert budget_of(t) == (150_000, 150_000 + 290_000 + 200_000)
+    t.trade("buy", -2, 2, 100_000, opp_id=deal)
+    assert budget_of(t) == (350_000, 350_000 + 290_000)
+    t.trade("sell", -2, 1, 140_000)
+    assert budget_of(t) == (250_000, 250_000 + 290_000 + 100_000)
 
 
 def test_goods_that_came_later_did_not_go_into_a_craft(two_alchemists: Trader) -> None:

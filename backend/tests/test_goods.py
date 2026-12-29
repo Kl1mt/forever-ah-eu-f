@@ -179,6 +179,21 @@ def test_reagents_that_are_held_count_once() -> None:
     assert (rows(got), got.used) == ([(1, 20)], 3_400)
 
 
+def test_of_two_deals_with_the_same_score_the_same_one_stays() -> None:
+    """There is room for one of them, and buying ore for a ring does not change which one it is. The
+    score of a deal is taken as it is: as numbers 0.8 * 43 / 43 is less than 0.8 * 48 / 48."""
+    shop = Shop({ORE: 1})
+    opps = [
+        flip(1, 1, 43, 0.8),
+        flip(2, 1, 48, 0.8),
+        flip(3, 1, 50, 2),
+        shop.craft(4, [(ORE, 1)], 1, 0),
+    ]
+    kept = [(3, 1), (1, 1), (4, 1)]
+    assert rows(allocate(opps, 100, lambda sku: sku)) == kept
+    assert rows(shop.plan(opps, 100, {})) == rows(shop.plan(opps, 100, {ORE: 1})) == kept
+
+
 def test_a_unit_that_is_held_counts_for_one_craft() -> None:
     boots = SHOP.craft(1, [(LEATHER, 2)], 10, 0.5)
     gloves = SHOP.craft(2, [(LEATHER, 1), (CLOTH, 1)], 10, 0.4)
@@ -1086,6 +1101,15 @@ def test_goods_that_went_into_another_row_are_replaced_by_what_it_made() -> None
         (14, {}, {ORE: 14}),
     ]
     assert plan.used == 11 * 30 + 20 * 30 and t.left == {PLATE: 6}
+
+
+def test_two_lucky_crafts_are_two() -> None:
+    """Plates come two at a time on average, and two crafts gave six. Eight of the ten are left."""
+    shop = Shop({ORE: 30}, [])
+    plates = shop.craft(PLATE, [(ORE, 4)], 10, 0.5, gives=(1, 3))
+    since = Crafted({HOUSE: {ORE: 8}}, {HOUSE: {PLATE: 6}})
+    goods = shop.goods({ORE: 32, PLATE: 6}, crafted=since, done={id(plates): Done(2, 4)})
+    assert rows(allocate([plates], 10_000, lambda s: s, spent=1_200, goods=goods)) == [(PLATE, 8)]
 
 
 @pytest.mark.parametrize("sold", [0, 5])

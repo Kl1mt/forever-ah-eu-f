@@ -748,6 +748,8 @@ class Made:
 
 def make_plan(conn: psycopg.Connection, uid: int, budget: int) -> Made:
     """The opportunities of a user that fit the `budget` (spec 07 section 6)."""
+    from fah.api import ledger  # late: the ledger API imports this module
+
     adv = user_advice(conn, uid, as_priced=True)
     settings = adv.settings
     row_of = {id(o): r for o, r in zip(adv.opps, adv.rows, strict=True)}
@@ -770,6 +772,7 @@ def make_plan(conn: psycopg.Connection, uid: int, budget: int) -> Made:
 
     fresh = {opp_id for *_, ids in own.values() for opp_id in ids}
     goods = goods_held(conn, uid, adv, fresh)
+    reagents = ledger.base_items(conn, {sku for _, sku, _ in own})
     units: Counter[int] = Counter()
     for p in adv.positions:
         units[p.sku_id] += p.qty
@@ -778,13 +781,15 @@ def make_plan(conn: psycopg.Connection, uid: int, budget: int) -> Made:
         """What was paid for the units bought from the flip `o`, as far as so many are there to be
         sold again or went into crafts since its prices. In units, for a craft that makes the same
         item for less leaves other lots of it."""
-        row = row_of[id(o)]
-        cost, bought, _ = own.get((o.buy_house, o.sku_id, row["snapshot_ts"]), (0, 1, ()))
+        if (mine := own.get((o.buy_house, o.sku_id, row_of[id(o)]["snapshot_ts"]))) is None:
+            return 0
+        cost, bought, _ = mine
         there = units[o.sku_id]
-        if goods is not None:
+        # no craft takes another variant of an item
+        if goods is not None and (item := reagents.get(o.sku_id)) is not None:
 
             def of(stock: Mapping[int, Mapping[int, int]]) -> int:  # a route brings them home
-                return sum(house.get(row["item_id"], 0) for house in stock.values())
+                return sum(house.get(item, 0) for house in stock.values())
 
             there -= of(goods.held) - of(goods.fresh) - of(goods.aside)  # those for crafts
             there += of(goods.crafted.fresh) if goods.crafted else 0

@@ -184,14 +184,15 @@ def allocate(
     least half of the cost is there the plan may go beyond the budget by `FINISH_SHARE` of it.
     A craft that does not fit is made as often as the goods allow that no other claimed.
     For the ranking there are three guesses whom the goods were bought for: the crafts that the
-    plain score takes within the budget (`strict`), those that it takes with goods that stand in
-    for others and with what may go beyond the budget, or each craft that needs them. Each is
-    corrected until every craft stands where the goods bring it that it gets. Another one than
-    the first makes the plan when its crafts use goods that the first leaves over, more in all,
-    and it earns no less. All that is done as if nothing had been crafted since the prices, so a
-    craft that is logged changes nothing in the plan. At the end what was made comes off its row,
-    and the rows take the goods that are really there. When goods went into something else, the
-    plan is made once more, of those that are there (`Goods.settle`)."""
+    plain score takes within the budget and without goods that stand in for others, before those
+    that need what may go beyond it; those that it takes with such goods and with what may go
+    beyond the budget; or each craft that needs them. Each is corrected until every craft stands
+    where the goods bring it that it gets. Another one than the first makes the plan when its
+    crafts use goods that the first leaves over, more in all, and it earns no less. All that is
+    done as if nothing had been crafted since the prices, so a craft that is logged changes
+    nothing in the plan. At the end what was made comes off its row, and the rows take the goods
+    that are really there. When goods went into something else, the plan is made once more, of
+    those that are there (`Goods.settle`)."""
     opps = list(opps)
     planned: dict[tuple[int, int], Opportunity | None] = {}
 
@@ -292,18 +293,21 @@ def allocate(
         """What is still to be bought for each craft, with the goods that are free or its own."""
         return {id(o): goods.need(o).cost for o in opps if o.strategy == "craft"}
 
-    def hand_out(
-        cands: list[Opportunity], strict: bool = False, within: bool = False
-    ) -> dict[int, int]:
+    def hand_out(cands: list[Opportunity], strict: bool = False, within: bool = False) -> None:
         goods.release()
         walk(cands, own=True, strict=strict, within=within)
         goods.wait()
+
+    def guess(strict: bool = False) -> dict[int, int]:
+        """As if the goods had been bought for the crafts that the plain score takes."""
+        hand_out(plain, strict=strict, within=strict)
         return lacking()
 
     def made(to_buy: Mapping[int, int], within: bool = False) -> Plan:
         def score(o: Opportunity) -> float:
-            """By the gold that is still to be spent for it."""
-            return o.score * o.buy_cost / max(1, to_buy.get(id(o), o.buy_cost))
+            """Of a craft by the gold that is still to be spent for it."""
+            n = to_buy.get(id(o))
+            return o.score if n is None else o.score * o.buy_cost / max(1, n)
 
         def rate(o: Opportunity) -> float:
             return cooldown_rate(o, goods.saved(o, to_buy[id(o)]))
@@ -343,11 +347,11 @@ def allocate(
         goods.release()
         goods.wait()
         alone = lacking()  # as if all the goods were there for each craft
-        others = [(guess, made(guess)) for guess in (hand_out(plain), alone)]
-        plan, again = made(hand_out(plain, strict=True, within=True), within=True), None
-        for guess, other in others:
+        others = [(to_buy, made(to_buy)) for to_buy in (guess(), alone)]
+        plan, again = made(guess(strict=True), within=True), None
+        for to_buy, other in others:
             if better(other, plan):
-                plan, again = other, guess
+                plan, again = other, to_buy
         if again is not None:
             plan = made(again)  # the goods are as this plan uses them
         for p in plan.buys:  # what is left over helps where it can

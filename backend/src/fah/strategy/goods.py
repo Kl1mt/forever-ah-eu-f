@@ -49,7 +49,9 @@ Rest = dict[int, tuple[Opportunity, Need] | None]  # by id(row as offered) what 
 class Crafted:
     """What the user crafted since the prices."""
 
-    used: Units  # what went into the crafts, but for `fresh` and what vendors sold with them
+    # what went into the crafts, but for `fresh`, what vendors sold with them, and what was itself
+    # made since the prices
+    used: Units
     made: Units  # what was made and is still there
     aside: Units = field(default_factory=dict)  # of `used` what was there to be sold again
     fresh: Units = field(default_factory=dict)  # units of the flips that are on offer now
@@ -61,8 +63,8 @@ class Done:
     """What was made of the product of a row since its prices."""
 
     crafts: int
-    units: int
-    sold: int = 0  # of the `units` those that are neither there nor in another craft
+    units: int  # what the row counts on of them: no more than the expected yield
+    sold: int = 0  # of all that they gave, what is neither there nor in another craft
 
 
 def _copy(units: Stock) -> Stock:
@@ -84,8 +86,9 @@ def _crafts(r: RecipeDef, units: int) -> int:
 
 def _most(n: int, ok: Callable[[int], object]) -> int:
     """The largest number up to `n` that is `ok`, 0 when none is. What is ok for a number is ok
-    for every smaller one, except where two recipes make one reagent: then `n` itself is found,
-    and else a number that may be too small."""
+    for every smaller one, except where two recipes make one reagent, or one makes several at a
+    time and takes several units of something that vendors sell: then `n` itself is found, and
+    else a number that may be too small."""
     if n < 1 or ok(n):
         return max(0, n)
     low, high = 0, n - 1
@@ -112,7 +115,7 @@ class _List:
         self.short = False  # something is needed that is neither there nor on the list
 
     def _hold(self, item: int, n: int) -> int:
-        units = max(0, min(n, self.stock.get(item, 0) - self.goods[item]))
+        units = min(n, self.stock.get(item, 0) - self.goods[item])
         if units:
             self.goods[item] += units
         return units
@@ -152,7 +155,6 @@ class _List:
         recipe was changed since."""
         for item, n in self.todo.items():
             self.missing[item] += n - self._hold(item, n)
-        self.todo.clear()
 
     def make(self, r: RecipeDef, limits: Limits) -> None:
         """Reagents that the list buys ready made, as far as the stock has everything to make
@@ -526,7 +528,8 @@ class Goods:
         plan gave it. A reagent that they would be made into on the way, and that another row has
         ready made, is taken from that one: it gets the goods for it."""
         house, mine = self.given[id(o)]
-        r = self.recipes[int(o.details["recipe_id"])]
+        if (r := self.recipes.get(int(o.details["recipe_id"]))) is None:
+            return Counter(mine)
         steps = supply(r, crafts, mine, self.vendor, self.makers, self.limits).steps
         on_the_way, others = Counter[int](), Counter[int]()
         for step in steps[:-1]:  # a reagent can come at two levels
@@ -569,16 +572,16 @@ class Goods:
         return +units
 
     def _stock(self, o: Opportunity) -> Counter[int]:
-        """The units that are free or were given to the craft `o`."""
+        """The units that are free and not there for something else, and those of the craft `o`."""
         stock = self._without(self._free(o), o.buy_house, self._aside, self.later)
         if mine := self.given.get(id(o)):
             stock.update(mine[1])
         return stock
 
     def need(self, o: Opportunity, own: bool = False, some: Opportunity | None = None) -> Need:
-        """What the craft `o`, or only `some` of it, takes of the units that are free or were given
-        to it, and what is still to be bought for it at the prices of its list. `own`: only units
-        that its list names, no goods that stand in for others."""
+        """What the craft `o`, or only `some` of it, takes of its own units and of those that are
+        free and not there for something else, and what is still to be bought for it at the prices
+        of its list. `own`: only units that its list names, none that stand in for others."""
         return self._still(o, some or o, self._stock(o), own)
 
     def _still(
@@ -616,7 +619,7 @@ class Goods:
             listed.missing[item] -= n
             if n < qty:
                 saved += cost - (2 * cost * n + qty) // (2 * qty)  # the rest rounded half up
-        return Need(max(0, o.buy_cost - saved), tuple(missing), dict(+listed.goods), listed.short)
+        return Need(max(0, o.buy_cost - saved), tuple(missing), dict(listed.goods), listed.short)
 
     def saved(self, o: Opportunity, to_buy: int) -> int:
         """What the auction house would take if the goods that are there for `o` were sold
